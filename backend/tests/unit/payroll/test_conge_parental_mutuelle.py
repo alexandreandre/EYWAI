@@ -35,7 +35,7 @@ from app.modules.payroll.engine.conge_parental import (
     CODE_MUTUELLE_DU_MOIS_DE_DEBUT,
     CODE_MUTUELLE_SANS_REMUNERATION,
     CODE_MUTUELLE_SUSPENDUE,
-    conge_parental_de_tout_le_mois,
+    suspension_de_tout_le_mois,
     poser_la_mutuelle_du_conge_parental,
 )
 from app.shared.domain.conge_parental import SOUS_TYPE_CONGE_PARENTAL
@@ -211,8 +211,9 @@ def test_sans_mutuelle_a_la_fiche_rien_a_dire(banc, convention, profil):  # noqa
 
 
 @pytest.mark.parametrize("profil", DEUX_GENERATEURS)
-def test_sans_solde_ordinaire_inchange(banc, convention, profil):  # noqa: F811
-    """Le congé sans solde n'est pas touché par ce lot : la mutuelle reste retenue."""
+def test_sans_solde_au_planning_sans_demande_inchange(banc, convention, profil):  # noqa: F811
+    """Sans demande validée, le sans solde n'a pas de bornes : la mutuelle reste retenue
+    (le sans solde saisi par une demande : test_suspension_non_indemnisee_mutuelle.py)."""
     convention("3248")
     jours = {
         j: "absence_non_remuneree"
@@ -238,6 +239,15 @@ def _jour(iso: str, periode: dict | None) -> dict:
 OCTOBRE = (date(2026, 10, 1), date(2026, 10, 31))
 
 
+def _octobre(periode: dict | None, sauf: tuple[int, ...] = ()) -> list[dict]:
+    """Tous les jours ouvrés d'octobre en congé parental, sauf ceux donnés."""
+    return [
+        _jour(date(2026, 10, j).isoformat(), periode)
+        for j in range(1, 32)
+        if date(2026, 10, j).weekday() < 5 and j not in sauf
+    ]
+
+
 def _ctx(idcc="3248", ratio=0.0, adhesion=True):
     return SimpleNamespace(
         contrat={
@@ -260,7 +270,7 @@ def _ctx(idcc="3248", ratio=0.0, adhesion=True):
 def test_decision_metallurgie(debut, attendu):
     ctx = _ctx()
     periode = {"debut": debut, "fin": "2027-06-30"}
-    poser_la_mutuelle_du_conge_parental(ctx, [_jour("2026-10-05", periode)], 2026, 10, *OCTOBRE)
+    poser_la_mutuelle_du_conge_parental(ctx, _octobre(periode), 2026, 10, *OCTOBRE)
     assert (getattr(ctx, ATTRIBUT_MUTUELLE_SUSPENDUE) is not None) is attendu
     codes = [a["code"] for a in ctx.alertes_baremes]
     assert codes == [CODE_MUTUELLE_SUSPENDUE if attendu else CODE_MUTUELLE_DU_MOIS_DE_DEBUT]
@@ -270,15 +280,16 @@ def test_decision_idcc_avec_zeros_et_retour_dans_le_mois():
     ctx = _ctx(idcc="03248")
     # Fin du congé le 20/10 : le mois n'est pas couvert, la mutuelle reste.
     poser_la_mutuelle_du_conge_parental(
-        ctx, [_jour("2026-10-05", {"debut": "2026-07-01", "fin": "2026-10-20"})], 2026, 10, *OCTOBRE
+        ctx, _octobre({"debut": "2026-07-01", "fin": "2026-10-20"}), 2026, 10, *OCTOBRE
     )
     assert getattr(ctx, ATTRIBUT_MUTUELLE_SUSPENDUE) is None
     assert ctx.alertes_baremes == []
 
 
-def test_decision_un_jour_paye_garde_la_mutuelle():
-    ctx = _ctx(ratio=0.05)
-    poser_la_mutuelle_du_conge_parental(ctx, [_jour("2026-10-05", DEPUIS_JUILLET)], 2026, 10, *OCTOBRE)
+def test_decision_un_jour_ouvre_sans_evenement_garde_la_mutuelle():
+    """Aux heures, un jour travaillé n'est pas au calendrier des événements : il manque."""
+    ctx = _ctx()
+    poser_la_mutuelle_du_conge_parental(ctx, _octobre(DEPUIS_JUILLET, sauf=(1,)), 2026, 10, *OCTOBRE)
     assert getattr(ctx, ATTRIBUT_MUTUELLE_SUSPENDUE) is None
     assert ctx.alertes_baremes == []
 
@@ -288,15 +299,15 @@ def test_decision_un_jour_travaille_ou_en_conge_paye_de_la_periode_garde_la_mutu
     for jour_paye in (
         {"date_complete": "2026-10-01", "type": "travail_base", "heures": 1.0},
         {"date_complete": "2026-10-02", "type": "conge_paye", "heures": 7.0},
+        {"date_complete": "2026-10-02", "type": "arret_maladie", "heures": 0.0},
     ):
         ctx = _ctx()
-        cal = [_jour("2026-10-05", DEPUIS_JUILLET), jour_paye]
+        cal = _octobre(DEPUIS_JUILLET, sauf=(int(jour_paye["date_complete"][-2:]),)) + [jour_paye]
         poser_la_mutuelle_du_conge_parental(ctx, cal, 2026, 10, *OCTOBRE)
         assert getattr(ctx, ATTRIBUT_MUTUELLE_SUSPENDUE) is None, jour_paye
     # Hors de la période (fenêtre étendue) ou un week-end : sans effet.
     ctx = _ctx()
-    cal = [
-        _jour("2026-10-05", DEPUIS_JUILLET),
+    cal = _octobre(DEPUIS_JUILLET) + [
         {"date_complete": "2026-11-02", "type": "travail_base", "heures": 7.0},
         {"date_complete": "2026-10-03", "type": "weekend", "heures": 0.0},
     ]
@@ -305,8 +316,8 @@ def test_decision_un_jour_travaille_ou_en_conge_paye_de_la_periode_garde_la_mutu
 
 
 def test_decision_sans_bornes_rien():
-    assert conge_parental_de_tout_le_mois([_jour("2026-10-05", None)], 2026, 10) is None
-    assert conge_parental_de_tout_le_mois([], 2026, 10) is None
+    assert suspension_de_tout_le_mois(None, [_jour("2026-10-05", None)], 2026, 10) is None
+    assert suspension_de_tout_le_mois(None, [], 2026, 10) is None
 
 
 def test_decision_reposee_a_chaque_bulletin():

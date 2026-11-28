@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import calendar
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
+from app.shared.domain.suspension_non_indemnisee import bornes as bornes_de_la_periode
 from app.shared.domain.conge_parental import (
     MOTIF_DSN_CONGE_PARENTAL,
     bornes_du_jour,
@@ -127,17 +128,17 @@ def libelle_conge_parental(debut: date, fin: date) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Mutuelle (frais de santé) pendant un congé parental d'éducation total (L22)
+# Mutuelle (frais de santé) pendant une suspension non indemnisée (L22)
 # ---------------------------------------------------------------------------
 
 IDCC_METALLURGIE = "3248"
 
-#: Attribut du contexte : les bornes du congé parental qui suspendent la
-#: mutuelle du mois (métallurgie), ou None. Lu par `calcul_cotisations`.
+#: Attribut du contexte : les bornes de la suspension qui supprime la mutuelle
+#: du mois (métallurgie), ou None. Lu par `calcul_cotisations`.
 ATTRIBUT_MUTUELLE_SUSPENDUE = "mutuelle_suspendue_conge_parental"
 
-CODE_MUTUELLE_SUSPENDUE = "conge_parental_mutuelle_suspendue"
-CODE_MUTUELLE_DU_MOIS_DE_DEBUT = "conge_parental_mutuelle_du_mois_de_debut"
+CODE_MUTUELLE_SUSPENDUE = "mutuelle_suspension_non_indemnisee"
+CODE_MUTUELLE_DU_MOIS_DE_DEBUT = "mutuelle_due_mois_du_debut_de_suspension"
 CODE_MUTUELLE_SANS_REMUNERATION = "conge_parental_mutuelle_sans_remuneration"
 
 #: CCN de la métallurgie du 07/02/2022, annexe 9, art. 9.2.b (frais de santé,
@@ -145,22 +146,30 @@ CODE_MUTUELLE_SANS_REMUNERATION = "conge_parental_mutuelle_sans_remuneration"
 #: (prévoyance, KALIARTI000046315320) dit la même chose mot pour mot :
 #: « Le bénéfice des garanties mises en place par la présente annexe est
 #: suspendu pour les salariés dont le contrat de travail est suspendu et ne
-#: donne lieu à aucune indemnisation. » Le « congé parental d'éducation total »
-#: est cité. « Pendant la période de suspension du contrat de travail non
-#: indemnisée, les garanties sont maintenues au bénéfice du salarié pendant le
-#: mois au cours duquel intervient cette suspension et le mois civil suivant,
-#: dès lors qu'il y aura eu paiement de la cotisation pour le mois en cours.
-#: De fait, aucune cotisation n'est due pour le mois civil suivant. » Au-delà,
-#: le salarié peut rester affilié « sous réserve de s'acquitter intégralement
-#: de la cotisation […] la part salariale et la part patronale » ; « l'organisme
-#: assureur prélève la cotisation directement auprès du salarié » : rien au
-#: bulletin.
+#: donne lieu à aucune indemnisation. » Sont « notamment » cités : le congé
+#: sabbatique, le « congé parental d'éducation total », le congé pour création
+#: d'entreprise et le « congé sans solde, tel que convenu après accord entre
+#: l'employeur et le salarié » (tous saisis en sans solde dans Martine, voir
+#: `shared.domain.suspension_non_indemnisee`). « Pendant la période de
+#: suspension du contrat de travail non indemnisée, les garanties sont
+#: maintenues au bénéfice du salarié pendant le mois au cours duquel intervient
+#: cette suspension et le mois civil suivant, dès lors qu'il y aura eu paiement
+#: de la cotisation pour le mois en cours. De fait, aucune cotisation n'est due
+#: pour le mois civil suivant. » Au-delà, le salarié peut rester affilié « sous
+#: réserve de s'acquitter intégralement de la cotisation […] la part salariale
+#: et la part patronale » ; « l'organisme assureur prélève la cotisation
+#: directement auprès du salarié » : rien au bulletin.
 #:
-#: D'où : le mois où le congé commence, la cotisation est due (parts salariale
-#: et patronale, comme d'habitude) ; à partir du mois civil suivant, rien.
-#: Seul un mois civil entièrement suspendu, sans aucun jour payé, perd sa
-#: mutuelle : le mois du retour (partiel) la garde, le salarié est réaffilié.
+#: D'où : le mois où la suspension commence, la cotisation est due ; à partir
+#: du mois civil suivant, rien. Seul un mois civil entièrement suspendu, sans
+#: aucun jour payé ni d'arrêt, perd sa mutuelle : le mois du retour la garde.
+#: Un arrêt de travail, indemnisé par la Sécurité sociale (art. 9.2.a), n'est
+#: jamais une suspension non indemnisée, même retenu en entier sans maintien.
 SOURCE_METALLURGIE = "CCN métallurgie, annexe 9, art. 9.2.b"
+
+#: Jours qui ne paient rien et ne disent rien de la suspension (week-end, repos,
+#: férié) : ils n'empêchent pas un mois d'être entièrement suspendu.
+_TYPES_NEUTRES = ("weekend", "repos", "ferie")
 
 
 def _idcc(contexte: Any) -> str:
@@ -181,43 +190,64 @@ def _adhere_a_la_mutuelle(contexte: Any) -> bool:
     return isinstance(spec, dict) and bool(spec.get("adhesion"))
 
 
-def conge_parental_de_tout_le_mois(
-    calendrier: List[Mapping[str, Any]] | None, annee: int, mois: int
+def _premier_et_dernier_jour_ouvre(annee: int, mois: int) -> tuple[date, date]:
+    jours = [date(annee, mois, j) for j in range(1, calendar.monthrange(annee, mois)[1] + 1)]
+    ouvres = [j for j in jours if j.weekday() < 5]
+    return ouvres[0], ouvres[-1]
+
+
+def _toutes_les_bornes(
+    suspensions: List[Mapping[str, Any]] | None, calendrier: List[Mapping[str, Any]] | None
+) -> list[tuple[date, date]]:
+    """Les suspensions du salarié (demandes validées, chaînées) ; à défaut, les bornes
+    d'un congé parental portées par le planning (posées à la validation)."""
+    out = [b for b in (bornes_de_la_periode(p) for p in suspensions or []) if b]
+    for evenement in calendrier or []:
+        if est_jour_de_conge_parental(evenement):
+            b = bornes_du_jour(evenement)
+            if b and b not in out:
+                out.append(b)
+    return out
+
+
+def suspension_de_tout_le_mois(
+    suspensions: List[Mapping[str, Any]] | None,
+    calendrier: List[Mapping[str, Any]] | None,
+    annee: int,
+    mois: int,
 ) -> Optional[tuple[date, date]]:
-    """Les bornes du congé parental qui couvre tout le mois civil, ou None.
+    """Les bornes de la suspension qui couvre tous les jours ouvrés du mois civil, ou None.
 
     Le mois civil, pas la période de paie : la cotisation de mutuelle est
     mensuelle et le texte parle du « mois civil suivant » (au forfait jours, la
-    période peut être décalée)."""
-    debut_mois = date(annee, mois, 1)
-    fin_mois = date(annee, mois, calendar.monthrange(annee, mois)[1])
-    for evenement in calendrier or []:
-        if not est_jour_de_conge_parental(evenement):
-            continue
-        bornes = bornes_du_jour(evenement)
-        if bornes and bornes[0] <= debut_mois and bornes[1] >= fin_mois:
-            return bornes
+    période peut être décalée). Les jours ouvrés : une demande de sans solde
+    porte souvent ses seuls jours ouvrés."""
+    premier, dernier = _premier_et_dernier_jour_ouvre(annee, mois)
+    for b in _toutes_les_bornes(suspensions, calendrier):
+        if b[0] <= premier and b[1] >= dernier:
+            return b
     return None
 
 
-#: Types d'événements qui ne paient rien (le préfixe suffit : `absence_injustifiee_base`).
-_TYPES_NON_PAYES = (
-    "absence_non_remuneree", "absence_injustifiee", "sans_solde", "conge_sans_solde",
-    "weekend", "repos",
-)
-
-
-def jour_paye_dans_la_periode(
-    calendrier: List[Mapping[str, Any]] | None, debut_periode: date, fin_periode: date
+def periode_entierement_suspendue(
+    calendrier: List[Mapping[str, Any]] | None,
+    debut_periode: date,
+    fin_periode: date,
+    suspension: tuple[date, date],
 ) -> bool:
-    """Un jour de la période paie-t-il quelque chose (travail, congé payé…) hors du congé ?
+    """Chaque jour ouvré de la période est-il un jour de la suspension ?
 
-    Le plafond de la Sécurité sociale ne suffit pas au forfait jours : son calcul
-    n'y lit pas le planning prévu et compte tout jour des bornes du congé comme
-    suspendu, même repassé en travail."""
+    Un jour ouvré l'est s'il porte une absence non rémunérée (ou un jour de
+    congé parental) dans les bornes de la suspension ; un férié ne compte pas.
+    Un jour de travail (absent du calendrier aux heures), un congé payé, un
+    arrêt, une absence injustifiée : la période n'est pas entièrement suspendue.
+    Le plafond de la Sécurité sociale ne sert pas ici : il compte un arrêt
+    comme une suspension, et ses journées partielles le rendent non nul sur
+    un sans solde de tout le mois."""
+    suspendus: set[date] = set()
+    feries: set[date] = set()
+    autres: set[date] = set()
     for evenement in calendrier or []:
-        if est_jour_de_conge_parental(evenement):
-            continue
         try:
             jour = date.fromisoformat(str(evenement.get("date_complete"))[:10])
         except ValueError:
@@ -225,11 +255,34 @@ def jour_paye_dans_la_periode(
         if not (debut_periode <= jour <= fin_periode):
             continue
         type_jour = str(evenement.get("type") or "")
-        if any(type_jour == t or type_jour.startswith(t + "_") for t in _TYPES_NON_PAYES):
+        if suspension[0] <= jour <= suspension[1] and (
+            type_jour == "absence_non_remuneree" or est_jour_de_conge_parental(evenement)
+        ):
+            if type_jour == "ferie":
+                feries.add(jour)
+            else:
+                suspendus.add(jour)
+        elif type_jour == "ferie" or type_jour.startswith("ferie_"):
+            feries.add(jour)
+        elif any(type_jour == t or type_jour.startswith(t + "_") for t in _TYPES_NEUTRES):
             continue
-        if type_jour.startswith("travail") or float(evenement.get("heures") or 0.0) > 0.0:
-            return True
-    return False
+        else:
+            autres.add(jour)
+    if autres:
+        return False
+    jour = debut_periode
+    while jour <= fin_periode:
+        if jour.weekday() < 5 and jour not in feries and jour not in suspendus:
+            return False
+        jour += timedelta(days=1)
+    return True
+
+
+def _nature(calendrier: List[Mapping[str, Any]] | None, annee: int, mois: int) -> str:
+    for evenement in calendrier or []:
+        if est_jour_de_conge_parental(evenement) and str(evenement.get("date_complete") or "")[:7] == f"{annee:04d}-{mois:02d}":
+            return "Congé parental"
+    return "Congé sans solde"
 
 
 def poser_la_mutuelle_du_conge_parental(
@@ -239,35 +292,33 @@ def poser_la_mutuelle_du_conge_parental(
     mois: int,
     debut_periode: date,
     fin_periode: date,
+    suspensions: List[Mapping[str, Any]] | None = None,
 ) -> None:
     """Décide, avant les cotisations, si la mutuelle du mois civil est due.
 
-    Le mois doit être sans aucun jour payé. À appeler après
-    `ratio_plafond_periode` : un plafond nul dit qu'aucun jour ouvré de la
-    période n'est payé aux heures (le planning prévu y entre : un jour repassé
-    en travail le rend non nul) ; au forfait jours, les événements de la période
-    le disent (`jour_paye_dans_la_periode`).
+    Chaque jour ouvré de la période doit être un jour de la suspension
+    (`periode_entierement_suspendue`). `suspensions` : celles du salarié, lues
+    par le générateur sur les demandes validées (saisie du mois).
 
-    - Métallurgie, mois entier de congé parental commencé avant le mois : plus
+    - Métallurgie, mois entier d'une suspension commencée avant le mois : plus
       de mutuelle (ni part salariale, ni part patronale, ni CSG ni forfait
       social sur celle-ci), mention sur le bulletin.
     - Métallurgie, mois entier qui est celui du début : due, mention.
     - Autres conventions : aucune règle de branche dans Martine. BOSS, protection
       sociale complémentaire, ch. 6, § 1550 : pas d'obligation de maintien
       pendant une suspension non indemnisée, mais le contrat d'assurance peut le
-      prévoir. La mutuelle reste retenue, le bulletin le signale.
+      prévoir. La mutuelle reste retenue ; un congé parental le signale.
     """
     setattr(contexte, ATTRIBUT_MUTUELLE_SUSPENDUE, None)
     if not _adhere_a_la_mutuelle(contexte):
         return
-    if float(getattr(contexte, "ratio_plafond_ss", 1.0) or 0.0) > 0.0:
-        return
-    if jour_paye_dans_la_periode(calendrier, debut_periode, fin_periode):
-        return
-    bornes = conge_parental_de_tout_le_mois(calendrier, annee, mois)
+    bornes = suspension_de_tout_le_mois(suspensions, calendrier, annee, mois)
     if bornes is None:
         return
+    if not periode_entierement_suspendue(calendrier, debut_periode, fin_periode, bornes):
+        return
     debut_mois = date(annee, mois, 1)
+    nature = _nature(calendrier, annee, mois)
     alertes = getattr(contexte, "alertes_baremes", None)
     alertes = alertes if isinstance(alertes, list) else None
     debut_txt = f"{bornes[0]:%d/%m/%Y}"
@@ -275,7 +326,7 @@ def poser_la_mutuelle_du_conge_parental(
         if bornes[0] < debut_mois:
             setattr(contexte, ATTRIBUT_MUTUELLE_SUSPENDUE, bornes)
             message = (
-                f"Congé parental depuis le {debut_txt} : aucune cotisation de mutuelle ce mois "
+                f"{nature} depuis le {debut_txt} : aucune cotisation de mutuelle ce mois "
                 f"({SOURCE_METALLURGIE} : garanties maintenues le mois du début et le mois suivant, "
                 "sans cotisation le mois suivant ; ensuite, une affiliation poursuivie se paie "
                 "directement à l'assureur)."
@@ -283,14 +334,14 @@ def poser_la_mutuelle_du_conge_parental(
             code = CODE_MUTUELLE_SUSPENDUE
         else:
             message = (
-                f"Congé parental depuis le {debut_txt} : la mutuelle de ce premier mois est due "
+                f"{nature} depuis le {debut_txt} : la mutuelle de ce premier mois est due "
                 f"({SOURCE_METALLURGIE}) ; aucune cotisation le mois suivant."
             )
             code = CODE_MUTUELLE_DU_MOIS_DE_DEBUT
         if alertes is not None:
             alertes.append({"code": code, "severity": "info", "critique": False, "message": message})
         return
-    if alertes is not None:
+    if nature == "Congé parental" and alertes is not None:
         alertes.append(
             {
                 "code": CODE_MUTUELLE_SANS_REMUNERATION,
@@ -305,5 +356,5 @@ def poser_la_mutuelle_du_conge_parental(
 
 
 def mutuelle_suspendue(contexte: Any) -> bool:
-    """Vrai si la mutuelle du mois n'est pas due (congé parental, métallurgie)."""
+    """Vrai si la mutuelle du mois n'est pas due (suspension non indemnisée, métallurgie)."""
     return getattr(contexte, ATTRIBUT_MUTUELLE_SUSPENDUE, None) is not None

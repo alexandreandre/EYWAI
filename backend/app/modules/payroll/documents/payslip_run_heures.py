@@ -28,6 +28,7 @@ from app.modules.payroll.engine.calcul_cotisations import (
 )
 from app.modules.payroll.engine.calcul_net import calculer_net_et_impot
 from app.modules.payroll.engine.conge_parental import poser_la_mutuelle_du_conge_parental
+from app.shared.domain.suspension_non_indemnisee import CLE_SUSPENSIONS_DU_SALARIE
 from app.modules.payroll.engine.corrections_manuelles import (
     JournalDesCorrections,
     CLE_HEURES_COMPLEMENTAIRES_DECLAREES,
@@ -1440,7 +1441,13 @@ def run_payslip_generation_heures(
     )
     # Congé parental total : la mutuelle du mois est-elle due ? (L22, avant les cotisations)
     poser_la_mutuelle_du_conge_parental(
-        contexte, calendrier_etendu, year, month, date_debut_periode, date_fin_periode
+        contexte,
+        calendrier_etendu,
+        year,
+        month,
+        date_debut_periode,
+        date_fin_periode,
+        suspensions=saisie_du_mois.get(CLE_SUSPENSIONS_DU_SALARIE),
     )
     # Heures sup nettes de la part perdue par une absence : c'est sur elles que
     # porte la déduction forfaitaire patronale (1,50 €/h sous 20 salariés), seul
