@@ -153,13 +153,10 @@ def test_metallurgie_mois_du_debut_entier_mutuelle_due(banc, convention, profil)
     assert _montant(donnees, "forfait_social") == pytest.approx(3.20, abs=0.001)
     assert _montant(donnees, "csg_deductible") > 0
     assert CODE_MUTUELLE_SUSPENDUE not in alertes(donnees)
-    if profil == "heures":
-        (mention,) = _messages(donnees, CODE_MUTUELLE_DU_MOIS_DE_DEBUT)
-        assert mention["severity"] == "info"
-    else:
-        # Forfait jours : la période (21/09 au 25/10) porte des jours travaillés de septembre,
-        # le mois n'est pas sans rémunération ; la mutuelle, due, se retient sans mention.
-        assert _messages(donnees, CODE_MUTUELLE_DU_MOIS_DE_DEBUT) == []
+    # Au forfait jours (période du 21/09 au 25/10), les jours travaillés de septembre,
+    # d'avant le congé, relèvent du mois déjà cotisé : même mention qu'aux heures.
+    (mention,) = _messages(donnees, CODE_MUTUELLE_DU_MOIS_DE_DEBUT)
+    assert mention["severity"] == "info"
 
 
 @pytest.mark.parametrize("profil", DEUX_GENERATEURS)

@@ -20,6 +20,7 @@ from datetime import date, timedelta
 from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from app.shared.domain.suspension_non_indemnisee import bornes as bornes_de_la_periode
+from app.shared.domain.suspension_non_indemnisee import feries_des_annees
 from app.shared.domain.conge_parental import (
     MOTIF_DSN_CONGE_PARENTAL,
     bornes_du_jour,
@@ -162,9 +163,16 @@ CODE_MUTUELLE_SANS_REMUNERATION = "conge_parental_mutuelle_sans_remuneration"
 #:
 #: D'où : le mois où la suspension commence, la cotisation est due ; à partir
 #: du mois civil suivant, rien. Seul un mois civil entièrement suspendu, sans
-#: aucun jour payé ni d'arrêt, perd sa mutuelle : le mois du retour la garde.
-#: Un arrêt de travail, indemnisé par la Sécurité sociale (art. 9.2.a), n'est
-#: jamais une suspension non indemnisée, même retenu en entier sans maintien.
+#: aucun jour payé ni d'arrêt, perd sa mutuelle.
+#:
+#: Retour au cours du mois civil suivant (M+1) : lecture prudente, la mutuelle
+#: est retenue. Le texte exonère M+1 de cotisation, mais le salarié revenu est
+#: de nouveau affilié et couvert ; le mois n'est pas entièrement suspendu.
+#:
+#: Un arrêt de travail garde la mutuelle : il donne lieu à une indemnisation
+#: (indemnités journalières de la Sécurité sociale), ce n'est pas une suspension
+#: « qui ne donne lieu à aucune indemnisation », même retenu en entier sans
+#: maintien de l'employeur.
 SOURCE_METALLURGIE = "CCN métallurgie, annexe 9, art. 9.2.b"
 
 #: Jours qui ne paient rien et ne disent rien de la suspension (week-end, repos,
@@ -190,10 +198,19 @@ def _adhere_a_la_mutuelle(contexte: Any) -> bool:
     return isinstance(spec, dict) and bool(spec.get("adhesion"))
 
 
-def _premier_et_dernier_jour_ouvre(annee: int, mois: int) -> tuple[date, date]:
-    jours = [date(annee, mois, j) for j in range(1, calendar.monthrange(annee, mois)[1] + 1)]
-    ouvres = [j for j in jours if j.weekday() < 5]
-    return ouvres[0], ouvres[-1]
+def _premier_et_dernier_jour_ouvre(
+    annee: int, mois: int, jusqu_au: Optional[date] = None
+) -> Optional[tuple[date, date]]:
+    """Le premier et le dernier jour ouvré du mois civil (hors fériés), le dernier
+    borné au départ du salarié ; None si aucun."""
+    feries = feries_des_annees(annee, annee)
+    fin = calendar.monthrange(annee, mois)[1]
+    jours = [date(annee, mois, j) for j in range(1, fin + 1)]
+    ouvres = [
+        j for j in jours
+        if j.weekday() < 5 and j not in feries and (jusqu_au is None or j <= jusqu_au)
+    ]
+    return (ouvres[0], ouvres[-1]) if ouvres else None
 
 
 def _toutes_les_bornes(
@@ -215,18 +232,39 @@ def suspension_de_tout_le_mois(
     calendrier: List[Mapping[str, Any]] | None,
     annee: int,
     mois: int,
+    jusqu_au: Optional[date] = None,
 ) -> Optional[tuple[date, date]]:
     """Les bornes de la suspension qui couvre tous les jours ouvrés du mois civil, ou None.
 
     Le mois civil, pas la période de paie : la cotisation de mutuelle est
     mensuelle et le texte parle du « mois civil suivant » (au forfait jours, la
-    période peut être décalée). Les jours ouvrés : une demande de sans solde
-    porte souvent ses seuls jours ouvrés."""
-    premier, dernier = _premier_et_dernier_jour_ouvre(annee, mois)
+    période peut être décalée). Les jours ouvrés hors fériés : une demande de
+    sans solde porte souvent ses seuls jours ouvrés. `jusqu_au` : le départ du
+    salarié dans le mois."""
+    ouvres = _premier_et_dernier_jour_ouvre(annee, mois, jusqu_au)
+    if ouvres is None:
+        return None
+    premier, dernier = ouvres
     for b in _toutes_les_bornes(suspensions, calendrier):
         if b[0] <= premier and b[1] >= dernier:
             return b
     return None
+
+
+def _jours_neutres_du_planning(jours_prevus: List[Mapping[str, Any]] | None) -> set[date]:
+    """Les jours que le planning prévu dit non travaillés (repos, week-end, férié) : le
+    mercredi d'un temps partiel n'est pas converti par la validation d'un sans solde, et
+    l'analyseur des heures ne garde pas ces jours à 0 h."""
+    out: set[date] = set()
+    for prevu in jours_prevus or []:
+        type_jour = str(prevu.get("type") or "")
+        if not any(type_jour == t or type_jour.startswith(t + "_") for t in _TYPES_NEUTRES):
+            continue
+        try:
+            out.add(date(int(prevu["annee"]), int(prevu["mois"]), int(prevu["jour"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
 
 
 def periode_entierement_suspendue(
@@ -234,6 +272,7 @@ def periode_entierement_suspendue(
     debut_periode: date,
     fin_periode: date,
     suspension: tuple[date, date],
+    jours_prevus: List[Mapping[str, Any]] | None = None,
 ) -> bool:
     """Chaque jour ouvré de la période est-il un jour de la suspension ?
 
@@ -245,7 +284,8 @@ def periode_entierement_suspendue(
     comme une suspension, et ses journées partielles le rendent non nul sur
     un sans solde de tout le mois."""
     suspendus: set[date] = set()
-    feries: set[date] = set()
+    feries: set[date] = feries_des_annees(debut_periode.year, fin_periode.year)
+    feries |= _jours_neutres_du_planning(jours_prevus)
     autres: set[date] = set()
     for evenement in calendrier or []:
         try:
@@ -278,6 +318,18 @@ def periode_entierement_suspendue(
     return True
 
 
+def _date_de_sortie(contexte: Any) -> Optional[date]:
+    try:
+        contrat = (contexte.contrat.get("contrat") or {}) if isinstance(contexte.contrat, dict) else {}
+    except AttributeError:
+        return None
+    valeur = contrat.get("date_sortie") or contrat.get("date_fin_contrat")
+    try:
+        return date.fromisoformat(str(valeur)[:10]) if valeur else None
+    except ValueError:
+        return None
+
+
 def _nature(calendrier: List[Mapping[str, Any]] | None, annee: int, mois: int) -> str:
     for evenement in calendrier or []:
         if est_jour_de_conge_parental(evenement) and str(evenement.get("date_complete") or "")[:7] == f"{annee:04d}-{mois:02d}":
@@ -293,12 +345,14 @@ def poser_la_mutuelle_du_conge_parental(
     debut_periode: date,
     fin_periode: date,
     suspensions: List[Mapping[str, Any]] | None = None,
+    jours_prevus: List[Mapping[str, Any]] | None = None,
 ) -> None:
     """Décide, avant les cotisations, si la mutuelle du mois civil est due.
 
     Chaque jour ouvré de la période doit être un jour de la suspension
     (`periode_entierement_suspendue`). `suspensions` : celles du salarié, lues
-    par le générateur sur les demandes validées (saisie du mois).
+    par le générateur sur les demandes validées (saisie du mois). `jours_prevus` :
+    le planning prévu (jours de repos d'un temps partiel).
 
     - Métallurgie, mois entier d'une suspension commencée avant le mois : plus
       de mutuelle (ni part salariale, ni part patronale, ni CSG ni forfait
@@ -312,10 +366,20 @@ def poser_la_mutuelle_du_conge_parental(
     setattr(contexte, ATTRIBUT_MUTUELLE_SUSPENDUE, None)
     if not _adhere_a_la_mutuelle(contexte):
         return
-    bornes = suspension_de_tout_le_mois(suspensions, calendrier, annee, mois)
+    sortie = _date_de_sortie(contexte)
+    if sortie is not None and sortie < date(annee, mois, 1):
+        return
+    bornes = suspension_de_tout_le_mois(suspensions, calendrier, annee, mois, sortie)
     if bornes is None:
         return
-    if not periode_entierement_suspendue(calendrier, debut_periode, fin_periode, bornes):
+    # Les jours de la période d'avant la suspension (forfait jours à période
+    # décalée : 26/01 au 25/02, sans solde dès le 28/01) relèvent du mois civil
+    # précédent, déjà cotisé ; ceux d'après le départ ne sont plus du contrat.
+    debut_controle = max(debut_periode, bornes[0])
+    fin_controle = min(fin_periode, sortie) if sortie else fin_periode
+    if not periode_entierement_suspendue(
+        calendrier, debut_controle, fin_controle, bornes, jours_prevus
+    ):
         return
     debut_mois = date(annee, mois, 1)
     nature = _nature(calendrier, annee, mois)

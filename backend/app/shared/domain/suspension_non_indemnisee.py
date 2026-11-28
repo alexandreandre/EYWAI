@@ -42,18 +42,35 @@ def est_suspension_non_indemnisee(demande: Mapping[str, Any] | None) -> bool:
     )
 
 
+def feries_des_annees(premiere: int, derniere: int) -> set[date]:
+    """Les jours fériés (liste légale par défaut) des années données."""
+    from app.modules.absences.domain.rtt_forfait import french_public_holiday_dates
+
+    out: set[date] = set()
+    for annee in range(premiere, derniere + 1):
+        out.update(french_public_holiday_dates(annee))
+    return out
+
+
 def _se_suivent(fin: date, debut: date) -> bool:
-    """Aucun jour ouvré entre la fin d'une demande et le début de la suivante."""
+    """Aucun jour ouvré entre la fin d'une demande et le début de la suivante : ni un
+    jour de semaine, sauf s'il est férié (vendredi 1er mai 2026, lundi 1er novembre 2027)."""
+    feries = feries_des_annees(fin.year, debut.year)
     jour = fin + timedelta(days=1)
     while jour < debut:
-        if jour.weekday() < 5:
+        if jour.weekday() < 5 and jour not in feries:
             return False
         jour += timedelta(days=1)
     return True
 
 
 def periodes_de_suspension(demandes: Any) -> list[dict[str, str]]:
-    """Les suspensions non indemnisées validées, chaînées ; des {"debut", "fin"} ISO triés."""
+    """Les suspensions non indemnisées validées, chaînées ; des {"debut", "fin"} ISO triés.
+
+    Choix assumé : des demandes de natures différentes qui se suivent (un sans solde
+    puis un congé parental) forment une seule suspension non indemnisée. Le texte
+    compte à partir du mois où « intervient cette suspension », sans distinguer ses
+    motifs successifs : le mois du début est celui de la première demande."""
     bornes: list[tuple[date, date]] = []
     for demande in demandes or ():
         if not est_suspension_non_indemnisee(demande):
@@ -87,5 +104,6 @@ __all__ = [
     "TYPE_DEMANDE_SUSPENSION",
     "bornes",
     "est_suspension_non_indemnisee",
+    "feries_des_annees",
     "periodes_de_suspension",
 ]

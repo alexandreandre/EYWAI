@@ -97,6 +97,7 @@ from .payslip_run_heures import (
     arrets_de_l_annee,
     poser_les_arrets_connus,
     poser_le_depart_du_mois,
+    jours_prevus_autour_du_mois,
 )
 from app.modules.payroll.engine.calcul_brut import _est_une_absence
 from app.shared.reprise_paie import fin_de_la_reprise_au_premier_mois
@@ -800,6 +801,7 @@ def run_payslip_generation_forfait(
         date_debut_periode,
         date_fin_periode,
         suspensions=saisie_du_mois.get(CLE_SUSPENSIONS_DU_SALARIE),
+        jours_prevus=jours_prevus_autour_du_mois(employee_path, year, month),
     )
     lignes_cotisations, total_salarial = calculer_cotisations(
         contexte, salaire_brut_calcule, remuneration_hs, total_heures_supp

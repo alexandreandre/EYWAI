@@ -1448,6 +1448,7 @@ def run_payslip_generation_heures(
         date_debut_periode,
         date_fin_periode,
         suspensions=saisie_du_mois.get(CLE_SUSPENSIONS_DU_SALARIE),
+        jours_prevus=jours_prevus_autour_du_mois(employee_path, year, month),
     )
     # Heures sup nettes de la part perdue par une absence : c'est sur elles que
     # porte la déduction forfaitaire patronale (1,50 €/h sous 20 salariés), seul

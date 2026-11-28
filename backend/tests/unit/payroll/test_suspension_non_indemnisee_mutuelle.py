@@ -210,3 +210,77 @@ def test_periodes_chainees_par_dessus_un_week_end():
     # Un arrêt ou une demande refusée ne comptent pas.
     assert periodes_de_suspension([{"type": "arret_maladie", "selected_days": ["2026-10-01"]}]) == []
     assert periodes_de_suspension([{**_demande(date(2026, 10, 1), date(2026, 10, 2)), "status": "refused"}]) == []
+
+
+# --- Relecture du 28/11 ----------------------------------------------------------------------------
+
+from app.modules.payroll.engine.conge_parental import suspension_de_tout_le_mois  # noqa: E402
+
+
+@pytest.mark.parametrize("profil", ("heures", "temps_partiel"))
+def test_temps_partiel_repos_du_mercredi_mutuelle_suspendue(banc, metallurgie, profil):  # noqa: F811
+    """Le mercredi « repos » d'un temps partiel n'est pas converti par la validation : la demande
+    ne porte que les autres jours. Le mercredi est un jour neutre, pas un jour hors suspension."""
+    mercredis = {j for j in range(1, 32) if date(ANNEE, MOIS, j).weekday() == 2}
+    jours_demande = [
+        j for j in _ouvres(date(2026, 9, 14), date(2026, 11, 30)) if date.fromisoformat(j).weekday() != 2
+    ]
+    demandes = [{"type": "sans_solde", "status": "validated", "selected_days": jours_demande}]
+    repos = {j: {"type": "repos", "heures_prevues": 0.0} for j in mercredis}
+    donnees = _generer(banc, profil, demandes, repos)
+
+    assert _mutuelle(donnees) == []
+    assert len(_mentions(donnees, CODE_MUTUELLE_SUSPENDUE)) == 1
+
+
+def test_forfait_periode_decalee_suspension_commencee_dans_la_periode(banc, metallurgie):  # noqa: F811
+    """Forfait jours, période du 21/09 au 25/10 : sans solde dès le 23/09. Les 21 et 22/09,
+    travaillés, relèvent de septembre (déjà cotisé) ; octobre n'a rien à cotiser."""
+    donnees = _generer(banc, "forfait_jours", [_demande(date(2026, 9, 23), date(2026, 11, 30))])
+
+    assert _mutuelle(donnees) == []
+    assert len(_mentions(donnees, CODE_MUTUELLE_SUSPENDUE)) == 1
+
+
+def test_sortie_dans_le_mois_pendant_la_suspension(banc, metallurgie):  # noqa: F811
+    """Contrat qui finit le 15/10, sans solde du 14/09 jusqu'au départ : rien à cotiser en octobre."""
+    donnees = _generer(banc, "sortie_en_cours_de_mois", [_demande(date(2026, 9, 14), date(2026, 10, 15))])
+
+    assert _mutuelle(donnees) == []
+    assert len(_mentions(donnees, CODE_MUTUELLE_SUSPENDUE)) == 1
+
+
+def test_un_ferie_entre_deux_demandes_ne_coupe_pas_la_suspension():
+    """Jusqu'au jeudi 30/04/2026, puis à partir du lundi 04/05 : le vendredi 1er mai est férié."""
+    demandes = [_demande(date(2026, 4, 14), date(2026, 4, 30)), _demande(date(2026, 5, 4), date(2026, 5, 29))]
+    assert periodes_de_suspension(demandes) == [{"debut": "2026-04-14", "fin": "2026-05-29"}]
+    # Lundi 1er novembre 2027 férié : vendredi 29/10 puis mardi 02/11.
+    demandes = [_demande(date(2027, 10, 4), date(2027, 10, 29)), _demande(date(2027, 11, 2), date(2027, 11, 30))]
+    assert periodes_de_suspension(demandes) == [{"debut": "2027-10-04", "fin": "2027-11-30"}]
+
+
+def test_premier_jour_ouvre_du_mois_hors_ferie():
+    """Janvier 2027 : le vendredi 1er est férié, le premier jour ouvré est le lundi 4. Une
+    suspension commencée le 4 couvre le mois ; c'est le mois du début (mutuelle due)."""
+    suspensions = [{"debut": "2027-01-04", "fin": "2027-03-31"}]
+    assert suspension_de_tout_le_mois(suspensions, [], 2027, 1) == (date(2027, 1, 4), date(2027, 3, 31))
+    # Mai 2026 : suspension jusqu'au vendredi 29/05, dernier jour ouvré (le 31 est un dimanche).
+    assert suspension_de_tout_le_mois([{"debut": "2026-04-14", "fin": "2026-05-29"}], [], 2026, 5)
+
+
+def test_part_salariale_non_deductible_bornee_aux_lignes_du_bulletin():
+    """Le net imposable ne réintègre pas une part salariale que le bulletin ne retient pas."""
+    from app.modules.payroll.engine.calcul_net import _part_salariale_mutuelle_non_deductible_du_bulletin
+    from tests.unit.payroll.helpers import build_test_contexte
+
+    ctx = build_test_contexte()
+    ctx.contrat.setdefault("specificites_paie", {})["mutuelle"] = {
+        "adhesion": True,
+        "lignes_specifiques": [
+            {"libelle": "Option famille", "montant_salarial": 20.0, "montant_patronal": 0.0,
+             "part_salariale_deductible_impot": False}
+        ],
+    }
+    ligne = {"coti_id": "mutuelle", "libelle": "Option famille", "montant_salarial": 20.0, "montant_patronal": 0.0}
+    assert _part_salariale_mutuelle_non_deductible_du_bulletin(ctx, [ligne]) == 20.0
+    assert _part_salariale_mutuelle_non_deductible_du_bulletin(ctx, []) == 0.0
