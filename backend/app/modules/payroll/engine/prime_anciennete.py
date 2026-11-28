@@ -76,6 +76,17 @@ def _date_entree_brute(contexte: ContextePaie | Any, contrat: Any) -> str:
 #: Prime d'ancienneté versée sur un mois dont aucun salaire n'est payé (L15, 27/11/2026).
 CODE_PRIME_MOIS_SANS_SALAIRE = "prime_anciennete_mois_sans_salaire"
 
+#: Plasturgie (IDCC 0292) : la prime y est due sur un mois sans salaire (L22).
+IDCC_PLASTURGIE = "292"
+
+
+def _idcc_du_contrat(contexte: Any) -> str:
+    try:
+        cc = (contexte.contrat.get("remuneration") or {}).get("convention_collective") or {}
+    except AttributeError:
+        return ""
+    return str(cc.get("idcc") or "").strip().lstrip("0") if isinstance(cc, dict) else ""
+
 
 def _signaler_prime_sur_un_mois_sans_salaire(
     contexte: ContextePaie,
@@ -96,6 +107,11 @@ def _signaler_prime_sur_un_mois_sans_salaire(
     solde partiel. Le montant reste celui de la convention, la gestionnaire confirme ; le plafond
     de la Sécurité sociale en dépend (BOSS, assiette générale, § 860). Une prime qui suit le temps
     payé (métallurgie, L8) est déjà nulle ce mois-là et ne passe pas ici.
+
+    L22 (28/11/2026) : en plasturgie le doute est levé, la prime est due (aucune clause d'absence
+    à l'art. 14.2 ; Colorplast, octobre 2026 : prime versée seule sur un mois d'arrêt sans
+    maintien). Le bulletin le mentionne simplement (`severity: info`). Les autres conventions
+    gardent l'alerte.
     """
     if temps_du_mois is None or not temps_du_mois.mois_entierement_absent:
         return
@@ -111,6 +127,24 @@ def _signaler_prime_sur_un_mois_sans_salaire(
     if not isinstance(alertes, list):
         return
     montant_txt = f"{montant:,.2f}".replace(",", " ").replace(".", ",")
+    if _idcc_du_contrat(contexte) == IDCC_PLASTURGIE:
+        # Plasturgie (L22, 28/11/2026) : la prime est due. L'avenant « Collaborateurs »
+        # (art. 14.2, accord du 28/06/2011) la fixe à 0,80 % du salaire de base par année
+        # d'ancienneté, sans aucune clause d'absence ; le cabinet de Colorplast la verse seule
+        # sur un mois d'arrêt sans maintien (octobre 2026). Une simple mention, pas une alerte.
+        alertes.append(
+            {
+                "code": CODE_PRIME_MOIS_SANS_SALAIRE,
+                "severity": "info",
+                "critique": False,
+                "message": (
+                    f"Prime d'ancienneté versée ({montant_txt} €) sur un mois sans salaire : "
+                    "elle reste due en plasturgie (avenant « Collaborateurs », art. 14.2 : "
+                    "0,80 % du salaire de base par année d'ancienneté, sans clause d'absence)."
+                ),
+            }
+        )
+        return
     alertes.append(
         {
             "code": CODE_PRIME_MOIS_SANS_SALAIRE,

@@ -29,6 +29,8 @@ from app.modules.payroll.engine.calcul_cotisations import (
     ratio_plafond_periode,
 )
 from app.modules.payroll.engine.calcul_net import calculer_net_et_impot
+from app.modules.payroll.engine.conge_parental import poser_la_mutuelle_du_conge_parental
+from app.shared.domain.suspension_non_indemnisee import CLE_SUSPENSIONS_DU_SALARIE
 from app.modules.payroll.engine.corrections_manuelles import (
     JournalDesCorrections,
     ajouter_regularisations,
@@ -95,6 +97,7 @@ from .payslip_run_heures import (
     arrets_de_l_annee,
     poser_les_arrets_connus,
     poser_le_depart_du_mois,
+    jours_prevus_autour_du_mois,
 )
 from app.modules.payroll.engine.calcul_brut import _est_une_absence
 from app.shared.reprise_paie import fin_de_la_reprise_au_premier_mois
@@ -788,6 +791,17 @@ def run_payslip_generation_forfait(
         *(bornes_de_la_sortie(contexte) or (date_debut_periode, date_fin_periode)),
         contexte,
         jours_maintenus=jours_maintenus_du_mois(jours_maintien, resultats_maintien),
+    )
+    # Congé parental total : la mutuelle du mois est-elle due ? (L22, avant les cotisations)
+    poser_la_mutuelle_du_conge_parental(
+        contexte,
+        calendrier_etendu,
+        year,
+        month,
+        date_debut_periode,
+        date_fin_periode,
+        suspensions=saisie_du_mois.get(CLE_SUSPENSIONS_DU_SALARIE),
+        jours_prevus=jours_prevus_autour_du_mois(employee_path, year, month),
     )
     lignes_cotisations, total_salarial = calculer_cotisations(
         contexte, salaire_brut_calcule, remuneration_hs, total_heures_supp

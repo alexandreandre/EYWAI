@@ -16,6 +16,11 @@ mois entier n'est connu. Doute réel : le montant ne change pas, le bulletin le 
 Elsa). Le plafond de la Sécurité sociale en dépend : prime due, le plafond du mois ne peut être
 réduit (BOSS, assiette générale, § 860).
 
+L22 (28/11/2026) : en plasturgie le doute est levé, la prime est due (art. 14.2 sans clause
+d'absence ; Colorplast, octobre 2026 : prime versée seule sur un mois d'arrêt sans maintien).
+L'alerte y devient une simple mention (`severity: info`), montants inchangés. Une autre convention
+dont la prime ne suit pas le temps payé garde l'alerte (convention fictive, mêmes règles).
+
 Aux deux générateurs, par le vrai calcul du brut. Salarié fictif : 2 000 € de base, 35 h, entré en
 2010 (12 %) : 240,00 € par mois.
 """
@@ -52,14 +57,18 @@ SANS_SOLDE = {"type": "absence_non_remuneree", "heures": 0.0}
 ARRET = {"type": "arret_maladie", "heures": 0.0}
 
 
-def _plasturgie_baremes():
+def _plasturgie_baremes(idcc: str = "0292"):
     baremes = deepcopy(baremes_snapshot())
-    doc = CCRulesDocument(idcc="0292", prime_anciennete=PLASTURGIE_0292_SEED.prime)
-    baremes.setdefault("conventions_collectives", {})["idcc_0292"] = document_to_engine_rules(doc)
+    doc = CCRulesDocument(idcc=idcc, prime_anciennete=PLASTURGIE_0292_SEED.prime)
+    baremes.setdefault("conventions_collectives", {})[f"idcc_{idcc}"] = document_to_engine_rules(doc)
     return baremes
 
 
-def _contexte(*, forfait: bool = False, duree: float = 35, salaire: float = 2000.0):
+#: Convention fictive dont la prime ne suit pas le temps payé (règles de la plasturgie).
+AUTRE_IDCC = "9999"
+
+
+def _contexte(*, forfait: bool = False, duree: float = 35, salaire: float = 2000.0, idcc: str = "0292"):
     ctx = ChargerContexte(
         {
             "date_entree": "2010-01-04",
@@ -68,11 +77,11 @@ def _contexte(*, forfait: bool = False, duree: float = 35, salaire: float = 2000
             "salaire_base": salaire,
             "is_forfait_jour": forfait,
             "type_contrat": "CDI",
-            "convention_collective": {"idcc": "0292", "libelle": "Plasturgie"},
+            "convention_collective": {"idcc": idcc, "libelle": "Plasturgie" if idcc == "0292" else "Autre"},
             "classification_conventionnelle": {"coefficient": 800},
         },
         {"parametres_paie": {"effectif": 50}},
-        _plasturgie_baremes(),
+        _plasturgie_baremes(idcc),
     )
     ctx.year = 2026
     return ctx
@@ -122,24 +131,42 @@ def _forfait(ctx, cal, periode, **k):
     return calculer_salaire_brut_forfait(ctx, cal, *periode, k.pop("primes", []), **k)
 
 
-# 1) Mois entier sans solde : la prime reste (doute réel), le bulletin le dit.
-def test_heures_mois_entier_sans_solde_prime_versee_et_signalee():
+# 1) Mois entier sans solde, plasturgie : la prime est due, le bulletin le mentionne (L22).
+def test_heures_mois_entier_sans_solde_plasturgie_prime_versee_et_mentionnee():
     ctx = _contexte()
     resultat = _heures(ctx, _cal(*FEVRIER, _tout_le_mois(*FEVRIER)), FEVRIER, nb_jours_travail_planifies=0)
     # 20 journées de 100 € retiennent tout le salaire : seul reste la prime.
     assert resultat["salaire_brut_total"] == PLEIN
     assert _prime(resultat) == PLEIN
+    (mention,) = _alertes(ctx)
+    assert mention["severity"] == "info" and not mention["critique"]
+    assert "240,00 €" in mention["message"]
+    assert "reste due en plasturgie" in mention["message"]
+    assert "art. 14.2" in mention["message"]
+    assert "à confirmer" not in mention["message"]
+
+
+def test_forfait_mois_entier_sans_solde_plasturgie_prime_versee_et_mentionnee():
+    ctx = _contexte(forfait=True)
+    resultat = _forfait(ctx, _cal(*FEVRIER, _tout_le_mois(*FEVRIER), forfait=True), FEVRIER)
+    assert _prime(resultat) == PLEIN
+    (mention,) = _alertes(ctx)
+    assert mention["severity"] == "info"
+
+
+# 1 bis) Une autre convention muette : le doute reste, l'alerte aussi.
+@pytest.mark.parametrize("forfait", (False, True))
+def test_autre_convention_mois_entier_sans_solde_prime_versee_et_signalee(forfait):
+    ctx = _contexte(forfait=forfait, idcc=AUTRE_IDCC)
+    if forfait:
+        resultat = _forfait(ctx, _cal(*FEVRIER, _tout_le_mois(*FEVRIER), forfait=True), FEVRIER)
+    else:
+        resultat = _heures(ctx, _cal(*FEVRIER, _tout_le_mois(*FEVRIER)), FEVRIER, nb_jours_travail_planifies=0)
+    assert _prime(resultat) == PLEIN
     (alerte,) = _alertes(ctx)
     assert alerte["severity"] == "warning" and not alerte["critique"]
     assert "240,00 €" in alerte["message"]
     assert "à confirmer" in alerte["message"]
-
-
-def test_forfait_mois_entier_sans_solde_prime_versee_et_signalee():
-    ctx = _contexte(forfait=True)
-    resultat = _forfait(ctx, _cal(*FEVRIER, _tout_le_mois(*FEVRIER), forfait=True), FEVRIER)
-    assert _prime(resultat) == PLEIN
-    assert len(_alertes(ctx)) == 1
 
 
 # 2) Sans solde partiel : la prime entière, comme le cabinet, sans alerte.

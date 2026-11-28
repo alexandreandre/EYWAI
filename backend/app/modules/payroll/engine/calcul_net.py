@@ -202,6 +202,29 @@ def _get_part_salariale_mutuelle_non_deductible(contexte: ContextePaie) -> float
     return round(part_non_deductible, 2)
 
 
+def _part_salariale_mutuelle_non_deductible_du_bulletin(
+    contexte: ContextePaie, lignes_cotisations: List[Dict[str, Any]]
+) -> float:
+    """Part salariale non déductible, bornée à ce que le bulletin retient vraiment.
+
+    La fiche dit quelles parts ne se déduisent pas ; les lignes disent si elles
+    existent ce mois-ci. Sans ligne de mutuelle (suspension non indemnisée en
+    métallurgie, stagiaire sous la franchise), rien à réintégrer — comme
+    `_part_patronale_mutuelle_du_bulletin`."""
+    fiche = _get_part_salariale_mutuelle_non_deductible(contexte)
+    if fiche <= 0:
+        return 0.0
+    retenue = round(
+        sum(
+            _get_safe_float(ligne.get("montant_salarial"))
+            for ligne in lignes_cotisations or []
+            if ligne.get("coti_id") == "mutuelle"
+        ),
+        2,
+    )
+    return round(min(fiche, max(0.0, retenue)), 2)
+
+
 def _csg_des_primes_imposables(
     primes_soumises_impot: List[Dict[str, Any]] | None,
 ) -> tuple[float, float]:
@@ -378,7 +401,7 @@ def _calculer_net_imposable(
         contexte, lignes_cotisations
     )
     part_salariale_mutuelle_non_deductible = (
-        _get_part_salariale_mutuelle_non_deductible(contexte)
+        _part_salariale_mutuelle_non_deductible_du_bulletin(contexte, lignes_cotisations)
     )
 
     salaire_brut_safe = _get_safe_float(salaire_brut)

@@ -308,6 +308,10 @@ def process_payslip_generation_forfait(
             _stamp_source_absence_conges,
             neutralisation_de_l_anciennete,
         )
+        from app.shared.domain.suspension_non_indemnisee import (
+            CLE_SUSPENSIONS_DU_SALARIE,
+            periodes_de_suspension,
+        )
 
         absences_rows = _stamp_source_absence_conges(planned_data_all_months, employee_id)
 
@@ -385,6 +389,11 @@ def process_payslip_generation_forfait(
         )
 
         saisies_data = {"periode": {"mois": month, "annee": year}, "primes": []}
+        # Suspensions non indemnisées validées (sans solde, congé parental…) : le
+        # moteur en tire la mutuelle du mois (métallurgie, annexe 9, art. 9.2.b).
+        suspensions = periodes_de_suspension(absences_rows)
+        if suspensions:
+            saisies_data[CLE_SUSPENSIONS_DU_SALARIE] = suspensions
         if ijss_brut_override is not None:
             saisies_data["ijss_brut_override"] = float(ijss_brut_override)
 
