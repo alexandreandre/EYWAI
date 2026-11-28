@@ -184,6 +184,7 @@ COMMUNES: dict[str, dict[str, str]] = {
         "synchroniser_le_maintien": "maintien corrigé à la main",
         "ratio_plafond_periode": "le plafond de la sécurité sociale au prorata",
         "jours_maintenus_du_mois": "jours maintenus dans le plafond",
+        "poser_la_mutuelle_du_conge_parental": "mutuelle d'un mois entier de congé parental (L22)",
         "calculer_cotisations": "les cotisations",
         "heures_retablies_par_les_rappels_de_maintien": "rappels de maintien et SMIC de référence",
         "signaler_rappels_de_maintien_en_prime_libre": "rappel de maintien saisi en prime : alerte",

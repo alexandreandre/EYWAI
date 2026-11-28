@@ -30,6 +30,7 @@ from .regime_indemnites_rupture import (
 from .baremes_loader import resoudre_taux_vm_pour_paie
 from app.shared.domain.employment_rules import is_cadre
 from app.modules.payroll.engine.mutuelles import mutuelles_du_salarie
+from app.modules.payroll.engine.conge_parental import mutuelle_suspendue
 from app.modules.payroll.engine.retraite_progressive import part_complementaire_prise_en_charge
 from app.shared.domain.conge_parental import bornes_du_jour, est_jour_de_conge_parental
 from app.modules.payroll.engine.codes_des_lignes import BLOC_COTISATIONS
@@ -531,7 +532,8 @@ def _calculer_assiettes(
     if not isinstance(mutuelle_spec, dict):
         mutuelle_spec = {}
     part_patronale_frais_sante = 0.0
-    if mutuelle_spec.get("adhesion"):
+    # Congé parental total, métallurgie : mutuelle suspendue, ni part ni CSG.
+    if mutuelle_spec.get("adhesion") and not mutuelle_suspendue(contexte):
         # Nouveau format : charger depuis company_mutuelle_types si mutuelle_type_ids présent
         mutuelle_type_ids = mutuelle_spec.get("mutuelle_type_ids", [])
         if mutuelle_type_ids:
@@ -1337,7 +1339,10 @@ def calculer_cotisations(
     mutuelle_spec = contexte.contrat.get("specificites_paie", {}).get("mutuelle", {})
     if not isinstance(mutuelle_spec, dict):
         mutuelle_spec = {}
-    if mutuelle_spec.get("adhesion"):
+    # Congé parental total commencé avant le mois, métallurgie : aucune ligne de
+    # mutuelle (annexe 9, art. 9.2.b ; engine/conge_parental). Le forfait social
+    # suit les lignes : il n'en porte plus la part patronale.
+    if mutuelle_spec.get("adhesion") and not mutuelle_suspendue(contexte):
         # Nouveau format : charger depuis company_mutuelle_types si mutuelle_type_ids présent
         mutuelle_type_ids = mutuelle_spec.get("mutuelle_type_ids", [])
         if mutuelle_type_ids:
