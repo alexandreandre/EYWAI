@@ -56,10 +56,38 @@ describe('reelApresChangementDeType (Lyon, 17/11)', () => {
 });
 
 describe('editableTypeOptionsFor : la liste de la saisie rapide', () => {
-  it('propose l’activité partielle, le repos et l’école, pas l’arrêt', () => {
+  it('propose l’activité partielle et l’école, ni l’arrêt ni le repos', () => {
     const valeurs = editableTypeOptionsFor('travail', true).map((o) => o.value);
-    expect(valeurs).toEqual(expect.arrayContaining(['activite_partielle', 'repos', 'ecole']));
+    expect(valeurs).toEqual(expect.arrayContaining(['activite_partielle', 'ecole']));
     expect(valeurs).not.toContain('arret_maladie');
+    expect(valeurs).not.toContain('repos');
+  });
+});
+
+describe('« Repos » retiré de la saisie d’un jour (Elsa, 30/11)', () => {
+  it('aucune liste de saisie ne le propose, en masse comme jour par jour', () => {
+    for (const ap of [true, false]) {
+      expect(valeurs(typesDeSaisie(ap))).not.toContain('repos');
+      for (const t of ['travail', 'weekend', 'conges_payes', 'activite_partielle', null, undefined]) {
+        expect(valeurs(editableTypeOptionsFor(t, ap))).not.toContain('repos');
+      }
+    }
+  });
+
+  it('un jour qui porte déjà « repos » le garde dans sa liste, une seule fois, au libellé « Repos »', () => {
+    const options = editableTypeOptionsFor('repos', true);
+    expect(options.filter((o) => o.value === 'repos')).toEqual([{ value: 'repos', label: 'Repos' }]);
+  });
+
+  it('plus aucun libellé « récupération externe »', async () => {
+    const { CALENDAR_LEGEND_ITEMS, getCalendarTypeLabel, typesDUnModeleDeSemaine } = await import('./calendarTypes');
+    const libelles = [
+      ...CALENDAR_LEGEND_ITEMS.map((i) => i.label),
+      ...typesDeSaisie(true).map((o) => o.label),
+      ...typesDUnModeleDeSemaine().map((o) => o.label),
+      getCalendarTypeLabel('repos'),
+    ];
+    expect(libelles.join(' | ')).not.toMatch(/externe/i);
   });
 });
 

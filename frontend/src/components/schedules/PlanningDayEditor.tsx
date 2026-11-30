@@ -22,7 +22,7 @@ const APPARENCE: Record<string, { label?: string; icon: LucideIcon; cls: string 
   rtt: { icon: Leaf, cls: 'bg-teal-100 text-teal-700 border-teal-200' },
   ferie: { icon: Sparkles, cls: 'bg-purple-100 text-purple-700 border-purple-200' },
   weekend: { icon: Coffee, cls: 'bg-slate-100 text-slate-600 border-slate-200' },
-  repos: { label: 'Repos / récup.', icon: Moon, cls: 'bg-slate-100 text-slate-700 border-slate-300' },
+  repos: { label: 'Repos', icon: Moon, cls: 'bg-slate-100 text-slate-700 border-slate-300' },
   absence_non_remuneree: { label: 'Abs. non payée', icon: Ban, cls: 'bg-orange-100 text-orange-700 border-orange-200' },
   ecole: { icon: GraduationCap, cls: 'bg-indigo-100 text-indigo-700 border-indigo-200' },
   activite_partielle: { label: 'Act. partielle', icon: PauseCircle, cls: 'bg-amber-100 text-amber-800 border-amber-200' },

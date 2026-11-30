@@ -10,12 +10,9 @@ export function CalendarEntryHelp() {
           sortent du compteur et le salaire du jour est maintenu.
         </p>
         <p>
-          <strong>Récupération déjà validée et suivie hors Martine :</strong> choisissez
-          {' '}« Repos / récupération externe », mettez le prévu à 0 h et gardez le réel à 0 h.
-          Martine ne crée ni retenue d’absence, ni congé payé, ni débit de compteur pour ce repos.
-          Déduisez les heures du compteur externe et déclarez les heures restant à payer
-          dans l’onglet « Corriger » du bulletin (« Ajouter une ligne » → « Des heures »).
-          Notez la durée de récupération autorisée dans ce suivi avant de mettre le prévu à zéro.
+          <strong>Heures de récupération suivies dans l’ancien logiciel :</strong> saisissez leur solde
+          {' '}en « Solde initial » du compteur, puis posez « Récupération (compteur)… » sur le jour,
+          {' '}comme une récupération Martine.
         </p>
         <p>
           <strong>Compensation faite à l’extérieur :</strong> vérifiez que l’option

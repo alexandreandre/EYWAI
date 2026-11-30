@@ -93,7 +93,7 @@ export const CALENDAR_LEGEND_ITEMS: {
   { key: 'ferie', label: 'Férié', colorClass: 'bg-purple-500' },
   { key: 'arret_maladie', label: 'Arrêt maladie', colorClass: 'bg-red-500' },
   { key: 'weekend', label: 'Week-end', colorClass: 'bg-slate-400' },
-  { key: 'repos', label: 'Repos / récupération externe', colorClass: 'bg-slate-400' },
+  { key: 'repos', label: 'Repos', colorClass: 'bg-slate-400' },
   { key: 'ecole', label: 'École', colorClass: 'bg-indigo-500' },
   { key: 'absent_a_typer', label: 'Absent, type à donner', colorClass: 'bg-red-600' },
   { key: 'today', label: "Aujourd'hui", colorClass: 'ring-2 ring-primary' },
@@ -106,17 +106,25 @@ export const CALENDAR_LEGEND_ITEMS: {
  * d'une demande d'absence VALIDÉE (« une saisie RH enregistre un fait ») :
  * soldes décomptés et bulletin alimentés. L'ancien type `conge` est déprécié
  * à la saisie — il n'atteint ni la paie ni les soldes — et n'apparaît que
- * pour retyper un jour historique qui le porte encore. */
+ * pour retyper un jour historique qui le porte encore.
+ *
+ * « Repos » n'est plus proposé à la saisie d'un jour (Elsa, 30/11 : « ça amène
+ * à des erreurs ») : un jour de semaine passé en repos à 0 h prévu n'est ni
+ * payé en récupération, ni retenu, ni décompté ; une récupération se pose par
+ * « Récupération (compteur) ». Il reste le jour non travaillé des modèles de
+ * semaine, et s'affiche sur un jour qui le porte déjà. */
 export const CALENDAR_EDITABLE_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: 'travail', label: 'Travail' },
   { value: 'conges_payes', label: 'Congés payés' },
   { value: 'rtt', label: 'RTT' },
   { value: 'ferie', label: 'Férié' },
   { value: 'weekend', label: 'Week-end' },
-  { value: 'repos', label: 'Repos / récupération externe' },
   { value: 'absence_non_remuneree', label: 'Absence non rémunérée' },
   { value: 'ecole', label: 'École' },
 ];
+
+/** Jour non travaillé d'un modèle de semaine ; à la saisie, seulement sur un jour qui le porte déjà. */
+const OPTION_REPOS = { value: 'repos', label: 'Repos' };
 
 /** Types qu'une COPIE de mois ne doit jamais répliquer : les jours CP/RTT du
  * mois source viennent de demandes validées — les recopier créerait autant de
@@ -156,6 +164,9 @@ export function editableTypeOptionsFor(
   if (currentType === 'arret_maladie') {
     options = [...options, { value: 'arret_maladie', label: 'Arrêt maladie' }];
   }
+  if (currentType === 'repos') {
+    options = [...options, OPTION_REPOS];
+  }
   if (activitePartielle || currentType === 'activite_partielle') {
     options = [...options, OPTION_ACTIVITE_PARTIELLE];
   }
@@ -168,9 +179,10 @@ export function editableTypeOptionsFor(
  * dialogue proposait « Congé », sans effet sur la paie, et « Arrêt », retenu
  * sans maintien). Un type ancien porté par un modèle reste affiché. */
 export function typesDUnModeleDeSemaine(currentType?: string | null): { value: string; label: string }[] {
-  const options = CALENDAR_EDITABLE_TYPE_OPTIONS.filter((o) =>
-    ['travail', 'weekend', 'repos'].includes(o.value),
-  );
+  const options = [
+    ...CALENDAR_EDITABLE_TYPE_OPTIONS.filter((o) => ['travail', 'weekend'].includes(o.value)),
+    OPTION_REPOS,
+  ];
   if (currentType && !options.some((o) => o.value === currentType)) {
     return [...options, { value: currentType, label: getCalendarTypeLabel(currentType) }];
   }
