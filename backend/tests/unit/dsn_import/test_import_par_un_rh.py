@@ -88,6 +88,13 @@ def base(monkeypatch) -> BaseEnMemoire:
             "employees": [],
             "dsn_import_batches": [],
             "dsn_import_items": [],
+            "profiles": [
+                {"id": RH, "first_name": "Rita", "last_name": "Fictive"},
+                {"id": COLLEGUE, "first_name": "Colette", "last_name": "Exemple"},
+            ],
+            "payslips": [],
+            "company_payroll_takeover": [],
+            "employee_schedules": [],
         }
     )
     for module in list(sys.modules.values()):
@@ -497,3 +504,76 @@ def test_les_elements_d_un_gros_lot_se_lisent_tous():
 
     with mock.patch.object(repository, "get_supabase_admin_client", lambda: Client()):
         assert len(repository.list_items("gros")) == 2350
+
+
+
+# --- Société créée : qui la verra, dit avant de valider --------------------------
+
+
+def test_l_apercu_nomme_les_comptes_qui_verront_la_societe_creee(base):
+    base.tables["user_company_accesses"].append(
+        {"user_id": "salarie-de-a", "company_id": SOCIETE_A, "role": "collaborateur",
+         "is_primary": True, "lecture_seule": False, "is_active": True}
+    )
+    resultat = service.parse_and_stage(
+        [_fichier(SIREN_C, "00011")], uploaded_by=RH, perimetre=_perimetre_rh()
+    )
+    lot = base.ligne("dsn_import_batches", id=resultat["batch_id"])
+    # La liste même de la copie : le RH et sa collègue, pas le compte salarié.
+    assert lot["summary"]["partage_des_societes_creees"] == {"comptes": ["Colette Exemple", "Rita Fictive"]}
+    from app.modules.dsn_import.infrastructure import repository
+
+    assert {c["user_id"] for c in repository.comptes_a_partager(SOCIETE_A)} == {RH, COLLEGUE}
+
+
+def test_pas_de_partage_annonce_quand_rien_n_est_cree(base):
+    resultat = service.parse_and_stage(
+        [_fichier(SIREN_A, "00010")], uploaded_by=RH, perimetre=_perimetre_rh()
+    )
+    assert "partage_des_societes_creees" not in resultat["summary"]
+
+
+# --- Société déjà payée dans Martine : ses DSN partent de Martine ------------------
+
+
+@pytest.mark.parametrize(
+    ("table", "ligne"),
+    [
+        ("company_payroll_takeover", {"company_id": SOCIETE_A, "cutoff_year": 2026, "cutoff_month": 9}),
+        ("payslips", {"id": "b1", "company_id": SOCIETE_A, "year": 2026, "month": 10, "origine": "calcule"}),
+    ],
+)
+def test_le_rh_ne_reimporte_pas_une_societe_deja_payee_dans_martine(base, table, ligne):
+    base.tables[table].append(ligne)
+    with pytest.raises(ImportRefuse) as refus:
+        service.parse_and_stage([_fichier(SIREN_A, "00010")], uploaded_by=RH, perimetre=_perimetre_rh())
+    assert refus.value.message == (
+        "Société A est déjà payée dans Martine : ses DSN partent de Martine. Rien n'a été importé."
+    )
+    assert base.tables["dsn_import_batches"] == []
+
+
+def test_le_super_admin_importe_toujours_une_societe_deja_payee(base):
+    base.tables["company_payroll_takeover"].append(
+        {"company_id": SOCIETE_A, "cutoff_year": 2026, "cutoff_month": 9}
+    )
+    admin = perimetre_de_l_utilisateur(_compte(super_admin=True))
+    resultat = service.parse_and_stage([_fichier(SIREN_A, "00010")], uploaded_by=RH, perimetre=admin)
+    assert base.ligne("dsn_import_batches", id=resultat["batch_id"])
+
+
+def test_une_paie_posee_apres_l_apercu_est_refusee_a_la_validation(base, sans_effets_annexes):
+    from app.modules.dsn_import.application.commit import commit_batch
+
+    resultat = service.parse_and_stage(
+        [_fichier(SIREN_A, "00010")], uploaded_by=RH, perimetre=_perimetre_rh()
+    )
+    base.tables["company_payroll_takeover"].append(
+        {"company_id": SOCIETE_A, "cutoff_year": 2026, "cutoff_month": 9}
+    )
+    avant = [dict(e) for e in base.tables["employees"]]
+    with pytest.raises(ImportRefuse):
+        service.begin_commit(resultat["batch_id"], perimetre=_perimetre_rh())
+    with pytest.raises(ImportRefuse):
+        commit_batch(resultat["batch_id"], perimetre=_perimetre_rh())
+    assert base.tables["employees"] == avant

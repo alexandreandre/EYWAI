@@ -20,7 +20,11 @@ Chaque cumul suit le cabinet, tel qu'il l'a déclaré, mois par mois :
   reprises posent déjà (`calcul_reduction_generale.CLES_POINT_DE_DEPART_REDUCTION`) ;
 - plafond de la sécurité sociale : le plafond du mois au prorata des jours
   calendaires déclarés (53 unité 40), ou l'assiette plafonnée (78 base 02) quand
-  le brut la dépasse ; tranche 1 : l'assiette plafonnée déclarée ;
+  le brut la dépasse ; tranche 1 : l'assiette plafonnée déclarée ; tranche 2 :
+  recalculée sur l'année, min(brut, 8 plafonds) − plafond. La DSN ne porte pas
+  d'assiette de tranche 2 Agirc-Arrco (cahier technique 2026.1 : les composants
+  « Tranche 2 » du bloc 79 ne valent que pour la prévoyance, base 31, et la base
+  52 que pour la RATP ; les cotisations 131 et 146 ne déclarent qu'un montant) ;
 - rémunération de la période des congés : la somme des bruts depuis son début,
   seulement si tous ses mois sont dans l'import.
 
@@ -39,6 +43,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from app.modules.dsn_export.domain.agregats import (
+    CODES_PRIME_PARTAGE_VALEUR as _CODES_PPV_DE_L_EXPORT,
+)
 from app.modules.dsn_import.domain.model import IndividuBlock
 from app.modules.dsn_import.domain.rubriques import (
     ACTIVITE_HEURES_PAR_JOUR,
@@ -63,9 +70,9 @@ TYPES_HEURES_SUP = ("017", "018")
 COMPOSANT_SMIC_REDUCTION = "01"
 #: Facteur de la tranche 2 Agirc-Arrco (`legal_constants.FACTEUR_PLAFOND_TRANCHE_2`).
 FACTEUR_TRANCHE_2 = 8
-#: Prime de partage de la valeur exonérée, hors brut (bloc 52 : 904 non imposable,
-#: 905 imposable ; `dsn_export.domain.evenements.primes_partage_valeur`).
-CODES_PRIME_PARTAGE_VALEUR = ("904", "905")
+#: Prime de partage de la valeur, hors brut : les types du bloc 52 que l'export
+#: déclare (904, 905, 906 ; `dsn_export.domain.agregats`), une seule liste.
+CODES_PRIME_PARTAGE_VALEUR = frozenset(_CODES_PPV_DE_L_EXPORT)
 #: Sa clé dans les cumuls : la réduction générale l'ajoute au brut de l'année
 #: (`calcul_reduction_generale.CLE_PPV_ANNEE`).
 CLE_PPV_ANNEE = "ppv_annee_civile"

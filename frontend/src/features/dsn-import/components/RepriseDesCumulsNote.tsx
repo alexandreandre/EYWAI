@@ -16,7 +16,7 @@ export function RepriseDesCumulsNote({
   const phrases = phrasesDeLaReprise(reprise);
   const remarques = apresValidation ? remarquesDeLaReprise(reprise) : [];
   if (phrases.length === 0) return null;
-  const aCorriger = phrases.some((p) => p.aCorriger);
+  const aCorriger = phrases.some((p) => p.ton === 'a_corriger');
   return (
     <div
       className={cn(
@@ -30,9 +30,9 @@ export function RepriseDesCumulsNote({
       </p>
       {phrases.map((p) => (
         <p key={p.message} className="flex items-start gap-2">
-          {p.aCorriger ? (
+          {p.ton === 'a_corriger' ? (
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-          ) : apresValidation ? (
+          ) : p.ton === 'fait' && apresValidation ? (
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
           ) : (
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />

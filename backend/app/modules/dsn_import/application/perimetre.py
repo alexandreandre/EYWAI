@@ -46,7 +46,7 @@ class ImportRefuse(PermissionError):
         self.message = message
 
 
-def _siret_lisible(siret: str) -> str:
+def siret_lisible(siret: str) -> str:
     """« 12345678900012 » → « 123 456 789 00012 »."""
     s = "".join(ch for ch in str(siret or "") if ch.isdigit())
     if len(s) != 14:
@@ -59,7 +59,7 @@ def message_siret_d_un_autre_compte(siret: str) -> str:
 
     Court (l'écran tronque au-delà de 220 caractères)."""
     return (
-        f"L'établissement {_siret_lisible(siret)} de ce fichier est suivi dans Martine par "
+        f"L'établissement {siret_lisible(siret)} de ce fichier est suivi dans Martine par "
         "un autre compte : rien n'a été importé. S'il est à vous, demandez à son "
         "administrateur de vous y donner accès."
     )

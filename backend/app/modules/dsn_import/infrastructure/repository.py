@@ -716,21 +716,19 @@ def list_companies_by_ids(company_ids: List[str]) -> List[Dict[str, Any]]:
         return []
 
 
-def copy_company_accesses(source_company_id: str, target_company_id: str) -> int:
-    """Donne à `target` les accès actifs de `source` : mêmes utilisateurs, mêmes
-    rôles, même consultation. Jamais société principale. Un accès déjà présent
-    n'est pas touché. Rend le nombre d'accès ajoutés.
+def comptes_a_partager(source_company_id: str) -> List[Dict[str, Any]]:
+    """Les accès de `source` qu'une société créée par l'import d'un RH reçoit :
+    actifs, un par compte, hors comptes salariés (rôle « collaborateur ») — ce
+    sont les salariés d'une société, pas l'équipe qui gère ses clients. La boîte
+    de validation les nomme, la copie les donne : une seule liste.
 
-    Les comptes salariés de `source` (rôle « collaborateur ») ne suivent pas : ce
-    sont les salariés d'une société, pas l'équipe qui gère ses clients. Les
-    permissions d'un rôle personnalisé (`user_permissions`) ne sont pas recopiées :
-    un tel accès reste sans droit RH, comme le veut la lecture des droits (refus
-    par défaut).
+    Les permissions d'un rôle personnalisé (`user_permissions`) ne suivent pas :
+    un tel accès reste sans droit RH (refus par défaut de la lecture des droits).
     """
-    if not source_company_id or not target_company_id:
-        return 0
+    if not source_company_id:
+        return []
     client = get_supabase_admin_client()
-    sources = (
+    lignes = (
         client.table("user_company_accesses")
         .select("user_id, role, lecture_seule, is_active")
         .eq("company_id", source_company_id)
@@ -738,6 +736,48 @@ def copy_company_accesses(source_company_id: str, target_company_id: str) -> int
         .data
         or []
     )
+    comptes: Dict[str, Dict[str, Any]] = {}
+    for acces in lignes:
+        user_id = str(acces.get("user_id") or "")
+        role = acces.get("role") or "collaborateur"
+        if not user_id or acces.get("is_active") is False or role == "collaborateur":
+            continue
+        comptes.setdefault(
+            user_id,
+            {"user_id": user_id, "role": role, "lecture_seule": bool(acces.get("lecture_seule"))},
+        )
+    return list(comptes.values())
+
+
+def noms_des_comptes(user_ids: List[str]) -> List[str]:
+    """« Prénom Nom » de chaque compte, dans l'ordre alphabétique."""
+    if not user_ids:
+        return []
+    profils = (
+        get_supabase_admin_client()
+        .table("profiles")
+        .select("id, first_name, last_name")
+        .in_("id", list(user_ids))
+        .execute()
+        .data
+        or []
+    )
+    par_id = {str(p.get("id")): p for p in profils}
+    noms = []
+    for user_id in user_ids:
+        profil = par_id.get(str(user_id)) or {}
+        nom = f"{profil.get('first_name') or ''} {profil.get('last_name') or ''}".strip()
+        noms.append(nom or "Compte sans nom")
+    return sorted(noms, key=str.lower)
+
+
+def copy_company_accesses(source_company_id: str, target_company_id: str) -> int:
+    """Donne à `target` les accès de `comptes_a_partager(source)` : mêmes
+    utilisateurs, mêmes rôles, même consultation, jamais société principale. Un
+    accès déjà présent n'est pas touché. Rend le nombre d'accès ajoutés."""
+    if not source_company_id or not target_company_id:
+        return 0
+    client = get_supabase_admin_client()
     deja = {
         str(r.get("user_id"))
         for r in (
@@ -749,23 +789,17 @@ def copy_company_accesses(source_company_id: str, target_company_id: str) -> int
             or []
         )
     }
-    lignes = []
-    for acces in sources:
-        user_id = str(acces.get("user_id") or "")
-        if not user_id or user_id in deja or acces.get("is_active") is False:
-            continue
-        if (acces.get("role") or "collaborateur") == "collaborateur":
-            continue
-        deja.add(user_id)
-        lignes.append(
-            {
-                "user_id": user_id,
-                "company_id": target_company_id,
-                "role": acces.get("role") or "collaborateur",
-                "is_primary": False,
-                "lecture_seule": bool(acces.get("lecture_seule")),
-            }
-        )
+    lignes = [
+        {
+            "user_id": compte["user_id"],
+            "company_id": target_company_id,
+            "role": compte["role"],
+            "is_primary": False,
+            "lecture_seule": compte["lecture_seule"],
+        }
+        for compte in comptes_a_partager(source_company_id)
+        if compte["user_id"] not in deja
+    ]
     if lignes:
         client.table("user_company_accesses").insert(lignes).execute()
     return len(lignes)

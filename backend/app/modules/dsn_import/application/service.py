@@ -106,6 +106,12 @@ def _parse_and_stage(
         repo.find_company_by_siret_sans_perimetre,
         target_company_id=target_company_id,
     )
+    partage: Optional[Dict[str, Any]] = None
+    if perimetre is not None:
+        # Une société déjà payée dans Martine déclare ses DSN depuis Martine.
+        _refuser_les_societes_deja_payees(sirets_resolus, target_company_id)
+        if not target_company_id and any(cid is None for cid in sirets_resolus.values()):
+            partage = partage_des_societes_creees(perimetre)
 
     mode = (import_mode or "onboarding").strip().lower()
     if mode not in ("onboarding", "monthly"):
@@ -120,6 +126,8 @@ def _parse_and_stage(
     summary = enrich_summary_from_items(summary, parsed, all_items)
     summary["sirets_resolus"] = sirets_resolus
     summary["espace"] = "societe" if perimetre is not None else "super_admin"
+    if partage:
+        summary["partage_des_societes_creees"] = partage
     if parsed.warnings:
         summary["parse_warnings"] = [str(w) for w in parsed.warnings]
     summary.update(_employee_state_counts(all_items))
@@ -285,6 +293,27 @@ def _projection_de_la_reprise(
     except Exception:  # noqa: BLE001 - l'aperçu n'en dépend pas
         get_logger("modules.dsn_import.service").exception("Projection de la reprise échouée")
         return []
+
+
+def _refuser_les_societes_deja_payees(
+    sirets_resolus: Dict[str, Optional[str]], target_company_id: Optional[str]
+) -> None:
+    """Import d'un RH : refus si une société visée est déjà payée dans Martine."""
+    from app.modules.dsn_import.application.reprise_des_cumuls import (
+        refuser_les_societes_deja_payees,
+    )
+
+    refuser_les_societes_deja_payees(
+        [*(cid for cid in sirets_resolus.values() if cid), *([target_company_id] if target_company_id else [])],
+        lambda cid: (repo.find_company_by_id(cid) or {}).get("company_name"),
+    )
+
+
+def partage_des_societes_creees(perimetre: PerimetreImport) -> Dict[str, Any]:
+    """Qui verra une société créée par l'import : les comptes de la société
+    active qui la recevront (`repository.comptes_a_partager`, celle de la copie)."""
+    comptes = repo.comptes_a_partager(str(perimetre.societe_active or ""))
+    return {"comptes": repo.noms_des_comptes([c["user_id"] for c in comptes])}
 
 
 def _sans_groupe(items: List[Dict[str, Any]]) -> None:
@@ -779,12 +808,16 @@ def begin_commit(
     resolutions_payload = [dict(r) for r in (workforce_resolutions or [])]
     if restreint is not None:
         payload_edits = corrections_permises(payload_edits)
-        verifier_les_sirets(
-            sirets_des_elements(repo.list_items(batch_id), payload_edits),
-            restreint,
-            repo.find_company_by_siret_sans_perimetre,
-            target_company_id=target_company_id,
-        )
+        with perimetre_actif(restreint):
+            _refuser_les_societes_deja_payees(
+                verifier_les_sirets(
+                    sirets_des_elements(repo.list_items(batch_id), payload_edits),
+                    restreint,
+                    repo.find_company_by_siret_sans_perimetre,
+                    target_company_id=target_company_id,
+                ),
+                target_company_id,
+            )
         resolutions_payload = aligner_les_resolutions_sur_les_ecarts(summary, resolutions_payload)
     validate_workforce_resolutions_for_commit(summary, resolutions_payload)
 

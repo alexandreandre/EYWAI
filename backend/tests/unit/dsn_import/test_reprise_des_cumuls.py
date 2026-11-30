@@ -529,13 +529,17 @@ def test_un_etablissement_sans_ses_mois_manque_meme_si_l_autre_les_a(base):
     assert rapport["etat"] == reprise.PARTIELLE
 
 
-def test_la_prime_de_partage_de_la_valeur_entre_dans_l_ouverture():
+@pytest.mark.parametrize("code", ["904", "905", "906"])
+def test_la_prime_de_partage_de_la_valeur_entre_dans_l_ouverture(code):
+    from app.modules.dsn_export.domain.agregats import CODES_PRIME_PARTAGE_VALEUR
     from app.modules.dsn_import.application.ouverture_dsn import totaux_du_mois
 
+    # Mêmes types du bloc 52 que l'export de Martine.
+    assert code in CODES_PRIME_PARTAGE_VALEUR
     fichier = dsn(SIREN_A, "00010", 2026, 1, [(E1, Paie(2500.00, 1980.50))])
-    # Une PPV exonérée de 1 000 € (bloc 52, code 904), ajoutée au versement.
+    # Une PPV de 1 000 € (bloc 52), ajoutée au versement.
     texte = fichier.decode().replace(
-        "S21.G00.51.001", "S21.G00.52.001,'904'\nS21.G00.52.002,'1000.00'\nS21.G00.51.001", 1
+        "S21.G00.51.001", f"S21.G00.52.001,'{code}'\nS21.G00.52.002,'1000.00'\nS21.G00.51.001", 1
     )
     ind = parse_dsn_files([("a.dsn", texte.encode())]).files[0].etablissement.individus[0]
     assert totaux_du_mois(ind)["ppv"] == 1000.00
@@ -543,3 +547,37 @@ def test_la_prime_de_partage_de_la_valeur_entre_dans_l_ouverture():
         {"2026-01": totaux_du_mois(ind)}, bascule="2026-01", mois_du_lot={"2026-01"}, reglages=REGLAGES
     ).document["cumuls"]
     assert ouverture["ppv_annee_civile"] == 1000.00
+
+
+
+# --- Rapport d'une validation sans reprise, établissement écarté ------------------
+
+
+def test_sans_reprise_le_rapport_dit_la_vraie_raison(base, validation):
+    # La case n'a jamais été proposée (février manque) : le rapport le dit, il ne
+    # parle pas d'une case non cochée.
+    items = _cumul_items((1, JANVIER), (3, MARS))
+    base.tables["dsn_import_items"] = [
+        {"id": f"j{n}", "batch_id": "lot-1", "status": "pending", **it} for n, it in enumerate(items)
+    ]
+    rapport = validation.commit_batch("lot-1", target_company_id=SOCIETE)
+    ligne = rapport["reprise_des_cumuls"][0]
+    assert ligne["etat"] == reprise.PARTIELLE
+    assert "Il manque les DSN de février 2026" in ligne["message"]
+    assert base.tables["company_payroll_takeover"] == []
+
+
+def test_un_etablissement_ecarte_dont_la_societe_existe_est_repris_par_son_siret(base, validation):
+    # Aucun élément « établissement » validé (écarté à l'aperçu), pas de rattachement :
+    # la société existe par son SIRET, ses salariés y sont, ses cumuls aussi.
+    base.ligne("companies", id=SOCIETE)["siret"] = "12345678200010"
+    rapport = validation.commit_batch("lot-1", reprendre_les_cumuls=True)
+    assert [(r["company_id"], r["etat"]) for r in rapport["reprise_des_cumuls"]] == [(SOCIETE, reprise.POSEE)]
+
+
+def test_un_etablissement_sans_societe_a_sa_ligne_au_rapport(base, validation):
+    rapport = validation.commit_batch("lot-1", reprendre_les_cumuls=True)
+    ligne = rapport["reprise_des_cumuls"][0]
+    assert ligne["etat"] == reprise.SANS_SOCIETE
+    assert "123 456 782 00010" in ligne["message"]
+    assert base.tables["company_payroll_takeover"] == []
