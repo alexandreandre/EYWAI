@@ -382,3 +382,15 @@ def test_route_le_lot_d_un_autre_client_est_introuvable(client):
         reponse = http.get("/api/dsn-import/batches/d-un-autre-client")
     assert reponse.status_code == 404
     assert detail.call_args.kwargs["perimetre"].societes == {SOCIETE_A}
+
+
+def test_route_une_societe_cible_hors_de_ses_societes_est_refusee(client):
+    http = client(_compte(role="rh"))
+    with patch.object(service, "parse_and_stage") as parse:
+        reponse = http.post(
+            f"/api/dsn-import/parse?target_company_id={SOCIETE_B}",
+            files=[("files", _fichier(SIREN_A, "00010"))],
+        )
+    assert reponse.status_code == 403
+    assert "Rien n'a été importé" in reponse.json()["detail"]
+    parse.assert_not_called()

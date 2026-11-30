@@ -117,17 +117,15 @@ def perimetre_de_l_utilisateur(user: Any) -> PerimetreImport | None:
     est RH ou administrateur, hors consultation, et seulement si sa société active
     en fait partie : c'est d'elle qu'une société créée par l'import reçoit ses accès.
     """
-    user_id = str(getattr(user, "id", "") or "")
-    if getattr(user, "is_platform_admin", False):
+    user_id = str(user.id or "")
+    if user.is_platform_admin:
         return PerimetreImport(user_id=user_id, super_admin=True)
     societes = frozenset(
         str(acces.company_id)
-        for acces in getattr(user, "accessible_companies", None) or []
-        if getattr(acces, "role", None) in ROLES_QUI_IMPORTENT
-        and not getattr(acces, "lecture_seule", False)
+        for acces in user.accessible_companies or []
+        if acces.role in ROLES_QUI_IMPORTENT and not getattr(acces, "lecture_seule", False)
     )
-    active = getattr(user, "active_company_id", None)
-    active = str(active) if active else None
+    active = str(user.active_company_id) if user.active_company_id else None
     if not societes or active not in societes:
         return None
     return PerimetreImport(user_id=user_id, societes=societes, societe_active=active)
