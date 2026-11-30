@@ -501,7 +501,12 @@ def plan_cumul_items(parsed: ParsedDsnSet) -> List[Dict[str, Any]]:
                             "month_totals": totals,
                             # Ce que le cabinet a déclaré, rubrique par rubrique,
                             # pour la reprise de ses cumuls (ouverture_dsn).
-                            "totaux_reprise": totaux_du_mois(ind),
+                            "totaux_reprise": {
+                                **totaux_du_mois(ind),
+                                "type_declaration": (
+                                    dsn_file.declaration.type_declaration or ""
+                                ).strip(),
+                            },
                         },
                         "label": f"Cumuls {period} — {ind.prenom} {ind.nom}".strip(),
                     }

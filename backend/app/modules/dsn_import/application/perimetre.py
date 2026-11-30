@@ -92,23 +92,13 @@ class PerimetreImport:
         return bool(cid) and (cid in self.societes or cid in self.creees)
 
     def vers_dict(self) -> dict[str, Any]:
+        """Ce que le lot garde de son auteur : ni la liste de ses sociétés (un
+        collègue qui voit le lot n'a pas à les connaître)."""
         return {
             "user_id": self.user_id,
             "super_admin": self.super_admin,
-            "societes": sorted(self.societes),
             "societe_active": self.societe_active,
         }
-
-    @classmethod
-    def depuis_dict(cls, donnees: Mapping[str, Any] | None) -> PerimetreImport | None:
-        if not donnees:
-            return None
-        return cls(
-            user_id=str(donnees.get("user_id") or ""),
-            super_admin=bool(donnees.get("super_admin")),
-            societes=frozenset(str(s) for s in donnees.get("societes") or []),
-            societe_active=(str(donnees["societe_active"]) if donnees.get("societe_active") else None),
-        )
 
 
 def perimetre_de_l_utilisateur(user: Any) -> PerimetreImport | None:
@@ -210,6 +200,44 @@ def verifier_les_sirets(
     return resolus
 
 
+# --- Corrections de l'aperçu ---------------------------------------------------
+
+#: Ce qu'un RH peut corriger à l'aperçu (les champs de l'écran). Les corrections
+#: se versent telles quelles dans la fiche du salarié : une colonne hors de cette
+#: liste (`company_id`, `user_id`, `email`…) déplacerait une fiche chez un autre
+#: client ou prendrait un compte.
+CHAMPS_CORRIGEABLES = frozenset(
+    {
+        "company_name",
+        "raison_sociale",
+        "group_name",
+        "siret",
+        "first_name",
+        "last_name",
+        "nom_usage",
+        "nir",
+        "hire_date",
+        "contract_end_date",
+        "job_title",
+        "salaire_brut",
+        "salaire_de_base",
+        "is_temps_partiel",
+        "duree_hebdomadaire",
+    }
+)
+
+
+def corrections_permises(
+    payload_edits: Mapping[str, Mapping[str, Any]] | None,
+) -> dict[str, dict[str, Any]]:
+    """Les corrections d'aperçu d'un RH, réduites aux champs de l'écran."""
+    return {
+        str(ref): {k: v for k, v in (champs or {}).items() if k in CHAMPS_CORRIGEABLES}
+        for ref, champs in (payload_edits or {}).items()
+        if isinstance(champs, Mapping)
+    }
+
+
 # --- Lots visibles ------------------------------------------------------------
 
 
@@ -243,12 +271,17 @@ def lot_visible(batch: Mapping[str, Any] | None, perimetre: PerimetreImport | No
         return False
     if perimetre is None or perimetre.super_admin:
         return True
+    summary = batch.get("summary") or {}
+    if summary.get("espace") != "societe":
+        # Un lot de l'équipe Martine (ou d'avant l'import par le RH) a été lu sans
+        # périmètre : il peut nommer la société d'un autre client (salarié déjà
+        # présent ailleurs). Il reste à l'équipe Martine.
+        return False
     societes = societes_du_lot(batch)
     if not all(perimetre.couvre(c) for c in societes):
         return False
     if str(batch.get("uploaded_by") or "") == perimetre.user_id:
         return True
-    summary = batch.get("summary") or {}
     creees = (summary.get("commit_report") or {}).get("companies") or {}
     sirets_inconnus = [
         s

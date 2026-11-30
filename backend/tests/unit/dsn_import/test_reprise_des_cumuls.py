@@ -10,6 +10,7 @@ existants, réimport, mois manquant).
 from __future__ import annotations
 
 import copy
+from datetime import date
 
 import pytest
 
@@ -70,7 +71,7 @@ def _ouverture(salarie: Salarie, reglages: Reglages = REGLAGES) -> dict:
     return construire_l_ouverture(
         groupe["salaries"][salarie.nir],
         bascule="2026-03",
-        mois_du_lot=groupe["mois_du_lot"],
+        mois_du_lot=reprise._mois_du_salarie(groupe, salarie.nir),
         reglages=reglages,
         lot_id="lot-1",
     ).document
@@ -158,7 +159,7 @@ def test_ouverture_au_centime_salarie_entre_en_cours_d_annee():
 
 def test_un_mois_manquant_dans_l_annee_se_dit_et_rien_n_est_invente():
     groupe = _groupe((1, JANVIER), (3, MARS))
-    assert mois_manquants("2026-03", [None], groupe["mois_du_lot"]) == ["2026-02"]
+    assert mois_manquants("2026-03", [None], reprise._mois_du_groupe(groupe)) == ["2026-02"]
     # Entré le 16/02 : janvier ne lui manque pas, février si.
     assert mois_manquants("2026-03", ["2026-02-16"], {"2026-01", "2026-03"}) == ["2026-02"]
     assert mois_manquants("2026-03", ["2026-03-01"], {"2026-03"}) == []
@@ -287,11 +288,20 @@ def test_une_bascule_qui_ne_s_ecrit_pas_retire_les_ouvertures(base, monkeypatch)
 
 def test_l_apercu_annonce_la_reprise_en_une_phrase(base):
     items = _cumul_items((1, JANVIER), (2, FEVRIER), (3, MARS))
-    projection = reprise.projeter(items, {"12345678200010": SOCIETE}, client=base)
+    projection = reprise.projeter(
+        items, {"12345678200010": SOCIETE}, client=base, aujourd_hui=date(2026, 4, 10)
+    )
     assert [p["etat"] for p in projection] == [reprise.A_POSER]
     assert "fin mars 2026 pour 3 salarié(s)" in projection[0]["message"]
-    assert "en avril 2026" in projection[0]["message"]
-    partiel = reprise.projeter(_cumul_items((1, JANVIER), (3, MARS)), {"12345678200010": None}, client=base)
+    assert "dès avril 2026" in projection[0]["message"]
+    assert "déposez-les" not in projection[0]["message"]
+    # En novembre, mars est loin : l'aperçu demande les mois suivants avant de poser.
+    tard = reprise.projeter(items, {"12345678200010": SOCIETE}, client=base, aujourd_hui=date(2026, 11, 30))
+    assert "Si l'ancien logiciel a payé les mois après mars 2026, déposez-les" in tard[0]["message"]
+    partiel = reprise.projeter(
+        _cumul_items((1, JANVIER), (3, MARS)), {"12345678200010": None}, client=base,
+        aujourd_hui=date(2026, 4, 10),
+    )
     assert partiel[0]["etat"] == reprise.PARTIELLE and partiel[0]["company_id"] is None
 
 
@@ -381,7 +391,7 @@ def test_le_premier_bulletin_au_forfait_jours_enchaine_sur_l_ouverture(banc):  #
             for m in (1, 2, 3)]
     groupe = _groupe(*mois)
     ouverture = construire_l_ouverture(
-        groupe["salaries"][cadre.nir], bascule="2026-03", mois_du_lot=groupe["mois_du_lot"],
+        groupe["salaries"][cadre.nir], bascule="2026-03", mois_du_lot=reprise._mois_du_salarie(groupe, cadre.nir),
         reglages=Reglages(smic_horaire=_smic_du_banc(), pss_mensuel=4005.0),
     ).document
     assert ouverture["cumuls"]["cumul_tranche_2_appliquee"] == 0.0
@@ -430,7 +440,7 @@ def validation(base, monkeypatch):
 
 
 def test_la_validation_reprend_les_cumuls_et_le_rapport_le_dit(base, validation):
-    rapport = validation.commit_batch("lot-1", target_company_id=SOCIETE)
+    rapport = validation.commit_batch("lot-1", target_company_id=SOCIETE, reprendre_les_cumuls=True)
     assert [r["etat"] for r in rapport["reprise_des_cumuls"]] == [reprise.POSEE]
     assert base.ligne("company_payroll_takeover", company_id=SOCIETE)["cutoff_month"] == 3
     lot = base.ligne("dsn_import_batches", id="lot-1")
@@ -438,32 +448,98 @@ def test_la_validation_reprend_les_cumuls_et_le_rapport_le_dit(base, validation)
     assert lot["summary"]["commit_report"]["reprise_des_cumuls"][0]["etat"] == reprise.POSEE
 
 
-def test_le_super_admin_peut_valider_sans_reprendre_les_cumuls(base, validation):
-    rapport = validation.commit_batch("lot-1", target_company_id=SOCIETE, reprendre_les_cumuls=False)
+def test_sans_le_demander_la_validation_ne_pose_aucune_reprise(base, validation):
+    # Un import de suivi (la paie reste au cabinet) ne fige ni les mois ni la couverture.
+    rapport = validation.commit_batch("lot-1", target_company_id=SOCIETE)
     assert rapport["reprise_des_cumuls"][0]["etat"] == reprise.NON_DEMANDEE
     assert base.tables["company_payroll_takeover"] == []
     assert all(not l.get("cumuls") for l in base.tables["employee_schedules"])
 
 
-def test_pour_un_rh_la_reprise_est_toujours_faite(base, validation):
+def test_le_rh_reprend_les_cumuls_de_sa_societe_quand_il_le_demande(base, validation):
     from app.modules.dsn_import.application.perimetre import PerimetreImport
 
     perimetre = PerimetreImport(user_id="rh", societes=frozenset({SOCIETE}), societe_active=SOCIETE)
     rapport = validation.commit_batch(
-        "lot-1", target_company_id=SOCIETE, perimetre=perimetre, reprendre_les_cumuls=False
+        "lot-1", target_company_id=SOCIETE, perimetre=perimetre, reprendre_les_cumuls=True
     )
     assert rapport["reprise_des_cumuls"][0]["etat"] == reprise.POSEE
 
 
-def test_un_mois_depose_deux_fois_ne_compte_qu_une_fois():
-    # Une DSN « annule et remplace » déposée avec l'originale : la dernière compte.
-    janvier_corrige = [(E1, Paie(2600.00, 2060.50, 51.51, heures=160.33, smic=1823.03,
-                                 rg_018=-290.12, rg_106=-48.01))]
-    groupe = _groupe((1, JANVIER), (1, janvier_corrige), (2, FEVRIER), (3, MARS))
+def _groupe_avec_types(*fichiers: tuple[int, list, str]) -> dict:
+    lot = [(f"dsn-{n}.dsn", dsn(SIREN_A, "00010", 2026, m, salaries, type_declaration=t))
+           for n, (m, salaries, t) in enumerate(fichiers)]
+    items = plan_cumul_items(parse_dsn_files(lot))
+    return reprise.regrouper(items, lambda _siret: SOCIETE)[SOCIETE]
+
+
+JANVIER_CORRIGE = [(E1, Paie(2600.00, 2060.50, 51.51, heures=160.33, smic=1823.03,
+                             rg_018=-290.12, rg_106=-48.01))]
+
+
+def test_une_dsn_annule_et_remplace_l_emporte_sur_l_originale(base):
+    # Déposée avec l'originale (type 01), la DSN « annule et remplace » (type 03)
+    # compte seule : 2 600,00 + 2 412,40 + 2 650,10 = 7 662,50 (et non 10 162,50).
+    groupe = _groupe_avec_types(
+        (1, JANVIER, "01"), (1, JANVIER_CORRIGE, "03"), (2, FEVRIER, "01"), (3, MARS, "01")
+    )
     cumuls = construire_l_ouverture(
-        groupe["salaries"][E1.nir], bascule="2026-03", mois_du_lot=groupe["mois_du_lot"],
-        reglages=REGLAGES,
+        groupe["salaries"][E1.nir], bascule="2026-03",
+        mois_du_lot=reprise._mois_du_salarie(groupe, E1.nir), reglages=REGLAGES,
     ).document["cumuls"]
-    # 2 600,00 + 2 412,40 + 2 650,10 = 7 662,50 (et non 10 162,50).
     assert cumuls["brut_total"] == 7662.50
     assert cumuls["net_imposable"] == round(2060.50 + 1911.27 + 2099.91, 2)
+    # Le même fichier déposé deux fois ne compte qu'une fois.
+    deux_fois = _groupe_avec_types(
+        (1, JANVIER, "01"), (1, JANVIER, "01"), (2, FEVRIER, "01"), (3, MARS, "01")
+    )
+    assert deux_fois["doublons"] == set()
+    assert deux_fois["salaries"][E1.nir]["2026-01"]["brut"] == 2500.00
+
+
+def test_deux_dsn_differentes_pour_un_mois_rien_n_est_devine(base):
+    groupe = _groupe_avec_types(
+        (1, JANVIER, "01"), (1, JANVIER_CORRIGE, "01"), (2, FEVRIER, "01"), (3, MARS, "01")
+    )
+    avant = copy.deepcopy(base.tables)
+    rapport = _poser(base, groupe)
+    assert rapport["etat"] == reprise.DOUBLONS
+    assert "Deux DSN différentes pour janvier 2026" in rapport["message"]
+    assert base.tables == avant
+
+
+def test_un_salarie_sans_fiche_empeche_de_poser_la_bascule(base):
+    base.tables["employees"] = [e for e in base.tables["employees"] if e["id"] != "fiche-3"]
+    avant = copy.deepcopy(base.tables)
+    rapport = _poser(base, _groupe((1, JANVIER), (2, FEVRIER), (3, MARS)))
+    assert rapport["etat"] == reprise.SANS_FICHE
+    assert "1 salarié(s) payé(s) en mars 2026 n'ont pas de fiche" in rapport["message"]
+    assert base.tables == avant
+
+
+def test_un_etablissement_sans_ses_mois_manque_meme_si_l_autre_les_a(base):
+    # Deux établissements rattachés à la même société : le premier de janvier à
+    # mars, le second seulement en mars. Ses salariés n'ont pas janvier ni février.
+    second = Salarie(nir_fictif("1770575000005"), "CINQ", "Ines")
+    lot = [(f"a-{m}.dsn", dsn(SIREN_A, "00010", 2026, m, sal)) for m, sal in ((1, JANVIER), (2, FEVRIER), (3, MARS))]
+    lot.append(("b-3.dsn", dsn(SIREN_A, "00028", 2026, 3, [(second, Paie(2000.00, 1560.00))])))
+    groupe = reprise.regrouper(plan_cumul_items(parse_dsn_files(lot)), lambda _s: SOCIETE)[SOCIETE]
+    assert reprise._manquants(groupe, "2026-03") == ["2026-01", "2026-02"]
+    rapport = _poser(base, groupe)
+    assert rapport["etat"] == reprise.PARTIELLE
+
+
+def test_la_prime_de_partage_de_la_valeur_entre_dans_l_ouverture():
+    from app.modules.dsn_import.application.ouverture_dsn import totaux_du_mois
+
+    fichier = dsn(SIREN_A, "00010", 2026, 1, [(E1, Paie(2500.00, 1980.50))])
+    # Une PPV exonérée de 1 000 € (bloc 52, code 904), ajoutée au versement.
+    texte = fichier.decode().replace(
+        "S21.G00.51.001", "S21.G00.52.001,'904'\nS21.G00.52.002,'1000.00'\nS21.G00.51.001", 1
+    )
+    ind = parse_dsn_files([("a.dsn", texte.encode())]).files[0].etablissement.individus[0]
+    assert totaux_du_mois(ind)["ppv"] == 1000.00
+    ouverture = construire_l_ouverture(
+        {"2026-01": totaux_du_mois(ind)}, bascule="2026-01", mois_du_lot={"2026-01"}, reglages=REGLAGES
+    ).document["cumuls"]
+    assert ouverture["ppv_annee_civile"] == 1000.00

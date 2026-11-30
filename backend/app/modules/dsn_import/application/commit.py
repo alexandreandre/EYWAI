@@ -14,6 +14,7 @@ from app.modules.dsn_import.application.cumuls import (
 from app.modules.dsn_import.application.mapping import normalize_employee_edits
 from app.modules.dsn_import.application.perimetre import (
     PerimetreImport,
+    corrections_permises,
     perimetre_actif,
     sirets_des_elements,
     verifier_les_sirets,
@@ -311,7 +312,7 @@ def commit_batch(
     current_user_id: Optional[str] = None,
     remove_orphan_imported_employees: bool = False,
     perimetre: Optional[PerimetreImport] = None,
-    reprendre_les_cumuls: bool = True,
+    reprendre_les_cumuls: bool = False,
 ) -> Dict[str, Any]:
     """
     Exécute le commit d'un batch previewed.
@@ -325,7 +326,9 @@ def commit_batch(
         société active. None : super admin, comportement d'avant.
     reprendre_les_cumuls : poser, pour une société sans paie dans Martine, le
         solde d'ouverture de chaque salarié et la bascule au dernier mois
-        importé (E2, `reprise_des_cumuls`). Seul le super admin peut s'en passer.
+        importé (E2, `reprise_des_cumuls`). Un choix explicite de l'écran : un
+        import de suivi (la paie reste au cabinet) ne doit pas poser de bascule,
+        qui fige la couverture DSN et les mois importés.
     """
     restreint = perimetre if perimetre is not None and not perimetre.super_admin else None
     with perimetre_actif(restreint):
@@ -338,7 +341,7 @@ def commit_batch(
             current_user_id=current_user_id,
             remove_orphan_imported_employees=remove_orphan_imported_employees,
             perimetre=restreint,
-            reprendre_les_cumuls=reprendre_les_cumuls or restreint is not None,
+            reprendre_les_cumuls=reprendre_les_cumuls,
         )
 
 
@@ -351,7 +354,7 @@ def _commit_batch(
     current_user_id: Optional[str],
     remove_orphan_imported_employees: bool,
     perimetre: Optional[PerimetreImport],
-    reprendre_les_cumuls: bool = True,
+    reprendre_les_cumuls: bool = False,
 ) -> Dict[str, Any]:
     batch = repo.get_batch(batch_id)
     if not batch:
@@ -363,6 +366,8 @@ def _commit_batch(
     overrides = overrides or {}
     payload_edits = payload_edits or {}
     if perimetre is not None:
+        # Les corrections d'aperçu d'un RH se limitent aux champs de l'écran.
+        payload_edits = corrections_permises(payload_edits)
         # Recontrôle juste avant d'écrire : l'aperçu a pu être corrigé, et une
         # société a pu apparaître depuis. Lève `ImportRefuse`, rien n'est écrit.
         verifier_les_sirets(
@@ -519,10 +524,16 @@ def _commit_batch(
                     if created and perimetre is not None:
                         # Société créée par un RH : elle entre dans son périmètre et
                         # reçoit les accès de sa société active (lui, ses collègues).
+                        try:
+                            acces_copies[str(target_id)] = repo.copy_company_accesses(
+                                str(perimetre.societe_active or ""), str(target_id)
+                            )
+                        except Exception:
+                            # Sans accès, personne ne la verrait et un nouvel import
+                            # serait refusé : la société créée est retirée.
+                            repo.delete_company(str(target_id))
+                            raise
                         perimetre.creees.add(str(target_id))
-                        acces_copies[str(target_id)] = repo.copy_company_accesses(
-                            str(perimetre.societe_active or ""), str(target_id)
-                        )
                     stats["created" if created else "updated"] += 1
                     if payload.get("siret"):
                         company_by_siret[payload["siret"]] = target_id
@@ -725,13 +736,18 @@ def _commit_batch(
         )
         if reprendre_les_cumuls:
             report["reprise_des_cumuls"] = _reprendre_les_cumuls(
-                items_sorted, company_by_siret, target_cid, batch_id, current_user_id
+                items_sorted,
+                company_by_siret,
+                target_cid,
+                batch_id,
+                current_user_id,
+                employee_by_ref,
             )
         else:
             report["reprise_des_cumuls"] = [
                 {
                     "etat": "non_demandee",
-                    "message": "Reprise des cumuls non demandée : aucune date de reprise posée.",
+                    "message": "Paie non reprise dans Martine (case non cochée) : aucun cumul ni date de reprise posés.",
                 }
             ]
         summary_state["commit_report"] = report
@@ -750,11 +766,13 @@ def _reprendre_les_cumuls(
     target_cid: Optional[str],
     batch_id: str,
     current_user_id: Optional[str],
+    employee_by_ref: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """La reprise des cumuls du cabinet, société par société (E2)."""
     from app.modules.dsn_import.application import reprise_des_cumuls as reprise
 
     cumul_items = [i for i in items if i.get("item_type") == "cumul"]
+    fiches_du_lot = employee_by_ref or {}
 
     def resoudre(siret: str) -> Optional[str]:
         return company_by_siret.get(siret) or target_cid
@@ -763,12 +781,22 @@ def _reprendre_les_cumuls(
     for cle, groupe in reprise.regrouper(cumul_items, resoudre).items():
         if cle.startswith("siret:"):
             continue
+
+        def trouver(company_id: str, nir: str, _groupe=groupe) -> Optional[Dict[str, Any]]:
+            # D'abord la fiche que ce lot a créée ou reconnue (salarié sous NTT,
+            # NIR corrigé à l'aperçu), puis la fiche de la société par son NIR.
+            for siret, cle_salarie in (_groupe.get("references") or {}).get(nir, []):
+                fiche = fiches_du_lot.get(f"emp:{siret}:{cle_salarie}") or {}
+                if fiche.get("id") and str(fiche.get("company_id") or company_id) == str(company_id):
+                    return fiche
+            return repo.find_employee_by_nir(company_id, nir)
+
         try:
             rapports.append(
                 reprise.poser_la_reprise(
                     cle,
                     groupe,
-                    trouver_salarie=repo.find_employee_by_nir,
+                    trouver_salarie=trouver,
                     lot_id=batch_id,
                     user_id=current_user_id,
                 )

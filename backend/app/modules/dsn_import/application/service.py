@@ -25,6 +25,7 @@ from app.modules.dsn_import.application.perimetre import (
     ImportRefuse,
     MESSAGE_SOCIETE_CIBLE_HORS_PERIMETRE,
     PerimetreImport,
+    corrections_permises,
     lot_visible,
     perimetre_actif,
     sirets_des_elements,
@@ -281,7 +282,7 @@ def _projection_de_la_reprise(
     }
     try:
         return projeter([it for it in items if it.get("item_type") == "cumul"], resolus)
-    except Exception:  # l'aperçu n'en dépend pas
+    except Exception:  # noqa: BLE001 - l'aperçu n'en dépend pas
         get_logger("modules.dsn_import.service").exception("Projection de la reprise échouée")
         return []
 
@@ -553,6 +554,8 @@ def revalidate_preview(
         raise LookupError("Batch introuvable")
     if restreint is not None and target_company_id and not restreint.couvre(target_company_id):
         raise ImportRefuse(MESSAGE_SOCIETE_CIBLE_HORS_PERIMETRE)
+    if restreint is not None:
+        payload_edits = corrections_permises(payload_edits)
     with perimetre_actif(restreint):
         return _revalidate_preview(batch_id, payload_edits, target_company_id)
 
@@ -751,7 +754,7 @@ def begin_commit(
     current_user_id: Optional[str] = None,
     remove_orphan_imported_employees: bool = False,
     perimetre: Optional[PerimetreImport] = None,
-    reprendre_les_cumuls: bool = True,
+    reprendre_les_cumuls: bool = False,
 ) -> bool:
     """
     Bascule le batch en 'committing' avant lancement en arrière-plan.
@@ -775,6 +778,7 @@ def begin_commit(
     mode = import_mode or summary.get("import_mode") or "onboarding"
     resolutions_payload = [dict(r) for r in (workforce_resolutions or [])]
     if restreint is not None:
+        payload_edits = corrections_permises(payload_edits)
         verifier_les_sirets(
             sirets_des_elements(repo.list_items(batch_id), payload_edits),
             restreint,
@@ -803,7 +807,7 @@ def begin_commit(
                     "current_user_id": current_user_id,
                     "remove_orphan_imported_employees": remove_orphan_imported_employees,
                     "perimetre": restreint.vers_dict() if restreint is not None else None,
-                    "reprendre_les_cumuls": reprendre_les_cumuls or restreint is not None,
+                    "reprendre_les_cumuls": reprendre_les_cumuls,
                 },
             },
         },
@@ -842,7 +846,7 @@ def run_commit(
     current_user_id: Optional[str] = None,
     remove_orphan_imported_employees: bool = False,
     perimetre: Optional[PerimetreImport] = None,
-    reprendre_les_cumuls: bool = True,
+    reprendre_les_cumuls: bool = False,
 ) -> None:
     """Exécute le commit (tâche d'arrière-plan). Trace l'échec dans le batch."""
     from app.core.logging import get_logger

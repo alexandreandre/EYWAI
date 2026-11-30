@@ -5,6 +5,7 @@ import {
   peutImporterDesDsn,
   phrasesDeLaReprise,
   remarquesDeLaReprise,
+  repriseAPoser,
 } from './importRh';
 
 describe('import des DSN par le RH', () => {
@@ -51,5 +52,14 @@ describe('reprise des cumuls du cabinet', () => {
       { etat: 'posee', message: 'x', a_verifier: { a: ['Congés incomplets'], b: ['Congés incomplets'] } },
     ]);
     expect(remarques).toEqual([{ message: 'Congés incomplets', salaries: 2 }]);
+  });
+});
+
+describe('case « Reprendre la paie »', () => {
+  it('proposée seulement quand une société peut reprendre', () => {
+    expect(repriseAPoser([{ etat: 'a_poser', message: 'x' }])).toBe(true);
+    expect(repriseAPoser([{ etat: 'bascule_existante', message: 'x' }])).toBe(false);
+    expect(repriseAPoser([{ etat: 'partielle', message: 'x' }])).toBe(false);
+    expect(repriseAPoser(undefined)).toBe(false);
   });
 });

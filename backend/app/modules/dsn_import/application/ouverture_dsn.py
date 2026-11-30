@@ -63,6 +63,12 @@ TYPES_HEURES_SUP = ("017", "018")
 COMPOSANT_SMIC_REDUCTION = "01"
 #: Facteur de la tranche 2 Agirc-Arrco (`legal_constants.FACTEUR_PLAFOND_TRANCHE_2`).
 FACTEUR_TRANCHE_2 = 8
+#: Prime de partage de la valeur exonérée, hors brut (bloc 52 : 904 non imposable,
+#: 905 imposable ; `dsn_export.domain.evenements.primes_partage_valeur`).
+CODES_PRIME_PARTAGE_VALEUR = ("904", "905")
+#: Sa clé dans les cumuls : la réduction générale l'ajoute au brut de l'année
+#: (`calcul_reduction_generale.CLE_PPV_ANNEE`).
+CLE_PPV_ANNEE = "ppv_annee_civile"
 
 
 def _type(code: Any) -> str:
@@ -89,7 +95,7 @@ def totaux_du_mois(ind: IndividuBlock) -> dict[str, Any]:
     Les montants s'additionnent sur tous les versements du mois. `smic` et
     `base_02` valent None quand la DSN ne les déclare pas (pas de réduction,
     norme ancienne) : absent n'est pas zéro."""
-    brut = net_fiscal = pas = heures = hs_heures = hs_montant = net_hs_exo = rg = 0.0
+    brut = net_fiscal = pas = heures = hs_heures = hs_montant = net_hs_exo = rg = ppv = 0.0
     smic: float | None = None
     base_02: float | None = None
     jours_plafond: float | None = None
@@ -138,6 +144,9 @@ def totaux_du_mois(ind: IndividuBlock) -> dict[str, Any]:
             for cot in ver.cotisations_individuelles:
                 if _type(cot.code) in REDUCTION_GENERALE_COT_CODES:
                     rg += float(cot.montant_patronal or 0.0)
+            for prime in ver.primes:
+                if _type(prime.code) in CODES_PRIME_PARTAGE_VALEUR:
+                    ppv += float(prime.montant or 0.0)
     arrondi = lambda v: None if v is None else round(v, 2)
     return {
         "brut": round(brut, 2),
@@ -148,6 +157,7 @@ def totaux_du_mois(ind: IndividuBlock) -> dict[str, Any]:
         "hs_montant": round(hs_montant, 2),
         "net_hs_exonerees": round(net_hs_exo, 2),
         "reduction_generale": round(rg, 2),
+        "ppv": round(ppv, 2),
         "smic_reduction": arrondi(smic),
         "base_02": arrondi(base_02),
         "jours_plafond": arrondi(jours_plafond),
@@ -323,6 +333,10 @@ def construire_l_ouverture(
         "hs_exonerees_ir_cumul": net_hs_exo,
         "reduction_generale_patronale": somme("reduction_generale"),
     }
+    ppv = somme("ppv")
+    if ppv:
+        # La PPV exonérée entre dans la rémunération de la réduction générale.
+        cumuls[CLE_PPV_ANNEE] = ppv
 
     # Réduction générale : la base du cabinet, ses heures de SMIC.
     avec_smic = [m for m in repris if mois[m].get("smic_reduction") is not None]

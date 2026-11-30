@@ -86,8 +86,8 @@ export default function DsnImportRh() {
                 </li>
                 <li>
                   Pour reprendre la paie d’une société, déposez ensemble toutes ses DSN de l’année,
-                  de janvier au dernier mois payé par l’ancien logiciel : Martine enchaînera sur ses
-                  cumuls le mois suivant.
+                  de janvier au dernier mois payé par l’ancien logiciel, et cochez « Reprendre la
+                  paie » à la validation : Martine enchaînera sur ses cumuls le mois suivant.
                 </li>
                 <li>Rien n’est enregistré avant que vous ayez relu et validé.</li>
               </ul>

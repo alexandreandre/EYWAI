@@ -184,7 +184,8 @@ def test_un_salarie_d_un_autre_client_au_meme_nir_n_est_ni_montre_ni_rattache(ba
 def _lot_a_valider(base: BaseEnMemoire, siret: str, *, uploaded_by: str = RH) -> str:
     base.tables["dsn_import_batches"].append(
         {"id": "lot-1", "uploaded_by": uploaded_by, "status": "committing", "siren": siret[:9],
-         "summary": {"import_mode": "onboarding", "sirets_resolus": {siret: None}}, "preview": {}}
+         "summary": {"import_mode": "onboarding", "espace": "societe", "sirets_resolus": {siret: None}},
+         "preview": {}}
     )
     base.tables["dsn_import_items"] += [
         {"id": "i-g", "batch_id": "lot-1", "item_type": "group", "source_ref": f"group:{siret[:9]}",
@@ -252,14 +253,19 @@ def test_le_super_admin_valide_comme_avant_avec_un_groupe(base, sans_effets_anne
 def _lots(base: BaseEnMemoire) -> None:
     base.tables["dsn_import_batches"] += [
         {"id": "a-moi", "uploaded_by": RH, "siren": SIREN_C, "status": "previewed",
-         "created_at": "2026-11-30T10:00:00", "summary": {"sirets_resolus": {SIRET_C: None}}},
-        {"id": "de-ma-societe", "uploaded_by": "equipe-martine", "siren": SIREN_A, "status": "committed",
+         "created_at": "2026-11-30T10:00:00",
+         "summary": {"espace": "societe", "sirets_resolus": {SIRET_C: None}}},
+        {"id": "de-ma-collegue", "uploaded_by": COLLEGUE, "siren": SIREN_A, "status": "committed",
          "created_at": "2026-11-29T10:00:00",
-         "summary": {"sirets_resolus": {SIRET_A: SOCIETE_A},
+         "summary": {"espace": "societe", "sirets_resolus": {SIRET_A: SOCIETE_A},
                      "commit_report": {"companies": {SIRET_A: SOCIETE_A}}}},
+        # Lu sans périmètre par l'équipe Martine : il peut nommer un autre client.
+        {"id": "de-l-equipe-martine", "uploaded_by": "equipe-martine", "siren": SIREN_A,
+         "status": "committed", "created_at": "2026-11-27T10:00:00",
+         "summary": {"espace": "super_admin", "sirets_resolus": {SIRET_A: SOCIETE_A}}},
         {"id": "d-un-autre-client", "uploaded_by": AUTRE_CLIENT, "siren": SIREN_B, "status": "committed",
          "created_at": "2026-11-28T10:00:00",
-         "summary": {"sirets_resolus": {SIRET_B: SOCIETE_B},
+         "summary": {"espace": "societe", "sirets_resolus": {SIRET_B: SOCIETE_B},
                      "commit_report": {"companies": {SIRET_B: SOCIETE_B}}}},
     ]
 
@@ -267,7 +273,7 @@ def _lots(base: BaseEnMemoire) -> None:
 def test_le_rh_ne_voit_que_ses_lots_et_ceux_de_ses_societes(base):
     _lots(base)
     ids = [lot["id"] for lot in service.list_batches(perimetre=_perimetre_rh())]
-    assert ids == ["a-moi", "de-ma-societe"]
+    assert ids == ["a-moi", "de-ma-collegue"]
     assert service.get_batch_detail("d-un-autre-client", perimetre=_perimetre_rh()) is None
     with pytest.raises(LookupError):
         service.save_workforce_resolutions("d-un-autre-client", [], perimetre=_perimetre_rh())
@@ -276,7 +282,7 @@ def test_le_rh_ne_voit_que_ses_lots_et_ceux_de_ses_societes(base):
 
 
 def test_le_lot_d_un_autre_compte_avec_un_siret_encore_inconnu_reste_cache():
-    lot = {"uploaded_by": "quelqu-un", "summary": {"target_company_id": SOCIETE_A,
+    lot = {"uploaded_by": "quelqu-un", "summary": {"espace": "societe", "target_company_id": SOCIETE_A,
                                                    "sirets_resolus": {SIRET_A: SOCIETE_A, SIRET_C: None}}}
     assert not lot_visible(lot, _perimetre_rh())
     assert lot_visible(lot, None)
@@ -285,7 +291,7 @@ def test_le_lot_d_un_autre_compte_avec_un_siret_encore_inconnu_reste_cache():
 def test_le_super_admin_voit_tous_les_lots(base):
     _lots(base)
     ids = {lot["id"] for lot in service.list_batches(perimetre=PerimetreImport(user_id=RH, super_admin=True))}
-    assert ids == {"a-moi", "de-ma-societe", "d-un-autre-client"}
+    assert ids == {"a-moi", "de-ma-collegue", "de-l-equipe-martine", "d-un-autre-client"}
 
 
 def test_les_decisions_d_effectifs_visent_les_salaries_des_ecarts():
@@ -397,7 +403,97 @@ def test_route_une_societe_cible_hors_de_ses_societes_est_refusee(client):
 
 
 def test_un_lot_depose_sur_une_societe_dont_il_a_perdu_l_acces_est_cache():
-    lot = {"uploaded_by": RH, "summary": {"sirets_resolus": {SIRET_B: SOCIETE_B}}}
+    lot = {"uploaded_by": RH, "summary": {"espace": "societe", "sirets_resolus": {SIRET_B: SOCIETE_B}}}
     assert not lot_visible(lot, _perimetre_rh())
-    lot_a_creer = {"uploaded_by": RH, "summary": {"sirets_resolus": {SIRET_C: None}}}
+    lot_a_creer = {"uploaded_by": RH, "summary": {"espace": "societe", "sirets_resolus": {SIRET_C: None}}}
     assert lot_visible(lot_a_creer, _perimetre_rh())
+
+
+def test_les_comptes_salaries_de_la_societe_active_ne_suivent_pas(base, sans_effets_annexes):
+    from app.modules.dsn_import.application.commit import commit_batch
+
+    base.tables["user_company_accesses"].append(
+        {"user_id": "salarie-de-a", "company_id": SOCIETE_A, "role": "collaborateur",
+         "is_primary": True, "lecture_seule": False, "is_active": True}
+    )
+    commit_batch(_lot_a_valider(base, SIRET_C), perimetre=_perimetre_rh())
+    societe = base.ligne("companies", siret=SIRET_C)
+    utilisateurs = {a["user_id"] for a in base.lignes("user_company_accesses", company_id=societe["id"])}
+    assert utilisateurs == {RH, COLLEGUE}
+
+
+def test_une_societe_creee_qui_ne_peut_pas_etre_partagee_est_retiree(base, sans_effets_annexes, monkeypatch):
+    from app.modules.dsn_import.application.commit import commit_batch
+    from app.modules.dsn_import.infrastructure import repository
+
+    def panne(*_a, **_k):
+        raise RuntimeError("base injoignable")
+
+    monkeypatch.setattr(repository, "copy_company_accesses", panne)
+    rapport = commit_batch(_lot_a_valider(base, SIRET_C), perimetre=_perimetre_rh())
+    assert base.lignes("companies", siret=SIRET_C) == []
+    assert rapport["stats"]["failed"] >= 1
+
+
+def test_les_corrections_d_un_rh_se_limitent_aux_champs_de_l_ecran():
+    from app.modules.dsn_import.application.perimetre import corrections_permises
+
+    corrections = corrections_permises(
+        {"emp:x:1": {"last_name": "Nouveau", "company_id": SOCIETE_B, "user_id": "u", "email": "a@b.fr",
+                     "employee_folder_name": "autre", "salaire_brut": "2000"}}
+    )
+    assert corrections == {"emp:x:1": {"last_name": "Nouveau", "salaire_brut": "2000"}}
+
+
+def test_la_validation_d_un_rh_ne_verse_pas_une_societe_dans_la_fiche(base, sans_effets_annexes, monkeypatch):
+    from app.modules.dsn_import.application import commit
+
+    vus = []
+    monkeypatch.setattr(
+        commit, "_commit_employee",
+        lambda payload, *_a, **_k: vus.append(dict(payload)) or ("e", False, {"id": "e"}),
+    )
+    base.tables["dsn_import_batches"].append(
+        {"id": "lot-2", "uploaded_by": RH, "status": "committing", "summary": {"espace": "societe"}}
+    )
+    base.tables["dsn_import_items"].append(
+        {"id": "i-s", "batch_id": "lot-2", "item_type": "employee", "source_ref": f"emp:{SIRET_A}:1",
+         "action": "update", "mapped_payload": {"siret": SIRET_A, "nir": "1", "last_name": "A"}}
+    )
+    commit.commit_batch(
+        "lot-2",
+        payload_edits={f"emp:{SIRET_A}:1": {"company_id": SOCIETE_B, "last_name": "B"}},
+        perimetre=_perimetre_rh(),
+    )
+    assert vus and "company_id" not in vus[0] and vus[0]["last_name"] == "B"
+
+
+def test_les_elements_d_un_gros_lot_se_lisent_tous():
+    """Plus de 1 000 éléments : la lecture va page par page (plafond PostgREST)."""
+    from app.modules.dsn_import.infrastructure import repository
+
+    lignes = [{"id": f"{i:05d}", "batch_id": "gros"} for i in range(2350)]
+
+    class Requete:
+        def __init__(self):
+            self.debut, self.fin = 0, None
+
+        def select(self, *_a, **_k): return self
+        def eq(self, *_a): return self
+        def order(self, *_a, **_k): return self
+
+        def range(self, debut, fin):
+            self.debut, self.fin = debut, fin
+            return self
+
+        def execute(self):
+            fin = min(self.fin, self.debut + 999)  # jamais plus de 1 000 lignes
+            return type("R", (), {"data": lignes[self.debut: fin + 1]})()
+
+    class Client:
+        def table(self, _nom): return Requete()
+
+    from unittest import mock
+
+    with mock.patch.object(repository, "get_supabase_admin_client", lambda: Client()):
+        assert len(repository.list_items("gros")) == 2350

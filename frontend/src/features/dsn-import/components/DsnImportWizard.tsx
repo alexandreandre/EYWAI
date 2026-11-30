@@ -54,7 +54,7 @@ import { applyDsnImportCommitted } from '@/lib/dsnCoverageCache';
 import { DsnImportAttributionCard } from './DsnImportAttributionCard';
 import { RepriseDesCumulsNote } from './RepriseDesCumulsNote';
 import { getUserErrorMessage } from '@/lib/errorMessages';
-import type { EspaceImportDsn } from '../lib/importRh';
+import { repriseAPoser, type EspaceImportDsn } from '../lib/importRh';
 import {
   DsnCompanyPayrollExtractCard,
 } from './DsnCompanyPayrollExtractCard';
@@ -438,7 +438,9 @@ export function DsnImportWizard({
     () => Boolean(launchConfig?.reimport),
   );
   const [removeOrphanImportedEmployees, setRemoveOrphanImportedEmployees] = useState(false);
-  const [reprendreLesCumuls, setReprendreLesCumuls] = useState(true);
+  // Reprendre la paie (cumuls du cabinet, date de reprise) : proposé d'office pour
+  // un nouveau dossier, jamais pour l'import du mois d'une société suivie.
+  const [reprendreLesCumuls, setReprendreLesCumuls] = useState(importMode === 'onboarding');
   // Le refus d'un dépôt (SIRET d'un autre compte…) reste écrit sous les fichiers.
   const [erreurDeDepot, setErreurDeDepot] = useState<string | null>(null);
   const [workforceResolutions, setWorkforceResolutions] = useState<Record<string, WorkforceResolution>>({});
@@ -644,7 +646,8 @@ export function DsnImportWizard({
           replaceExistingPeriods: espaceRh ? false : replaceExistingPeriods,
           workforceResolutions: workforceResolutionsList,
           removeOrphanImportedEmployees: espaceRh ? false : removeOrphanImportedEmployees,
-          reprendreLesCumuls: espaceRh ? true : reprendreLesCumuls,
+          reprendreLesCumuls:
+            reprendreLesCumuls && repriseAPoser(parseResult.summary.reprise_des_cumuls),
         },
       );
     },
@@ -1956,6 +1959,7 @@ export function DsnImportWizard({
             onRemoveOrphanImportedEmployeesChange={setRemoveOrphanImportedEmployees}
             optionsEquipeMartine={!espaceRh}
             repriseDesCumuls={parseResult.summary.reprise_des_cumuls}
+            repriseProposee={repriseAPoser(parseResult.summary.reprise_des_cumuls)}
             reprendreLesCumuls={reprendreLesCumuls}
             onReprendreLesCumulsChange={setReprendreLesCumuls}
           />
@@ -2159,6 +2163,7 @@ function CommitConfirmDialog({
   onRemoveOrphanImportedEmployeesChange,
   optionsEquipeMartine = true,
   repriseDesCumuls,
+  repriseProposee = false,
   reprendreLesCumuls = true,
   onReprendreLesCumulsChange,
 }: {
@@ -2181,9 +2186,11 @@ function CommitConfirmDialog({
   reimportOrphans?: DsnReimportOrphans;
   removeOrphanImportedEmployees?: boolean;
   onRemoveOrphanImportedEmployeesChange?: (value: boolean) => void;
-  /** Faux chez le RH : ni remplacement forcé, ni suppression de fiches, ni reprise facultative. */
+  /** Faux chez le RH : ni remplacement forcé, ni suppression de fiches. */
   optionsEquipeMartine?: boolean;
   repriseDesCumuls?: unknown;
+  /** Une société peut reprendre sa paie : la case est proposée. */
+  repriseProposee?: boolean;
   reprendreLesCumuls?: boolean;
   onReprendreLesCumulsChange?: (value: boolean) => void;
 }) {
@@ -2290,15 +2297,19 @@ function CommitConfirmDialog({
           )}
         </ul>
         <RepriseDesCumulsNote reprise={repriseDesCumuls} />
-        {optionsEquipeMartine && (
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
+        {repriseProposee && (
+          <label className="flex cursor-pointer items-start gap-2 text-sm">
             <input
               type="checkbox"
               checked={reprendreLesCumuls}
               onChange={(e) => onReprendreLesCumulsChange?.(e.target.checked)}
-              className="rounded border-input"
+              className="mt-0.5 rounded border-input"
             />
-            Reprendre les cumuls du cabinet et poser la date de reprise
+            <span>
+              Reprendre la paie de cette société dans Martine : ses cumuls de l&apos;année
+              viennent de ces DSN. Laissez décoché si l&apos;ancien logiciel continue de faire
+              la paie.
+            </span>
           </label>
         )}
         <DialogFooter>

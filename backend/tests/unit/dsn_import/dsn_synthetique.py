@@ -64,6 +64,7 @@ def dsn(
     salaries: list[tuple[Salarie, Paie]],
     *,
     raison_sociale: str = "SOCIETE FICTIVE",
+    type_declaration: str = "01",
 ) -> bytes:
     """Le fichier d'une DSN mensuelle (P26), une ligne par rubrique."""
     fin = calendar.monthrange(annee, mois)[1]
@@ -71,7 +72,7 @@ def dsn(
     lignes = [
         ("S10.G00.00.006", "P26V01"),
         ("S20.G00.05.001", "01"),
-        ("S20.G00.05.002", "01"),
+        ("S20.G00.05.002", type_declaration),
         ("S20.G00.05.005", debut_p),
         ("S21.G00.06.001", siren),
         ("S21.G00.06.002", nic),

@@ -210,17 +210,36 @@ def insert_items(items: List[Dict[str, Any]]) -> int:
             return 0
 
 
+#: Lignes rendues par page : PostgREST n'en rend jamais plus de 1 000 à la fois.
+_PAGE_ITEMS = 1000
+
+
 def list_items(batch_id: str) -> List[Dict[str, Any]]:
+    """Tous les éléments du lot, page par page.
+
+    Une seule requête s'arrêtait à 1 000 lignes (plafond PostgREST) : 95
+    salariés sur 11 mois en font plus, et la validation en perdait une partie,
+    au hasard (même `created_at` pour tout le lot). Tri stable par identifiant."""
     try:
         client = get_supabase_admin_client()
-        resp = (
-            client.table(ITEMS_TABLE)
-            .select("*")
-            .eq("batch_id", batch_id)
-            .order("created_at")
-            .execute()
-        )
-        return resp.data or []
+        lignes: List[Dict[str, Any]] = []
+        debut = 0
+        while True:
+            page = (
+                client.table(ITEMS_TABLE)
+                .select("*")
+                .eq("batch_id", batch_id)
+                .order("created_at")
+                .order("id")
+                .range(debut, debut + _PAGE_ITEMS - 1)
+                .execute()
+                .data
+                or []
+            )
+            lignes.extend(page)
+            if len(page) < _PAGE_ITEMS:
+                return lignes
+            debut += _PAGE_ITEMS
     except Exception:
         logger.exception("Liste items batch %s échouée", batch_id)
         return []
@@ -702,9 +721,11 @@ def copy_company_accesses(source_company_id: str, target_company_id: str) -> int
     rôles, même consultation. Jamais société principale. Un accès déjà présent
     n'est pas touché. Rend le nombre d'accès ajoutés.
 
-    Les permissions d'un rôle personnalisé (`user_permissions`) ne sont pas
-    recopiées : un tel accès reste sans droit RH, comme le veut la lecture des
-    droits (refus par défaut).
+    Les comptes salariés de `source` (rôle « collaborateur ») ne suivent pas : ce
+    sont les salariés d'une société, pas l'équipe qui gère ses clients. Les
+    permissions d'un rôle personnalisé (`user_permissions`) ne sont pas recopiées :
+    un tel accès reste sans droit RH, comme le veut la lecture des droits (refus
+    par défaut).
     """
     if not source_company_id or not target_company_id:
         return 0
@@ -733,6 +754,8 @@ def copy_company_accesses(source_company_id: str, target_company_id: str) -> int
         user_id = str(acces.get("user_id") or "")
         if not user_id or user_id in deja or acces.get("is_active") is False:
             continue
+        if (acces.get("role") or "collaborateur") == "collaborateur":
+            continue
         deja.add(user_id)
         lignes.append(
             {
@@ -746,3 +769,11 @@ def copy_company_accesses(source_company_id: str, target_company_id: str) -> int
     if lignes:
         client.table("user_company_accesses").insert(lignes).execute()
     return len(lignes)
+
+
+def delete_company(company_id: str) -> None:
+    """Retire une société que l'import vient de créer et n'a pas pu partager
+    (sans accès, personne ne la verrait, et un nouvel import serait refusé)."""
+    if not company_id:
+        return
+    get_supabase_admin_client().table("companies").delete().eq("id", company_id).execute()

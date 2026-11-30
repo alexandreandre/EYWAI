@@ -49,7 +49,7 @@ export type RepriseDesCumuls = {
 };
 
 /** Les états où la reprise ne se fera pas, ou ne s'est pas faite, faute de données. */
-const ETATS_A_CORRIGER = new Set(['partielle', 'apercu_a_refaire', 'echec']);
+const ETATS_A_CORRIGER = new Set(['partielle', 'apercu_a_refaire', 'echec', 'doublons', 'sans_fiche']);
 
 /** Les phrases à montrer, dans l'ordre, sans doublon. */
 export function phrasesDeLaReprise(valeur: unknown): { message: string; aCorriger: boolean }[] {
@@ -77,4 +77,9 @@ export function remarquesDeLaReprise(valeur: unknown): { message: string; salari
     }
   }
   return [...compte.entries()].map(([message, salaries]) => ({ message, salaries }));
+}
+
+/** Au moins une société peut reprendre sa paie avec ces DSN (case proposée). */
+export function repriseAPoser(valeur: unknown): boolean {
+  return Array.isArray(valeur) && (valeur as RepriseDesCumuls[]).some((e) => e?.etat === 'a_poser');
 }

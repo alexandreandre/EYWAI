@@ -328,7 +328,7 @@ def commit_import_batch(
             ctx.user_id,
             body.remove_orphan_imported_employees,
             ctx,
-            body.reprendre_les_cumuls or not ctx.super_admin,
+            body.reprendre_les_cumuls,
         )
 
     return DsnImportCommitStartResponse(status="committing", batch_id=batch_id)
