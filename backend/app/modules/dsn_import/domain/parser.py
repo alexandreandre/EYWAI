@@ -37,6 +37,11 @@ from app.modules.dsn_import.domain.model import (
 from app.modules.dsn_import.domain.norm_detect import detect_dsn_format
 from app.modules.dsn_import.domain.rubriques import (
     BLOCK_G00,
+    ELEMENT_REVENU_NET_PREFIXE,
+    R_S21_ERN_DEBUT,
+    R_S21_ERN_FIN,
+    R_S21_ERN_MONTANT,
+    R_S21_ERN_TYPE,
     R_S10_NORME,
     R_S10_PERIODE,
     R_S10_TYPE,
@@ -290,6 +295,13 @@ _CHAMPS_ARRET: Dict[str, str] = {
     R_S21_ARRET_SUBROGATION: "subrogation",
     R_S21_ARRET_REPRISE: "date_reprise",
     R_S21_ARRET_MOTIF_REPRISE: "motif_reprise",
+}
+#: Rubrique du bloc 58 → clé de l'élément de revenu net.
+_CHAMPS_ELEMENT_REVENU_NET: Dict[str, str] = {
+    R_S21_ERN_DEBUT: "debut",
+    R_S21_ERN_FIN: "fin",
+    R_S21_ERN_TYPE: "type",
+    R_S21_ERN_MONTANT: "montant",
 }
 #: Rubrique du bloc 65 → champ de `SuspensionContratBlock`.
 _CHAMPS_SUSPENSION: Dict[str, str] = {
@@ -847,6 +859,18 @@ class _ParseContext:
             self._ensure_remuneration().heures = _float_val(valeur)
         elif rubrique.startswith("S21.G00.51."):
             self._ensure_remuneration().rubriques[rubrique] = valeur
+        elif rubrique.startswith(ELEMENT_REVENU_NET_PREFIXE):
+            # Bloc 58, « éléments de revenu calculés en net » : type 01, heures
+            # sup exonérées (montant net) ; type 03, montant net social. Gardé
+            # tel quel dans le versement, un bloc par .001 (reprise des cumuls).
+            elements = self._ensure_versement().rubriques.setdefault("elements_revenu_net", [])
+            if rubrique == R_S21_ERN_DEBUT or not elements:
+                elements.append({})
+            champ = _CHAMPS_ELEMENT_REVENU_NET.get(rubrique)
+            if champ:
+                elements[-1][champ] = (
+                    _float_val(valeur) if champ == "montant" else valeur.strip()
+                )
         elif rubrique == R_S21_BA_CODE:
             if self.dsn_format == "legacy":
                 self._ensure_cotisation().code = valeur

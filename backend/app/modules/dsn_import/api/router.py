@@ -294,6 +294,7 @@ def commit_import_batch(
             current_user_id=importeur.user_id,
             remove_orphan_imported_employees=body.remove_orphan_imported_employees,
             perimetre=importeur,
+            reprendre_les_cumuls=body.reprendre_les_cumuls,
         )
     except LookupError:
         raise HTTPException(status_code=404, detail="Batch introuvable.") from None
@@ -319,6 +320,7 @@ def commit_import_batch(
             importeur.user_id,
             body.remove_orphan_imported_employees,
             importeur,
+            body.reprendre_les_cumuls or not importeur.super_admin,
         )
 
     return DsnImportCommitStartResponse(status="committing", batch_id=batch_id)

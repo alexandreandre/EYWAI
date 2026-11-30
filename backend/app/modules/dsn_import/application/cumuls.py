@@ -457,6 +457,8 @@ def enrich_cumul_document_metadata(
 
 def plan_cumul_items(parsed: ParsedDsnSet) -> List[Dict[str, Any]]:
     """Planifie les items cumuls par salarié et par mois (ordre chronologique)."""
+    from app.modules.dsn_import.application.ouverture_dsn import totaux_du_mois
+
     files_sorted = sorted(
         parsed.files,
         key=lambda f: f.envoi.periode or "",
@@ -497,6 +499,9 @@ def plan_cumul_items(parsed: ParsedDsnSet) -> List[Dict[str, Any]]:
                             "month": month,
                             "cumuls_document": cumuls_doc,
                             "month_totals": totals,
+                            # Ce que le cabinet a déclaré, rubrique par rubrique,
+                            # pour la reprise de ses cumuls (ouverture_dsn).
+                            "totaux_reprise": totaux_du_mois(ind),
                         },
                         "label": f"Cumuls {period} — {ind.prenom} {ind.nom}".strip(),
                     }

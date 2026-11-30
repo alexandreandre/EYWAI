@@ -195,6 +195,10 @@ def _parse_and_stage(
             single_establishment=etab_count == 1,
         )
 
+    summary["reprise_des_cumuls"] = _projection_de_la_reprise(
+        cumul_items, sirets_resolus, target_company_id
+    )
+
     can_commit = not any(a.get("severity") == "blocking" for a in anomalies)
     if workforce_blocks_commit(summary):
         can_commit = False
@@ -261,6 +265,25 @@ def anomalie_elements_non_enregistres(attendus: int, enregistres: int) -> Option
         ),
         "severity": "warning",
     }
+
+
+def _projection_de_la_reprise(
+    items: List[Dict[str, Any]],
+    sirets_resolus: Dict[str, Optional[str]],
+    target_company_id: Optional[str],
+) -> List[Dict[str, Any]]:
+    """Ce que la validation fera des cumuls du cabinet (E2), pour l'aperçu."""
+    from app.core.logging import get_logger
+    from app.modules.dsn_import.application.reprise_des_cumuls import projeter
+
+    resolus = {
+        siret: (target_company_id or cid) for siret, cid in (sirets_resolus or {}).items()
+    }
+    try:
+        return projeter([it for it in items if it.get("item_type") == "cumul"], resolus)
+    except Exception:  # l'aperçu n'en dépend pas
+        get_logger("modules.dsn_import.service").exception("Projection de la reprise échouée")
+        return []
 
 
 def _sans_groupe(items: List[Dict[str, Any]]) -> None:
@@ -606,6 +629,11 @@ def _revalidate_preview(
     result["summary"].update(_employee_state_counts(preview_items))
     result["summary"]["review_summary"] = build_review_summary(preview_items)
     result["summary"]["target_company_id"] = target_company_id
+    result["summary"]["reprise_des_cumuls"] = _projection_de_la_reprise(
+        preview_items,
+        (batch.get("summary") or {}).get("sirets_resolus") or {},
+        target_company_id,
+    )
     result["items"] = preview_items
 
     periods = list((result["summary"].get("cumul_periods") or []))
@@ -723,6 +751,7 @@ def begin_commit(
     current_user_id: Optional[str] = None,
     remove_orphan_imported_employees: bool = False,
     perimetre: Optional[PerimetreImport] = None,
+    reprendre_les_cumuls: bool = True,
 ) -> bool:
     """
     Bascule le batch en 'committing' avant lancement en arrière-plan.
@@ -774,6 +803,7 @@ def begin_commit(
                     "current_user_id": current_user_id,
                     "remove_orphan_imported_employees": remove_orphan_imported_employees,
                     "perimetre": restreint.vers_dict() if restreint is not None else None,
+                    "reprendre_les_cumuls": reprendre_les_cumuls or restreint is not None,
                 },
             },
         },
@@ -812,6 +842,7 @@ def run_commit(
     current_user_id: Optional[str] = None,
     remove_orphan_imported_employees: bool = False,
     perimetre: Optional[PerimetreImport] = None,
+    reprendre_les_cumuls: bool = True,
 ) -> None:
     """Exécute le commit (tâche d'arrière-plan). Trace l'échec dans le batch."""
     from app.core.logging import get_logger
@@ -829,6 +860,7 @@ def run_commit(
             current_user_id=current_user_id,
             remove_orphan_imported_employees=remove_orphan_imported_employees,
             perimetre=_restreint(perimetre),
+            reprendre_les_cumuls=reprendre_les_cumuls,
         )
     except Exception as exc:
         logger.exception("Commit arrière-plan batch %s échoué", batch_id)

@@ -311,6 +311,7 @@ def commit_batch(
     current_user_id: Optional[str] = None,
     remove_orphan_imported_employees: bool = False,
     perimetre: Optional[PerimetreImport] = None,
+    reprendre_les_cumuls: bool = True,
 ) -> Dict[str, Any]:
     """
     Exécute le commit d'un batch previewed.
@@ -322,6 +323,9 @@ def commit_batch(
     perimetre : celui d'un RH (E4). Les SIRET sont recontrôlés avant toute
         écriture ; pas de groupe ; une société créée reçoit les accès de sa
         société active. None : super admin, comportement d'avant.
+    reprendre_les_cumuls : poser, pour une société sans paie dans Martine, le
+        solde d'ouverture de chaque salarié et la bascule au dernier mois
+        importé (E2, `reprise_des_cumuls`). Seul le super admin peut s'en passer.
     """
     restreint = perimetre if perimetre is not None and not perimetre.super_admin else None
     with perimetre_actif(restreint):
@@ -334,6 +338,7 @@ def commit_batch(
             current_user_id=current_user_id,
             remove_orphan_imported_employees=remove_orphan_imported_employees,
             perimetre=restreint,
+            reprendre_les_cumuls=reprendre_les_cumuls or restreint is not None,
         )
 
 
@@ -346,6 +351,7 @@ def _commit_batch(
     current_user_id: Optional[str],
     remove_orphan_imported_employees: bool,
     perimetre: Optional[PerimetreImport],
+    reprendre_les_cumuls: bool = True,
 ) -> Dict[str, Any]:
     batch = repo.get_batch(batch_id)
     if not batch:
@@ -706,52 +712,134 @@ def _commit_batch(
         "phase_label": "Terminé",
         "label": None,
     }
+    if status == "committed":
+        _apres_validation(
+            batch,
+            batch_id,
+            items_sorted,
+            company_by_siret,
+            target_cid,
+            resolution_company_id,
+            import_mode,
+            summary_state,
+        )
+        if reprendre_les_cumuls:
+            report["reprise_des_cumuls"] = _reprendre_les_cumuls(
+                items_sorted, company_by_siret, target_cid, batch_id, current_user_id
+            )
+        else:
+            report["reprise_des_cumuls"] = [
+                {
+                    "etat": "non_demandee",
+                    "message": "Reprise des cumuls non demandée : aucune date de reprise posée.",
+                }
+            ]
+        summary_state["commit_report"] = report
+    # Le statut s'écrit en dernier : l'écran qui attend « validé » lit un
+    # rapport complet, reprise des cumuls comprise.
     repo.update_batch(
         batch_id,
         {"status": status, "summary": summary_state},
     )
-    if status == "committed":
-        _mark_companies_dsn_transition(set(company_by_siret.values()), target_cid)
-        try:
-            from app.modules.dsn_import.application.payroll_totals_persist import (
-                build_resolve_company_id_for_totals,
-                persist_batch_dsn_payroll_totals,
-            )
-
-            cumul_items = [i for i in items_sorted if i.get("item_type") == "cumul"]
-            resolve_company_for_totals = build_resolve_company_id_for_totals(
-                company_by_siret=company_by_siret,
-                target_company_id=target_cid,
-            )
-            persist_batch_dsn_payroll_totals(
-                cumul_items,
-                resolve_company_id=resolve_company_for_totals,
-                batch_id=batch_id,
-            )
-        except Exception:
-            logger.exception(
-                "Persist company_dsn_payroll_totals échoué batch=%s", batch_id
-            )
-        if (import_mode or "").strip().lower() == "onboarding":
-            _bootstrap_leave_settings_for_companies(
-                set(company_by_siret.values()), target_cid
-            )
-        if resolution_company_id:
-            periods_to_clear = sorted(
-                _periods_from_batch(
-                    {
-                        "period_min": batch.get("period_min"),
-                        "period_max": batch.get("period_max"),
-                        "summary": summary_state,
-                    }
-                )
-            )
-            if periods_to_clear:
-                repo.clear_period_revocations(
-                    str(resolution_company_id),
-                    periods_to_clear,
-                )
     return report
+
+
+def _reprendre_les_cumuls(
+    items: List[Dict[str, Any]],
+    company_by_siret: Dict[str, str],
+    target_cid: Optional[str],
+    batch_id: str,
+    current_user_id: Optional[str],
+) -> List[Dict[str, Any]]:
+    """La reprise des cumuls du cabinet, société par société (E2)."""
+    from app.modules.dsn_import.application import reprise_des_cumuls as reprise
+
+    cumul_items = [i for i in items if i.get("item_type") == "cumul"]
+
+    def resoudre(siret: str) -> Optional[str]:
+        return company_by_siret.get(siret) or target_cid
+
+    rapports: List[Dict[str, Any]] = []
+    for cle, groupe in reprise.regrouper(cumul_items, resoudre).items():
+        if cle.startswith("siret:"):
+            continue
+        try:
+            rapports.append(
+                reprise.poser_la_reprise(
+                    cle,
+                    groupe,
+                    trouver_salarie=repo.find_employee_by_nir,
+                    lot_id=batch_id,
+                    user_id=current_user_id,
+                )
+            )
+        except Exception:  # l'import reste validé
+            logger.exception("Reprise des cumuls de %s échouée", cle)
+            rapports.append(
+                {
+                    "company_id": cle,
+                    "etat": reprise.ECHEC,
+                    "message": (
+                        "Les cumuls du cabinet n'ont pas pu être repris : redéposez les mêmes "
+                        "fichiers pour recommencer."
+                    ),
+                }
+            )
+    return rapports
+
+
+def _apres_validation(
+    batch: Dict[str, Any],
+    batch_id: str,
+    items_sorted: List[Dict[str, Any]],
+    company_by_siret: Dict[str, str],
+    target_cid: Optional[str],
+    resolution_company_id: Optional[str],
+    import_mode: Optional[str],
+    summary_state: Dict[str, Any],
+) -> None:
+    """Ce qui suit une validation réussie : sociétés en transition, totaux DSN,
+    réglages des congés (onboarding), révocations levées."""
+    _mark_companies_dsn_transition(set(company_by_siret.values()), target_cid)
+    try:
+        from app.modules.dsn_import.application.payroll_totals_persist import (
+            build_resolve_company_id_for_totals,
+            persist_batch_dsn_payroll_totals,
+        )
+
+        cumul_items = [i for i in items_sorted if i.get("item_type") == "cumul"]
+        resolve_company_for_totals = build_resolve_company_id_for_totals(
+            company_by_siret=company_by_siret,
+            target_company_id=target_cid,
+        )
+        persist_batch_dsn_payroll_totals(
+            cumul_items,
+            resolve_company_id=resolve_company_for_totals,
+            batch_id=batch_id,
+        )
+    except Exception:
+        logger.exception(
+            "Persist company_dsn_payroll_totals échoué batch=%s", batch_id
+        )
+    if (import_mode or "").strip().lower() == "onboarding":
+        _bootstrap_leave_settings_for_companies(
+            set(company_by_siret.values()), target_cid
+        )
+    if resolution_company_id:
+        periods_to_clear = sorted(
+            _periods_from_batch(
+                {
+                    "period_min": batch.get("period_min"),
+                    "period_max": batch.get("period_max"),
+                    "summary": summary_state,
+                }
+            )
+        )
+        if periods_to_clear:
+            repo.clear_period_revocations(
+                str(resolution_company_id),
+                periods_to_clear,
+            )
 
 
 def _bootstrap_leave_settings_for_companies(

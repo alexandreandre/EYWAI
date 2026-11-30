@@ -44,6 +44,14 @@ class DsnImportCommitBody(BaseModel):
         ),
     )
     workforce_resolutions: List[WorkforceResolution] = Field(default_factory=list)
+    reprendre_les_cumuls: bool = Field(
+        default=True,
+        description=(
+            "Société sans paie dans Martine : poser le solde d'ouverture des salariés "
+            "et la date de reprise au dernier mois importé. Seul le super admin peut "
+            "s'en passer ; pour un RH, la reprise est toujours faite."
+        ),
+    )
     remove_orphan_imported_employees: bool = Field(
         default=False,
         description=(
