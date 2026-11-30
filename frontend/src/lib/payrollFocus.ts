@@ -10,7 +10,7 @@
 
 import { isPlatformAdmin, type PlatformAdminUser } from '@/lib/platformAdmin';
 
-/** Les 18 entrées de menu conservées en mode paie. */
+/** Les 19 entrées de menu conservées en mode paie. */
 export const PAYROLL_FOCUS_NAV_URLS: readonly string[] = [
   '/',
   '/employees',
@@ -41,6 +41,10 @@ export const PAYROLL_FOCUS_NAV_URLS: readonly string[] = [
   // passage obligé de la reprise (retour Alexandre 11/09 : clic sur la
   // société → renvoyé au tableau de bord, paramétrage impossible).
   '/company',
+  // Import des DSN par le RH (30/11) : l'experte-comptable dépose elle-même
+  // les DSN de ses clients pour reprendre leur paie. Sans cette entrée, la
+  // page restait fermée aux comptes client, tous en mode paie.
+  '/dsn-import',
 ];
 
 /**

@@ -266,6 +266,7 @@ function ProtectedRoutes() {
                   <Route path="/employee-exits/:exitId/documents/:documentId/edit" element={<Pages.ExitDocumentEdit />} />
                   <Route path="/residence-permits" element={<Pages.ResidencePermits />} />
                   <Route path="/taux-pas" element={<Pages.TauxPas />} />
+                  <Route path="/dsn-import" element={<Pages.RhDsnImport />} />
                   <Route path="/trial-periods" element={<Pages.TrialPeriods />} />
                   <Route
                     path="/medical-follow-up"

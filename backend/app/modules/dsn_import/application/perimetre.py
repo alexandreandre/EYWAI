@@ -55,12 +55,13 @@ def _siret_lisible(siret: str) -> str:
 
 
 def message_siret_d_un_autre_compte(siret: str) -> str:
-    """Le refus d'un SIRET déjà suivi par un autre compte, sans le nom de la société."""
+    """Le refus d'un SIRET déjà suivi par un autre compte, sans le nom de la société.
+
+    Court (l'écran tronque au-delà de 220 caractères)."""
     return (
-        f"Le fichier contient la DSN de l'établissement {_siret_lisible(siret)}, déjà "
-        "suivi dans Martine par un autre compte : vous n'y avez pas accès. Rien n'a été "
-        "importé. Si cet établissement est bien l'une de vos sociétés, demandez à son "
-        "administrateur de vous y donner accès, puis recommencez."
+        f"L'établissement {_siret_lisible(siret)} de ce fichier est suivi dans Martine par "
+        "un autre compte : rien n'a été importé. S'il est à vous, demandez à son "
+        "administrateur de vous y donner accès."
     )
 
 

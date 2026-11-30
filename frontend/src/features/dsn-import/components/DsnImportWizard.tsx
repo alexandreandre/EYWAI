@@ -52,6 +52,9 @@ import { formatEuroAmount } from '@/lib/careerFormat';
 import { isDsnImportPlaceholderEmail } from '@/lib/employeeProfileUtils';
 import { applyDsnImportCommitted } from '@/lib/dsnCoverageCache';
 import { DsnImportAttributionCard } from './DsnImportAttributionCard';
+import { RepriseDesCumulsNote } from './RepriseDesCumulsNote';
+import { getUserErrorMessage } from '@/lib/errorMessages';
+import type { EspaceImportDsn } from '../lib/importRh';
 import {
   DsnCompanyPayrollExtractCard,
 } from './DsnCompanyPayrollExtractCard';
@@ -164,6 +167,7 @@ function commitReportFromSummary(summary: Record<string, unknown>): DsnImportCom
     imported_employees: report.imported_employees ?? [],
     workforce_reconciliation: (report as DsnImportCommitResponse).workforce_reconciliation,
     orphan_removal: (report as DsnImportCommitResponse).orphan_removal,
+    reprise_des_cumuls: (report as DsnImportCommitResponse).reprise_des_cumuls,
   };
 }
 
@@ -390,6 +394,7 @@ export function DsnImportWizard({
   onContinueOnboarding,
   initialFiles,
   embedded = false,
+  espace = 'super_admin',
 }: {
   launchConfig?: DsnImportLaunchConfig | null;
   onResetLaunch?: () => void;
@@ -397,7 +402,10 @@ export function DsnImportWizard({
   onContinueOnboarding?: (companyId: string) => void;
   initialFiles?: File[];
   embedded?: boolean;
+  /** `rh` : l'écran du RH de la société, sans les options de l'équipe Martine. */
+  espace?: EspaceImportDsn;
 }) {
+  const espaceRh = espace === 'rh';
   const queryClient = useQueryClient();
   const importMode: DsnImportMode = launchConfig?.mode ?? 'onboarding';
   const lockedTargetCompanyId = importMode === 'monthly' ? launchConfig?.targetCompanyId ?? null : null;
@@ -430,6 +438,9 @@ export function DsnImportWizard({
     () => Boolean(launchConfig?.reimport),
   );
   const [removeOrphanImportedEmployees, setRemoveOrphanImportedEmployees] = useState(false);
+  const [reprendreLesCumuls, setReprendreLesCumuls] = useState(true);
+  // Le refus d'un dépôt (SIRET d'un autre compte…) reste écrit sous les fichiers.
+  const [erreurDeDepot, setErreurDeDepot] = useState<string | null>(null);
   const [workforceResolutions, setWorkforceResolutions] = useState<Record<string, WorkforceResolution>>({});
   const [acknowledgedWarnings, setAcknowledgedWarnings] = useState<Record<string, boolean>>({});
   const [resumeBatchId, setResumeBatchId] = useState<string | null>(
@@ -454,6 +465,7 @@ export function DsnImportWizard({
   );
 
   const parseMutation = useMutation({
+    onMutate: () => setErreurDeDepot(null),
     mutationFn: (files: File[]) =>
       parseDsnImportFiles(files, {
         importMode,
@@ -498,7 +510,9 @@ export function DsnImportWizard({
       setStep(nextStep);
     },
     onError: (err: Error) => {
-      toast({ title: 'Erreur', description: err.message, variant: 'destructive' });
+      const message = getUserErrorMessage(err, "Les fichiers n'ont pas pu être lus. Réessayez.");
+      setErreurDeDepot(message);
+      toast({ title: 'Import impossible', description: message, variant: 'destructive' });
     },
   });
 
@@ -538,6 +552,13 @@ export function DsnImportWizard({
           can_commit: data.can_commit,
           summary: { ...prev.summary, ...data.summary },
         };
+      });
+    },
+    onError: (err: Error) => {
+      toast({
+        title: 'Modification non prise en compte',
+        description: getUserErrorMessage(err, "L'aperçu n'a pas pu être mis à jour. Réessayez."),
+        variant: 'destructive',
       });
     },
   });
@@ -620,9 +641,10 @@ export function DsnImportWizard({
         lockedTargetCompanyId ?? targetCompanyId,
         {
           importMode,
-          replaceExistingPeriods,
+          replaceExistingPeriods: espaceRh ? false : replaceExistingPeriods,
           workforceResolutions: workforceResolutionsList,
-          removeOrphanImportedEmployees,
+          removeOrphanImportedEmployees: espaceRh ? false : removeOrphanImportedEmployees,
+          reprendreLesCumuls: espaceRh ? true : reprendreLesCumuls,
         },
       );
     },
@@ -638,7 +660,11 @@ export function DsnImportWizard({
       });
     },
     onError: (err: Error) => {
-      toast({ title: 'Échec du commit', description: err.message, variant: 'destructive' });
+      toast({
+        title: 'Validation impossible',
+        description: getUserErrorMessage(err, "L'import n'a pas pu être lancé. Réessayez."),
+        variant: 'destructive',
+      });
     },
   });
 
@@ -1414,6 +1440,15 @@ export function DsnImportWizard({
                   ))}
                 </ul>
               )}
+              {erreurDeDepot && !parseMutation.isPending && (
+                <p
+                  role="alert"
+                  className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{erreurDeDepot}</span>
+                </p>
+              )}
               {parseMutation.isPending && (
                 <div className="space-y-2 rounded-lg border bg-muted/20 p-4">
                   <BarreDeProgression />
@@ -1436,6 +1471,8 @@ export function DsnImportWizard({
         {step === 'preview' && parseResult && (
           <>
             <WizardNav onBack={goBackToUpload} backOnly />
+
+            <RepriseDesCumulsNote reprise={parseResult.summary.reprise_des_cumuls} />
 
             {importMode === 'monthly' && detectedPeriodLabel !== '—' && (
               <Card className="border-primary/30 bg-primary/5">
@@ -1508,14 +1545,16 @@ export function DsnImportWizard({
               </div>
             )}
 
-            <DsnImportAttributionCard
-              targetCompanyId={targetCompanyId}
-              onChange={handleTargetChange}
-              detectedExisting={Boolean(parseResult.summary.has_existing_dossier)}
-              detectedSiret={parseResult.summary.siret as string | undefined}
-              isRevalidating={revalidateMutation.isPending}
-              locked={Boolean(lockedTargetCompanyId)}
-            />
+            {!espaceRh && (
+              <DsnImportAttributionCard
+                targetCompanyId={targetCompanyId}
+                onChange={handleTargetChange}
+                detectedExisting={Boolean(parseResult.summary.has_existing_dossier)}
+                detectedSiret={parseResult.summary.siret as string | undefined}
+                isRevalidating={revalidateMutation.isPending}
+                locked={Boolean(lockedTargetCompanyId)}
+              />
+            )}
 
             <DsnCompanyPayrollExtractCard establishmentItem={establishmentItem} />
 
@@ -1915,6 +1954,10 @@ export function DsnImportWizard({
             reimportOrphans={reimportOrphans}
             removeOrphanImportedEmployees={removeOrphanImportedEmployees}
             onRemoveOrphanImportedEmployeesChange={setRemoveOrphanImportedEmployees}
+            optionsEquipeMartine={!espaceRh}
+            repriseDesCumuls={parseResult.summary.reprise_des_cumuls}
+            reprendreLesCumuls={reprendreLesCumuls}
+            onReprendreLesCumulsChange={setReprendreLesCumuls}
           />
         )}
 
@@ -1951,13 +1994,24 @@ export function DsnImportWizard({
                     (commitReport as { dsn_import_stats?: Record<string, number> }).dsn_import_stats
                   }
                 />
+                <RepriseDesCumulsNote reprise={commitReport.reprise_des_cumuls} apresValidation />
                 {commitReport.imported_employees.length === 0 && (
                   <p className="rounded-lg border bg-muted/30 px-3 py-2.5 text-sm text-muted-foreground">
                     Aucun nouveau salarié à activer — les fiches existantes ont été reconnues par
                     NIR. Les cumuls et données du mois ont été mis à jour.
                   </p>
                 )}
-                {(commitReport.group_id || Object.keys(commitReport.companies).length > 0) && (
+                {espaceRh && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to="/employees">Voir les salariés</Link>
+                    </Button>
+                    <Button variant="outline" size="sm" asChild>
+                      <Link to="/payroll">Ouvrir la paie</Link>
+                    </Button>
+                  </div>
+                )}
+                {!espaceRh && (commitReport.group_id || Object.keys(commitReport.companies).length > 0) && (
                   <div className="rounded-lg border bg-muted/30 p-3">
                     <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                       Accès rapide
@@ -2103,6 +2157,10 @@ function CommitConfirmDialog({
   reimportOrphans = { count: 0, employees: [] },
   removeOrphanImportedEmployees = false,
   onRemoveOrphanImportedEmployeesChange,
+  optionsEquipeMartine = true,
+  repriseDesCumuls,
+  reprendreLesCumuls = true,
+  onReprendreLesCumulsChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -2123,10 +2181,15 @@ function CommitConfirmDialog({
   reimportOrphans?: DsnReimportOrphans;
   removeOrphanImportedEmployees?: boolean;
   onRemoveOrphanImportedEmployeesChange?: (value: boolean) => void;
+  /** Faux chez le RH : ni remplacement forcé, ni suppression de fiches, ni reprise facultative. */
+  optionsEquipeMartine?: boolean;
+  repriseDesCumuls?: unknown;
+  reprendreLesCumuls?: boolean;
+  onReprendreLesCumulsChange?: (value: boolean) => void;
 }) {
   const create = actionsSummary?.totals.create ?? 0;
   const update = actionsSummary?.totals.update ?? 0;
-  const showReplaceBlock = reimport || duplicatePeriods.length > 0;
+  const showReplaceBlock = optionsEquipeMartine && (reimport || duplicatePeriods.length > 0);
   const periodsToReplace =
     duplicatePeriods.length > 0 ? duplicatePeriods.join(', ') : periodLabel;
 
@@ -2140,7 +2203,7 @@ function CommitConfirmDialog({
           <DialogDescription>
             {reimport
               ? 'Les cumuls du mois seront remplacés et la réconciliation effectifs relancée. Les fiches salariés existantes ne sont pas supprimées automatiquement.'
-              : 'Cette action est irréversible : elle créera ou mettra à jour le dossier paie en base.'}
+              : 'Cette action est définitive : elle crée ou met à jour la société et ses salariés dans Martine.'}
           </DialogDescription>
         </DialogHeader>
         <ul className="space-y-2 text-sm">
@@ -2198,7 +2261,7 @@ function CommitConfirmDialog({
               </label>
             </li>
           )}
-          {reimport && reimportOrphans.count > 0 && (
+          {optionsEquipeMartine && reimport && reimportOrphans.count > 0 && (
             <li className="space-y-2 rounded-md border border-rose-200 bg-rose-50/60 p-3 text-rose-950">
               <p className="flex items-start gap-2 text-sm">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -2226,6 +2289,18 @@ function CommitConfirmDialog({
             </li>
           )}
         </ul>
+        <RepriseDesCumulsNote reprise={repriseDesCumuls} />
+        {optionsEquipeMartine && (
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={reprendreLesCumuls}
+              onChange={(e) => onReprendreLesCumulsChange?.(e.target.checked)}
+              className="rounded border-input"
+            />
+            Reprendre les cumuls du cabinet et poser la date de reprise
+          </label>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             Annuler

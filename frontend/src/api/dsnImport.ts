@@ -1,4 +1,5 @@
 import apiClient from './apiClient';
+import type { RepriseDesCumuls } from '@/features/dsn-import/lib/importRh';
 
 export type WorkforceGap = {
   gap_id: string;
@@ -187,6 +188,8 @@ export type DsnImportCommitResponse = {
   imported_employees: ImportedEmployeeSummary[];
   workforce_reconciliation?: WorkforceReconciliationReport;
   orphan_removal?: DsnImportOrphanRemovalReport;
+  /** Reprise des cumuls du cabinet, société par société (une phrase chacune). */
+  reprise_des_cumuls?: RepriseDesCumuls[];
 };
 
 export type DsnImportCommitStartResponse = {
@@ -367,6 +370,8 @@ export async function commitDsnImportBatch(
     replaceExistingPeriods?: boolean;
     workforceResolutions?: WorkforceResolution[];
     removeOrphanImportedEmployees?: boolean;
+    /** Faux : l'équipe Martine valide sans poser la reprise des cumuls. */
+    reprendreLesCumuls?: boolean;
   },
 ): Promise<DsnImportCommitStartResponse> {
   const { data } = await apiClient.post<DsnImportCommitStartResponse>(
@@ -379,6 +384,7 @@ export async function commitDsnImportBatch(
       replace_existing_periods: options?.replaceExistingPeriods ?? false,
       workforce_resolutions: options?.workforceResolutions ?? [],
       remove_orphan_imported_employees: options?.removeOrphanImportedEmployees ?? false,
+      reprendre_les_cumuls: options?.reprendreLesCumuls ?? true,
     },
   );
   return data;

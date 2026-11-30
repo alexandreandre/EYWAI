@@ -1,5 +1,6 @@
 import type { DsnImportLaunchConfig } from '@/api/dsnImport';
 import { DsnImportWizard } from './DsnImportWizard';
+import type { EspaceImportDsn } from '../lib/importRh';
 import {
   Sheet,
   SheetContent,
@@ -16,9 +17,12 @@ type Props = {
   sessionKey?: string | null;
   onCommitStarted?: (batchId: string) => void;
   onContinueOnboarding?: (companyId: string) => void;
+  /** `rh` : l'écran du RH de la société, en mots simples. */
+  espace?: EspaceImportDsn;
 };
 
-function sheetTitle(config: DsnImportLaunchConfig | null): string {
+function sheetTitle(config: DsnImportLaunchConfig | null, espace: EspaceImportDsn): string {
+  if (espace === 'rh') return config?.resumeBatchId ? 'Reprendre un dépôt de DSN' : 'Déposer des DSN';
   if (!config) return 'Import DSN';
   if (config.mode === 'onboarding') return 'Nouveau dossier (onboarding)';
   if (config.reimport && config.suggestedPeriod) {
@@ -28,7 +32,10 @@ function sheetTitle(config: DsnImportLaunchConfig | null): string {
   return 'Import DSN mensuel';
 }
 
-function sheetDescription(config: DsnImportLaunchConfig | null): string {
+function sheetDescription(config: DsnImportLaunchConfig | null, espace: EspaceImportDsn): string {
+  if (espace === 'rh') {
+    return 'Un fichier par mois. Martine lit les fichiers, vous montre ce qu’elle va faire, puis attend votre validation.';
+  }
   if (!config) return '';
   if (config.mode === 'onboarding') {
     return 'Constituez le dossier paie initial (plusieurs mois possibles).';
@@ -47,13 +54,14 @@ export function DsnImportSheet({
   sessionKey,
   onCommitStarted,
   onContinueOnboarding,
+  espace = 'super_admin',
 }: Props) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="flex w-full flex-col overflow-y-auto sm:max-w-[640px]">
         <SheetHeader className="shrink-0 text-left">
-          <SheetTitle>{sheetTitle(launchConfig)}</SheetTitle>
-          <SheetDescription>{sheetDescription(launchConfig)}</SheetDescription>
+          <SheetTitle>{sheetTitle(launchConfig, espace)}</SheetTitle>
+          <SheetDescription>{sheetDescription(launchConfig, espace)}</SheetDescription>
         </SheetHeader>
         {launchConfig && sessionKey && (
           <div className="mt-4 flex-1 pb-6">
@@ -65,6 +73,7 @@ export function DsnImportSheet({
               onResetLaunch={() => onOpenChange(false)}
               onCommitStarted={onCommitStarted}
               onContinueOnboarding={onContinueOnboarding}
+              espace={espace}
             />
           </div>
         )}
