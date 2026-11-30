@@ -47,7 +47,7 @@ test('« Repos » n’est plus proposé à la saisie d’un jour travaillé', as
 
   await expect(page.getByRole('button', { name: 'École', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Abs. non payée', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Repos', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Repos/ })).toHaveCount(0);
 
   await page.keyboard.press('Escape');
   await verifierPageSaine(page, s);
