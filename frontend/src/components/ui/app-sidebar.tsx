@@ -19,6 +19,7 @@ import {
   UserMinus,
   FlaskConical,
   FileDown,
+  FileUp,
   CalendarClock,
   FileCheck,
   FileText,
@@ -42,6 +43,11 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext"; // <-- IMPORTATION
 import { isPayrollFocusActive, restrictToPayrollFocus } from "@/lib/payrollFocus";
+import {
+  RH_DSN_IMPORT_URL,
+  avecOuSansImportDsn,
+  peutImporterDesDsn,
+} from "@/features/dsn-import/lib/importRh";
 import { resolveSidebarMenuKey } from "@/lib/sidebarMenuRole";
 import { isPlatformAdmin } from "@/lib/platformAdmin";
 import { useRhSidebarTaskBadges } from "@/hooks/useRhSidebarTaskBadges";
@@ -253,6 +259,9 @@ const RH_PAIE_GROUPS: SidebarLinkGroup[] = [
       // ici il s'agit du taux d'imposition propre à chaque salarié.
       { title: "Prélèvement à la source", url: "/taux-pas", icon: Percent },
       { title: "Exports", url: "/exports", icon: FileDown },
+      // Le RH ou l'administrateur dépose lui-même les DSN de l'ancien logiciel
+      // (30/11) ; l'entrée disparaît pour les autres rôles (`avecOuSansImportDsn`).
+      { title: "Importer des DSN", url: RH_DSN_IMPORT_URL, icon: FileUp },
     ],
   },
 ];
@@ -888,14 +897,22 @@ export function AppSidebar() {
     return avecMoisDesCalendriers(base, calendriersASaisir, schedulesMonth);
   }, [payrollFocus, hasConsolidatedViews, monEntrepriseNav, calendriersASaisir, schedulesMonth]);
 
+  const importDsnAutorise = peutImporterDesDsn({
+    role: activeCompany?.role,
+    consultation: user?.consultation,
+    platformAdmin: isPlatformAdmin(user),
+  });
   const rhPaieGroups = useMemo(
     () =>
       avecMoisDesCalendriers(
-        payrollFocus ? restrictToPayrollFocus('paie', RH_PAIE_GROUPS) : RH_PAIE_GROUPS,
+        avecOuSansImportDsn(
+          payrollFocus ? restrictToPayrollFocus('paie', RH_PAIE_GROUPS) : RH_PAIE_GROUPS,
+          importDsnAutorise,
+        ),
         calendriersASaisir,
         schedulesMonth,
       ),
-    [payrollFocus, calendriersASaisir, schedulesMonth],
+    [payrollFocus, calendriersASaisir, schedulesMonth, importDsnAutorise],
   );
 
   const rhCollapsedNavItems = useMemo(

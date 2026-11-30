@@ -107,6 +107,16 @@ R_S21_VER_PAS_ID = "S21.G00.50.008"
 R_S21_VER_PAS = "S21.G00.50.009"
 R_S21_VER_PAS_ASSIETTE = "S21.G00.50.013"
 
+# --- Élément de revenu calculé en net S21.G00.58 ---
+#: Type 01 : montant net des heures supplémentaires exonérées ; 03 : montant net
+#: social (voir l'export, `dsn_export.application.builder`, blocs 58).
+R_S21_ERN_DEBUT = "S21.G00.58.001"
+R_S21_ERN_FIN = "S21.G00.58.002"
+R_S21_ERN_TYPE = "S21.G00.58.003"
+R_S21_ERN_MONTANT = "S21.G00.58.004"
+ELEMENT_REVENU_NET_PREFIXE = "S21.G00.58."
+ELEMENT_REVENU_NET_HS_EXONEREES = "01"
+
 # --- Activité S21.G00.53 ---
 R_S21_ACT_TYPE = "S21.G00.53.001"
 R_S21_ACT_MESURE = "S21.G00.53.002"

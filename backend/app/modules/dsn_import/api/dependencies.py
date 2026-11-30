@@ -7,6 +7,13 @@ from fastapi import Depends, HTTPException, Query, status
 from app.core.database import supabase
 from app.core.security import get_current_user
 from app.modules.companies.application.service import resolve_company_id_for_user
+from app.modules.dsn_import.application.perimetre import (
+    MESSAGE_SANS_DROIT,
+    MESSAGE_SOCIETE_CIBLE_HORS_PERIMETRE,
+    ROLES_QUI_IMPORTENT,
+    PerimetreImport,
+    perimetre_de_l_utilisateur,
+)
 from app.modules.dsn_import.infrastructure import repository as repo
 
 
@@ -62,3 +69,34 @@ async def verify_super_admin_or_company_access(
     if not company:
         raise HTTPException(status_code=404, detail="Entreprise introuvable")
     return {"role": "company_user", "company_id": target, "company": company}
+
+
+async def verify_dsn_importer(current_user=Depends(get_current_user)) -> PerimetreImport:
+    """Super admin (partout, comme avant) ou RH / administrateur de sa société active.
+
+    Rend le périmètre de l'import : les sociétés où le compte importe, et sa
+    société active, dont une société créée par l'import recevra les accès.
+    """
+    perimetre = perimetre_de_l_utilisateur(current_user)
+    if perimetre is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MESSAGE_SANS_DROIT)
+    return perimetre
+
+
+def verifier_l_acces_import(current_user, company_id) -> None:
+    """Une société envoyée par l'écran (rattachement, activation d'un salarié) :
+    le compte doit y être RH ou administrateur, sinon refus avant tout travail."""
+    if not company_id or current_user.is_platform_admin:
+        return
+    acces = next(
+        (a for a in current_user.accessible_companies if a.company_id == str(company_id)),
+        None,
+    )
+    if (
+        current_user.get_role_in_company(str(company_id)) not in ROLES_QUI_IMPORTENT
+        or acces is None
+        or acces.lecture_seule
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=MESSAGE_SOCIETE_CIBLE_HORS_PERIMETRE
+        )

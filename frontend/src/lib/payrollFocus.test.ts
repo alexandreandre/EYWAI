@@ -10,9 +10,9 @@ import {
 } from './payrollFocus';
 
 describe('PAYROLL_FOCUS_NAV_URLS', () => {
-  it('contient exactement 18 entrées, sans doublon', () => {
-    expect(PAYROLL_FOCUS_NAV_URLS).toHaveLength(18);
-    expect(new Set(PAYROLL_FOCUS_NAV_URLS).size).toBe(18);
+  it('contient exactement 19 entrées, sans doublon', () => {
+    expect(PAYROLL_FOCUS_NAV_URLS).toHaveLength(19);
+    expect(new Set(PAYROLL_FOCUS_NAV_URLS).size).toBe(19);
   });
 
   it('ouvre le Suivi IJSS, où renvoie l’alerte d’un bulletin en arrêt', () => {
@@ -183,6 +183,7 @@ const paieGroups = [
       { url: '/taux-pas' },
       { url: '/exports' },
       { url: '/payroll' },
+      { url: '/dsn-import' },
     ],
   },
 ];
@@ -206,7 +207,8 @@ describe('restrictToPayrollFocus', () => {
     expect(urlsOf(out)).toContain('/suivi-ijss');
     expect(urlsOf(out)).not.toContain('/suivi-cet');
     expect(urlsOf(out)).toContain('/employee-loans');
-    expect(urlsOf(out)).toHaveLength(14);
+    expect(urlsOf(out)).toContain('/dsn-import');
+    expect(urlsOf(out)).toHaveLength(15);
   });
 
   it('conserve les métadonnées de groupe', () => {
@@ -226,7 +228,7 @@ describe('restrictToPayrollFocus', () => {
     expect(urlsOf(paieGroups)).toHaveLength(before);
   });
 
-  it('produit exactement les 18 URL du périmètre, toutes sections confondues', () => {
+  it('produit exactement les 19 URL du périmètre, toutes sections confondues', () => {
     const all = [
       '/',
       ...urlsOf(restrictToPayrollFocus('team', teamGroups)),
@@ -251,7 +253,7 @@ describe('routes du circuit de validation manager', () => {
     for (const url of ['/approvals', '/leave-requests', '/cet-requests']) {
       expect(PAYROLL_FOCUS_NAV_URLS).not.toContain(url);
     }
-    expect(PAYROLL_FOCUS_NAV_URLS).toHaveLength(18);
+    expect(PAYROLL_FOCUS_NAV_URLS).toHaveLength(19);
   });
 
   it('garde bloqués les modules hors paie, y compris pour les directeurs', () => {

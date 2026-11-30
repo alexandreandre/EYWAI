@@ -146,8 +146,12 @@ class Banc:
         fiche_en_plus: dict[str, Any] | None = None,
         annee: int = ANNEE,
         mois: int = MOIS,
+        cumuls_precedents: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Calcule le bulletin du profil au bac à sable et rend `payslip_data`."""
+        """Calcule le bulletin du profil au bac à sable et rend `payslip_data`.
+
+        `cumuls_precedents` : le bloc `employee_schedules.cumuls` du mois d'avant
+        (un solde d'ouverture de reprise) ; None, départ à zéro."""
         from app.modules.payslips.infrastructure.providers import payslip_generator_provider
 
         salarie = fiche(profil, **(fiche_en_plus or {}))
@@ -189,7 +193,9 @@ class Banc:
         self.base.tables["absence_requests"] = [
             {"employee_id": salarie["id"], "company_id": SOCIETE, **a} for a in (absences or [])
         ]
-        resultat = payslip_generator_provider.generate_en_bac_a_sable(salarie["id"], annee, mois)
+        resultat = payslip_generator_provider.generate_en_bac_a_sable(
+            salarie["id"], annee, mois, cumuls_precedents=cumuls_precedents
+        )
         return resultat["payslip_data"]
 
 

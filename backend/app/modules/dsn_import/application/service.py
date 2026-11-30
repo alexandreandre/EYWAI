@@ -21,6 +21,16 @@ from app.modules.dsn_import.application.workforce_reconciliation import (
     workforce_blocks_commit,
 )
 from app.modules.dsn_import.application.orphan_employees import attach_reimport_orphans
+from app.modules.dsn_import.application.perimetre import (
+    ImportRefuse,
+    MESSAGE_SOCIETE_CIBLE_HORS_PERIMETRE,
+    PerimetreImport,
+    corrections_permises,
+    lot_visible,
+    perimetre_actif,
+    sirets_des_elements,
+    verifier_les_sirets,
+)
 from app.modules.dsn_import.application.import_checks import (
     attach_import_context_warnings,
     strip_enrichment_warnings,
@@ -37,6 +47,11 @@ from app.modules.dsn_import.domain.validation import validate_parsed_dsn
 from app.modules.dsn_import.infrastructure import repository as repo
 
 
+def _restreint(perimetre: Optional[PerimetreImport]) -> Optional[PerimetreImport]:
+    """Le périmètre s'il restreint l'import (RH), None pour le super admin."""
+    return perimetre if perimetre is not None and not perimetre.super_admin else None
+
+
 def parse_and_stage(
     files: List[Tuple[str, bytes]],
     uploaded_by: str,
@@ -44,8 +59,35 @@ def parse_and_stage(
     import_mode: Optional[str] = None,
     target_company_id: Optional[str] = None,
     intended_period: Optional[str] = None,
+    perimetre: Optional[PerimetreImport] = None,
 ) -> Dict[str, Any]:
-    """Parse les fichiers, construit preview, persiste batch + items."""
+    """Parse les fichiers, construit preview, persiste batch + items.
+
+    `perimetre` : celui d'un RH. Un SIRET d'une société hors de son périmètre
+    arrête tout (`ImportRefuse`) avant la moindre écriture ; les lectures qui
+    traversent les sociétés restent dans son périmètre. Sans périmètre (super
+    admin), comportement d'avant.
+    """
+    with perimetre_actif(_restreint(perimetre)):
+        return _parse_and_stage(
+            files,
+            uploaded_by,
+            import_mode=import_mode,
+            target_company_id=target_company_id,
+            intended_period=intended_period,
+            perimetre=_restreint(perimetre),
+        )
+
+
+def _parse_and_stage(
+    files: List[Tuple[str, bytes]],
+    uploaded_by: str,
+    *,
+    import_mode: Optional[str],
+    target_company_id: Optional[str],
+    intended_period: Optional[str],
+    perimetre: Optional[PerimetreImport],
+) -> Dict[str, Any]:
     parsed = parse_dsn_files(files)
     anomalies = validate_parsed_dsn(parsed)
     for warning in parsed.warnings or []:
@@ -56,15 +98,28 @@ def parse_and_stage(
     cumul_items = plan_cumul_items(parsed)
     all_items = preview_items + cumul_items
 
+    # Chaque SIRET du fichier : société du périmètre, société à créer, ou refus
+    # (rien n'est encore écrit). Le super admin passe sans contrôle.
+    sirets_resolus = verifier_les_sirets(
+        sirets_des_elements(all_items),
+        perimetre,
+        repo.find_company_by_siret_sans_perimetre,
+        target_company_id=target_company_id,
+    )
+
     mode = (import_mode or "onboarding").strip().lower()
     if mode not in ("onboarding", "monthly"):
         mode = "onboarding"
 
     # Détection create vs update vs salariés déjà présents (best effort sans bloquer)
     _enrich_actions(all_items, target_company_id=target_company_id, anomalies=anomalies)
+    if perimetre is not None:
+        _sans_groupe(all_items)
     _attach_psc_warnings(all_items, anomalies)
 
     summary = enrich_summary_from_items(summary, parsed, all_items)
+    summary["sirets_resolus"] = sirets_resolus
+    summary["espace"] = "societe" if perimetre is not None else "super_admin"
     if parsed.warnings:
         summary["parse_warnings"] = [str(w) for w in parsed.warnings]
     summary.update(_employee_state_counts(all_items))
@@ -141,6 +196,10 @@ def parse_and_stage(
             single_establishment=etab_count == 1,
         )
 
+    summary["reprise_des_cumuls"] = _projection_de_la_reprise(
+        cumul_items, sirets_resolus, target_company_id
+    )
+
     can_commit = not any(a.get("severity") == "blocking" for a in anomalies)
     if workforce_blocks_commit(summary):
         can_commit = False
@@ -207,6 +266,33 @@ def anomalie_elements_non_enregistres(attendus: int, enregistres: int) -> Option
         ),
         "severity": "warning",
     }
+
+
+def _projection_de_la_reprise(
+    items: List[Dict[str, Any]],
+    sirets_resolus: Dict[str, Optional[str]],
+    target_company_id: Optional[str],
+) -> List[Dict[str, Any]]:
+    """Ce que la validation fera des cumuls du cabinet (E2), pour l'aperçu."""
+    from app.core.logging import get_logger
+    from app.modules.dsn_import.application.reprise_des_cumuls import projeter
+
+    resolus = {
+        siret: (target_company_id or cid) for siret, cid in (sirets_resolus or {}).items()
+    }
+    try:
+        return projeter([it for it in items if it.get("item_type") == "cumul"], resolus)
+    except Exception:  # noqa: BLE001 - l'aperçu n'en dépend pas
+        get_logger("modules.dsn_import.service").exception("Projection de la reprise échouée")
+        return []
+
+
+def _sans_groupe(items: List[Dict[str, Any]]) -> None:
+    """Import d'un RH : la société créée l'est sans groupe (E4)."""
+    for it in items:
+        if it.get("item_type") == "group":
+            it["action"] = "skip"
+            it["skip_reason"] = "sans_groupe"
 
 
 def _attach_import_warnings(
@@ -429,8 +515,21 @@ def _employee_state_counts(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def get_batch_detail(batch_id: str) -> Optional[Dict[str, Any]]:
+def lot_du_perimetre(
+    batch_id: str, perimetre: Optional[PerimetreImport] = None
+) -> Optional[Dict[str, Any]]:
+    """Le lot, s'il est visible de ce périmètre (sinon None : même réponse qu'un
+    lot inexistant, son existence ne se dit pas)."""
     batch = repo.get_batch(batch_id)
+    if not batch or not lot_visible(batch, _restreint(perimetre)):
+        return None
+    return batch
+
+
+def get_batch_detail(
+    batch_id: str, perimetre: Optional[PerimetreImport] = None
+) -> Optional[Dict[str, Any]]:
+    batch = lot_du_perimetre(batch_id, perimetre)
     if not batch:
         return None
     items = repo.list_items(batch_id)
@@ -444,6 +543,24 @@ def get_batch_detail(batch_id: str) -> Optional[Dict[str, Any]]:
 
 
 def revalidate_preview(
+    batch_id: str,
+    payload_edits: Optional[Dict[str, Dict[str, Any]]] = None,
+    target_company_id: Optional[str] = None,
+    perimetre: Optional[PerimetreImport] = None,
+) -> Dict[str, Any]:
+    """Revalidation de l'aperçu, dans le périmètre de l'importeur (RH)."""
+    restreint = _restreint(perimetre)
+    if lot_du_perimetre(batch_id, restreint) is None:
+        raise LookupError("Batch introuvable")
+    if restreint is not None and target_company_id and not restreint.couvre(target_company_id):
+        raise ImportRefuse(MESSAGE_SOCIETE_CIBLE_HORS_PERIMETRE)
+    if restreint is not None:
+        payload_edits = corrections_permises(payload_edits)
+    with perimetre_actif(restreint):
+        return _revalidate_preview(batch_id, payload_edits, target_company_id)
+
+
+def _revalidate_preview(
     batch_id: str,
     payload_edits: Optional[Dict[str, Dict[str, Any]]] = None,
     target_company_id: Optional[str] = None,
@@ -515,6 +632,11 @@ def revalidate_preview(
     result["summary"].update(_employee_state_counts(preview_items))
     result["summary"]["review_summary"] = build_review_summary(preview_items)
     result["summary"]["target_company_id"] = target_company_id
+    result["summary"]["reprise_des_cumuls"] = _projection_de_la_reprise(
+        preview_items,
+        (batch.get("summary") or {}).get("sirets_resolus") or {},
+        target_company_id,
+    )
     result["items"] = preview_items
 
     periods = list((result["summary"].get("cumul_periods") or []))
@@ -552,13 +674,53 @@ def revalidate_preview(
     return result
 
 
-def list_batches(limit: int = 50) -> List[Dict[str, Any]]:
-    return repo.list_batches(limit=limit)
+def _lots_du_perimetre(
+    perimetre: PerimetreImport, limit: int, statuses: Optional[List[str]] = None
+) -> List[Dict[str, Any]]:
+    """Les lots d'un RH : les siens, et ceux qui ne visent que ses sociétés."""
+    candidats: Dict[str, Dict[str, Any]] = {}
+    for lot in repo.list_batches_of_uploader(perimetre.user_id, limit=limit, statuses=statuses):
+        candidats[str(lot.get("id"))] = lot
+    sirens = sorted(
+        {
+            str(c.get("siren") or "").replace(" ", "")
+            for c in repo.list_companies_by_ids(sorted(perimetre.societes))
+            if c.get("siren")
+        }
+    )
+    for lot in repo.list_batches_by_sirens(sirens, limit=limit, statuses=statuses):
+        candidats.setdefault(str(lot.get("id")), lot)
+    visibles = [lot for lot in candidats.values() if lot_visible(lot, perimetre)]
+    visibles.sort(key=lambda lot: str(lot.get("created_at") or ""), reverse=True)
+    return visibles[:limit]
 
 
-def list_attribution_companies() -> List[Dict[str, Any]]:
-    """Entreprises existantes (avec groupe) proposées pour le rattachement manuel."""
-    return repo.list_companies_for_attribution()
+def list_batches(limit: int = 50, perimetre: Optional[PerimetreImport] = None) -> List[Dict[str, Any]]:
+    restreint = _restreint(perimetre)
+    if restreint is None:
+        return repo.list_batches(limit=limit)
+    return _lots_du_perimetre(restreint, limit)
+
+
+def list_attribution_companies(perimetre: Optional[PerimetreImport] = None) -> List[Dict[str, Any]]:
+    """Entreprises existantes (avec groupe) proposées pour le rattachement manuel.
+
+    Un RH ne se voit proposer que ses sociétés."""
+    restreint = _restreint(perimetre)
+    if restreint is None:
+        return repo.list_companies_for_attribution()
+    return [
+        {
+            "id": str(c["id"]),
+            "company_name": c.get("company_name") or "Entreprise",
+            "siret": c.get("siret"),
+            "siren": c.get("siren"),
+            "group_id": None,
+            "group_name": None,
+            "is_active": c.get("is_active", True),
+        }
+        for c in repo.list_companies_by_ids(sorted(restreint.societes))
+    ]
 
 
 def execute_commit(
@@ -591,12 +753,19 @@ def begin_commit(
     workforce_resolutions: Optional[List[Dict[str, Any]]] = None,
     current_user_id: Optional[str] = None,
     remove_orphan_imported_employees: bool = False,
+    perimetre: Optional[PerimetreImport] = None,
+    reprendre_les_cumuls: bool = False,
 ) -> bool:
     """
     Bascule le batch en 'committing' avant lancement en arrière-plan.
     Retourne True si le commit doit être lancé, False s'il tourne déjà.
+
+    Pour un RH : lot de son périmètre, société cible et SIRET (corrigés compris)
+    contrôlés avant tout changement d'état ; ses décisions de réconciliation ne
+    visent que les salariés des écarts calculés par Martine.
     """
-    batch = repo.get_batch(batch_id)
+    restreint = _restreint(perimetre)
+    batch = lot_du_perimetre(batch_id, restreint)
     if not batch:
         raise LookupError("Batch introuvable")
     status = batch.get("status")
@@ -608,6 +777,15 @@ def begin_commit(
     summary = batch.get("summary") or {}
     mode = import_mode or summary.get("import_mode") or "onboarding"
     resolutions_payload = [dict(r) for r in (workforce_resolutions or [])]
+    if restreint is not None:
+        payload_edits = corrections_permises(payload_edits)
+        verifier_les_sirets(
+            sirets_des_elements(repo.list_items(batch_id), payload_edits),
+            restreint,
+            repo.find_company_by_siret_sans_perimetre,
+            target_company_id=target_company_id,
+        )
+        resolutions_payload = aligner_les_resolutions_sur_les_ecarts(summary, resolutions_payload)
     validate_workforce_resolutions_for_commit(summary, resolutions_payload)
 
     repo.update_batch(
@@ -628,11 +806,35 @@ def begin_commit(
                     "workforce_resolutions": resolutions_payload,
                     "current_user_id": current_user_id,
                     "remove_orphan_imported_employees": remove_orphan_imported_employees,
+                    "perimetre": restreint.vers_dict() if restreint is not None else None,
+                    "reprendre_les_cumuls": reprendre_les_cumuls,
                 },
             },
         },
     )
     return True
+
+
+def aligner_les_resolutions_sur_les_ecarts(
+    summary: Dict[str, Any], resolutions: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Le salarié d'une décision est celui de l'écart que Martine a calculé.
+
+    L'écran renvoie l'identifiant du salarié avec chaque décision : pour un RH, on
+    ne le croit pas sur parole (un identifiant d'un autre client clôturerait ou
+    supprimerait sa fiche). Une décision sans écart connu est écartée."""
+    ecarts = {
+        str(g.get("gap_id")): g
+        for g in ((summary.get("workforce_reconciliation") or {}).get("gaps") or [])
+        if g.get("gap_id")
+    }
+    alignees: List[Dict[str, Any]] = []
+    for res in resolutions:
+        ecart = ecarts.get(str(res.get("gap_id") or ""))
+        if ecart is None:
+            continue
+        alignees.append({**res, "employee_id": ecart.get("employee_id")})
+    return alignees
 
 
 def run_commit(
@@ -643,6 +845,8 @@ def run_commit(
     workforce_resolutions: Optional[List[Dict[str, Any]]] = None,
     current_user_id: Optional[str] = None,
     remove_orphan_imported_employees: bool = False,
+    perimetre: Optional[PerimetreImport] = None,
+    reprendre_les_cumuls: bool = False,
 ) -> None:
     """Exécute le commit (tâche d'arrière-plan). Trace l'échec dans le batch."""
     from app.core.logging import get_logger
@@ -659,6 +863,8 @@ def run_commit(
             workforce_resolutions=workforce_resolutions,
             current_user_id=current_user_id,
             remove_orphan_imported_employees=remove_orphan_imported_employees,
+            perimetre=_restreint(perimetre),
+            reprendre_les_cumuls=reprendre_les_cumuls,
         )
     except Exception as exc:
         logger.exception("Commit arrière-plan batch %s échoué", batch_id)
@@ -688,11 +894,17 @@ def run_commit(
 def save_workforce_resolutions(
     batch_id: str,
     resolutions: List[Dict[str, Any]],
+    perimetre: Optional[PerimetreImport] = None,
 ) -> Dict[str, Any]:
     """Persiste les décisions de réconciliation et recalcule le summary."""
-    batch = repo.get_batch(batch_id)
+    restreint = _restreint(perimetre)
+    batch = lot_du_perimetre(batch_id, restreint)
     if not batch:
         raise LookupError("Batch introuvable")
+    if restreint is not None:
+        resolutions = aligner_les_resolutions_sur_les_ecarts(
+            batch.get("summary") or {}, [dict(r) for r in resolutions]
+        )
 
     summary = dict(batch.get("summary") or {})
     wf = dict(summary.get("workforce_reconciliation") or {})
@@ -774,8 +986,13 @@ def get_admin_coverage_matrix(year: int) -> Dict[str, Any]:
     return compute_admin_coverage_matrix(companies, year=year, batches=batches)
 
 
-def list_pending_batches(limit: int = 20) -> List[Dict[str, Any]]:
-    return repo.list_batches_by_statuses(["previewed", "committing"], limit=limit)
+def list_pending_batches(
+    limit: int = 20, perimetre: Optional[PerimetreImport] = None
+) -> List[Dict[str, Any]]:
+    restreint = _restreint(perimetre)
+    if restreint is None:
+        return repo.list_batches_by_statuses(["previewed", "committing"], limit=limit)
+    return _lots_du_perimetre(restreint, limit, statuses=["previewed", "committing"])
 
 
 def revoke_period_import(
