@@ -1,4 +1,10 @@
-"""Routes API import DSN (super-admin)."""
+"""Routes API import DSN.
+
+Super admin : tout, comme avant. RH ou administrateur de société (E4,
+30/11/2026) : import vers ses seules sociétés, ses seuls lots ; la révocation
+d'une période, la matrice de couverture et le suivi des retards restent à
+l'équipe Martine (`verify_super_admin`).
+"""
 
 from __future__ import annotations
 
@@ -6,10 +12,12 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
 from app.modules.dsn_import.api.dependencies import (
+    verify_dsn_importer,
     verify_super_admin,
     verify_super_admin_or_company_access,
 )
 from app.modules.dsn_import.application import service
+from app.modules.dsn_import.application.perimetre import ImportRefuse, PerimetreImport
 from app.modules.dsn_import.schemas.requests import (
     ActivateImportedEmployeeBody,
     DsnImportCommitBody,
@@ -44,7 +52,7 @@ async def parse_dsn_files(
     import_mode: Optional[str] = Query(default="onboarding"),
     target_company_id: Optional[str] = Query(default=None),
     intended_period: Optional[str] = Query(default=None),
-    super_admin: Dict[str, Any] = Depends(verify_super_admin),
+    importeur: PerimetreImport = Depends(verify_dsn_importer),
 ) -> DsnImportParseResponse:
     """Upload et analyse de un ou plusieurs fichiers DSN."""
     if not files:
@@ -60,11 +68,14 @@ async def parse_dsn_files(
     try:
         result = service.parse_and_stage(
             payloads,
-            uploaded_by=str(super_admin.get("user_id")),
+            uploaded_by=importeur.user_id,
             import_mode=import_mode,
             target_company_id=target_company_id,
             intended_period=intended_period,
+            perimetre=importeur,
         )
+    except ImportRefuse as e:
+        raise HTTPException(status_code=403, detail=e.message) from e
     except RuntimeError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
@@ -130,9 +141,9 @@ def revoke_dsn_period_import(
 @router.get("/batches/pending", response_model=DsnImportBatchListResponse)
 def list_pending_import_batches(
     limit: int = 20,
-    _super_admin: Dict[str, Any] = Depends(verify_super_admin),
+    importeur: PerimetreImport = Depends(verify_dsn_importer),
 ) -> DsnImportBatchListResponse:
-    rows = service.list_pending_batches(limit=limit)
+    rows = service.list_pending_batches(limit=limit, perimetre=importeur)
     batches = [
         DsnImportBatchSummary(
             id=str(r["id"]),
@@ -153,10 +164,10 @@ def list_pending_import_batches(
 
 @router.get("/companies", response_model=DsnImportCompanyListResponse)
 def list_attribution_companies(
-    _super_admin: Dict[str, Any] = Depends(verify_super_admin),
+    importeur: PerimetreImport = Depends(verify_dsn_importer),
 ) -> DsnImportCompanyListResponse:
-    """Entreprises existantes proposées pour rattacher un import DSN."""
-    rows = service.list_attribution_companies()
+    """Entreprises existantes proposées pour rattacher un import DSN (un RH : les siennes)."""
+    rows = service.list_attribution_companies(perimetre=importeur)
     return DsnImportCompanyListResponse(
         companies=[DsnImportCompany(**r) for r in rows]
     )
@@ -165,9 +176,9 @@ def list_attribution_companies(
 @router.get("/batches", response_model=DsnImportBatchListResponse)
 def list_import_batches(
     limit: int = 50,
-    _super_admin: Dict[str, Any] = Depends(verify_super_admin),
+    importeur: PerimetreImport = Depends(verify_dsn_importer),
 ) -> DsnImportBatchListResponse:
-    rows = service.list_batches(limit=limit)
+    rows = service.list_batches(limit=limit, perimetre=importeur)
     batches = [
         DsnImportBatchSummary(
             id=str(r["id"]),
@@ -189,9 +200,9 @@ def list_import_batches(
 @router.get("/batches/{batch_id}", response_model=DsnImportBatchDetailResponse)
 def get_import_batch(
     batch_id: str,
-    _super_admin: Dict[str, Any] = Depends(verify_super_admin),
+    importeur: PerimetreImport = Depends(verify_dsn_importer),
 ) -> DsnImportBatchDetailResponse:
-    detail = service.get_batch_detail(batch_id)
+    detail = service.get_batch_detail(batch_id, perimetre=importeur)
     if not detail:
         raise HTTPException(status_code=404, detail="Batch introuvable.")
     b = detail["batch"]
@@ -218,7 +229,7 @@ def get_import_batch(
 def revalidate_import_batch(
     batch_id: str,
     body: DsnImportRevalidateBody,
-    _super_admin: Dict[str, Any] = Depends(verify_super_admin),
+    importeur: PerimetreImport = Depends(verify_dsn_importer),
 ) -> DsnImportRevalidateResponse:
     """Recalcule anomalies après éditions preview (SIRET, NIR, rattachement…)."""
     try:
@@ -226,9 +237,12 @@ def revalidate_import_batch(
             batch_id,
             payload_edits=body.payload_edits,
             target_company_id=body.target_company_id,
+            perimetre=importeur,
         )
     except LookupError:
         raise HTTPException(status_code=404, detail="Batch introuvable.") from None
+    except ImportRefuse as e:
+        raise HTTPException(status_code=403, detail=e.message) from e
 
     return DsnImportRevalidateResponse(
         anomalies=[DsnImportAnomaly(**a) for a in result.get("anomalies") or []],
@@ -242,12 +256,12 @@ def revalidate_import_batch(
 def save_workforce_resolutions(
     batch_id: str,
     body: DsnImportWorkforceResolutionsBody,
-    _super_admin: Dict[str, Any] = Depends(verify_super_admin),
+    importeur: PerimetreImport = Depends(verify_dsn_importer),
 ) -> Dict[str, Any]:
     """Enregistre les décisions de réconciliation effectifs avant commit."""
     try:
         resolutions = [r.model_dump(mode="json") for r in body.resolutions]
-        return service.save_workforce_resolutions(batch_id, resolutions)
+        return service.save_workforce_resolutions(batch_id, resolutions, perimetre=importeur)
     except LookupError:
         raise HTTPException(status_code=404, detail="Batch introuvable.") from None
 
@@ -257,7 +271,7 @@ def commit_import_batch(
     batch_id: str,
     body: DsnImportCommitBody,
     background_tasks: BackgroundTasks,
-    super_admin: Dict[str, Any] = Depends(verify_super_admin),
+    importeur: PerimetreImport = Depends(verify_dsn_importer),
 ) -> DsnImportCommitStartResponse:
     """
     Lance l'import DSN en arrière-plan.
@@ -277,15 +291,24 @@ def commit_import_batch(
             import_mode=body.import_mode,
             replace_existing_periods=body.replace_existing_periods,
             workforce_resolutions=workforce_resolutions,
-            current_user_id=str(super_admin.get("user_id")),
+            current_user_id=importeur.user_id,
             remove_orphan_imported_employees=body.remove_orphan_imported_employees,
+            perimetre=importeur,
         )
     except LookupError:
         raise HTTPException(status_code=404, detail="Batch introuvable.") from None
+    except ImportRefuse as e:
+        raise HTTPException(status_code=403, detail=e.message) from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
     if should_launch:
+        if not importeur.super_admin:
+            # Les décisions d'effectifs du RH visent les salariés des écarts calculés.
+            workforce_resolutions = service.aligner_les_resolutions_sur_les_ecarts(
+                (service.lot_du_perimetre(batch_id, importeur) or {}).get("summary") or {},
+                workforce_resolutions,
+            )
         background_tasks.add_task(
             service.run_commit,
             batch_id,
@@ -293,8 +316,9 @@ def commit_import_batch(
             body.payload_edits,
             body.target_company_id,
             workforce_resolutions,
-            str(super_admin.get("user_id")),
+            importeur.user_id,
             body.remove_orphan_imported_employees,
+            importeur,
         )
 
     return DsnImportCommitStartResponse(status="committing", batch_id=batch_id)
@@ -303,15 +327,17 @@ def commit_import_batch(
 @router.post("/employees/activate", response_model=ActivateImportedEmployeeResponse)
 def activate_imported_employee(
     body: ActivateImportedEmployeeBody,
-    super_admin: Dict[str, Any] = Depends(verify_super_admin),
+    importeur: PerimetreImport = Depends(verify_dsn_importer),
 ) -> ActivateImportedEmployeeResponse:
     """Crée le compte Auth d'un salarié importé DSN (activation différée)."""
+    if not importeur.couvre(body.company_id):
+        raise HTTPException(status_code=403, detail="Accès non autorisé pour cette entreprise.")
     try:
         result = service.activate_imported_employee(
             employee_id=body.employee_id,
             company_id=body.company_id,
             email=body.email,
-            granted_by_user_id=str(super_admin.get("user_id")),
+            granted_by_user_id=importeur.user_id,
         )
     except HTTPException:
         raise

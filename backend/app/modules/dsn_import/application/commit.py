@@ -12,6 +12,12 @@ from app.modules.dsn_import.application.cumuls import (
     write_cumuls_file,
 )
 from app.modules.dsn_import.application.mapping import normalize_employee_edits
+from app.modules.dsn_import.application.perimetre import (
+    PerimetreImport,
+    perimetre_actif,
+    sirets_des_elements,
+    verifier_les_sirets,
+)
 from app.modules.dsn_import.domain.user_messages import (
     absence_alert_issue,
     absence_blocked_by_exit_skip_issue,
@@ -304,6 +310,7 @@ def commit_batch(
     workforce_resolutions: Optional[List[Dict[str, Any]]] = None,
     current_user_id: Optional[str] = None,
     remove_orphan_imported_employees: bool = False,
+    perimetre: Optional[PerimetreImport] = None,
 ) -> Dict[str, Any]:
     """
     Exécute le commit d'un batch previewed.
@@ -312,7 +319,34 @@ def commit_batch(
     target_company_id : rattachement manuel à une entreprise existante. Si
         fourni, l'import est attaché à cette entreprise (et son groupe) au lieu
         de créer/résoudre une entreprise via le SIRET de la DSN.
+    perimetre : celui d'un RH (E4). Les SIRET sont recontrôlés avant toute
+        écriture ; pas de groupe ; une société créée reçoit les accès de sa
+        société active. None : super admin, comportement d'avant.
     """
+    restreint = perimetre if perimetre is not None and not perimetre.super_admin else None
+    with perimetre_actif(restreint):
+        return _commit_batch(
+            batch_id,
+            overrides=overrides,
+            payload_edits=payload_edits,
+            target_company_id=target_company_id,
+            workforce_resolutions=workforce_resolutions,
+            current_user_id=current_user_id,
+            remove_orphan_imported_employees=remove_orphan_imported_employees,
+            perimetre=restreint,
+        )
+
+
+def _commit_batch(
+    batch_id: str,
+    overrides: Optional[Dict[str, str]],
+    payload_edits: Optional[Dict[str, Dict[str, Any]]],
+    target_company_id: Optional[str],
+    workforce_resolutions: Optional[List[Dict[str, Any]]],
+    current_user_id: Optional[str],
+    remove_orphan_imported_employees: bool,
+    perimetre: Optional[PerimetreImport],
+) -> Dict[str, Any]:
     batch = repo.get_batch(batch_id)
     if not batch:
         raise LookupError("Batch introuvable")
@@ -322,6 +356,16 @@ def commit_batch(
     items = repo.list_items(batch_id)
     overrides = overrides or {}
     payload_edits = payload_edits or {}
+    if perimetre is not None:
+        # Recontrôle juste avant d'écrire : l'aperçu a pu être corrigé, et une
+        # société a pu apparaître depuis. Lève `ImportRefuse`, rien n'est écrit.
+        verifier_les_sirets(
+            sirets_des_elements(items, payload_edits),
+            perimetre,
+            repo.find_company_by_siret_sans_perimetre,
+            target_company_id=target_company_id,
+        )
+    acces_copies: Dict[str, int] = {}
 
     # Rattachement manuel : on résout l'entreprise cible une seule fois.
     target_company = (
@@ -433,7 +477,7 @@ def commit_batch(
         try:
             target_id = None
             if item_type == "group":
-                if target_company is not None or payload.get("_scaffold"):
+                if target_company is not None or payload.get("_scaffold") or perimetre is not None:
                     # Rattachement ou mono-établissement : pas de conteneur groupe.
                     target_id = target_group_id if target_company is not None else None
                     group_id = target_group_id if target_company is not None else None
@@ -466,6 +510,13 @@ def commit_batch(
                     target_id, created = _commit_establishment(
                         payload, group_id, action, existing_co
                     )
+                    if created and perimetre is not None:
+                        # Société créée par un RH : elle entre dans son périmètre et
+                        # reçoit les accès de sa société active (lui, ses collègues).
+                        perimetre.creees.add(str(target_id))
+                        acces_copies[str(target_id)] = repo.copy_company_accesses(
+                            str(perimetre.societe_active or ""), str(target_id)
+                        )
                     stats["created" if created else "updated"] += 1
                     if payload.get("siret"):
                         company_by_siret[payload["siret"]] = target_id
@@ -641,6 +692,8 @@ def commit_batch(
         "orphan_removal": orphan_removal_report,
         "dsn_import_stats": dsn_import_stats,
     }
+    if acces_copies:
+        report["acces_copies"] = acces_copies
     summary_state["commit_report"] = report
     summary_state["periods_committed"] = sorted(periods_committed)
     if import_mode:

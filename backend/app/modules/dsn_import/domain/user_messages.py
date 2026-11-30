@@ -550,6 +550,16 @@ def humanize_commit_error(
             meta={"field_errors": fields, "technical": str(exc)},
         )
 
+    if isinstance(exc, PermissionError) and getattr(exc, "message", None):
+        # Refus d'accès d'un import par un RH (`perimetre.ImportRefuse`) : son
+        # message est déjà écrit pour l'écran, sans nom d'une autre société.
+        return build_issue(
+            "acces_refuse",
+            str(exc.message),
+            severity="error",
+            meta={"technical": str(exc)},
+        )
+
     if isinstance(exc, HTTPException):
         detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
         if "sécurité sociale" in detail.lower() or "nir" in detail.lower():

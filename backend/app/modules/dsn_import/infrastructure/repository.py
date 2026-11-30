@@ -8,6 +8,11 @@ from typing import Any, Dict, List, Optional
 
 from app.core.database import get_supabase_admin_client
 from app.core.logging import get_logger
+from app.modules.dsn_import.application.perimetre import (
+    ImportRefuse,
+    message_siret_d_un_autre_compte,
+    perimetre_courant,
+)
 from app.modules.dsn_import.domain.normalize import nir_match_key
 
 logger = get_logger("modules.dsn_import.repository")
@@ -234,6 +239,10 @@ def update_item(item_id: str, fields: Dict[str, Any]) -> None:
 def find_group_by_siren(siren: str) -> Optional[Dict[str, Any]]:
     if not siren:
         return None
+    if perimetre_courant() is not None:
+        # Import d'un RH : jamais de groupe (une société créée l'est sans groupe,
+        # et le groupe d'un SIREN appartient peut-être à un autre client).
+        return None
     try:
         client = get_supabase_admin_client()
         resp = (
@@ -249,7 +258,9 @@ def find_group_by_siren(siren: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def find_company_by_siret(siret: str) -> Optional[Dict[str, Any]]:
+def find_company_by_siret_sans_perimetre(siret: str) -> Optional[Dict[str, Any]]:
+    """La société d'un SIRET, où qu'elle soit : seul le contrôle des SIRET d'un
+    import (`perimetre.verifier_les_sirets`) a besoin de savoir qu'elle existe."""
     if not siret:
         return None
     try:
@@ -267,8 +278,23 @@ def find_company_by_siret(siret: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def find_company_by_siret(siret: str) -> Optional[Dict[str, Any]]:
+    """La société d'un SIRET. Pendant l'import d'un RH, une société hors de son
+    périmètre arrête l'import (`ImportRefuse`) : aucune écriture ne peut la viser."""
+    societe = find_company_by_siret_sans_perimetre(siret)
+    perimetre = perimetre_courant()
+    if societe and perimetre is not None and not perimetre.couvre(societe.get("id")):
+        raise ImportRefuse(message_siret_d_un_autre_compte(siret))
+    return societe
+
+
 def find_company_by_id(company_id: str) -> Optional[Dict[str, Any]]:
     if not company_id:
+        return None
+    perimetre = perimetre_courant()
+    if perimetre is not None and not perimetre.couvre(company_id):
+        # Import d'un RH : une société d'un autre client n'existe pas pour lui
+        # (ni son nom dans un message, ni comme cible).
         return None
     try:
         client = get_supabase_admin_client()
@@ -323,7 +349,11 @@ def list_companies_for_attribution() -> List[Dict[str, Any]]:
 
 
 def _find_employee_by_nir_key(
-    client: Any, nir: str, *, company_id: Optional[str] = None
+    client: Any,
+    nir: str,
+    *,
+    company_id: Optional[str] = None,
+    company_ids: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Repli tolérant à la clé NIR : la DSN émet souvent 13 chiffres, la base 15.
 
@@ -337,6 +367,8 @@ def _find_employee_by_nir_key(
     query = client.table("employees").select("*").ilike("nir", f"{key}%")
     if company_id:
         query = query.eq("company_id", company_id)
+    elif company_ids is not None:
+        query = query.in_("company_id", company_ids)
     resp = query.limit(5).execute()
     for row in resp.data or []:
         if nir_match_key(row.get("nir")) == key:
@@ -369,18 +401,23 @@ def find_employee_by_nir_global(nir: str) -> Optional[Dict[str, Any]]:
     """Recherche un salarié par NIR (contrainte unique globale sur employees.nir)."""
     if not nir:
         return None
+    perimetre = perimetre_courant()
+    # Import d'un RH : seulement dans ses sociétés (et celles que l'import crée).
+    # Un salarié d'un autre client n'est ni montré, ni mis à jour.
+    societes = (
+        sorted(perimetre.societes | perimetre.creees) if perimetre is not None else None
+    )
+    if societes is not None and not societes:
+        return None
     try:
         client = get_supabase_admin_client()
-        resp = (
-            client.table("employees")
-            .select("*")
-            .eq("nir", nir)
-            .limit(1)
-            .execute()
-        )
+        query = client.table("employees").select("*").eq("nir", nir)
+        if societes is not None:
+            query = query.in_("company_id", societes)
+        resp = query.limit(1).execute()
         if resp.data:
             return resp.data[0]
-        return _find_employee_by_nir_key(client, nir)
+        return _find_employee_by_nir_key(client, nir, company_ids=societes)
     except Exception:
         logger.exception("Recherche salarié NIR (global) échouée")
         return None
@@ -600,3 +637,112 @@ def clear_period_revocations(company_id: str, periods: List[str]) -> None:
             company_id,
             periods,
         )
+
+
+# --- Import par un RH (E4, 30/11/2026) ---------------------------------------
+
+
+def list_batches_of_uploader(
+    user_id: str, limit: int = 50, statuses: Optional[List[str]] = None
+) -> List[Dict[str, Any]]:
+    """Les lots déposés par ce compte, les plus récents d'abord."""
+    if not user_id:
+        return []
+    try:
+        client = get_supabase_admin_client()
+        q = client.table(BATCHES_TABLE).select("*").eq("uploaded_by", user_id)
+        if statuses:
+            q = q.in_("status", statuses)
+        return q.order("created_at", desc=True).limit(limit).execute().data or []
+    except Exception:
+        logger.exception("Liste des lots du compte %s échouée", user_id)
+        return []
+
+
+def list_batches_by_sirens(
+    sirens: List[str], limit: int = 50, statuses: Optional[List[str]] = None
+) -> List[Dict[str, Any]]:
+    """Les lots dont le SIREN est l'un de ceux-ci (candidats, à filtrer ensuite
+    société par société : un SIREN couvre plusieurs établissements)."""
+    if not sirens:
+        return []
+    try:
+        client = get_supabase_admin_client()
+        q = client.table(BATCHES_TABLE).select("*").in_("siren", sirens)
+        if statuses:
+            q = q.in_("status", statuses)
+        return q.order("created_at", desc=True).limit(limit).execute().data or []
+    except Exception:
+        logger.exception("Liste des lots par SIREN échouée")
+        return []
+
+
+def list_companies_by_ids(company_ids: List[str]) -> List[Dict[str, Any]]:
+    """Les sociétés de ces identifiants (rattachement proposé à un RH)."""
+    if not company_ids:
+        return []
+    try:
+        client = get_supabase_admin_client()
+        return (
+            client.table("companies")
+            .select("id, company_name, siret, siren, group_id, is_active")
+            .in_("id", company_ids)
+            .order("company_name")
+            .execute()
+            .data
+            or []
+        )
+    except Exception:
+        logger.exception("Liste des sociétés du périmètre échouée")
+        return []
+
+
+def copy_company_accesses(source_company_id: str, target_company_id: str) -> int:
+    """Donne à `target` les accès actifs de `source` : mêmes utilisateurs, mêmes
+    rôles, même consultation. Jamais société principale. Un accès déjà présent
+    n'est pas touché. Rend le nombre d'accès ajoutés.
+
+    Les permissions d'un rôle personnalisé (`user_permissions`) ne sont pas
+    recopiées : un tel accès reste sans droit RH, comme le veut la lecture des
+    droits (refus par défaut).
+    """
+    if not source_company_id or not target_company_id:
+        return 0
+    client = get_supabase_admin_client()
+    sources = (
+        client.table("user_company_accesses")
+        .select("user_id, role, lecture_seule, is_active")
+        .eq("company_id", source_company_id)
+        .execute()
+        .data
+        or []
+    )
+    deja = {
+        str(r.get("user_id"))
+        for r in (
+            client.table("user_company_accesses")
+            .select("user_id")
+            .eq("company_id", target_company_id)
+            .execute()
+            .data
+            or []
+        )
+    }
+    lignes = []
+    for acces in sources:
+        user_id = str(acces.get("user_id") or "")
+        if not user_id or user_id in deja or acces.get("is_active") is False:
+            continue
+        deja.add(user_id)
+        lignes.append(
+            {
+                "user_id": user_id,
+                "company_id": target_company_id,
+                "role": acces.get("role") or "collaborateur",
+                "is_primary": False,
+                "lecture_seule": bool(acces.get("lecture_seule")),
+            }
+        )
+    if lignes:
+        client.table("user_company_accesses").insert(lignes).execute()
+    return len(lignes)
