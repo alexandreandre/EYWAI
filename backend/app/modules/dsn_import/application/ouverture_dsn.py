@@ -20,7 +20,11 @@ Chaque cumul suit le cabinet, tel qu'il l'a déclaré, mois par mois :
   reprises posent déjà (`calcul_reduction_generale.CLES_POINT_DE_DEPART_REDUCTION`) ;
 - plafond de la sécurité sociale : le plafond du mois au prorata des jours
   calendaires déclarés (53 unité 40), ou l'assiette plafonnée (78 base 02) quand
-  le brut la dépasse ; tranche 1 : l'assiette plafonnée déclarée ;
+  le brut la dépasse ; tranche 1 : l'assiette plafonnée déclarée ; tranche 2 :
+  recalculée sur l'année, min(brut, 8 plafonds) − plafond. La DSN ne porte pas
+  d'assiette de tranche 2 Agirc-Arrco (cahier technique 2026.1 : les composants
+  « Tranche 2 » du bloc 79 ne valent que pour la prévoyance, base 31, et la base
+  52 que pour la RATP ; les cotisations 131 et 146 ne déclarent qu'un montant) ;
 - rémunération de la période des congés : la somme des bruts depuis son début,
   seulement si tous ses mois sont dans l'import.
 
