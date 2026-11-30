@@ -453,3 +453,17 @@ def test_pour_un_rh_la_reprise_est_toujours_faite(base, validation):
         "lot-1", target_company_id=SOCIETE, perimetre=perimetre, reprendre_les_cumuls=False
     )
     assert rapport["reprise_des_cumuls"][0]["etat"] == reprise.POSEE
+
+
+def test_un_mois_depose_deux_fois_ne_compte_qu_une_fois():
+    # Une DSN « annule et remplace » déposée avec l'originale : la dernière compte.
+    janvier_corrige = [(E1, Paie(2600.00, 2060.50, 51.51, heures=160.33, smic=1823.03,
+                                 rg_018=-290.12, rg_106=-48.01))]
+    groupe = _groupe((1, JANVIER), (1, janvier_corrige), (2, FEVRIER), (3, MARS))
+    cumuls = construire_l_ouverture(
+        groupe["salaries"][E1.nir], bascule="2026-03", mois_du_lot=groupe["mois_du_lot"],
+        reglages=REGLAGES,
+    ).document["cumuls"]
+    # 2 600,00 + 2 412,40 + 2 650,10 = 7 662,50 (et non 10 162,50).
+    assert cumuls["brut_total"] == 7662.50
+    assert cumuls["net_imposable"] == round(2060.50 + 1911.27 + 2099.91, 2)

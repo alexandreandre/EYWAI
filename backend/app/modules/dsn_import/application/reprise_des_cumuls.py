@@ -83,6 +83,10 @@ def regrouper(
     est alors « siret:… »). `complet` est faux si un élément date d'avant la
     reprise des cumuls (aperçu à refaire)."""
     groupes: dict[str, dict[str, Any]] = {}
+    # Un même salarié, un même établissement, un même mois déclaré deux fois (DSN
+    # « annule et remplace » déposée avec l'originale) : la dernière déclaration
+    # compte, jamais la somme des deux.
+    par_etablissement: dict[tuple[str, str, str], dict[str, Any]] = {}
     for it in cumul_items:
         if it.get("item_type") not in (None, "cumul"):
             continue
@@ -104,7 +108,10 @@ def regrouper(
         nir = str(payload.get("nir") or payload.get("employee_key") or "")
         if not nir:
             continue
-        salarie = groupe["salaries"].setdefault(nir, {})
+        par_etablissement[(cle, nir, f"{siret}:{periode[:7]}")] = dict(totaux)
+    for (cle, nir, siret_periode), totaux in par_etablissement.items():
+        periode = siret_periode.split(":", 1)[1]
+        salarie = groupes[cle]["salaries"].setdefault(nir, {})
         deja = salarie.get(periode[:7])
         if deja:
             # Le même salarié sur deux établissements de la société, le même mois.
