@@ -418,8 +418,17 @@ def poser_la_reprise(
     except Exception:  # l'import reste validé, la reprise le dit
         logger.exception("Reprise des cumuls de %s échouée", company_id)
         # Sans bascule, pas d'ouverture : celles déjà écrites sont retirées, pour
-        # qu'aucun calcul n'enchaîne sur une reprise à moitié posée.
-        for employee_id in ecrites:
+        # qu'aucun calcul n'enchaîne sur une reprise à moitié posée. Si une bascule
+        # existe maintenant (une autre validation de la même société, au même
+        # instant), ses ouvertures ne sont pas effacées.
+        try:
+            deja_posee = bool(
+                client.table("company_payroll_takeover").select("company_id")
+                .eq("company_id", company_id).limit(1).execute().data
+            )
+        except Exception:  # noqa: BLE001 - lecture impossible : on retire, par prudence
+            deja_posee = False
+        for employee_id in ([] if deja_posee else ecrites):
             try:
                 client.table("employee_schedules").update({"cumuls": None}).eq(
                     "employee_id", employee_id

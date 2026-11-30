@@ -233,14 +233,19 @@ def societes_du_lot(batch: Mapping[str, Any]) -> set[str]:
 
 
 def lot_visible(batch: Mapping[str, Any] | None, perimetre: PerimetreImport | None) -> bool:
-    """Un RH voit ses propres lots, et ceux qui ne visent que ses sociétés.
+    """Un RH voit les lots qui ne visent que ses sociétés : les siens (une société
+    encore à créer y compris), et ceux d'un autre compte sur ses seules sociétés.
 
-    Un lot dont un SIRET n'est pas encore une société (aperçu d'un autre compte)
-    ne vise rien de connu : il reste caché."""
+    Un lot d'un autre compte dont un SIRET n'est pas encore une société reste
+    caché ; un lot qui vise une société dont il a perdu l'accès aussi, même s'il
+    l'a déposé lui-même."""
     if not batch:
         return False
     if perimetre is None or perimetre.super_admin:
         return True
+    societes = societes_du_lot(batch)
+    if not all(perimetre.couvre(c) for c in societes):
+        return False
     if str(batch.get("uploaded_by") or "") == perimetre.user_id:
         return True
     summary = batch.get("summary") or {}
@@ -250,5 +255,4 @@ def lot_visible(batch: Mapping[str, Any] | None, perimetre: PerimetreImport | No
         for s, cid in (summary.get("sirets_resolus") or {}).items()
         if not cid and not creees.get(s)
     ]
-    societes = societes_du_lot(batch)
-    return bool(societes) and not sirets_inconnus and all(perimetre.couvre(c) for c in societes)
+    return bool(societes) and not sirets_inconnus

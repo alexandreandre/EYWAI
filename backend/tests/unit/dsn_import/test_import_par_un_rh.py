@@ -394,3 +394,10 @@ def test_route_une_societe_cible_hors_de_ses_societes_est_refusee(client):
     assert reponse.status_code == 403
     assert "Rien n'a été importé" in reponse.json()["detail"]
     parse.assert_not_called()
+
+
+def test_un_lot_depose_sur_une_societe_dont_il_a_perdu_l_acces_est_cache():
+    lot = {"uploaded_by": RH, "summary": {"sirets_resolus": {SIRET_B: SOCIETE_B}}}
+    assert not lot_visible(lot, _perimetre_rh())
+    lot_a_creer = {"uploaded_by": RH, "summary": {"sirets_resolus": {SIRET_C: None}}}
+    assert lot_visible(lot_a_creer, _perimetre_rh())
