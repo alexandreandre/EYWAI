@@ -57,6 +57,7 @@ ECHEC = "echec"
 SANS_SALARIE = "sans_salarie"
 DOUBLONS = "doublons"
 SANS_FICHE = "sans_fiche"
+SANS_SOCIETE = "sans_societe"
 
 #: Les états où rien n'a été écrit parce que la société a déjà sa paie.
 ETATS_INTOUCHES = (BASCULE_EXISTANTE, BULLETINS_EXISTANTS, CUMULS_EXISTANTS)
@@ -391,6 +392,56 @@ def reglages_de_l_annee(company_id: str, annee: int, client: Any) -> Reglages:
     )
 
 
+def etat_sans_ecrire(company_id: str, groupe: Mapping[str, Any], client: Any = None) -> dict[str, Any] | None:
+    """Ce qui empêche de reprendre les cumuls de cette société avec ce lot (rapport
+    d'une ligne), ou None si la reprise peut se poser. Aucune écriture.
+
+    Sert la reprise elle-même et le rapport d'une validation sans reprise : la
+    phrase dit alors la vraie raison (mois manquants, société déjà payée…)."""
+    rapport: dict[str, Any] = {"company_id": company_id}
+    bascule = _bascule_du_groupe(groupe)
+    if not bascule:
+        return {**rapport, "etat": SANS_SALARIE, "message": "Aucun mois importé."}
+    rapport["mois_de_bascule"] = bascule
+    if not groupe.get("complet", True):
+        etat, phrase, details = _blocage(groupe, bascule)
+        return {**rapport, "etat": etat, "message": phrase, **details}
+    garde = garde_de_la_societe(company_id, client or get_supabase_admin_client())
+    if garde:
+        return {**rapport, "etat": garde[0], "message": garde[1]}
+    blocage = _blocage(groupe, bascule)
+    if blocage:
+        return {**rapport, "etat": blocage[0], "message": blocage[1], **blocage[2]}
+    return None
+
+
+def refuser_les_societes_deja_payees(
+    company_ids: Iterable[str],
+    nom_de: Callable[[str], str | None],
+    client: Any = None,
+) -> None:
+    """Import par un RH : une société déjà payée dans Martine (bascule, bulletins,
+    cumuls) déclare ses DSN depuis Martine ; en importer d'ailleurs mêlerait deux
+    paies. Lève `ImportRefuse` avant toute écriture, avec la même garde que la
+    reprise des cumuls. Une lecture impossible refuse aussi (la garde ferme)."""
+    from app.modules.dsn_import.application.perimetre import ImportRefuse
+
+    client = client or get_supabase_admin_client()
+    for company_id in sorted({str(c) for c in company_ids if c}):
+        garde = garde_de_la_societe(company_id, client)
+        if not garde:
+            continue
+        nom = nom_de(company_id) or "Cette société"
+        if garde[0] == ECHEC:
+            raise ImportRefuse(
+                f"Martine n'a pas pu vérifier si {nom} est déjà payée dans Martine : rien n'a "
+                "été importé. Recommencez dans quelques minutes."
+            )
+        raise ImportRefuse(
+            f"{nom} est déjà payée dans Martine : ses DSN partent de Martine. Rien n'a été importé."
+        )
+
+
 def poser_la_reprise(
     company_id: str,
     groupe: Mapping[str, Any],
@@ -404,21 +455,12 @@ def poser_la_reprise(
     """Écrit les soldes d'ouverture puis la bascule d'une société ; rend le rapport.
 
     `trouver_salarie(company_id, nir)` : la fiche du salarié dans la société."""
-    rapport: dict[str, Any] = {"company_id": company_id}
-    bascule = _bascule_du_groupe(groupe)
-    if not bascule:
-        return {**rapport, "etat": SANS_SALARIE, "message": "Aucun mois importé."}
-    rapport["mois_de_bascule"] = bascule
-    if not groupe.get("complet", True):
-        etat, phrase, details = _blocage(groupe, bascule)
-        return {**rapport, "etat": etat, "message": phrase, **details}
     client = client or get_supabase_admin_client()
-    garde = garde_de_la_societe(company_id, client)
-    if garde:
-        return {**rapport, "etat": garde[0], "message": garde[1]}
-    blocage = _blocage(groupe, bascule)
-    if blocage:
-        return {**rapport, "etat": blocage[0], "message": blocage[1], **blocage[2]}
+    empechement = etat_sans_ecrire(company_id, groupe, client)
+    if empechement:
+        return empechement
+    bascule = str(_bascule_du_groupe(groupe))
+    rapport: dict[str, Any] = {"company_id": company_id, "mois_de_bascule": bascule}
     presents = _presents_a_la_bascule(groupe, bascule)
 
     annee, mois = int(bascule[:4]), int(bascule[5:7])

@@ -39,6 +39,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from app.modules.dsn_export.domain.agregats import (
+    CODES_PRIME_PARTAGE_VALEUR as _CODES_PPV_DE_L_EXPORT,
+)
 from app.modules.dsn_import.domain.model import IndividuBlock
 from app.modules.dsn_import.domain.rubriques import (
     ACTIVITE_HEURES_PAR_JOUR,
@@ -63,9 +66,9 @@ TYPES_HEURES_SUP = ("017", "018")
 COMPOSANT_SMIC_REDUCTION = "01"
 #: Facteur de la tranche 2 Agirc-Arrco (`legal_constants.FACTEUR_PLAFOND_TRANCHE_2`).
 FACTEUR_TRANCHE_2 = 8
-#: Prime de partage de la valeur exonérée, hors brut (bloc 52 : 904 non imposable,
-#: 905 imposable ; `dsn_export.domain.evenements.primes_partage_valeur`).
-CODES_PRIME_PARTAGE_VALEUR = ("904", "905")
+#: Prime de partage de la valeur, hors brut : les types du bloc 52 que l'export
+#: déclare (904, 905, 906 ; `dsn_export.domain.agregats`), une seule liste.
+CODES_PRIME_PARTAGE_VALEUR = frozenset(_CODES_PPV_DE_L_EXPORT)
 #: Sa clé dans les cumuls : la réduction générale l'ajoute au brut de l'année
 #: (`calcul_reduction_generale.CLE_PPV_ANNEE`).
 CLE_PPV_ANNEE = "ppv_annee_civile"

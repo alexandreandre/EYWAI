@@ -49,18 +49,31 @@ export type RepriseDesCumuls = {
 };
 
 /** Les états où la reprise ne se fera pas, ou ne s'est pas faite, faute de données. */
-const ETATS_A_CORRIGER = new Set(['partielle', 'apercu_a_refaire', 'echec', 'doublons', 'sans_fiche']);
+const ETATS_A_CORRIGER = new Set([
+  'partielle',
+  'apercu_a_refaire',
+  'echec',
+  'doublons',
+  'sans_fiche',
+  'sans_societe',
+]);
+
+/** Ton d'une phrase : reprise faite, manque à corriger, ou simple information
+ * (case non cochée, société déjà payée dans Martine…). */
+export type TonDeLaReprise = 'fait' | 'a_corriger' | 'info';
 
 /** Les phrases à montrer, dans l'ordre, sans doublon. */
-export function phrasesDeLaReprise(valeur: unknown): { message: string; aCorriger: boolean }[] {
+export function phrasesDeLaReprise(valeur: unknown): { message: string; ton: TonDeLaReprise }[] {
   if (!Array.isArray(valeur)) return [];
   const vues = new Set<string>();
-  const phrases: { message: string; aCorriger: boolean }[] = [];
+  const phrases: { message: string; ton: TonDeLaReprise }[] = [];
   for (const entree of valeur as RepriseDesCumuls[]) {
     const message = String(entree?.message ?? '').trim();
     if (!message || vues.has(message)) continue;
     vues.add(message);
-    phrases.push({ message, aCorriger: ETATS_A_CORRIGER.has(String(entree?.etat ?? '')) });
+    const etat = String(entree?.etat ?? '');
+    const ton: TonDeLaReprise = ETATS_A_CORRIGER.has(etat) ? 'a_corriger' : etat === 'posee' ? 'fait' : 'info';
+    phrases.push({ message, ton });
   }
   return phrases;
 }
@@ -82,4 +95,44 @@ export function remarquesDeLaReprise(valeur: unknown): { message: string; salari
 /** Au moins une société peut reprendre sa paie avec ces DSN (case proposée). */
 export function repriseAPoser(valeur: unknown): boolean {
   return Array.isArray(valeur) && (valeur as RepriseDesCumuls[]).some((e) => e?.etat === 'a_poser');
+}
+
+/** Un établissement de l'aperçu, tel que l'assistant le connaît. */
+type ElementEtablissement = {
+  item_type: string;
+  source_ref: string;
+  mapped_payload?: Record<string, unknown>;
+};
+
+/**
+ * « La nouvelle société X sera visible par : A, B » : une phrase par société que
+ * la validation créera (SIRET inconnu), avec les comptes que le serveur lui
+ * donnera (`summary.partage_des_societes_creees`, la liste même de la copie).
+ * Le nom suit la correction faite à l'aperçu.
+ */
+export function phrasesDuPartage(
+  summary: Record<string, unknown> | undefined,
+  items: ElementEtablissement[],
+  payloadEdits: Record<string, Record<string, string>> = {},
+): string[] {
+  const partage = summary?.partage_des_societes_creees as { comptes?: string[] } | undefined;
+  const comptes = (partage?.comptes ?? []).filter(Boolean);
+  if (!partage) return [];
+  const resolus = (summary?.sirets_resolus ?? {}) as Record<string, string | null>;
+  const phrases: string[] = [];
+  for (const it of items) {
+    if (it.item_type !== 'establishment') continue;
+    const payload = it.mapped_payload ?? {};
+    const siret = String(payloadEdits[it.source_ref]?.siret ?? payload.siret ?? '');
+    if (!siret || !(siret in resolus) || resolus[siret]) continue;
+    const nom = String(
+      payloadEdits[it.source_ref]?.company_name ?? payload.company_name ?? payload.raison_sociale ?? siret,
+    );
+    phrases.push(
+      comptes.length > 0
+        ? `La nouvelle société ${nom} sera visible par : ${comptes.join(', ')}.`
+        : `La nouvelle société ${nom} ne sera visible par personne d'autre que l'équipe Martine.`,
+    );
+  }
+  return phrases;
 }

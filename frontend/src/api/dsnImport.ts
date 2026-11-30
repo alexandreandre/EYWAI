@@ -384,7 +384,7 @@ export async function commitDsnImportBatch(
       replace_existing_periods: options?.replaceExistingPeriods ?? false,
       workforce_resolutions: options?.workforceResolutions ?? [],
       remove_orphan_imported_employees: options?.removeOrphanImportedEmployees ?? false,
-      reprendre_les_cumuls: options?.reprendreLesCumuls ?? true,
+      reprendre_les_cumuls: options?.reprendreLesCumuls ?? false,
     },
   );
   return data;

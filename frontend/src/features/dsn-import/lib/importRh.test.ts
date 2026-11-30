@@ -4,6 +4,7 @@ import {
   avecOuSansImportDsn,
   peutImporterDesDsn,
   phrasesDeLaReprise,
+  phrasesDuPartage,
   remarquesDeLaReprise,
   repriseAPoser,
 } from './importRh';
@@ -41,8 +42,8 @@ describe('reprise des cumuls du cabinet', () => {
       { etat: 'posee', message: '' },
     ]);
     expect(phrases).toEqual([
-      { message: 'À la validation, Martine reprend les cumuls…', aCorriger: false },
-      { message: 'Il manque les DSN de février 2026…', aCorriger: true },
+      { message: 'À la validation, Martine reprend les cumuls…', ton: 'info' },
+      { message: 'Il manque les DSN de février 2026…', ton: 'a_corriger' },
     ]);
     expect(phrasesDeLaReprise(undefined)).toEqual([]);
   });
@@ -61,5 +62,45 @@ describe('case « Reprendre la paie »', () => {
     expect(repriseAPoser([{ etat: 'bascule_existante', message: 'x' }])).toBe(false);
     expect(repriseAPoser([{ etat: 'partielle', message: 'x' }])).toBe(false);
     expect(repriseAPoser(undefined)).toBe(false);
+  });
+});
+
+describe('après la validation', () => {
+  it('seule une reprise posée a la coche ; une case non cochée informe ; un manque alerte', () => {
+    const tons = phrasesDeLaReprise([
+      { etat: 'posee', message: 'Cumuls repris' },
+      { etat: 'non_demandee', message: 'Paie non reprise (case non cochée)' },
+      { etat: 'bascule_existante', message: 'Déjà posée' },
+      { etat: 'sans_societe', message: 'Établissement sans société' },
+    ]).map((p) => p.ton);
+    expect(tons).toEqual(['fait', 'info', 'info', 'a_corriger']);
+  });
+});
+
+describe('partage d’une société créée', () => {
+  const items = [
+    { item_type: 'establishment', source_ref: 'etab:11122233700011', mapped_payload: { siret: '11122233700011', company_name: 'Client Fictif' } },
+    { item_type: 'establishment', source_ref: 'etab:12345678200010', mapped_payload: { siret: '12345678200010', company_name: 'Déjà Suivie' } },
+    { item_type: 'employee', source_ref: 'emp:x:1', mapped_payload: {} },
+  ];
+  const summary = {
+    sirets_resolus: { '11122233700011': null, '12345678200010': 'societe-a' },
+    partage_des_societes_creees: { comptes: ['Anne Fictive', 'Paul Exemple'] },
+  };
+
+  it('nomme les comptes qui verront chaque société créée, et elle seule', () => {
+    expect(phrasesDuPartage(summary, items)).toEqual([
+      'La nouvelle société Client Fictif sera visible par : Anne Fictive, Paul Exemple.',
+    ]);
+  });
+
+  it('suit le nom corrigé à l’aperçu', () => {
+    expect(
+      phrasesDuPartage(summary, items, { 'etab:11122233700011': { company_name: 'Nom Corrigé' } }),
+    ).toEqual(['La nouvelle société Nom Corrigé sera visible par : Anne Fictive, Paul Exemple.']);
+  });
+
+  it('ne dit rien sans société à créer', () => {
+    expect(phrasesDuPartage({ sirets_resolus: {} }, items)).toEqual([]);
   });
 });

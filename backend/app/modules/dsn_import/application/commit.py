@@ -370,11 +370,20 @@ def _commit_batch(
         payload_edits = corrections_permises(payload_edits)
         # Recontrôle juste avant d'écrire : l'aperçu a pu être corrigé, et une
         # société a pu apparaître depuis. Lève `ImportRefuse`, rien n'est écrit.
-        verifier_les_sirets(
+        sirets_resolus = verifier_les_sirets(
             sirets_des_elements(items, payload_edits),
             perimetre,
             repo.find_company_by_siret_sans_perimetre,
             target_company_id=target_company_id,
+        )
+        # Une société payée dans Martine depuis l'aperçu : refus, rien n'est écrit.
+        from app.modules.dsn_import.application.reprise_des_cumuls import (
+            refuser_les_societes_deja_payees,
+        )
+
+        refuser_les_societes_deja_payees(
+            [*(c for c in sirets_resolus.values() if c), *([target_company_id] if target_company_id else [])],
+            lambda cid: (repo.find_company_by_id(cid) or {}).get("company_name"),
         )
     acces_copies: Dict[str, int] = {}
 
@@ -734,22 +743,15 @@ def _commit_batch(
             import_mode,
             summary_state,
         )
-        if reprendre_les_cumuls:
-            report["reprise_des_cumuls"] = _reprendre_les_cumuls(
-                items_sorted,
-                company_by_siret,
-                target_cid,
-                batch_id,
-                current_user_id,
-                employee_by_ref,
-            )
-        else:
-            report["reprise_des_cumuls"] = [
-                {
-                    "etat": "non_demandee",
-                    "message": "Paie non reprise dans Martine (case non cochée) : aucun cumul ni date de reprise posés.",
-                }
-            ]
+        report["reprise_des_cumuls"] = _reprendre_les_cumuls(
+            items_sorted,
+            company_by_siret,
+            target_cid,
+            batch_id,
+            current_user_id,
+            employee_by_ref,
+            poser=reprendre_les_cumuls,
+        )
         summary_state["commit_report"] = report
     # Le statut s'écrit en dernier : l'écran qui attend « validé » lit un
     # rapport complet, reprise des cumuls comprise.
@@ -767,19 +769,66 @@ def _reprendre_les_cumuls(
     batch_id: str,
     current_user_id: Optional[str],
     employee_by_ref: Optional[Dict[str, Dict[str, Any]]] = None,
+    *,
+    poser: bool = True,
 ) -> List[Dict[str, Any]]:
-    """La reprise des cumuls du cabinet, société par société (E2)."""
+    """La reprise des cumuls du cabinet, société par société (E2) : une ligne de
+    rapport par société, et par établissement sans société.
+
+    `poser` faux (case non cochée, ou jamais proposée) : rien n'est écrit, et la
+    ligne dit la vraie raison quand il y en a une (mois manquants, société déjà
+    payée…), sinon que la reprise n'a pas été demandée."""
     from app.modules.dsn_import.application import reprise_des_cumuls as reprise
+    from app.modules.dsn_import.application.perimetre import ImportRefuse, siret_lisible
 
     cumul_items = [i for i in items if i.get("item_type") == "cumul"]
     fiches_du_lot = employee_by_ref or {}
 
     def resoudre(siret: str) -> Optional[str]:
-        return company_by_siret.get(siret) or target_cid
+        cid = company_by_siret.get(siret) or target_cid
+        if cid:
+            return cid
+        # Établissement écarté à l'aperçu (« Ignorer ») dont la société existe : ses
+        # salariés y ont été rattachés par leur SIRET, ses cumuls aussi.
+        try:
+            societe = repo.find_company_by_siret(siret)
+        except ImportRefuse:
+            return None
+        return str(societe["id"]) if societe and societe.get("id") else None
 
     rapports: List[Dict[str, Any]] = []
     for cle, groupe in reprise.regrouper(cumul_items, resoudre).items():
         if cle.startswith("siret:"):
+            siret = cle.split(":", 1)[1]
+            rapports.append(
+                {
+                    "company_id": None,
+                    "sirets": [siret],
+                    "etat": reprise.SANS_SOCIETE,
+                    "message": (
+                        f"L'établissement {siret_lisible(siret)} n'a pas de société dans "
+                        "Martine (écarté à l'import) : ses cumuls ne sont pas repris."
+                    ),
+                }
+            )
+            continue
+        if not poser:
+            try:
+                empechement = reprise.etat_sans_ecrire(cle, groupe)
+            except Exception:  # un rapport, jamais un échec de l'import
+                logger.exception("État de la reprise de %s illisible", cle)
+                empechement = None
+            rapports.append(
+                empechement
+                or {
+                    "company_id": cle,
+                    "etat": reprise.NON_DEMANDEE,
+                    "message": (
+                        "Paie non reprise dans Martine (case « Reprendre la paie » non "
+                        "cochée) : aucun cumul ni date de reprise posés."
+                    ),
+                }
+            )
             continue
 
         def trouver(company_id: str, nir: str, _groupe=groupe) -> Optional[Dict[str, Any]]:

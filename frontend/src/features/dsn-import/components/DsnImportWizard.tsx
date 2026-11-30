@@ -54,7 +54,7 @@ import { applyDsnImportCommitted } from '@/lib/dsnCoverageCache';
 import { DsnImportAttributionCard } from './DsnImportAttributionCard';
 import { RepriseDesCumulsNote } from './RepriseDesCumulsNote';
 import { getUserErrorMessage } from '@/lib/errorMessages';
-import { repriseAPoser, type EspaceImportDsn } from '../lib/importRh';
+import { phrasesDuPartage, repriseAPoser, type EspaceImportDsn } from '../lib/importRh';
 import {
   DsnCompanyPayrollExtractCard,
 } from './DsnCompanyPayrollExtractCard';
@@ -438,9 +438,9 @@ export function DsnImportWizard({
     () => Boolean(launchConfig?.reimport),
   );
   const [removeOrphanImportedEmployees, setRemoveOrphanImportedEmployees] = useState(false);
-  // Reprendre la paie (cumuls du cabinet, date de reprise) : proposé d'office pour
-  // un nouveau dossier, jamais pour l'import du mois d'une société suivie.
-  const [reprendreLesCumuls, setReprendreLesCumuls] = useState(importMode === 'onboarding');
+  // Reprendre la paie (cumuls du cabinet, date de reprise) : toujours décoché au
+  // départ. Un oubli ne doit jamais poser une bascule, qui fige les mois importés.
+  const [reprendreLesCumuls, setReprendreLesCumuls] = useState(false);
   // Le refus d'un dépôt (SIRET d'un autre compte…) reste écrit sous les fichiers.
   const [erreurDeDepot, setErreurDeDepot] = useState<string | null>(null);
   const [workforceResolutions, setWorkforceResolutions] = useState<Record<string, WorkforceResolution>>({});
@@ -1960,6 +1960,7 @@ export function DsnImportWizard({
             optionsEquipeMartine={!espaceRh}
             repriseDesCumuls={parseResult.summary.reprise_des_cumuls}
             repriseProposee={repriseAPoser(parseResult.summary.reprise_des_cumuls)}
+            partageDesSocietesCreees={phrasesDuPartage(parseResult.summary, parseResult.items, payloadEdits)}
             reprendreLesCumuls={reprendreLesCumuls}
             onReprendreLesCumulsChange={setReprendreLesCumuls}
           />
@@ -2164,6 +2165,7 @@ function CommitConfirmDialog({
   optionsEquipeMartine = true,
   repriseDesCumuls,
   repriseProposee = false,
+  partageDesSocietesCreees = [],
   reprendreLesCumuls = true,
   onReprendreLesCumulsChange,
 }: {
@@ -2191,6 +2193,8 @@ function CommitConfirmDialog({
   repriseDesCumuls?: unknown;
   /** Une société peut reprendre sa paie : la case est proposée. */
   repriseProposee?: boolean;
+  /** « La nouvelle société X sera visible par : … », une phrase par société créée. */
+  partageDesSocietesCreees?: string[];
   reprendreLesCumuls?: boolean;
   onReprendreLesCumulsChange?: (value: boolean) => void;
 }) {
@@ -2296,6 +2300,13 @@ function CommitConfirmDialog({
             </li>
           )}
         </ul>
+        {partageDesSocietesCreees.length > 0 && (
+          <div className="space-y-1 rounded-md border bg-muted/30 p-3 text-sm" data-testid="partage-societes-creees">
+            {partageDesSocietesCreees.map((phrase) => (
+              <p key={phrase}>{phrase}</p>
+            ))}
+          </div>
+        )}
         <RepriseDesCumulsNote reprise={repriseDesCumuls} />
         {repriseProposee && (
           <label className="flex cursor-pointer items-start gap-2 text-sm">
