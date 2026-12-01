@@ -138,7 +138,9 @@ def _validate_individu(
     if not ind.contrats:
         out.append(_anomaly(f"{name} : aucun contrat trouvé", source_ref=ref))
     else:
-        ctr = ind.contrats[0]
+        from app.modules.dsn_import.domain.contrat_courant import dernier_contrat
+
+        ctr = dernier_contrat(ind) or ind.contrats[0]
         if not ctr.date_debut:
             out.append(_anomaly(f"{name} : date de début de contrat manquante", source_ref=ref))
         if not ctr.nature:

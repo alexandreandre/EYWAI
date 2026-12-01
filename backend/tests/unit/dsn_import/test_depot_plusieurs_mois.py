@@ -19,7 +19,7 @@ def _dsn(mois: str, *, salaire_010: str, pas: str, type_pas: str = "01", nature:
          fin: str = "", quotite: str = "151.67", debut_contrat: str = "01012024",
          debut_periode: str = "", retabli: str = "", numero: str = "00001") -> str:
     """Une DSN mensuelle d'un salarié ; `mois` au format MMAAAA."""
-    mm, aaaa = int(mois[:2]), int(mois[2:])
+    mm = int(mois[:2])
     dernier_jour = {2: 28, 4: 30, 6: 30, 9: 30, 11: 30}.get(mm, 31)
     debut = debut_periode or f"01{mois}"
     lignes = [
@@ -105,13 +105,17 @@ def test_le_dernier_mois_incomplet_cede_au_dernier_mois_complet_du_meme_contrat(
     sortie = sortie.replace("S21.G00.51.002,'30092026'", "S21.G00.51.002,'10092026'")
     fiche = _fiche(aout, sortie)
     assert fiche["salaire_de_base"]["valeur"] == 2200.0
-    assert fiche["salaire_de_base"]["a_verifier"] is False
+    # Un mois plus ancien que le dernier : une augmentation a pu passer depuis.
+    assert fiche["salaire_de_base"]["a_verifier"] is True
+    assert "dernier mois complet (08/2026)" in fiche["_salaire_motif"]
 
 
 def test_sans_type_010_l_ancienne_estimation_reste():
     sans_010 = SEPTEMBRE.replace("S21.G00.51.011,'010'", "S21.G00.51.011,'017'")
     fiche = _fiche(sans_010)
     assert fiche["salaire_de_base"]["valeur"] == 2900.0
+    assert fiche["salaire_de_base"]["a_verifier"] is True
+    assert "brut total" in fiche["_salaire_motif"]
 
 
 @pytest.mark.parametrize(
@@ -119,10 +123,132 @@ def test_sans_type_010_l_ancienne_estimation_reste():
     [("51.96", 11.99), ("26.00", 6.0), ("75.83", round(75.83 * 12 / 52, 2)), ("151.67", 35.0)],
 )
 def test_une_quotite_mensuelle_devient_des_heures_par_semaine(quotite, attendu):
-    # LEWIS : 51,96 h par mois = 12 h par semaine (la fiche le dit) ; MAJI : 26 h = 6 h.
+    # LEWIS : 51,96 h par mois ≈ 12 h par semaine (11,99 par ×12/52, que le bulletin
+    # retraduit en 51,96 h) ; MAJI : 26 h = 6 h.
     _, heures = map_temps_partiel_dsn("20" if quotite != "151.67" else "10", "10", quotite, "151.67")
     assert heures == attendu
 
 
 def test_une_quotite_hebdomadaire_reste_hebdomadaire():
     assert map_temps_partiel_dsn("20", "10", "20", "35")[1] == 20.0
+
+
+# --- Relecture neuve du 01/12 : contrats mêlés, prime après départ, 39 h, 003, motif ---
+
+ENTETE = [
+    "S10.G00.00.001,'CEGID'", "S10.G00.00.005,'02'",
+    "S20.G00.05.001,'01'", "S20.G00.05.002,'01'",
+]
+
+
+def _texte(mois: str, corps: list[str], *, nom: str = "ESSAI", rue: str = "") -> str:
+    lignes = [*ENTETE, f"S20.G00.05.005,'01{mois}'", "S21.G00.06.001,'123456789'",
+              "S21.G00.11.001,'00011'", "S21.G00.30.001,'1800175304789'",
+              f"S21.G00.30.002,'{nom}'", "S21.G00.30.004,'Jeanne'"]
+    if rue:
+        lignes.append(f"S21.G00.30.008,'{rue}'")
+    return "\n".join(lignes + corps) + "\n"
+
+
+def _contrat(debut: str, numero: str, nature: str = "01", quotite: str = "151.67") -> list[str]:
+    return [f"S21.G00.40.001,'{debut}'", "S21.G00.40.002,'04'", f"S21.G00.40.007,'{nature}'",
+            f"S21.G00.40.009,'{numero}'", "S21.G00.40.011,'10'", "S21.G00.40.012,'151.67'",
+            f"S21.G00.40.013,'{quotite}'", "S21.G00.40.014,'10'", "S21.G00.40.017,'3248'"]
+
+
+def _ligne(debut: str, fin: str, numero: str, type_: str, montant: str) -> list[str]:
+    return [f"S21.G00.51.001,'{debut}'", f"S21.G00.51.002,'{fin}'", f"S21.G00.51.010,'{numero}'",
+            f"S21.G00.51.011,'{type_}'", f"S21.G00.51.013,'{montant}'"]
+
+
+def _versement(jour: str) -> list[str]:
+    return [f"S21.G00.50.001,'{jour}'", "S21.G00.50.002,'1000.00'", "S21.G00.50.004,'900.00'"]
+
+
+def test_les_lignes_d_un_autre_contrat_ne_font_pas_le_salaire():
+    """Comitech, août : CDD clos le 30, apprentissage le 31 ; le parseur range tout
+    le versement sous le dernier contrat lu."""
+    texte = _texte("082026", [
+        *_contrat("01072026", "00004", nature="02"), "S21.G00.62.001,'30082026'", "S21.G00.62.002,'031'",
+        *_contrat("31082026", "00005", nature="02"),
+        *_versement("31082026"),
+        *_ligne("01082026", "30082026", "00004", "010", "1867.06"),
+        *_ligne("01082026", "30082026", "00004", "003", "1867.06"),
+        *_ligne("31082026", "31082026", "00005", "010", "32.52"),
+        *_ligne("31082026", "31082026", "00005", "003", "1008.00"),
+    ])
+    fiche = _fiche(texte)
+    assert fiche["hire_date"] == "2026-08-31"
+    assert fiche["salaire_de_base"]["valeur"] == 1008.0  # jamais 1 867,06 ni 2 875,06
+    assert fiche["salaire_de_base"]["a_verifier"] is True
+
+
+def test_une_prime_apres_depart_n_est_pas_le_contrat_de_la_fiche():
+    """LEWIS et Cartol : Quadra déclare une prime versée après le départ dans un
+    « contrat » d'un jour, clos le jour même, sans salaire de base."""
+    avril = _texte("042026", [
+        *_contrat("01012024", "00001"), "S21.G00.62.001,'15042026'", "S21.G00.62.002,'059'",
+        *_versement("30042026"), *_ligne("01042026", "15042026", "00001", "010", "1100.00"),
+    ])
+    mars = _texte("032026", [*_contrat("01012024", "00001"), *_versement("31032026"),
+                             *_ligne("01032026", "31032026", "00001", "010", "2200.00")])
+    mai = _texte("052026", [
+        *_contrat("01052026", "00002"), "S21.G00.62.001,'01052026'", "S21.G00.62.002,'099'",
+        *_versement("31052026"), *_ligne("01052026", "01052026", "00002", "026", "586.30"),
+    ])
+    parsed = parse_dsn_files([(f"f{i}.dsn", t.encode("latin-1")) for i, t in enumerate((mars, avril, mai))])
+    items, _ = build_preview_items(parsed)
+    (fiche,) = [it["mapped_payload"] for it in items if it["item_type"] == "employee"]
+    assert fiche["hire_date"] == "2024-01-01"
+    assert fiche["salaire_de_base"]["valeur"] == 2200.0
+    sorties = [it["mapped_payload"] for it in items if it["item_type"] == "exit"]
+    assert [s["last_working_day"] for s in sorties] == ["2026-04-15"]
+
+
+def test_a_39_heures_la_ligne_des_heures_structurelles_donne_la_base_au_centime():
+    # Comitech VL : 010 = 2 305,33, 018 = 288,11 → 2 017,22 (la règle des 25 % donnait 2 017,21).
+    texte = _texte("092026", [
+        *_contrat("01012024", "00001", quotite="169.00"), *_versement("30092026"),
+        *_ligne("01092026", "30092026", "00001", "010", "2305.33"),
+        *_ligne("01092026", "30092026", "00001", "018", "288.11"),
+    ])
+    assert _fiche(texte)["salaire_de_base"]["valeur"] == 2017.22
+
+
+def test_le_salaire_retabli_est_plafonne_au_mois_plein():
+    # Sortie le 10 : 010 = 700 pour 10 jours ; un 003 de 19 061,68 (indemnités) est plafonné.
+    texte = _texte("092026", [
+        *_contrat("01012024", "00001"), "S21.G00.62.001,'10092026'", "S21.G00.62.002,'059'",
+        *_versement("30092026"),
+        *_ligne("01092026", "10092026", "00001", "010", "700.00"),
+        *_ligne("01092026", "10092026", "00001", "003", "19061.68"),
+    ])
+    fiche = _fiche(texte)
+    assert fiche["salaire_de_base"]["valeur"] == 2100.0  # 700 × 30 / 10
+    assert fiche["salaire_de_base"]["a_verifier"] is True
+
+
+def test_un_salaire_a_verifier_est_un_motif_de_revue_a_l_apercu():
+    texte = _texte("092026", [
+        *_contrat("14092026", "00001", quotite="169.00"), *_versement("30092026"),
+        *_ligne("14092026", "30092026", "00001", "010", "1405.22"),
+        *_ligne("14092026", "30092026", "00001", "003", "2133.73"),
+    ])
+    parsed = parse_dsn_files([("f.dsn", texte.encode("latin-1"))])
+    items, _ = build_preview_items(parsed)
+    (salarie,) = [it for it in items if it["item_type"] == "employee"]
+    assert salarie["needs_review"] is True
+    assert "salaire_a_verifier" in salarie["review_reasons"]
+
+
+@pytest.mark.parametrize("a_rebours", [False, True])
+def test_l_adresse_et_le_nom_sont_ceux_du_dernier_mois(a_rebours):
+    janvier = _texte("012026", [*_contrat("01012024", "00001"), *_versement("31012026"),
+                                *_ligne("01012026", "31012026", "00001", "010", "2000.00")],
+                     nom="AVANT", rue="1 rue de janvier")
+    septembre = _texte("092026", [*_contrat("01012024", "00001"), *_versement("30092026"),
+                                  *_ligne("01092026", "30092026", "00001", "010", "2000.00")],
+                       nom="APRES", rue="9 rue de septembre")
+    fiche = _fiche(*((septembre, janvier) if a_rebours else (janvier, septembre)))
+    assert fiche["last_name"] == "APRES"
+    assert "9 rue de septembre" in str(fiche["adresse"])

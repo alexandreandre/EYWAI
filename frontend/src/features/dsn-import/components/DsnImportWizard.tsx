@@ -330,9 +330,13 @@ function effectiveReviewReasons(
   }
   const action = overrideAction ?? item.action ?? 'create';
   const reasons: string[] = [];
-  const brut = Number((payload.salaire_de_base as { valeur?: number })?.valeur ?? 0);
+  const salaire = (payload.salaire_de_base as { valeur?: number; a_verifier?: boolean }) ?? {};
+  const brut = Number(salaire.valeur ?? 0);
   if (brut <= 0 && !(item.is_existing && action === 'skip')) {
     reasons.push('brut_absent');
+  } else if (salaire.a_verifier && edits?.salaire_brut === undefined && !(item.is_existing && action === 'skip')) {
+    // Salaire d'un mois incomplet ou estimé : à relire, sauf s'il vient d'être saisi.
+    reasons.push('salaire_a_verifier');
   }
   if (!payload.nir && (payload.ntt || payload.matricule)) {
     reasons.push('nir_incomplet');
@@ -2558,11 +2562,16 @@ function ItemsTable({
               (isEmployeeList ? 4 + (showBoethColumn ? 1 : 0) : 0) +
               (showActionColumn ? 1 : 0);
             const brutValue = Number((cols.brut ?? getPayloadValue(it, 'salaire_brut')) || 0);
-            const hasBrutAbsent = effectiveReviewReasons(
+            const motifsDeRevue = effectiveReviewReasons(
               it,
               overrides[it.source_ref],
               payloadEdits[it.source_ref],
-            ).includes('brut_absent');
+            );
+            const hasBrutAbsent = motifsDeRevue.includes('brut_absent');
+            // Le pourquoi d'un salaire à relire (mois incomplet, mois plus ancien, brut estimé).
+            const motifDuSalaire = motifsDeRevue.includes('salaire_a_verifier')
+              ? String((it.mapped_payload as Record<string, unknown> | undefined)?._salaire_motif ?? 'Salaire à vérifier')
+              : null;
 
             return (
               <Fragment key={it.source_ref}>
@@ -2595,7 +2604,11 @@ function ItemsTable({
                         {String(cols.hire_date ?? getPayloadValue(it, 'hire_date') ?? '—')}
                       </TableCell>
                       <TableCell className="hidden text-right text-xs tabular-nums xl:table-cell">
-                        {brutValue > 0 ? (
+                        {brutValue > 0 && motifDuSalaire ? (
+                          <span title={motifDuSalaire} className="font-medium text-amber-800">
+                            {formatEuroAmount(brutValue)} · à vérifier
+                          </span>
+                        ) : brutValue > 0 ? (
                           formatEuroAmount(brutValue)
                         ) : hasBrutAbsent ? (
                           <Badge

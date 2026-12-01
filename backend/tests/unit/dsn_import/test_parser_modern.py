@@ -44,7 +44,8 @@ def test_parse_modern_dsn_nic_and_individu():
 
     emp = next(i for i in items if i["item_type"] == "employee")
     assert emp["mapped_payload"]["salaire_de_base"]["valeur"] == 2200.0
-    assert emp.get("needs_review") is False
+    # Pas de « salaire de base » (010) dans cet exemple : brut total, à vérifier (01/12).
+    assert emp.get("review_reasons") == ["salaire_a_verifier"]
 
     from app.modules.dsn_import.application.cumuls import build_cumuls_summary, plan_cumul_items
 

@@ -134,8 +134,9 @@ def _parse_and_stage(
         if remplie:
             target_company_id = remplie
         elif (
-            len(sirets_resolus) > 1
+            sum(1 for cid in sirets_resolus.values() if cid is None) > 1
             and perimetre.societe_active
+            and perimetre.couvre(perimetre.societe_active)
             and repo.societe_est_vierge(str(perimetre.societe_active))
         ):
             # Plusieurs établissements : la société vide reste vide, chacun devient
@@ -143,7 +144,7 @@ def _parse_and_stage(
             active = repo.find_company_by_id(str(perimetre.societe_active)) or {}
             vierge_non_remplie = {
                 "company_name": active.get("company_name") or active.get("raison_sociale"),
-                "etablissements": len(sirets_resolus),
+                "etablissements": sum(1 for cid in sirets_resolus.values() if cid is None),
             }
     if perimetre is not None:
         # Une société déjà payée dans Martine déclare ses DSN depuis Martine.

@@ -91,9 +91,22 @@ def test_normalize_employee_edits_clears_review_reason():
     assert item["needs_review"] is False
 
 
-def test_build_preview_modern_no_review():
+def test_build_preview_modern_sans_salaire_de_base_a_verifier():
+    """La DSN d'exemple ne porte que le brut total (type 001), pas de « salaire de base »
+    (010) : la fiche reprend ce brut, et l'aperçu le signale (relecture du 01/12)."""
     content = (FIXTURES / "sample_dsn_modern.txt").read_bytes()
     parsed = parse_dsn_files([("sample_dsn_modern.txt", content)])
+    items, _ = build_preview_items(parsed)
+    emp = next(i for i in items if i["item_type"] == "employee")
+    assert emp.get("needs_review") is True
+    assert emp.get("review_reasons") == ["salaire_a_verifier"]
+
+
+def test_build_preview_modern_avec_salaire_de_base_sans_revue():
+    content = (FIXTURES / "sample_dsn_modern.txt").read_text(encoding="latin-1").replace(
+        "S21.G00.51.011,'001'", "S21.G00.51.011,'010'"
+    )
+    parsed = parse_dsn_files([("sample_dsn_modern.txt", content.encode("latin-1"))])
     items, _ = build_preview_items(parsed)
     emp = next(i for i in items if i["item_type"] == "employee")
     assert emp.get("needs_review") is False

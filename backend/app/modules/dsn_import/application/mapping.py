@@ -36,6 +36,7 @@ from app.modules.dsn_import.domain.dsn_absence_exit_mapping import (
     map_suspension_to_absence,
 )
 from app.modules.dsn_import.domain.contrat_courant import (
+    MOTIF_SANS_010,
     dernier_contrat,
     salaire_de_base_du_contrat,
 )
@@ -86,6 +87,7 @@ REVIEW_REASON_LABELS: Dict[str, str] = {
     "nir_incomplet": "NIR absent (NTT ou matricule utilisé)",
     "temps_partiel_incoherent": "Temps partiel détecté sans durée hebdo (< 35 h)",
     "boeth_conflict": "Conflit BOETH — la fiche sera conservée",
+    "salaire_a_verifier": "Salaire de base à vérifier (mois incomplet ou estimé)",
 }
 
 
@@ -97,9 +99,14 @@ def compute_review_reasons_from_payload(
 ) -> List[str]:
     """Motifs nécessitant une relecture RH (non bloquants pour l'import)."""
     reasons: List[str] = []
-    brut = float((payload.get("salaire_de_base") or {}).get("valeur") or 0)
+    salaire = payload.get("salaire_de_base") or {}
+    brut = float(salaire.get("valeur") or 0)
     if brut <= 0 and not (is_existing and effective_action == "skip"):
         reasons.append("brut_absent")
+    elif salaire.get("a_verifier") and not (is_existing and effective_action == "skip"):
+        # Salaire tiré d'un mois incomplet, d'un mois plus ancien ou du brut total :
+        # l'aperçu le montre (relecture du 01/12 : le drapeau n'était lu nulle part).
+        reasons.append("salaire_a_verifier")
     if not payload.get("nir") and (payload.get("ntt") or payload.get("matricule")):
         reasons.append("nir_incomplet")
     if is_temps_travail_incoherent(
@@ -415,10 +422,11 @@ def map_employee_payload(
     # sur l'ancienne estimation quand la DSN n'en porte pas.
     base = salaire_de_base_du_contrat(ind, contrat)
     if base is not None:
-        brut, base_a_verifier = base
+        brut, base_a_verifier, motif_salaire = base.valeur, base.a_verifier, base.motif
     else:
         brut = _estimate_brut_from_contrat(contrat)
-        base_a_verifier = brut <= 0
+        base_a_verifier = True
+        motif_salaire = MOTIF_SANS_010 if brut > 0 else None
     # L'entrée est celle du contrat en cours, comme son type et sa fin (CDD
     # successifs : 3 fiches tenues à la main sur 4 font de même, 01/12).
     hire = normalize_date_dsn(contrat.date_debut) or normalize_date_dsn(contrat.rubriques.get("S21.G00.40.001", ""))
@@ -513,6 +521,9 @@ def map_employee_payload(
         "import_source": "dsn",
         "_psc_meta": psc_meta,
         "_needs_review": base_a_verifier,
+        # Pourquoi le salaire est à vérifier (aperçu seulement : les clés « _ » ne
+        # sont jamais écrites dans la fiche).
+        "_salaire_motif": motif_salaire if base_a_verifier else None,
     }
 
     # Champs d'état civil persistés uniquement si la migration correspondante est

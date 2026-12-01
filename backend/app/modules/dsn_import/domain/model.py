@@ -499,6 +499,16 @@ class ParsedDsnSet:
             key = ind.identifiant
             if key and key in id_index:
                 existing = id_index[key]
+                # État civil et adresse du mois le plus récent, quel que soit l'ordre
+                # des fichiers (relecture du 01/12 : 8 salariés ont déménagé ou changé
+                # de nom dans l'année, la fiche gardait janvier).
+                periode_existante = max((c.periode_dsn or "" for c in existing.contrats), default="")
+                periode_nouvelle = max((c.periode_dsn or "" for c in ind.contrats), default="")
+                if periode_nouvelle > periode_existante:
+                    for champ in ("nom", "prenom", "nom_usage", "adresse_rue", "adresse_cp", "adresse_ville"):
+                        valeur = getattr(ind, champ, "")
+                        if valeur:
+                            setattr(existing, champ, valeur)
                 if ind.contrats:
                     existing.contrats.extend(ind.contrats)
             else:
