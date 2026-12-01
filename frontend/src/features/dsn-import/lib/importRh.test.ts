@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  commitReportFromSummary,
   RH_DSN_IMPORT_URL,
   afficherBandeauDepotDsn,
   avecOuSansImportDsn,
@@ -146,5 +147,27 @@ describe('salariés importés, après la validation (01/12)', () => {
     expect(phraseDesSalariesImportes(1)).toMatch(/^1 salarié créé, avec son compte/);
     expect(phraseDesSalariesImportes(0)).toMatch(/^Aucun nouveau salarié/);
     expect(phraseDesSalariesImportes(undefined)).toMatch(/^Aucun nouveau salarié/);
+  });
+});
+
+describe('commitReportFromSummary', () => {
+  it("garde les compteurs du lot : l'écran de fin dit les salariés créés (essai du 01/12)", () => {
+    const rapport = commitReportFromSummary({
+      commit_report: {
+        stats: { created: 16, updated: 114 },
+        errors: [],
+        companies: {},
+        imported_employees: [],
+        societe_remplie: { company_id: 'c1', avant: 'Vierge', apres: 'Établissement' },
+        dsn_import_stats: { employees_created: 12, exits_created: 2 },
+      },
+    });
+    expect(rapport?.dsn_import_stats?.employees_created).toBe(12);
+    expect(phraseDesSalariesImportes(rapport?.dsn_import_stats?.employees_created)).toMatch(/^12 salariés créés/);
+    expect(rapport?.societe_remplie?.apres).toBe('Établissement');
+  });
+
+  it('sans rapport, rien', () => {
+    expect(commitReportFromSummary({})).toBeNull();
   });
 });

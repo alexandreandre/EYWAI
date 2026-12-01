@@ -8,6 +8,8 @@
  * dire de la reprise des cumuls.
  */
 
+import type { DsnImportCommitResponse } from '@/api/dsnImport';
+
 /** L'écran d'import du RH. */
 export const RH_DSN_IMPORT_URL = '/dsn-import';
 
@@ -177,4 +179,25 @@ export function phrasesDuPartage(
     );
   }
   return phrases;
+}
+
+/** Le rapport de validation relu du lot (summary.commit_report), compteurs compris. */
+export function commitReportFromSummary(summary: Record<string, unknown>): DsnImportCommitResponse | null {
+  const report = summary?.commit_report as DsnImportCommitResponse | undefined;
+  if (!report) return null;
+  return {
+    stats: report.stats ?? {},
+    errors: report.errors ?? [],
+    error_messages: report.error_messages ?? [],
+    group_id: report.group_id ?? null,
+    companies: report.companies ?? {},
+    imported_employees: report.imported_employees ?? [],
+    workforce_reconciliation: (report as DsnImportCommitResponse).workforce_reconciliation,
+    orphan_removal: (report as DsnImportCommitResponse).orphan_removal,
+    reprise_des_cumuls: (report as DsnImportCommitResponse).reprise_des_cumuls,
+    societe_remplie: (report as DsnImportCommitResponse).societe_remplie ?? null,
+    // Sans eux, l'écran de fin disait « Aucun nouveau salarié » après en avoir
+    // créé 12 (essai réel du 01/12) : le rapport relu du lot les perdait ici.
+    dsn_import_stats: (report as DsnImportCommitResponse).dsn_import_stats,
+  };
 }

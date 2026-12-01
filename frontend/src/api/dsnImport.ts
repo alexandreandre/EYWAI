@@ -192,6 +192,8 @@ export type DsnImportCommitResponse = {
   reprise_des_cumuls?: RepriseDesCumuls[];
   /** Dépôt dans une société vierge (01/12) : la société remplie, son nom avant et après. */
   societe_remplie?: { company_id: string; avant?: string | null; apres?: string | null } | null;
+  /** Compteurs du lot : sorties, absences, fiches créées (employees_created), champs de paie. */
+  dsn_import_stats?: Record<string, number>;
 };
 
 export type DsnImportCommitStartResponse = {

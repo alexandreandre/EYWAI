@@ -56,6 +56,7 @@ import { DsnImportAttributionCard } from './DsnImportAttributionCard';
 import { RepriseDesCumulsNote } from './RepriseDesCumulsNote';
 import { getUserErrorMessage } from '@/lib/errorMessages';
 import {
+  commitReportFromSummary,
   phraseDesSalariesImportes,
   phraseDeLaSocieteRemplie,
   phrasesDuPartage,
@@ -159,23 +160,6 @@ function buildParseResultFromDetail(
     anomalies: (preview.anomalies as DsnImportAnomaly[] | undefined) ?? [],
     items,
     can_commit: Boolean(preview.can_commit),
-  };
-}
-
-function commitReportFromSummary(summary: Record<string, unknown>): DsnImportCommitResponse | null {
-  const report = summary?.commit_report as DsnImportCommitResponse | undefined;
-  if (!report) return null;
-  return {
-    stats: report.stats ?? {},
-    errors: report.errors ?? [],
-    error_messages: report.error_messages ?? [],
-    group_id: report.group_id ?? null,
-    companies: report.companies ?? {},
-    imported_employees: report.imported_employees ?? [],
-    workforce_reconciliation: (report as DsnImportCommitResponse).workforce_reconciliation,
-    orphan_removal: (report as DsnImportCommitResponse).orphan_removal,
-    reprise_des_cumuls: (report as DsnImportCommitResponse).reprise_des_cumuls,
-    societe_remplie: (report as DsnImportCommitResponse).societe_remplie ?? null,
   };
 }
 
@@ -2007,9 +1991,7 @@ export function DsnImportWizard({
                   )}
                 </div>
                 <DsnImportCommitStatsCard
-                  stats={
-                    (commitReport as { dsn_import_stats?: Record<string, number> }).dsn_import_stats
-                  }
+                  stats={commitReport.dsn_import_stats}
                 />
                 {commitReport.societe_remplie && (
                   <p className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
@@ -2019,10 +2001,7 @@ export function DsnImportWizard({
                 <RepriseDesCumulsNote reprise={commitReport.reprise_des_cumuls} apresValidation />
                 {commitReport.imported_employees.length === 0 && (
                   <p className="rounded-lg border bg-muted/30 px-3 py-2.5 text-sm text-muted-foreground">
-                    {phraseDesSalariesImportes(
-                      (commitReport as { dsn_import_stats?: Record<string, number> }).dsn_import_stats
-                        ?.employees_created,
-                    )}
+                    {phraseDesSalariesImportes(commitReport.dsn_import_stats?.employees_created)}
                   </p>
                 )}
                 {espaceRh && (
