@@ -44,7 +44,9 @@ from app.modules.dsn_import.application.import_checks import (
 )
 from app.modules.dsn_import.domain.parser import parse_dsn_files
 from app.modules.dsn_import.domain.user_messages import (
+    IDCC_SANS_CONVENTION,
     absence_non_reprise_anomaly,
+    convention_inconnue_anomaly,
     employee_other_company_anomaly,
     parse_warning_anomaly,
     psc_warning_anomaly,
@@ -103,6 +105,16 @@ def _parse_and_stage(
         anomalies.append(absence_non_reprise_anomaly(non_reprise))
     cumul_items = plan_cumul_items(parsed)
     all_items = preview_items + cumul_items
+    for idcc in sorted(
+        {
+            str((it.get("mapped_payload") or {}).get("idcc") or "").strip()
+            for it in preview_items
+            if it.get("item_type") == "collective_agreement"
+        }
+        - IDCC_SANS_CONVENTION
+    ):
+        if not repo.resolve_collective_agreement_id(idcc):
+            anomalies.append(convention_inconnue_anomaly(idcc))
 
     # Chaque SIRET du fichier : société du périmètre, société à créer, ou refus
     # (rien n'est encore écrit). Le super admin passe sans contrôle.

@@ -639,6 +639,22 @@ def test_societe_vierge_deux_etablissements_l_apercu_dit_qu_elle_reste_vide(base
     assert "partage_des_societes_creees" in resultat["summary"]
 
 
+def test_convention_inconnue_de_martine_dite_a_l_apercu(base):
+    """Relecture du 01/12 : le catalogue ne connaît pas la convention de la DSN (ici 1486) ;
+    avant, la validation l'ignorait en silence alors que l'écran annonçait « sa convention »."""
+    resultat = service.parse_and_stage([_fichier(SIREN_C, "00011")], uploaded_by=RH, perimetre=_perimetre_rh())
+    codes = [a.get("code") for a in resultat["anomalies"]]
+    assert "convention_inconnue" in codes
+    (alerte,) = [a for a in resultat["anomalies"] if a.get("code") == "convention_inconnue"]
+    assert "IDCC 1486" in alerte["message"] and alerte["severity"] == "warning"
+
+
+def test_convention_du_catalogue_rien_a_dire(base):
+    base.tables["collective_agreements_catalog"] = [{"id": "cc-1486", "idcc": "1486"}]
+    resultat = service.parse_and_stage([_fichier(SIREN_C, "00011")], uploaded_by=RH, perimetre=_perimetre_rh())
+    assert "convention_inconnue" not in [a.get("code") for a in resultat["anomalies"]]
+
+
 def test_societe_non_vierge_deux_etablissements_rien_a_dire(base):
     fichiers = [_fichier(SIREN_C, "00011"), _fichier(SIREN_C, "00029", nir13="1850375000002")]
     resultat = service.parse_and_stage(fichiers, uploaded_by=RH, perimetre=_perimetre_rh())

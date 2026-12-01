@@ -229,6 +229,29 @@ def parse_warning_anomaly(message: str) -> Dict[str, Any]:
     return build_anomaly("parse_warning", message, severity="warning")
 
 
+#: « Sans convention » en DSN (9999) et valeurs vides : rien à rattacher, rien à dire.
+IDCC_SANS_CONVENTION = frozenset({"", "0000", "9998", "9999"})
+
+
+def convention_inconnue_anomaly(idcc: str) -> Dict[str, Any]:
+    """La DSN déclare une convention que Martine ne sait pas appliquer (relecture du 01/12).
+
+    Avant, la validation l'ignorait en silence (une ligne de journal du serveur) :
+    l'écran annonçait pourtant « sa convention collective »."""
+    return build_anomaly(
+        "convention_inconnue",
+        (
+            f"Convention collective IDCC {idcc} : Martine ne la connaît pas encore. "
+            "La société et ses salariés seront importés sans convention, et la paie "
+            "n'appliquerait que le Code du travail (minima, ancienneté, maintien de "
+            "salaire et prévoyance de la branche absents)."
+        ),
+        hint="Ne lancez pas la paie de cette société avant que l'équipe Martine ait ajouté la convention.",
+        severity="warning",
+        meta={"idcc": idcc},
+    )
+
+
 def absence_non_reprise_anomaly(non_reprise: Dict[str, Any]) -> Dict[str, Any]:
     """Absences déclarées dans la DSN que l'import ne crée pas (motif sans équivalent)."""
     nombre = int(non_reprise.get("nombre") or 0)
