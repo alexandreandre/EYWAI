@@ -56,6 +56,7 @@ import { DsnImportAttributionCard } from './DsnImportAttributionCard';
 import { RepriseDesCumulsNote } from './RepriseDesCumulsNote';
 import { getUserErrorMessage } from '@/lib/errorMessages';
 import {
+  phraseDesSalariesImportes,
   phraseDeLaSocieteRemplie,
   phrasesDuPartage,
   repriseAPoser,
@@ -2018,8 +2019,10 @@ export function DsnImportWizard({
                 <RepriseDesCumulsNote reprise={commitReport.reprise_des_cumuls} apresValidation />
                 {commitReport.imported_employees.length === 0 && (
                   <p className="rounded-lg border bg-muted/30 px-3 py-2.5 text-sm text-muted-foreground">
-                    Aucun nouveau salarié à activer — les fiches existantes ont été reconnues par
-                    NIR. Les cumuls et données du mois ont été mis à jour.
+                    {phraseDesSalariesImportes(
+                      (commitReport as { dsn_import_stats?: Record<string, number> }).dsn_import_stats
+                        ?.employees_created,
+                    )}
                   </p>
                 )}
                 {espaceRh && (

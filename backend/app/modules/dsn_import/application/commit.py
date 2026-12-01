@@ -435,6 +435,9 @@ def _commit_batch(
     dsn_import_stats = {
         "exits_created": 0,
         "absences_created": 0,
+        # Fiches créées (avec ou sans compte salarié) : l'écran ne dit plus « aucun
+        # nouveau salarié » quand l'import en a créé (essai réel du 01/12).
+        "employees_created": 0,
         "payroll_fields_applied": 0,
     }
 
@@ -630,6 +633,8 @@ def _commit_batch(
                     payload, source_ref, company_by_siret, action
                 )
                 stats["created" if created else "updated"] += 1
+                if created:
+                    dsn_import_stats["employees_created"] += 1
                 employee_by_ref[source_ref] = emp_row or {}
                 in_activation_list = bool(
                     target_id and emp_row and created and not emp_row.get("user_id")

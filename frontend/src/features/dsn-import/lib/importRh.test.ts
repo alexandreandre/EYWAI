@@ -5,6 +5,7 @@ import {
   avecOuSansImportDsn,
   peutImporterDesDsn,
   phraseDeLaSocieteRemplie,
+  phraseDesSalariesImportes,
   phrasesDeLaReprise,
   phrasesDuPartage,
   remarquesDeLaReprise,
@@ -134,5 +135,16 @@ describe('dépôt dans une société vierge (01/12)', () => {
     expect(phraseDeLaSocieteRemplie({ avant: 'Société test vierge', apres: 'Forge Fictive' })).toBe(
       '« Société test vierge » est devenue « Forge Fictive » : convention collective, salariés et cumuls de la DSN.',
     );
+  });
+});
+
+describe('salariés importés, après la validation (01/12)', () => {
+  it('dit les fiches créées au lieu de « aucun nouveau salarié »', () => {
+    expect(phraseDesSalariesImportes(12)).toBe(
+      '12 salariés créés, avec leur compte salarié. Les cumuls et données des mois déposés sont repris.',
+    );
+    expect(phraseDesSalariesImportes(1)).toMatch(/^1 salarié créé, avec son compte/);
+    expect(phraseDesSalariesImportes(0)).toMatch(/^Aucun nouveau salarié/);
+    expect(phraseDesSalariesImportes(undefined)).toMatch(/^Aucun nouveau salarié/);
   });
 });

@@ -41,6 +41,18 @@ export function afficherBandeauDepotDsn(opts: {
   return opts.peutImporter && opts.effectifActif === 0;
 }
 
+/**
+ * Après la validation, quand aucun salarié n'attend d'activation : les fiches
+ * créées (déjà avec leur compte) ou reconnues. L'écran disait « aucun nouveau
+ * salarié » après en avoir créé 12 (essai réel du 01/12).
+ */
+export function phraseDesSalariesImportes(crees: number | null | undefined): string {
+  if (crees && crees > 0) {
+    return `${crees} salarié${crees > 1 ? 's' : ''} créé${crees > 1 ? 's' : ''}, avec ${crees > 1 ? 'leur' : 'son'} compte salarié. Les cumuls et données des mois déposés sont repris.`;
+  }
+  return 'Aucun nouveau salarié : les fiches existantes ont été reconnues par NIR. Les cumuls et données du mois ont été mis à jour.';
+}
+
 /** Après la validation d'un dépôt dans une société vierge : ce qu'elle est devenue. */
 export function phraseDeLaSocieteRemplie(remplie: {
   avant?: string | null;
