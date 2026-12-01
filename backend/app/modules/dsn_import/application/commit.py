@@ -1188,6 +1188,10 @@ def _commit_employee(
             action = "update"
         # Ne jamais écraser le statut RH (en_sortie / parti) via l'import DSN.
         clean_payload.pop("employment_status", None)
+        # Ni une date d'ancienneté saisie (reprise d'un autre employeur, accord) :
+        # la DSN ne la donne que pour un CDD ou un apprentissage juste avant (02/12).
+        if existing.get("seniority_reference_date"):
+            clean_payload.pop("seniority_reference_date", None)
         employee_id = str(existing["id"])
         update_employee(employee_id, clean_payload, depuis_import=True)
         try:

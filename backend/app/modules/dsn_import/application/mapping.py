@@ -37,6 +37,7 @@ from app.modules.dsn_import.domain.dsn_absence_exit_mapping import (
 )
 from app.modules.dsn_import.domain.contrat_courant import (
     MOTIF_SANS_010,
+    debut_de_l_anciennete,
     dernier_contrat,
     salaire_de_base_du_contrat,
     seulement_des_versements_apres_depart,
@@ -442,6 +443,8 @@ def map_employee_payload(
     # successifs : 3 fiches tenues à la main sur 4 font de même, 01/12).
     hire = normalize_date_dsn(contrat.date_debut) or normalize_date_dsn(contrat.rubriques.get("S21.G00.40.001", ""))
     end = normalize_date_dsn(contrat.date_fin)
+    # Un CDD ou un apprentissage juste avant compte dans l'ancienneté (L1243-11, L6222-16).
+    anciennete = debut_de_l_anciennete(ind, contrat)
 
     contract_type = map_contract_type(contrat.nature)
     if str(contrat.dispositif or "").strip() in DISPOSITIFS_APPRENTISSAGE:
@@ -504,6 +507,7 @@ def map_employee_payload(
         "adresse": build_address_dict(ind.adresse_rue, ind.adresse_cp, ind.adresse_ville),
         "coordonnees_bancaires": {"iban": "", "bic": ""},
         "hire_date": hire,
+        **({"seniority_reference_date": anciennete.isoformat()} if anciennete else {}),
         "contract_type": contract_type,
         "contract_end_date": end,
         "statut": statut_categoriel,

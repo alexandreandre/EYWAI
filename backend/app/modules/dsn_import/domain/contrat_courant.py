@@ -34,6 +34,7 @@ from datetime import date, timedelta
 from typing import Iterable, List, Optional
 
 from app.modules.dsn_import.domain.model import ContratBlock, IndividuBlock
+from app.modules.dsn_import.domain.rubriques import DISPOSITIFS_APPRENTISSAGE
 
 TYPE_SALAIRE_DE_BASE = "010"
 #: « Salaire rétabli – reconstitué » : le mois plein d'un mois incomplet.
@@ -174,6 +175,57 @@ def _meme_contrat(a: ContratBlock, b: ContratBlock) -> bool:
         return False
     da, db = _debut(a), _debut(b)
     return not (da and db and da != db)
+
+
+# --- L'ancienneté venue du contrat précédent ---------------------------------
+
+#: Nature S21.G00.40.007 : 01 CDI, 02 CDD de droit privé.
+NATURE_CDI = "01"
+NATURE_CDD = "02"
+
+
+def _code_nature(ct: ContratBlock) -> str:
+    v = (ct.nature or "").strip()
+    return v.zfill(2) if v.isdigit() else v
+
+
+def _sans_interruption(fin: date, debut: date) -> bool:
+    """Le contrat suivant commence le lendemain, ou après un samedi et un dimanche."""
+    if debut <= fin:
+        return False
+    return all((fin + timedelta(days=k)).weekday() >= 5 for k in range(1, (debut - fin).days))
+
+
+def debut_de_l_anciennete(ind: IndividuBlock, contrat: ContratBlock) -> Optional[date]:
+    """Le début d'un contrat précédent que la loi compte dans l'ancienneté de celui-ci,
+    ou None (02/12/2026).
+
+    - CDD suivi sans interruption d'un CDI : « le salarié conserve l'ancienneté qu'il
+      avait acquise au terme du contrat à durée déterminée » (C. trav. L1243-11) ;
+    - apprentissage suivi d'un CDI ou d'un CDD dans la même entreprise : « la durée du
+      contrat d'apprentissage est prise en compte pour le calcul de la rémunération et
+      l'ancienneté » (C. trav. L6222-16) ; tenu ici sans interruption, comme le CDD.
+
+    Avant, la fiche partait du début du contrat en cours : l'ancienneté du CDD était
+    perdue (prime d'ancienneté, prévoyance, indemnités de sortie)."""
+    debut = _debut(contrat)
+    if not debut:
+        return None
+    precedents = [
+        c
+        for c in ind.contrats
+        if not _contrat_fantome(c) and not _meme_contrat(c, contrat) and _fin(c) and _debut(c) and _debut(c) < debut
+    ]
+    if not precedents:
+        return None
+    precedent = max(precedents, key=lambda c: (_fin(c), c.periode_dsn or ""))
+    if not _sans_interruption(_fin(precedent), debut):
+        return None
+    apprentissage = (precedent.dispositif or "").strip() in DISPOSITIFS_APPRENTISSAGE
+    cdd_puis_cdi = _code_nature(precedent) == NATURE_CDD and _code_nature(contrat) == NATURE_CDI
+    if not (apprentissage or cdd_puis_cdi):
+        return None
+    return debut_de_l_anciennete(ind, precedent) or _debut(precedent)
 
 
 # --- Le salaire de base ------------------------------------------------------
