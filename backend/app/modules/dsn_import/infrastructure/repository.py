@@ -330,6 +330,30 @@ def find_company_by_id(company_id: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+
+def societe_est_vierge(company_id: str) -> bool:
+    """Une coquille vide : ni SIRET, ni salarié, ni bulletin (dépôt dans une
+    société vierge, 01/12). Une société qui a déjà son SIRET garde son identité.
+
+    En cas d'erreur de lecture : non (on ne remplit pas une société qu'on n'a
+    pas pu lire)."""
+    if not company_id:
+        return False
+    try:
+        client = get_supabase_admin_client()
+        societe = client.table("companies").select("id,siret").eq("id", company_id).limit(1).execute()
+        if not societe.data or str(societe.data[0].get("siret") or "").strip():
+            return False
+        for table in ("employees", "payslips"):
+            resp = client.table(table).select("id").eq("company_id", company_id).limit(1).execute()
+            if resp.data:
+                return False
+        return True
+    except Exception:
+        logger.exception("Lecture de la société %s (vierge ?) échouée", company_id)
+        return False
+
+
 def list_companies_for_attribution() -> List[Dict[str, Any]]:
     """
     Liste les entreprises existantes (avec leur groupe) pour proposer le

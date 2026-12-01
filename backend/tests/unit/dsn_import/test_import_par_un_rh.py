@@ -577,3 +577,113 @@ def test_une_paie_posee_apres_l_apercu_est_refusee_a_la_validation(base, sans_ef
     with pytest.raises(ImportRefuse):
         commit_batch(resultat["batch_id"], perimetre=_perimetre_rh())
     assert base.tables["employees"] == avant
+
+
+# --- Société vierge : le dépôt la remplit (01/12) ----------------------------------
+
+
+def _societe_a_vierge(base: BaseEnMemoire) -> None:
+    """Société A sans SIRET, sans salarié, sans bulletin : la coquille de l'expert-comptable."""
+    societe = base.ligne("companies", id=SOCIETE_A)
+    societe["siret"] = None
+    societe["siren"] = None
+    societe["company_name"] = "Société test vierge"
+
+
+def test_societe_vierge_l_apercu_la_choisit_au_lieu_d_en_creer_une(base):
+    _societe_a_vierge(base)
+    resultat = service.parse_and_stage(
+        [_fichier(SIREN_C, "00011")], uploaded_by=RH, perimetre=_perimetre_rh()
+    )
+    lot = base.ligne("dsn_import_batches", id=resultat["batch_id"])
+    assert lot["summary"]["remplit_la_societe_active"] == {
+        "company_id": SOCIETE_A, "company_name": "Société test vierge"
+    }
+    assert lot["summary"]["target_company_id"] == SOCIETE_A
+    assert "partage_des_societes_creees" not in lot["summary"]
+
+
+@pytest.mark.parametrize("cas", ["avec_siret", "avec_salarie", "avec_bulletin", "deux_etablissements", "super_admin"])
+def test_societe_vierge_pas_remplie_hors_du_cas_clair(base, cas):
+    _societe_a_vierge(base)
+    fichiers = [_fichier(SIREN_C, "00011")]
+    perimetre = _perimetre_rh()
+    if cas == "avec_siret":
+        base.ligne("companies", id=SOCIETE_A)["siret"] = SIRET_A
+    elif cas == "avec_salarie":
+        base.tables["employees"].append({"id": "s1", "company_id": SOCIETE_A, "nir": "1"})
+    elif cas == "avec_bulletin":
+        base.tables["payslips"].append({"id": "b0", "company_id": SOCIETE_A, "year": 2025, "month": 12})
+    elif cas == "deux_etablissements":
+        fichiers.append(_fichier(SIREN_C, "00029", nir13="1850375000002"))
+    elif cas == "super_admin":
+        perimetre = perimetre_de_l_utilisateur(_compte(super_admin=True))
+    try:
+        resultat = service.parse_and_stage(fichiers, uploaded_by=RH, perimetre=perimetre)
+    except ImportRefuse:
+        # Un bulletin dans la société active : refus « déjà payée » ; rien n'est rempli.
+        assert cas == "avec_bulletin"
+        return
+    assert "remplit_la_societe_active" not in resultat["summary"]
+    assert base.ligne("companies", id=SOCIETE_A)["company_name"] == "Société test vierge"
+
+
+def test_societe_vierge_la_validation_la_remplit_sans_creer_de_societe(base, sans_effets_annexes, monkeypatch):
+    from app.modules.dsn_import.application import commit
+    from app.modules.dsn_import.application.commit import commit_batch
+
+    # La création de fiche (comptes, auth) est testée ailleurs : on note la société visée.
+    visees: list[str] = []
+
+    def _salarie(payload, source_ref, company_by_siret, *_a, **_k):
+        visees.append(company_by_siret[source_ref.split(":")[1]])
+        return ("e1", True, {"id": "e1", "company_id": visees[-1]})
+
+    monkeypatch.setattr(commit, "_commit_employee", _salarie)
+    _societe_a_vierge(base)
+    # La convention de la DSN synthétique (IDCC 1486) est au catalogue.
+    base.tables["collective_agreements_catalog"] = [{"id": "cc-1486", "idcc": "1486"}]
+    base.tables["company_collective_agreements"] = []
+    resultat = service.parse_and_stage(
+        [_fichier(SIREN_C, "00011")], uploaded_by=RH, perimetre=_perimetre_rh()
+    )
+    nb_societes = len(base.tables["companies"])
+    rapport = commit_batch(resultat["batch_id"], perimetre=_perimetre_rh())
+
+    assert len(base.tables["companies"]) == nb_societes  # aucune société créée
+    societe = base.ligne("companies", id=SOCIETE_A)
+    assert societe["siret"] == SIRET_C and societe["siren"] == SIREN_C
+    assert societe["company_name"] != "Société test vierge"
+    assert societe["dsn_sync_mode"] == "transition"
+    assert rapport["societe_remplie"]["company_id"] == SOCIETE_A
+    assert rapport["societe_remplie"]["avant"] == "Société test vierge"
+    assert rapport["companies"] == {SIRET_C: SOCIETE_A}
+    assert visees == [SOCIETE_A]
+    # La convention de la DSN est posée sur la société remplie.
+    assert societe["idcc"] == "1486"
+    assert base.lignes("company_collective_agreements", company_id=SOCIETE_A) == [
+        {"company_id": SOCIETE_A, "collective_agreement_id": "cc-1486", **{
+            k: v for k, v in base.lignes("company_collective_agreements", company_id=SOCIETE_A)[0].items()
+            if k not in ("company_id", "collective_agreement_id")
+        }}
+    ]
+    # Les accès de la société ne bougent pas (personne n'est ajouté ni retiré).
+    acces = {(a["user_id"], a["role"]) for a in base.lignes("user_company_accesses", company_id=SOCIETE_A)}
+    assert acces == {(RH, "rh"), (COLLEGUE, "admin")}
+
+
+def test_societe_vierge_qui_recoit_un_salarie_apres_l_apercu_est_refusee(base, sans_effets_annexes):
+    from app.modules.dsn_import.application.commit import commit_batch
+
+    _societe_a_vierge(base)
+    resultat = service.parse_and_stage(
+        [_fichier(SIREN_C, "00011")], uploaded_by=RH, perimetre=_perimetre_rh()
+    )
+    base.tables["employees"].append({"id": "arrive-entre-temps", "company_id": SOCIETE_A, "nir": "9"})
+    avant = [dict(c) for c in base.tables["companies"]]
+    with pytest.raises(ImportRefuse) as refus:
+        service.begin_commit(resultat["batch_id"], perimetre=_perimetre_rh())
+    assert "n'est plus vide" in refus.value.message
+    with pytest.raises(ImportRefuse):
+        commit_batch(resultat["batch_id"], perimetre=_perimetre_rh())
+    assert base.tables["companies"] == avant

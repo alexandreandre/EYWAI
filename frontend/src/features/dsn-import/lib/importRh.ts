@@ -41,6 +41,16 @@ export function afficherBandeauDepotDsn(opts: {
   return opts.peutImporter && opts.effectifActif === 0;
 }
 
+/** Après la validation d'un dépôt dans une société vierge : ce qu'elle est devenue. */
+export function phraseDeLaSocieteRemplie(remplie: {
+  avant?: string | null;
+  apres?: string | null;
+}): string {
+  const avant = remplie.avant ? `« ${remplie.avant} »` : 'La société vierge';
+  const apres = remplie.apres ? ` est devenue « ${remplie.apres} »` : ' est remplie';
+  return `${avant}${apres} : convention collective, salariés et cumuls de la DSN.`;
+}
+
 /** Les groupes de menu, sans l'entrée d'import quand le compte n'y a pas droit. */
 export function avecOuSansImportDsn<TItem extends { url: string }, TGroup extends { items: TItem[] }>(
   groups: TGroup[],
@@ -128,6 +138,13 @@ export function phrasesDuPartage(
   items: ElementEtablissement[],
   payloadEdits: Record<string, Record<string, string>> = {},
 ): string[] {
+  const remplie = summary?.remplit_la_societe_active as { company_name?: string | null } | undefined;
+  if (remplie) {
+    const nom = remplie.company_name ? `« ${remplie.company_name} »` : 'la société active';
+    return [
+      `Ces DSN rempliront ${nom} : elle prendra le nom, le SIRET, l'adresse et la convention collective de la DSN, avec ses salariés. Aucune autre société ne sera créée.`,
+    ];
+  }
   const partage = summary?.partage_des_societes_creees as { comptes?: string[] } | undefined;
   const comptes = (partage?.comptes ?? []).filter(Boolean);
   if (!partage) return [];

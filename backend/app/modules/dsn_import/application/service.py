@@ -21,6 +21,12 @@ from app.modules.dsn_import.application.workforce_reconciliation import (
     workforce_blocks_commit,
 )
 from app.modules.dsn_import.application.orphan_employees import attach_reimport_orphans
+from app.modules.dsn_import.application.societe_vierge import (
+    CLE as CLE_SOCIETE_REMPLIE,
+    message_plus_vierge,
+    societe_a_remplir,
+    societe_remplie_du_lot,
+)
 from app.modules.dsn_import.application.perimetre import (
     ImportRefuse,
     MESSAGE_SOCIETE_CIBLE_HORS_PERIMETRE,
@@ -107,6 +113,13 @@ def _parse_and_stage(
         target_company_id=target_company_id,
     )
     partage: Optional[Dict[str, Any]] = None
+    remplie: Optional[str] = None
+    if perimetre is not None and not target_company_id:
+        # Société active vierge et un seul établissement inconnu : la DSN la remplit
+        # au lieu d'en créer une autre (01/12).
+        remplie = societe_a_remplir(perimetre, sirets_resolus, repo.societe_est_vierge)
+        if remplie:
+            target_company_id = remplie
     if perimetre is not None:
         # Une société déjà payée dans Martine déclare ses DSN depuis Martine.
         _refuser_les_societes_deja_payees(sirets_resolus, target_company_id)
@@ -128,6 +141,12 @@ def _parse_and_stage(
     summary["espace"] = "societe" if perimetre is not None else "super_admin"
     if partage:
         summary["partage_des_societes_creees"] = partage
+    if remplie:
+        societe = repo.find_company_by_id(remplie) or {}
+        summary[CLE_SOCIETE_REMPLIE] = {
+            "company_id": remplie,
+            "company_name": societe.get("company_name") or societe.get("raison_sociale"),
+        }
     if parsed.warnings:
         summary["parse_warnings"] = [str(w) for w in parsed.warnings]
     summary.update(_employee_state_counts(all_items))
@@ -611,6 +630,7 @@ def _revalidate_preview(
     preview = batch.get("preview") or {}
     snapshot = preview.get("items") or []
     payload_edits = payload_edits or {}
+    target_company_id = target_company_id or societe_remplie_du_lot(batch.get("summary"))
 
     # Repartir d'une copie des items du snapshot, en appliquant les éditions
     # utilisateur sur une copie du payload (clés impactant la détection : NIR…).
@@ -806,6 +826,12 @@ def begin_commit(
     summary = batch.get("summary") or {}
     mode = import_mode or summary.get("import_mode") or "onboarding"
     resolutions_payload = [dict(r) for r in (workforce_resolutions or [])]
+    if restreint is not None and not target_company_id:
+        target_company_id = societe_remplie_du_lot(summary)
+        if target_company_id and not repo.societe_est_vierge(target_company_id):
+            raise ImportRefuse(
+                message_plus_vierge(str((summary.get(CLE_SOCIETE_REMPLIE) or {}).get("company_name") or ""))
+            )
     if restreint is not None:
         payload_edits = corrections_permises(payload_edits)
         with perimetre_actif(restreint):

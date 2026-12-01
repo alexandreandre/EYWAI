@@ -48,13 +48,19 @@ import {
   type WorkforceReconciliationSummary,
   type WorkforceResolution,
 } from '@/api/dsnImport';
+import { useCompanyOptional } from '@/contexts/CompanyContext';
 import { formatEuroAmount } from '@/lib/careerFormat';
 import { isDsnImportPlaceholderEmail } from '@/lib/employeeProfileUtils';
 import { applyDsnImportCommitted } from '@/lib/dsnCoverageCache';
 import { DsnImportAttributionCard } from './DsnImportAttributionCard';
 import { RepriseDesCumulsNote } from './RepriseDesCumulsNote';
 import { getUserErrorMessage } from '@/lib/errorMessages';
-import { phrasesDuPartage, repriseAPoser, type EspaceImportDsn } from '../lib/importRh';
+import {
+  phraseDeLaSocieteRemplie,
+  phrasesDuPartage,
+  repriseAPoser,
+  type EspaceImportDsn,
+} from '../lib/importRh';
 import {
   DsnCompanyPayrollExtractCard,
 } from './DsnCompanyPayrollExtractCard';
@@ -168,6 +174,7 @@ function commitReportFromSummary(summary: Record<string, unknown>): DsnImportCom
     workforce_reconciliation: (report as DsnImportCommitResponse).workforce_reconciliation,
     orphan_removal: (report as DsnImportCommitResponse).orphan_removal,
     reprise_des_cumuls: (report as DsnImportCommitResponse).reprise_des_cumuls,
+    societe_remplie: (report as DsnImportCommitResponse).societe_remplie ?? null,
   };
 }
 
@@ -407,6 +414,9 @@ export function DsnImportWizard({
 }) {
   const espaceRh = espace === 'rh';
   const queryClient = useQueryClient();
+  // Une société vierge remplie par le dépôt change de nom : la liste des sociétés suit.
+  const rafraichirLesSocietes = useRef<(() => Promise<void>) | undefined>(undefined);
+  rafraichirLesSocietes.current = useCompanyOptional()?.refreshCompanies;
   const importMode: DsnImportMode = launchConfig?.mode ?? 'onboarding';
   const lockedTargetCompanyId = importMode === 'monthly' ? launchConfig?.targetCompanyId ?? null : null;
   const isResumeLaunch = Boolean(launchConfig?.resumeBatchId);
@@ -704,6 +714,7 @@ export function DsnImportWizard({
       };
     finalizeResult(report, batchId);
     if (status === 'committed') {
+      void rafraichirLesSocietes.current?.();
       void applyDsnImportCommitted(queryClient, detail).then(() => {
         const targetCompanyId =
           (detail.summary?.target_company_id as string | undefined)
@@ -1999,6 +2010,11 @@ export function DsnImportWizard({
                     (commitReport as { dsn_import_stats?: Record<string, number> }).dsn_import_stats
                   }
                 />
+                {commitReport.societe_remplie && (
+                  <p className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+                    {phraseDeLaSocieteRemplie(commitReport.societe_remplie)}
+                  </p>
+                )}
                 <RepriseDesCumulsNote reprise={commitReport.reprise_des_cumuls} apresValidation />
                 {commitReport.imported_employees.length === 0 && (
                   <p className="rounded-lg border bg-muted/30 px-3 py-2.5 text-sm text-muted-foreground">

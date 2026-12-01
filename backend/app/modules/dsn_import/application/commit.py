@@ -12,6 +12,11 @@ from app.modules.dsn_import.application.cumuls import (
     write_cumuls_file,
 )
 from app.modules.dsn_import.application.mapping import normalize_employee_edits
+from app.modules.dsn_import.application.societe_vierge import (
+    identite_de_la_dsn,
+    message_plus_vierge,
+    societe_remplie_du_lot,
+)
 from app.modules.dsn_import.application.perimetre import (
     PerimetreImport,
     corrections_permises,
@@ -365,6 +370,18 @@ def _commit_batch(
     items = repo.list_items(batch_id)
     overrides = overrides or {}
     payload_edits = payload_edits or {}
+    # Dépôt d'un RH dans sa société vierge (01/12) : l'aperçu l'a choisie ; elle
+    # doit l'être encore au moment d'écrire.
+    remplie: Optional[str] = None
+    if perimetre is not None and not target_company_id:
+        remplie = societe_remplie_du_lot(batch.get("summary"))
+        if remplie:
+            if not repo.societe_est_vierge(remplie):
+                from app.modules.dsn_import.application.perimetre import ImportRefuse
+
+                nom = (repo.find_company_by_id(remplie) or {}).get("company_name") or ""
+                raise ImportRefuse(message_plus_vierge(str(nom)))
+            target_company_id = remplie
     if perimetre is not None:
         # Les corrections d'aperçu d'un RH se limitent aux champs de l'écran.
         payload_edits = corrections_permises(payload_edits)
@@ -402,6 +419,7 @@ def _commit_batch(
 
     # Index résolutions
     group_id: Optional[str] = target_group_id
+    societe_remplie: Optional[Dict[str, Any]] = None
     company_by_siret: Dict[str, str] = {}
     employee_by_ref: Dict[str, Dict[str, Any]] = {}
     stats = {"created": 0, "updated": 0, "skipped": 0, "failed": 0}
@@ -517,6 +535,17 @@ def _commit_batch(
                 payload = apply_payroll_merge(payload, existing_co, apply_fields)
                 if target_company is not None:
                     target_id = target_cid
+                    if remplie and target_cid == remplie and not societe_remplie:
+                        # La société vierge prend l'identité de la DSN (nom, SIRET,
+                        # adresse, NAF, taux AT), comme une société créée par l'import.
+                        get_supabase_admin_client().table("companies").update(
+                            identite_de_la_dsn(payload, target_company.get("settings"))
+                        ).eq("id", target_cid).execute()
+                        societe_remplie = {
+                            "company_id": target_cid,
+                            "avant": target_company.get("company_name"),
+                            "apres": payload.get("company_name") or payload.get("raison_sociale"),
+                        }
                     if payload.get("siret"):
                         company_by_siret[payload["siret"]] = target_cid
                     if payload:
@@ -714,6 +743,7 @@ def _commit_batch(
         "companies": company_by_siret,
         "imported_employees": imported_employees,
         "target_company_id": target_cid,
+        "societe_remplie": societe_remplie,
         "workforce_reconciliation": workforce_report,
         "orphan_removal": orphan_removal_report,
         "dsn_import_stats": dsn_import_stats,

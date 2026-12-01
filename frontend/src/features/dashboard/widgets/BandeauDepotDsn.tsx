@@ -19,8 +19,8 @@ export function BandeauDepotDsn({ societe }: { societe?: string | null }) {
           <h2 className="text-xl font-bold">Dépôt des DSN</h2>
           <p className="text-sm text-red-50 md:text-base">
             {societe ?? 'Cette société'} n’a encore aucun salarié dans Martine. Déposez les DSN
-            envoyées par l’ancien logiciel, de janvier au dernier mois payé : Martine crée chaque
-            société et ses salariés, et reprend les cumuls de l’année.
+            envoyées par l’ancien logiciel, de janvier au dernier mois payé : Martine reprend la
+            société, sa convention collective, ses salariés et les cumuls de l’année.
           </p>
         </div>
         <Button

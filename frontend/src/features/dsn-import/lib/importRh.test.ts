@@ -4,6 +4,7 @@ import {
   afficherBandeauDepotDsn,
   avecOuSansImportDsn,
   peutImporterDesDsn,
+  phraseDeLaSocieteRemplie,
   phrasesDeLaReprise,
   phrasesDuPartage,
   remarquesDeLaReprise,
@@ -112,5 +113,26 @@ describe('partage d’une société créée', () => {
 
   it('ne dit rien sans société à créer', () => {
     expect(phrasesDuPartage({ sirets_resolus: {} }, items)).toEqual([]);
+  });
+});
+
+describe('dépôt dans une société vierge (01/12)', () => {
+  it('l’aperçu annonce la société remplie, sans partage de société créée', () => {
+    const phrases = phrasesDuPartage(
+      {
+        remplit_la_societe_active: { company_id: 'v', company_name: 'Société test vierge' },
+        sirets_resolus: { '11122233700011': null },
+      },
+      [{ item_type: 'establishment', source_ref: 'etab:1', mapped_payload: { siret: '11122233700011' } }],
+    );
+    expect(phrases).toEqual([
+      'Ces DSN rempliront « Société test vierge » : elle prendra le nom, le SIRET, l\'adresse et la convention collective de la DSN, avec ses salariés. Aucune autre société ne sera créée.',
+    ]);
+  });
+
+  it('après la validation : ce que la société vierge est devenue', () => {
+    expect(phraseDeLaSocieteRemplie({ avant: 'Société test vierge', apres: 'Forge Fictive' })).toBe(
+      '« Société test vierge » est devenue « Forge Fictive » : convention collective, salariés et cumuls de la DSN.',
+    );
   });
 });

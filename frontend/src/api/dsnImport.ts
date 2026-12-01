@@ -190,6 +190,8 @@ export type DsnImportCommitResponse = {
   orphan_removal?: DsnImportOrphanRemovalReport;
   /** Reprise des cumuls du cabinet, société par société (une phrase chacune). */
   reprise_des_cumuls?: RepriseDesCumuls[];
+  /** Dépôt dans une société vierge (01/12) : la société remplie, son nom avant et après. */
+  societe_remplie?: { company_id: string; avant?: string | null; apres?: string | null } | null;
 };
 
 export type DsnImportCommitStartResponse = {
