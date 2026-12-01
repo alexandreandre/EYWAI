@@ -35,6 +35,10 @@ from app.modules.dsn_import.domain.dsn_absence_exit_mapping import (
     map_arret_motif,
     map_suspension_to_absence,
 )
+from app.modules.dsn_import.domain.contrat_courant import (
+    dernier_contrat,
+    salaire_de_base_du_contrat,
+)
 from app.modules.dsn_import.domain.psc import build_specificites_paie_psc
 from app.modules.dsn_import.domain.rubriques import (
     DISPOSITIFS_APPRENTISSAGE,
@@ -398,14 +402,25 @@ def map_employee_payload(
     etab: EtablissementBlock,
     siret: str,
 ) -> Dict[str, Any]:
-    contrat = ind.contrats[0] if ind.contrats else ContratBlock()
+    # Le dernier contrat déclaré : à l'import de plusieurs mois, le contrat de
+    # janvier donnait le salaire, le taux d'impôt et le type de contrat (02/12).
+    contrat = dernier_contrat(ind) or ContratBlock()
     is_tp, heures = map_temps_partiel_dsn(
         contrat.modalite_temps,
         contrat.unite_quotite,
         contrat.quotite,
         contrat.quotite_reference,
     )
-    brut = _estimate_brut_from_contrat(contrat)
+    # Le salaire de base de la DSN (type 010), pas le brut total du mois ; repli
+    # sur l'ancienne estimation quand la DSN n'en porte pas.
+    base = salaire_de_base_du_contrat(ind, contrat)
+    if base is not None:
+        brut, base_a_verifier = base
+    else:
+        brut = _estimate_brut_from_contrat(contrat)
+        base_a_verifier = brut <= 0
+    # L'entrée est celle du contrat en cours, comme son type et sa fin (CDD
+    # successifs : 3 fiches tenues à la main sur 4 font de même, 01/12).
     hire = normalize_date_dsn(contrat.date_debut) or normalize_date_dsn(contrat.rubriques.get("S21.G00.40.001", ""))
     end = normalize_date_dsn(contrat.date_fin)
 
@@ -481,7 +496,7 @@ def map_employee_payload(
         "salaire_de_base": {
             "valeur": brut,
             "type": "mensuel",
-            "a_verifier": brut <= 0,
+            "a_verifier": base_a_verifier,
         },
         "classification_conventionnelle": classification,
         "elements_variables": {"primes_dsn": primes_dsn} if primes_dsn else {},
@@ -497,7 +512,7 @@ def map_employee_payload(
         "employment_status": "actif",
         "import_source": "dsn",
         "_psc_meta": psc_meta,
-        "_needs_review": brut <= 0,
+        "_needs_review": base_a_verifier,
     }
 
     # Champs d'état civil persistés uniquement si la migration correspondante est
@@ -555,9 +570,7 @@ def _build_absence_exit_items(
         # La sortie se lit sur le dernier contrat déclaré : à l'import de plusieurs
         # mois, le contrat de janvier ne porte pas la fin déclarée en juin (01/12).
         # Un salarié réembauché après une fin (CDD puis CDI) n'est pas sorti.
-        dernier = max(
-            enumerate(ind.contrats), key=lambda t: (t[1].periode_dsn or "", t[0])
-        )[1]
+        dernier = dernier_contrat(ind) or contrat
         if dernier.fin_contrat and dernier.fin_contrat.date_fin:
             exit_payload = build_exit_payload_from_fin_contrat(
                 dernier.fin_contrat,

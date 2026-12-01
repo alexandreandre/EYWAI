@@ -106,11 +106,14 @@ def map_temps_partiel_dsn(
     else:
         is_tp = False
 
-    # Conversion en heures hebdomadaires (seulement si quotité exprimée en heures)
+    # Conversion en heures hebdomadaires (seulement si quotité exprimée en heures).
+    # La quotité du contrat est mensuelle quand la référence l'est (151,67 h) : un
+    # temps partiel de 51,96 h par mois fait 12 h par semaine, pas 51,96 (02/12,
+    # LEWIS et MAJI). Sans référence, une quotité de plus de 60 h est mensuelle.
+    mensuelle = q_ref > 60 or q_contrat > 60
     heures = 35.0
     if unite in ("", "10", "21") and q_contrat > 0:
-        # Quotité mensuelle (> 60 h) -> hebdo ; sinon déjà hebdomadaire
-        heures = round(q_contrat * 12.0 / 52.0, 2) if q_contrat > 60 else round(q_contrat, 2)
+        heures = round(q_contrat * 12.0 / 52.0, 2) if mensuelle else round(q_contrat, 2)
     elif unite in ("", "10", "21") and q_ref > 0 and not is_tp:
         heures = round(q_ref * 12.0 / 52.0, 2) if q_ref > 60 else round(q_ref, 2)
 
@@ -119,9 +122,7 @@ def map_temps_partiel_dsn(
 
     # Modalité TP sans quotité exploitable : conserver le flag mais tenter la ref.
     if is_tp and heures >= 35.0 - 0.01 and q_contrat > 0:
-        heures = round(q_contrat * 12.0 / 52.0, 2) if q_contrat > 60 else round(q_contrat, 2)
-    elif is_tp and heures >= 35.0 - 0.01 and q_ref > 0 and q_contrat > 0:
-        heures = round(q_contrat * 12.0 / 52.0, 2) if q_contrat > 60 else round(q_contrat, 2)
+        heures = round(q_contrat * 12.0 / 52.0, 2) if mensuelle else round(q_contrat, 2)
 
     from app.modules.employees.domain.rules import normalize_temps_travail_fields
 
