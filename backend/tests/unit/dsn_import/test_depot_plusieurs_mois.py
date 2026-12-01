@@ -98,8 +98,7 @@ def test_entree_en_cours_du_dernier_mois_salaire_retabli_a_verifier():
 
 def test_le_dernier_mois_incomplet_cede_au_dernier_mois_complet_du_meme_contrat():
     aout = _dsn("082026", salaire_010="2200.00", pas="4.0")
-    sortie = _dsn("092026", salaire_010="733.33", pas="4.0", fin="10092026",
-                  debut_periode="01092026")
+    sortie = _dsn("092026", salaire_010="733.33", pas="4.0", debut_periode="01092026")
     # La ligne de septembre s'arrête au 30 mais le salaire est proratisé par l'absence
     # de fin de mois : seul un mois civil entier compte, août ici.
     sortie = sortie.replace("S21.G00.51.002,'30092026'", "S21.G00.51.002,'10092026'")
@@ -225,7 +224,8 @@ def test_le_salaire_retabli_est_plafonne_au_mois_plein():
     ])
     fiche = _fiche(texte)
     assert fiche["salaire_de_base"]["valeur"] == 2100.0  # 700 × 30 / 10
-    assert fiche["salaire_de_base"]["a_verifier"] is True
+    # Sorti : il ne sera plus payé, son salaire n'est pas à relire.
+    assert fiche["salaire_de_base"]["a_verifier"] is False
 
 
 def test_un_salaire_a_verifier_est_un_motif_de_revue_a_l_apercu():
@@ -252,3 +252,35 @@ def test_l_adresse_et_le_nom_sont_ceux_du_dernier_mois(a_rebours):
     fiche = _fiche(*((septembre, janvier) if a_rebours else (janvier, septembre)))
     assert fiche["last_name"] == "APRES"
     assert "9 rue de septembre" in str(fiche["adresse"])
+
+
+def test_un_ancien_salarie_present_par_une_seule_prime_est_signale():
+    """Parti avant janvier : les DSN de l'année ne le déclarent que par une prime
+    versée après son départ (Cartol, MBC, Comitech, Colorplast, LEWIS)."""
+    mai = _texte("052026", [
+        *_contrat("01052026", "00002"), "S21.G00.62.001,'01052026'", "S21.G00.62.002,'099'",
+        *_versement("31052026"), *_ligne("01052026", "01052026", "00002", "026", "586.30"),
+    ])
+    parsed = parse_dsn_files([("f.dsn", mai.encode("latin-1"))])
+    items, _ = build_preview_items(parsed)
+    (salarie,) = [it for it in items if it["item_type"] == "employee"]
+    assert salarie["review_reasons"] == ["versement_apres_depart"]
+
+
+def test_l_apercu_ne_modifie_pas_les_fichiers_lus_et_les_cumuls_restent_justes():
+    """Relecture du 01/12 : la fusion versait tous les mois dans le premier fichier ;
+    le plan des cumuls, fait après l'aperçu, lisait janvier avec l'année entière."""
+    from app.modules.dsn_import.application.cumuls import plan_cumul_items
+
+    def bruts(parsed):
+        return {
+            it["mapped_payload"]["period"]: it["mapped_payload"]["month_totals"]["brut"]
+            for it in plan_cumul_items(parsed)
+        }
+
+    textes = (JANVIER, SEPTEMBRE)
+    seul = bruts(parse_dsn_files([(f"f{i}.dsn", t.encode("latin-1")) for i, t in enumerate(textes)]))
+    parsed = parse_dsn_files([(f"f{i}.dsn", t.encode("latin-1")) for i, t in enumerate(textes)])
+    build_preview_items(parsed)
+    build_preview_items(parsed)
+    assert bruts(parsed) == seul == {"2026-01": 2900.0, "2026-09": 2900.0}

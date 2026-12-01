@@ -458,6 +458,7 @@ export async function revokeDsnPeriodImport(
 export const DSN_IMPORT_REVIEW_REASON_LABELS: Record<string, string> = {
   brut_absent: 'Brut non extrait de la DSN',
   salaire_a_verifier: 'Salaire de base à vérifier (mois incomplet ou estimé)',
+  versement_apres_depart: 'Ancien salarié : seulement une prime versée après son départ (dates à vérifier, ou ignorer)',
   nir_incomplet: 'NIR absent (NTT ou matricule utilisé)',
   identifiant_absent: 'NIR / matricule absent',
   temps_partiel_incoherent: 'Temps partiel détecté sans durée hebdo (< 35 h)',

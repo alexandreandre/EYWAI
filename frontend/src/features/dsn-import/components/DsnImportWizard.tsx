@@ -332,11 +332,16 @@ function effectiveReviewReasons(
   const reasons: string[] = [];
   const salaire = (payload.salaire_de_base as { valeur?: number; a_verifier?: boolean }) ?? {};
   const brut = Number(salaire.valeur ?? 0);
-  if (brut <= 0 && !(item.is_existing && action === 'skip')) {
+  if (payload._versement_apres_depart) {
+    // Ancien salarié présent par une seule prime : le motif dédié suffit.
+  } else if (brut <= 0 && !(item.is_existing && action === 'skip')) {
     reasons.push('brut_absent');
   } else if (salaire.a_verifier && edits?.salaire_brut === undefined && !(item.is_existing && action === 'skip')) {
     // Salaire d'un mois incomplet ou estimé : à relire, sauf s'il vient d'être saisi.
     reasons.push('salaire_a_verifier');
+  }
+  if (payload._versement_apres_depart && !(item.is_existing && action === 'skip')) {
+    reasons.push('versement_apres_depart');
   }
   if (!payload.nir && (payload.ntt || payload.matricule)) {
     reasons.push('nir_incomplet');

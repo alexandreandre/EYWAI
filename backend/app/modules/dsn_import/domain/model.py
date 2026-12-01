@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
@@ -406,7 +407,14 @@ class ParsedDsnSet:
         return None
 
     def etablissements_by_siret(self) -> Dict[str, EtablissementBlock]:
-        """Fusionne les établissements identifiés par SIRET sur tous les fichiers."""
+        """Fusionne les établissements identifiés par SIRET sur tous les fichiers.
+
+        La fusion travaille sur des copies : elle ne touche jamais les fichiers lus.
+        Avant le 01/12 (relecture neuve), elle versait les salariés et les contrats de
+        tous les mois dans l'établissement du premier fichier : après l'aperçu, le
+        plan des cumuls lisait janvier avec l'année entière (un brut de janvier de
+        2 250 € devenait 46 797 €), et chaque appel refusionnait par-dessus.
+        """
         out: Dict[str, EtablissementBlock] = {}
         for dsn_file in self.files:
             for etab in self._etablissements_from_file(dsn_file):
@@ -414,10 +422,11 @@ class ParsedDsnSet:
                 if not siret:
                     continue
                 etab.siret = siret
+                copie = copy.deepcopy(etab)
                 if siret not in out:
-                    out[siret] = etab
+                    out[siret] = copie
                 else:
-                    self._merge_etablissement(out[siret], etab)
+                    self._merge_etablissement(out[siret], copie)
         return out
 
     @staticmethod

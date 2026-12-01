@@ -145,6 +145,13 @@ def _contrat_fantome(ct: ContratBlock) -> bool:
     return bool(debut and fin and debut == fin and not lignes(ct, TYPE_SALAIRE_DE_BASE))
 
 
+def seulement_des_versements_apres_depart(ind: IndividuBlock) -> bool:
+    """Un ancien salarié que les DSN déposées ne déclarent que par une prime après son
+    départ : ses dates d'entrée et de sortie ne sont pas les vraies (relecture du 01/12 :
+    Cartol 10, MBC 8, Comitech 3, Colorplast 2, LEWIS 1)."""
+    return bool(ind.contrats) and all(_contrat_fantome(c) for c in ind.contrats)
+
+
 # --- Le contrat de la fiche --------------------------------------------------
 
 
