@@ -141,3 +141,32 @@ def test_un_mois_par_fichier_rien_ne_change():
         ("aout.dsn", AOUT), ("sept.dsn", SEPTEMBRE)
     )
     assert len(parsed.files) == 2 and anomalies == []
+
+
+def test_deux_etablissements_sur_deux_mois_restent_separes():
+    """Plusieurs établissements : une DSN par établissement et par mois ; rien n'est
+    écarté, chaque salarié reste sous son SIRET, un cumul par salarié et par mois."""
+
+    def etab_b(texte: str) -> str:
+        return texte.replace("S21.G00.11.001,'00011'", "S21.G00.11.001,'00029'").replace(
+            "S21.G00.30.001,'1800175304789'", "S21.G00.30.001,'2800575000002'"
+        )
+
+    fichiers = [
+        ("a-08.dsn", AOUT),
+        ("a-09.dsn", SEPTEMBRE),
+        ("b-08.dsn", etab_b(AOUT)),
+        ("b-09.dsn", etab_b(SEPTEMBRE)),
+    ]
+    parsed, anomalies, items, cumuls = _depot(*fichiers)
+    assert len(parsed.files) == 4 and anomalies == []
+    etabs = sorted(it["mapped_payload"]["siret"] for it in items if it["item_type"] == "establishment")
+    assert etabs == ["12345678900011", "12345678900029"]
+    salaries = sorted(it["source_ref"].split(":")[1] for it in items if it["item_type"] == "employee")
+    assert salaries == ["12345678900011", "12345678900029"]
+    assert sorted((c["mapped_payload"]["siret"], c["mapped_payload"]["period"][:7]) for c in cumuls) == [
+        ("12345678900011", "2026-08"),
+        ("12345678900011", "2026-09"),
+        ("12345678900029", "2026-08"),
+        ("12345678900029", "2026-09"),
+    ]
