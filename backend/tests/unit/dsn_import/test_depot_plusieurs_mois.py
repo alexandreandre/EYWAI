@@ -284,3 +284,25 @@ def test_l_apercu_ne_modifie_pas_les_fichiers_lus_et_les_cumuls_restent_justes()
     build_preview_items(parsed)
     build_preview_items(parsed)
     assert bruts(parsed) == seul == {"2026-01": 2900.0, "2026-09": 2900.0}
+
+
+@pytest.mark.parametrize("unite", ["99", "12", "33"])
+def test_une_duree_ni_en_heures_ni_en_jours_est_a_verifier(unite):
+    """MAJI, 02/12 : un cadre déclaré en unité 99 (« salarié non concerné »), au forfait
+    dans Martine, devenait un 35 h sans rien dire (norme S21.G00.40.011)."""
+    texte = SEPTEMBRE.replace("S21.G00.40.011,'10'", f"S21.G00.40.011,'{unite}'")
+    parsed = parse_dsn_files([("f.dsn", texte.encode("latin-1"))])
+    items, _ = build_preview_items(parsed)
+    (salarie,) = [it for it in items if it["item_type"] == "employee"]
+    assert salarie["mapped_payload"]["duree_hebdomadaire"] == 35.0
+    assert salarie["review_reasons"] == ["duree_a_verifier"]
+
+
+@pytest.mark.parametrize("unite", ["10", "20", "21"])
+def test_les_heures_et_les_forfaits_ne_sont_pas_signales(unite):
+    texte = SEPTEMBRE.replace("S21.G00.40.011,'10'", f"S21.G00.40.011,'{unite}'")
+    parsed = parse_dsn_files([("f.dsn", texte.encode("latin-1"))])
+    items, _ = build_preview_items(parsed)
+    (salarie,) = [it for it in items if it["item_type"] == "employee"]
+    assert "duree_a_verifier" not in salarie["review_reasons"]
+    assert salarie["mapped_payload"]["is_forfait_jour"] is (unite == "20")

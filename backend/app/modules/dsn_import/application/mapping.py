@@ -91,6 +91,20 @@ REVIEW_REASON_LABELS: Dict[str, str] = {
     "boeth_conflict": "Conflit BOETH — la fiche sera conservée",
     "salaire_a_verifier": "Salaire de base à vérifier (mois incomplet ou estimé)",
     "versement_apres_depart": "Ancien salarié : seulement une prime versée après son départ (dates à vérifier, ou ignorer)",
+    "duree_a_verifier": "Durée du travail déclarée ni en heures ni en jours : 35 h retenues, à vérifier",
+}
+
+#: Unité de la quotité (S21.G00.40.011) que l'import ne sait pas lire : 10 heure,
+#: 20 forfait jour et 21 forfait heure le sont ; pour les autres, la fiche prenait
+#: 35 h sans rien dire (MAJI, un cadre déclaré « 99 », au forfait dans Martine, 02/12).
+UNITES_DE_QUOTITE_NON_LUES = {
+    "12": "à la journée",
+    "31": "à la pige",
+    "32": "à la vacation",
+    "33": "à la tâche",
+    "34": "au SMIC",
+    "35": "à la part",
+    "99": "« salarié non concerné » (souvent un dirigeant ou un mandataire)",
 }
 
 
@@ -115,6 +129,8 @@ def compute_review_reasons_from_payload(
         reasons.append("salaire_a_verifier")
     if payload.get("_versement_apres_depart") and not (is_existing and effective_action == "skip"):
         reasons.append("versement_apres_depart")
+    if payload.get("_duree_non_lue") and not (is_existing and effective_action == "skip"):
+        reasons.append("duree_a_verifier")
     if not payload.get("nir") and (payload.get("ntt") or payload.get("matricule")):
         reasons.append("nir_incomplet")
     if is_temps_travail_incoherent(
@@ -540,6 +556,8 @@ def map_employee_payload(
         # sont jamais écrites dans la fiche).
         "_salaire_motif": motif_salaire if base_a_verifier else None,
         "_versement_apres_depart": seulement_des_versements_apres_depart(ind),
+        # Unité de durée que l'import ne lit pas : la fiche dit 35 h, à vérifier.
+        "_duree_non_lue": UNITES_DE_QUOTITE_NON_LUES.get((contrat.unite_quotite or "").strip()),
     }
 
     # Champs d'état civil persistés uniquement si la migration correspondante est

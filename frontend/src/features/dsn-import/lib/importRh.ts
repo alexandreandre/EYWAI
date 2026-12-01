@@ -65,7 +65,7 @@ export const AVANT_LA_PREMIERE_PAIE: readonly string[] = [
   "L'effectif de l'année, communiqué par l'Urssaf, dans Paramètres de paie : sans lui, Martine compte les comptes de la société pour les seuils de 11, 20 et 50 salariés.",
   'Les soldes de congés de chaque salarié (onglet Congés de sa fiche) : la DSN ne les porte pas.',
   "Les taux d'impôt personnalisés du dernier compte rendu de la DGFiP : la DSN ne donne que le taux du dernier mois déclaré.",
-  "Les salaires marqués « à vérifier » à l'aperçu (entrée en cours de mois), et les RIB pour le virement.",
+  "Les salaires et les durées du travail marqués « à vérifier » à l'aperçu (entrée en cours de mois, dirigeant déclaré sans durée), et les RIB pour le virement.",
 ];
 
 /** Après la validation d'un dépôt dans une société vierge : ce qu'elle est devenue. */
