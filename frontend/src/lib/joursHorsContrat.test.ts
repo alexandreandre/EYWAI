@@ -157,6 +157,10 @@ describe('jour hors contrat qui porte une saisie (relecture L17)', () => {
   it('un jour par défaut reste grisé', () => {
     expect(jourHorsContratAvecSaisie({ jour: 2, type: 'travail', heures_prevues: null }, { jour: 2, type: 'travail', heures_faites: null }, false)).toBe(false);
     expect(jourHorsContratAvecSaisie({ jour: 3, type: 'weekend', heures_prevues: 0 }, { jour: 3, type: 'weekend', heures_faites: null }, false)).toBe(false);
+    // « Repos 0 h » posé par le générateur : grisé aussi.
+    expect(jourHorsContratAvecSaisie({ jour: 4, type: 'repos', heures_prevues: 0 }, { jour: 4, type: 'repos', heures_faites: null }, false)).toBe(false);
+    // Des heures réelles sur un jour de repos restent visibles.
+    expect(jourHorsContratAvecSaisie({ jour: 4, type: 'repos', heures_prevues: 0 }, { jour: 4, type: 'repos', heures_faites: 3 }, false)).toBe(true);
     // Forfait jours : le prévu par défaut vaut 1 jour, ce n'est pas une saisie.
     expect(jourHorsContratAvecSaisie({ jour: 2, type: 'travail', heures_prevues: 1 }, { jour: 2, type: 'travail', heures_faites: null }, true)).toBe(false);
   });

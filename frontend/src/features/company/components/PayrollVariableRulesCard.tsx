@@ -554,7 +554,14 @@ export default function PayrollVariableRulesCard() {
                       ? pluriel((r.conditions?.employee_ids as string[]).length, 'salarié')
                       : 'Tous'}
                   </TableCell>
-                  <TableCell>{GENERATION_MODE_LABELS[r.generation_mode] ?? r.generation_mode}</TableCell>
+                  <TableCell>
+                    {r.enabled ? (
+                      GENERATION_MODE_LABELS[r.generation_mode] ?? r.generation_mode
+                    ) : (
+                      // Une règle désactivée n'écrit rien : l'écran le dit (01/12, écran sans état silencieux).
+                      <span className="text-muted-foreground">Désactivée : n&apos;écrit rien</span>
+                    )}
+                  </TableCell>
                   {canEdit && r.id && (
                     <TableCell className="whitespace-nowrap">
                       <Button

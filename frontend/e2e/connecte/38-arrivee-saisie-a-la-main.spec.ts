@@ -49,7 +49,9 @@ test('heure d’arrivée saisie à la main dans l’éditeur du jour', async ({ 
   });
 
   await choisirSociete(page, /^lewis/i);
-  await page.goto('/schedules');
+  // Décembre 2026 : planning à 7 h du lundi au vendredi. (Novembre s'ouvre sur la
+  // semaine du dimanche 1er, férié : aucun jour « Travail » à cliquer.)
+  await page.goto('/schedules?month=2026-12');
   // Un jour « Travail » d'un salarié en heures.
   const jour = page
     .getByRole('button', { name: /^Éditer le \d+ pour / })

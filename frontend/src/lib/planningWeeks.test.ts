@@ -21,9 +21,14 @@ describe('computePlanningWeeks', () => {
     expect(defaultPlanningWeekIndex(2026, 8, today)).toBe(1);
   });
 
-  it('revient à la première semaine si le jour n’est pas dans le mois', () => {
+  it('hors du mois en cours : la première semaine qui a un jour ouvré', () => {
     const today = new Date(2026, 0, 15);
-    expect(defaultPlanningWeekIndex(2026, 8, today)).toBe(0);
+    // Août 2026 commence un samedi : la semaine du 3 au 9.
+    expect(defaultPlanningWeekIndex(2026, 8, today)).toBe(1);
+    // Novembre 2026 commence un dimanche (férié) : la semaine du 2 au 8.
+    expect(defaultPlanningWeekIndex(2026, 11, new Date(2026, 11, 1))).toBe(1);
+    // Juin 2026 commence un lundi : la première semaine.
+    expect(defaultPlanningWeekIndex(2026, 6, today)).toBe(0);
   });
 });
 

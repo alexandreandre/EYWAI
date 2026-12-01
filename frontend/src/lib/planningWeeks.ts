@@ -40,11 +40,14 @@ export function defaultPlanningWeekIndex(
   month: number,
   today: Date = new Date(),
 ): number {
+  const weeks = computePlanningWeeks(year, month);
   if (today.getFullYear() !== year || today.getMonth() + 1 !== month) {
-    return 0;
+    // Hors du mois en cours : la première semaine qui a un jour ouvré (lundi à
+    // vendredi). Novembre 2026 ne s'ouvre plus sur le seul dimanche 1er (01/12).
+    const ouvree = weeks.findIndex((week) => week.slice(0, 5).some((d) => d > 0));
+    return ouvree >= 0 ? ouvree : 0;
   }
   const day = today.getDate();
-  const weeks = computePlanningWeeks(year, month);
   const index = weeks.findIndex((week) => week.includes(day));
   return index >= 0 ? index : 0;
 }

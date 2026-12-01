@@ -63,7 +63,10 @@ export function jourHorsContratAvecSaisie(
   if (actual?.debut) return true;
   if (planned) {
     if (planned.origine === 'absence') return true;
-    if (!['travail', 'work', 'weekend', 'ferie', ''].includes(planned.type)) return true;
+    // « Repos » à 0 h : ce que le générateur pose sur un jour que le modèle ne
+    // décrit pas, pas une saisie (essai du 01/12 : les jours d'avant l'entrée
+    // n'étaient pas grisés).
+    if (!['travail', 'work', 'weekend', 'ferie', 'repos', ''].includes(planned.type)) return true;
     if (!forfait && planned.heures_prevues != null && planned.heures_prevues > 0) return true;
   }
   return false;

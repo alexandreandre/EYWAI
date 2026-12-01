@@ -81,10 +81,11 @@ export default function DsnImportRh() {
                 <li>Déposez un fichier par mois, autant de mois que vous voulez en une fois.</li>
                 <li>
                   Martine reconnaît chaque société par son SIRET. Une société que vous suivez déjà est
-                  complétée. Si {activeCompany?.company_name ?? 'votre société'} est vide (ni SIRET ni
-                  salarié), c’est elle qui reçoit la société de la DSN : nom, SIRET, convention
-                  collective, salariés. Sinon, une société nouvelle est créée et partagée avec les
-                  personnes qui ont accès à {activeCompany?.company_name ?? 'votre société'}.
+                  complétée. Une société vide de Martine (ni SIRET ni salarié), comme celle préparée
+                  pour votre premier dépôt, reçoit la société de la DSN : nom, SIRET, convention
+                  collective, salariés, depuis cette société active. Sinon, une société nouvelle est
+                  créée et partagée avec les personnes qui ont accès à{' '}
+                  {activeCompany?.company_name ?? 'votre société'}.
                 </li>
                 <li>
                   Pour reprendre la paie d’une société, déposez ensemble toutes ses DSN de l’année,

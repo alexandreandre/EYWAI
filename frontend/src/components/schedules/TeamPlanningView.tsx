@@ -583,10 +583,13 @@ export function TeamPlanningView({
                         </button>
                       </PopoverTrigger>
                       <PopoverContent
-                        className="w-auto p-3"
+                        // Plus haut que la place libre (première ligne, écran de 900 px) :
+                        // il défile dans l'écran au lieu d'en sortir par le haut (01/12).
+                        className="w-auto max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-3"
                         align="center"
                         side="bottom"
                         sideOffset={4}
+                        collisionPadding={8}
                       >
                         <PlanningDayEditor
                           employeeName={displayNamePrenomNom(row.employee)}

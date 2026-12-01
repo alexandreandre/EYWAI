@@ -274,7 +274,7 @@ export function CalendarBulkActionsBar({
     <div
       role="toolbar"
       aria-label="Saisie rapide"
-      className="fixed bottom-4 left-1/2 z-50 flex w-max max-w-[min(98vw,1280px)] -translate-x-1/2 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-xl border-2 border-foreground/40 bg-background px-3 py-2.5 shadow-[0_12px_36px_-8px_hsl(215_25%_15%_/_0.35)]"
+      className="fixed bottom-4 left-1/2 z-50 flex w-max max-w-[min(94vw,1100px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-xl border-2 border-foreground/40 bg-background px-3 py-2.5 shadow-[0_12px_36px_-8px_hsl(215_25%_15%_/_0.35)]"
     >
       <p className="shrink-0 whitespace-nowrap rounded-md bg-primary px-2.5 py-1 text-sm font-semibold tabular-nums text-primary-foreground">
         {selectedCount} sélectionné{selectedCount > 1 ? 's' : ''}
