@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   RH_DSN_IMPORT_URL,
+  afficherBandeauDepotDsn,
   avecOuSansImportDsn,
   peutImporterDesDsn,
   phrasesDeLaReprise,
@@ -18,6 +19,15 @@ describe('import des DSN par le RH', () => {
     expect(peutImporterDesDsn({ role: null })).toBe(false);
     expect(peutImporterDesDsn({ role: 'rh', consultation: true })).toBe(false);
     expect(peutImporterDesDsn({ role: 'collaborateur', platformAdmin: true })).toBe(true);
+  });
+
+  it('le bandeau rouge du dépôt : société sans salarié, compte qui peut importer', () => {
+    expect(afficherBandeauDepotDsn({ peutImporter: true, effectifActif: 0 })).toBe(true);
+    expect(afficherBandeauDepotDsn({ peutImporter: true, effectifActif: 12 })).toBe(false);
+    expect(afficherBandeauDepotDsn({ peutImporter: false, effectifActif: 0 })).toBe(false);
+    // Tableau de bord pas encore chargé : rien.
+    expect(afficherBandeauDepotDsn({ peutImporter: true, effectifActif: undefined })).toBe(false);
+    expect(afficherBandeauDepotDsn({ peutImporter: true, effectifActif: null })).toBe(false);
   });
 
   it('l’entrée de menu disparaît pour qui ne peut pas importer', () => {

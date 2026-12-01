@@ -28,6 +28,19 @@ export function peutImporterDesDsn(opts: {
   return ROLES_QUI_IMPORTENT.has(String(opts.role ?? ''));
 }
 
+/**
+ * Le bandeau rouge du tableau de bord (01/12/2026) : une société sans aucun
+ * salarié commence par le dépôt de ses DSN. Seulement pour qui peut importer ;
+ * jamais sur une société qui a des salariés (les clients déjà payés dans
+ * Martine ne le voient pas).
+ */
+export function afficherBandeauDepotDsn(opts: {
+  peutImporter: boolean;
+  effectifActif?: number | null;
+}): boolean {
+  return opts.peutImporter && opts.effectifActif === 0;
+}
+
 /** Les groupes de menu, sans l'entrée d'import quand le compte n'y a pas droit. */
 export function avecOuSansImportDsn<TItem extends { url: string }, TGroup extends { items: TItem[] }>(
   groups: TGroup[],

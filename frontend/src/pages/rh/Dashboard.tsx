@@ -44,7 +44,10 @@ import { RecruitmentKpisCard } from '@/features/dashboard/widgets/RecruitmentKpi
 import { IncompleteEmployeesCard } from '@/features/dashboard/widgets/IncompleteEmployeesCard';
 import { EffectifPanorama } from '@/features/dashboard/widgets/EffectifPanorama';
 import { CoutsCard } from '@/features/dashboard/widgets/CoutsCard';
+import { BandeauDepotDsn } from '@/features/dashboard/widgets/BandeauDepotDsn';
 import type { DashboardData } from '@/features/dashboard/types';
+import { afficherBandeauDepotDsn, peutImporterDesDsn } from '@/features/dsn-import/lib/importRh';
+import { isPlatformAdmin } from '@/lib/platformAdmin';
 
 // Analyses par équipe : dans un accordéon fermé (et absent en mode paie),
 // chargées seulement à l'ouverture.
@@ -167,6 +170,14 @@ export default function Dashboard() {
         dateLabel={todayLabel}
         onCopilotClick={() => setIsCopilotOpen(true)}
       />
+      {afficherBandeauDepotDsn({
+        peutImporter: peutImporterDesDsn({
+          role: activeCompany?.role,
+          consultation: user?.consultation,
+          platformAdmin: isPlatformAdmin(user),
+        }),
+        effectifActif: data.kpis?.effectifActif,
+      }) && <BandeauDepotDsn societe={activeCompany?.company_name} />}
       <div className="space-y-6">
         <DashboardPriorityPanel
           items={pendingTasks.items}
