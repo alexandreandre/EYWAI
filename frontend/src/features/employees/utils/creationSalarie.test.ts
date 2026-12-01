@@ -22,6 +22,7 @@ import {
   saisieNonEnregistree,
   salariesAvecNouveauEnTete,
   texteDuBoutonCreation,
+  phraseDuResteACompleter,
 } from './creationSalarie';
 
 /** Ce que la gestionnaire a sous les yeux : nom, prénom, entrée le 21/09, RIB vide. */
@@ -304,5 +305,17 @@ describe('prélèvement à la source à la création ([B1], 12/10/2026)', () => 
   it('case cochée : le taux saisi est envoyé, 0 % compris', () => {
     expect(prelevementPourEnvoi({ is_personnalise: true, taux: 4.3 })).toEqual({ is_personnalise: true, taux: 4.3 });
     expect(prelevementPourEnvoi({ is_personnalise: true, taux: 0 })).toEqual({ is_personnalise: true, taux: 0 });
+  });
+});
+
+describe('phraseDuResteACompleter', () => {
+  it("un RIB seul manquant : le bulletin se calcule, pas de paie « bloquée » (01/12/2026)", () => {
+    const phrase = phraseDuResteACompleter(['Coordonnées bancaires (RIB)']);
+    expect(phrase).toContain('se calcule');
+    expect(phrase).not.toMatch(/bloquée/);
+  });
+
+  it('un champ du calcul manquant : la paie reste bloquée', () => {
+    expect(phraseDuResteACompleter(['Numéro de sécurité sociale', 'Coordonnées bancaires (RIB)'])).toMatch(/bloquée/);
   });
 });

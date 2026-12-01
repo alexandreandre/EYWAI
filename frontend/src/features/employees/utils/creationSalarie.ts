@@ -294,6 +294,18 @@ export function fusionnerExtractionContrat<T>(actuel: T, extrait: unknown): T {
   ) as T;
 }
 
+/**
+ * La phrase sous « À compléter avant sa première paie » du récapitulatif de
+ * création. Un RIB seul manquant n'arrête plus le bulletin (01/12/2026).
+ */
+export function phraseDuResteACompleter(manquants: readonly string[]): string {
+  const bloquants = manquants.filter((m) => !/rib|coordonn[eé]es bancaires/i.test(m));
+  if (bloquants.length === 0) {
+    return 'Le bulletin se calcule déjà ; seul le virement attend le RIB. Sur la fiche : « Compléter la fiche ».';
+  }
+  return "Sa paie reste bloquée d'ici là. Sur la fiche : « Compléter la fiche ».";
+}
+
 export function mentionsListeSalarie(manquants: string[] | null | undefined): string[] {
   return (manquants ?? []).map((m) =>
     /rib|coordonn[eé]es bancaires/i.test(m) ? MENTION_RIB_A_COMPLETER : m,

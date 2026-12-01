@@ -931,7 +931,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
               <DialogDescription>
                 Seuls le nom, le prénom, le poste, la date d&apos;entrée et le salaire sont obligatoires
                 <Requis />, et la classification quand une convention collective s&apos;applique. Le reste peut attendre : la fiche sera « à compléter » et sa paie bloquée tant
-                que manquent n° de sécurité sociale, date de naissance, adresse et RIB.
+                que manquent n° de sécurité sociale, date de naissance et adresse. Sans RIB, le bulletin se calcule ; seul le virement l&apos;attend.
                 {valeurs ? " Durée, convention, mutuelle et prévoyance reprennent celles de vos salariés." : ""}
               </DialogDescription>
             </DialogHeader>

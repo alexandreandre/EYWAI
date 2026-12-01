@@ -9,6 +9,7 @@
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CalendarCheck, CheckCircle2, KeyRound } from 'lucide-react';
 import type { NouveauSalarieCree } from '@/api/employees';
+import { phraseDuResteACompleter } from '@/features/employees/utils/creationSalarie';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -76,9 +77,7 @@ export function NouveauSalarieRecap({ salarie, onClose, onOuvrirFiche }: Props) 
                       <li key={champ}>{champ}</li>
                     ))}
                   </ul>
-                  <p className="mt-1 text-muted-foreground">
-                    Sa paie reste bloquée d&apos;ici là. Sur la fiche : « Compléter la fiche ».
-                  </p>
+                  <p className="mt-1 text-muted-foreground">{phraseDuResteACompleter(aCompleter)}</p>
                 </div>
               </>
             ) : (

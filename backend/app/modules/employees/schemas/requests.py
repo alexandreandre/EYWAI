@@ -20,7 +20,8 @@ class NewFullEmployee(BaseModel):
 
     # Salarié. L'état civil complet, le numéro de sécurité sociale et le RIB
     # manquent souvent le jour de l'embauche : ils se complètent ensuite, la
-    # fiche reste « en onboarding » et la paie bloquée tant qu'ils manquent.
+    # fiche reste « en onboarding » et la paie bloquée tant qu'ils manquent —
+    # sauf le RIB, qui ne retient que le virement (01/12/2026).
     first_name: str
     last_name: str
     email: EmailStr | None = None
