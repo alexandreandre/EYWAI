@@ -628,6 +628,23 @@ def test_societe_vierge_pas_remplie_hors_du_cas_clair(base, cas):
     assert base.ligne("companies", id=SOCIETE_A)["company_name"] == "Société test vierge"
 
 
+def test_societe_vierge_deux_etablissements_l_apercu_dit_qu_elle_reste_vide(base):
+    """Relecture du 01/12 : deux SIRET, la société vide n'est pas remplie, et l'aperçu le dit."""
+    _societe_a_vierge(base)
+    fichiers = [_fichier(SIREN_C, "00011"), _fichier(SIREN_C, "00029", nir13="1850375000002")]
+    resultat = service.parse_and_stage(fichiers, uploaded_by=RH, perimetre=_perimetre_rh())
+    assert resultat["summary"]["societe_vierge_non_remplie"] == {
+        "company_name": "Société test vierge", "etablissements": 2
+    }
+    assert "partage_des_societes_creees" in resultat["summary"]
+
+
+def test_societe_non_vierge_deux_etablissements_rien_a_dire(base):
+    fichiers = [_fichier(SIREN_C, "00011"), _fichier(SIREN_C, "00029", nir13="1850375000002")]
+    resultat = service.parse_and_stage(fichiers, uploaded_by=RH, perimetre=_perimetre_rh())
+    assert "societe_vierge_non_remplie" not in resultat["summary"]
+
+
 def test_societe_vierge_la_validation_la_remplit_sans_creer_de_societe(base, sans_effets_annexes, monkeypatch):
     from app.modules.dsn_import.application import commit
     from app.modules.dsn_import.application.commit import commit_batch

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AVANT_LA_PREMIERE_PAIE,
   commitReportFromSummary,
   RH_DSN_IMPORT_URL,
   afficherBandeauDepotDsn,
@@ -169,5 +170,36 @@ describe('commitReportFromSummary', () => {
 
   it('sans rapport, rien', () => {
     expect(commitReportFromSummary({})).toBeNull();
+  });
+});
+
+describe('plusieurs établissements depuis une société vide (relecture du 01/12)', () => {
+  it("l'aperçu dit que la société vide reste vide, puis les sociétés créées", () => {
+    const phrases = phrasesDuPartage(
+      {
+        societe_vierge_non_remplie: { company_name: 'Société test vierge', etablissements: 2 },
+        partage_des_societes_creees: { comptes: ['Amira'] },
+        sirets_resolus: { '11122233700011': null, '11122233700029': null },
+      },
+      [
+        { item_type: 'establishment', source_ref: 'etab:1', mapped_payload: { siret: '11122233700011', company_name: 'Atelier Nord' } },
+        { item_type: 'establishment', source_ref: 'etab:2', mapped_payload: { siret: '11122233700029', company_name: 'Atelier Sud' } },
+      ],
+    );
+    expect(phrases[0]).toMatch(/^« Société test vierge » reste vide : ces DSN portent 2 établissements/);
+    expect(phrases.slice(1)).toEqual([
+      'La nouvelle société Atelier Nord sera visible par : Amira.',
+      'La nouvelle société Atelier Sud sera visible par : Amira.',
+    ]);
+  });
+});
+
+describe('avant la première paie (relecture du 01/12)', () => {
+  it("dit l'effectif, les congés, les taux d'impôt et les RIB, que la DSN ne porte pas", () => {
+    const texte = AVANT_LA_PREMIERE_PAIE.join(' ');
+    expect(texte).toMatch(/effectif de l'année/);
+    expect(texte).toMatch(/soldes de congés/);
+    expect(texte).toMatch(/taux d'impôt personnalisés/);
+    expect(texte).toMatch(/RIB/);
   });
 });

@@ -114,12 +114,25 @@ def _parse_and_stage(
     )
     partage: Optional[Dict[str, Any]] = None
     remplie: Optional[str] = None
+    vierge_non_remplie: Optional[Dict[str, Any]] = None
     if perimetre is not None and not target_company_id:
         # Société active vierge et un seul établissement inconnu : la DSN la remplit
         # au lieu d'en créer une autre (01/12).
         remplie = societe_a_remplir(perimetre, sirets_resolus, repo.societe_est_vierge)
         if remplie:
             target_company_id = remplie
+        elif (
+            len(sirets_resolus) > 1
+            and perimetre.societe_active
+            and repo.societe_est_vierge(str(perimetre.societe_active))
+        ):
+            # Plusieurs établissements : la société vide reste vide, chacun devient
+            # une société ; l'aperçu le dit (relecture du 01/12).
+            active = repo.find_company_by_id(str(perimetre.societe_active)) or {}
+            vierge_non_remplie = {
+                "company_name": active.get("company_name") or active.get("raison_sociale"),
+                "etablissements": len(sirets_resolus),
+            }
     if perimetre is not None:
         # Une société déjà payée dans Martine déclare ses DSN depuis Martine.
         _refuser_les_societes_deja_payees(sirets_resolus, target_company_id)
@@ -141,6 +154,8 @@ def _parse_and_stage(
     summary["espace"] = "societe" if perimetre is not None else "super_admin"
     if partage:
         summary["partage_des_societes_creees"] = partage
+    if vierge_non_remplie:
+        summary["societe_vierge_non_remplie"] = vierge_non_remplie
     if remplie:
         societe = repo.find_company_by_id(remplie) or {}
         summary[CLE_SOCIETE_REMPLIE] = {

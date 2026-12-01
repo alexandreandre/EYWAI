@@ -56,6 +56,7 @@ import { DsnImportAttributionCard } from './DsnImportAttributionCard';
 import { RepriseDesCumulsNote } from './RepriseDesCumulsNote';
 import { getUserErrorMessage } from '@/lib/errorMessages';
 import {
+  AVANT_LA_PREMIERE_PAIE,
   commitReportFromSummary,
   phraseDesSalariesImportes,
   phraseDeLaSocieteRemplie,
@@ -2003,6 +2004,16 @@ export function DsnImportWizard({
                   <p className="rounded-lg border bg-muted/30 px-3 py-2.5 text-sm text-muted-foreground">
                     {phraseDesSalariesImportes(commitReport.dsn_import_stats?.employees_created)}
                   </p>
+                )}
+                {espaceRh && (commitReport.dsn_import_stats?.employees_created ?? 0) > 0 && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
+                    <p className="font-medium">Avant la première paie dans Martine</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                      {AVANT_LA_PREMIERE_PAIE.map((point) => (
+                        <li key={point}>{point}</li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
                 {espaceRh && (
                   <div className="flex flex-wrap gap-2">

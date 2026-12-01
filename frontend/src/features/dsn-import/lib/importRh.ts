@@ -55,6 +55,19 @@ export function phraseDesSalariesImportes(crees: number | null | undefined): str
   return 'Aucun nouveau salarié : les fiches existantes ont été reconnues par NIR. Les cumuls et données du mois ont été mis à jour.';
 }
 
+/**
+ * Après le dépôt d'un RH : ce que la DSN ne porte pas et qu'il faut saisir avant
+ * la première paie dans Martine (relecture du 01/12). Sans effectif de l'année,
+ * Martine compte les comptes de la société (salariés partis et RH compris) pour
+ * les seuils de 11, 20 et 50 salariés.
+ */
+export const AVANT_LA_PREMIERE_PAIE: readonly string[] = [
+  "L'effectif de l'année, communiqué par l'Urssaf, dans Paramètres de paie : sans lui, Martine compte les comptes de la société pour les seuils de 11, 20 et 50 salariés.",
+  'Les soldes de congés de chaque salarié (onglet Congés de sa fiche) : la DSN ne les porte pas.',
+  "Les taux d'impôt personnalisés du dernier compte rendu de la DGFiP : la DSN ne donne que le taux du dernier mois déclaré.",
+  "Les salaires marqués « à vérifier » à l'aperçu (entrée en cours de mois), et les RIB pour le virement.",
+];
+
 /** Après la validation d'un dépôt dans une société vierge : ce qu'elle est devenue. */
 export function phraseDeLaSocieteRemplie(remplie: {
   avant?: string | null;
@@ -164,6 +177,17 @@ export function phrasesDuPartage(
   if (!partage) return [];
   const resolus = (summary?.sirets_resolus ?? {}) as Record<string, string | null>;
   const phrases: string[] = [];
+  // Plusieurs établissements déposés depuis une société vide : elle n'est pas
+  // remplie, et l'écran le dit avant la validation (relecture du 01/12).
+  const vide = summary?.societe_vierge_non_remplie as
+    | { company_name?: string | null; etablissements?: number }
+    | undefined;
+  if (vide) {
+    const nom = vide.company_name ? `« ${vide.company_name} »` : 'La société active';
+    phrases.push(
+      `${nom} reste vide : ces DSN portent ${vide.etablissements ?? 'plusieurs'} établissements, et chacun devient une société à part, à choisir ensuite dans le sélecteur de société en haut de l'écran.`,
+    );
+  }
   for (const it of items) {
     if (it.item_type !== 'establishment') continue;
     const payload = it.mapped_payload ?? {};
