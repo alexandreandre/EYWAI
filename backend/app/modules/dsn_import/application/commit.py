@@ -372,16 +372,18 @@ def _commit_batch(
     payload_edits = payload_edits or {}
     # Dépôt d'un RH dans sa société vierge (01/12) : l'aperçu l'a choisie ; elle
     # doit l'être encore au moment d'écrire.
+    # L'écran renvoie la société que l'aperçu lui a donnée pour cible : c'est la même.
     remplie: Optional[str] = None
-    if perimetre is not None and not target_company_id:
-        remplie = societe_remplie_du_lot(batch.get("summary"))
-        if remplie:
-            if not repo.societe_est_vierge(remplie):
+    if perimetre is not None:
+        cible = societe_remplie_du_lot(batch.get("summary"))
+        if cible and (not target_company_id or str(target_company_id) == cible):
+            if not repo.societe_est_vierge(cible):
                 from app.modules.dsn_import.application.perimetre import ImportRefuse
 
-                nom = (repo.find_company_by_id(remplie) or {}).get("company_name") or ""
+                nom = (repo.find_company_by_id(cible) or {}).get("company_name") or ""
                 raise ImportRefuse(message_plus_vierge(str(nom)))
-            target_company_id = remplie
+            remplie = cible
+            target_company_id = cible
     if perimetre is not None:
         # Les corrections d'aperçu d'un RH se limitent aux champs de l'écran.
         payload_edits = corrections_permises(payload_edits)

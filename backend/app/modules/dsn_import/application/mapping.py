@@ -552,9 +552,15 @@ def _build_absence_exit_items(
         if not contrat:
             continue
 
-        if contrat.fin_contrat and contrat.fin_contrat.date_fin:
+        # La sortie se lit sur le dernier contrat déclaré : à l'import de plusieurs
+        # mois, le contrat de janvier ne porte pas la fin déclarée en juin (01/12).
+        # Un salarié réembauché après une fin (CDD puis CDI) n'est pas sorti.
+        dernier = max(
+            enumerate(ind.contrats), key=lambda t: (t[1].periode_dsn or "", t[0])
+        )[1]
+        if dernier.fin_contrat and dernier.fin_contrat.date_fin:
             exit_payload = build_exit_payload_from_fin_contrat(
-                contrat.fin_contrat,
+                dernier.fin_contrat,
                 siret=siret,
                 nir=ind.nir or ident,
                 employee_label=label,

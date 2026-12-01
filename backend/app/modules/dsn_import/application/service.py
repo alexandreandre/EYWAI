@@ -826,9 +826,11 @@ def begin_commit(
     summary = batch.get("summary") or {}
     mode = import_mode or summary.get("import_mode") or "onboarding"
     resolutions_payload = [dict(r) for r in (workforce_resolutions or [])]
-    if restreint is not None and not target_company_id:
-        target_company_id = societe_remplie_du_lot(summary)
-        if target_company_id and not repo.societe_est_vierge(target_company_id):
+    cible = societe_remplie_du_lot(summary) if restreint is not None else None
+    if cible and (not target_company_id or str(target_company_id) == cible):
+        # L'écran renvoie la cible de l'aperçu, ou rien : la société doit être encore vierge.
+        target_company_id = cible
+        if not repo.societe_est_vierge(cible):
             raise ImportRefuse(
                 message_plus_vierge(str((summary.get(CLE_SOCIETE_REMPLIE) or {}).get("company_name") or ""))
             )

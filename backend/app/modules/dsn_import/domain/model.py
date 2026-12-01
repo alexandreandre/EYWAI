@@ -258,6 +258,8 @@ class VersementBlock:
 
 @dataclass
 class ContratBlock:
+    #: Mois de la DSN qui déclare ce contrat (« AAAA-MM »), posé au parsing.
+    periode_dsn: str = ""
     nature: str = ""
     statut: str = ""
     pcs: str = ""

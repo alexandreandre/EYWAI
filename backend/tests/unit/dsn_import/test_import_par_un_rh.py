@@ -687,3 +687,41 @@ def test_societe_vierge_qui_recoit_un_salarie_apres_l_apercu_est_refusee(base, s
     with pytest.raises(ImportRefuse):
         commit_batch(resultat["batch_id"], perimetre=_perimetre_rh())
     assert base.tables["companies"] == avant
+
+
+@pytest.mark.parametrize("cible_renvoyee_par_l_ecran", [None, SOCIETE_A])
+def test_societe_vierge_remplie_que_l_ecran_renvoie_la_cible_ou_non(
+    base, sans_effets_annexes, monkeypatch, cible_renvoyee_par_l_ecran
+):
+    """Défaut trouvé par l'essai réel du 01/12 : l'écran renvoie à la validation la
+    cible que l'aperçu lui a donnée ; la société devait quand même prendre l'identité."""
+    from app.modules.dsn_import.application import commit
+
+    monkeypatch.setattr(commit, "_commit_employee", lambda *_a, **_k: ("e1", True, {"id": "e1"}))
+    _societe_a_vierge(base)
+    resultat = service.parse_and_stage(
+        [_fichier(SIREN_C, "00011")], uploaded_by=RH, perimetre=_perimetre_rh()
+    )
+    assert service.begin_commit(
+        resultat["batch_id"], target_company_id=cible_renvoyee_par_l_ecran, perimetre=_perimetre_rh()
+    )
+    rapport = commit.commit_batch(
+        resultat["batch_id"], target_company_id=cible_renvoyee_par_l_ecran, perimetre=_perimetre_rh()
+    )
+    societe = base.ligne("companies", id=SOCIETE_A)
+    assert societe["siret"] == SIRET_C
+    assert rapport["societe_remplie"]["company_id"] == SOCIETE_A
+
+
+def test_une_autre_cible_que_la_societe_vierge_ne_la_remplit_pas(base, sans_effets_annexes, monkeypatch):
+    from app.modules.dsn_import.application import commit
+
+    monkeypatch.setattr(commit, "_commit_employee", lambda *_a, **_k: ("e1", True, {"id": "e1"}))
+    _societe_a_vierge(base)
+    resultat = service.parse_and_stage(
+        [_fichier(SIREN_C, "00011")], uploaded_by=RH, perimetre=PerimetreImport(user_id=RH, super_admin=True)
+    )
+    # Lot de l'équipe Martine : pas de remplissage, même vers une société vierge.
+    rapport = commit.commit_batch(resultat["batch_id"], perimetre=PerimetreImport(user_id=RH, super_admin=True))
+    assert rapport.get("societe_remplie") is None
+    assert base.ligne("companies", id=SOCIETE_A)["siret"] is None

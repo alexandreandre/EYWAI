@@ -1238,6 +1238,7 @@ def _dater_les_absences(dsn_file: DsnFile) -> None:
     periode = ParsedDsnSet._period_from_file(dsn_file) or ""
     for individu in dsn_file.etablissement.individus:
         for contrat in individu.contrats:
+            contrat.periode_dsn = periode
             for bloc in [*contrat.arrets, *contrat.suspensions]:
                 bloc.periode_dsn = periode
 
