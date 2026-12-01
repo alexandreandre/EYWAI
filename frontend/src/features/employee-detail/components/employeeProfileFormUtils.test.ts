@@ -5,6 +5,7 @@ import {
   buildUpdatePayload,
   optionsDeClassification,
   readWeeklyHours,
+  texteDuBandeauFicheACompleter,
 } from '@/features/employee-detail/components/employeeProfileFormUtils';
 import type { Employee } from '@/features/employee-detail/types';
 import type { EmployeeProfileEditFormValues } from '@/features/employee-detail/components/employeeProfileEditSchema';
@@ -585,5 +586,22 @@ describe('dispense de mutuelle sur la fiche (05/11/2026)', () => {
     const result = employeeProfileEditSchema.safeParse(values);
     const chemins = result.success ? [] : result.error.issues.map((i) => i.path.join('.'));
     expect(chemins.filter((c) => c.includes('dispense'))).toEqual([]);
+  });
+});
+
+describe('texteDuBandeauFicheACompleter', () => {
+  it("un RIB seul manquant : le bandeau ne dit pas la paie bloquée (01/12/2026)", () => {
+    const { titre, phrase } = texteDuBandeauFicheACompleter(['Coordonnées bancaires (RIB)'], 'Jeanne Martin');
+    expect(titre).toBe('RIB à compléter');
+    expect(phrase).toContain('se calcule');
+    expect(phrase).not.toMatch(/ne peut pas être générée/);
+  });
+
+  it('un champ du calcul manquant : la paie reste bloquée', () => {
+    const { phrase } = texteDuBandeauFicheACompleter(
+      ['Numéro de sécurité sociale', 'Coordonnées bancaires (RIB)'],
+      'Jeanne Martin',
+    );
+    expect(phrase).toMatch(/ne peut pas être générée/);
   });
 });

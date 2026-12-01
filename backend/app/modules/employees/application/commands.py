@@ -33,7 +33,7 @@ from app.modules.employees.infrastructure.queries import allocate_collaborator_u
 from app.modules.employees.domain.salary_timeline import est_augmentation_planifiee
 from app.modules.onboarding.domain.profile import (
     enrich_employee_profile_completeness,
-    is_profile_complete,
+    fiche_suffit_au_bulletin,
     missing_payroll_fields,
 )
 from app.modules.employees.infrastructure.mappers import prepare_employee_insert_data
@@ -295,9 +295,13 @@ async def create_employee(
         if not email:
             db_insert_data.pop("email", None)
         # Fiche incomplète : « en onboarding », la paie la refuse avec la liste de
-        # ce qui manque ; elle passe active d'elle-même une fois complétée.
+        # ce qui manque ; elle passe active d'elle-même une fois complétée. Un RIB
+        # seul manquant ne la retient pas : il sert au virement, pas au bulletin
+        # (01/12/2026) ; le récapitulatif le dit quand même à compléter.
         a_completer = missing_payroll_fields(db_insert_data)
-        db_insert_data["employment_status"] = "en_onboarding" if a_completer else "actif"
+        db_insert_data["employment_status"] = (
+            "actif" if fiche_suffit_au_bulletin(db_insert_data) else "en_onboarding"
+        )
 
         try:
             new_employee_db = _employee_repository.create(db_insert_data)
@@ -731,7 +735,7 @@ def _maybe_activate_after_onboarding(employee_id: str) -> None:
         return
     if str(emp.get("employment_status") or "").lower() != "en_onboarding":
         return
-    if is_profile_complete(emp):
+    if fiche_suffit_au_bulletin(emp):
         _employee_repository.update(employee_id, {"employment_status": "actif"})
 
 

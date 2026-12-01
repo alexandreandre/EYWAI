@@ -100,6 +100,11 @@ def missing_payslip_fields(employee: Dict[str, Any]) -> List[str]:
     ]
 
 
+def fiche_suffit_au_bulletin(employee: Dict[str, Any]) -> bool:
+    """Rien ne manque au calcul du bulletin (le RIB peut encore manquer)."""
+    return not missing_payslip_fields(employee)
+
+
 def enrich_employee_profile_completeness(employee: Dict[str, Any]) -> Dict[str, Any]:
     """Ajoute profile_complete et missing_payroll_fields au dict employé."""
     employee["profile_complete"] = is_profile_complete(employee)

@@ -21,6 +21,7 @@ import {
   dispenseVersFormulaire,
 } from '@/features/employee-detail/components/dispenseMutuelle';
 import { avecTauxRenseignes } from '@/features/employees/utils/formulesPrevoyance';
+import { champsQuiBloquentLeBulletin } from '@/features/payroll/utils/employmentPeriod';
 
 export function normalizeNir(value: string | null | undefined): string {
   return (value ?? '').replace(/\s/g, '').slice(0, 15);
@@ -55,6 +56,27 @@ function cleanEmployeeStatut(statut: string | null | undefined): string {
 export function isProfileIncomplete(employee: Employee): boolean {
   if (employee.profile_complete === false) return true;
   return (employee.missing_payroll_fields?.length ?? 0) > 0;
+}
+
+/**
+ * Titre et phrase du bandeau d'une fiche à compléter. Un RIB seul manquant
+ * n'arrête plus le bulletin (01/12/2026) : le bandeau ne dit plus que la paie
+ * est bloquée — sur chaque salarié repris d'une DSN, il l'aurait dit à tort.
+ */
+export function texteDuBandeauFicheACompleter(
+  manquants: readonly string[] | null | undefined,
+  nomComplet: string,
+): { titre: string; phrase: string } {
+  if ((manquants?.length ?? 0) > 0 && champsQuiBloquentLeBulletin(manquants).length === 0) {
+    return {
+      titre: 'RIB à compléter',
+      phrase: `Le bulletin de ${nomComplet} se calcule ; le virement de son salaire attend le RIB.`,
+    };
+  }
+  return {
+    titre: 'Fiche à compléter — onboarding en cours',
+    phrase: `La fiche de ${nomComplet} a été créée avec le minimum. Sa paie ne peut pas être générée tant que ces informations manquent.`,
+  };
 }
 
 /** Aucune formule mutuelle catalogue (ni lignes legacy) sur la fiche. */

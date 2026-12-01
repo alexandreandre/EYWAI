@@ -102,6 +102,15 @@ async def test_sans_email_ni_numero_la_fiche_se_cree_en_onboarding(infra):
 
 
 @pytest.mark.asyncio
+async def test_sans_rib_seul_la_fiche_est_active_et_le_rib_reste_a_completer(infra):
+    """Le RIB sert au virement, pas au bulletin (01/12/2026) : la fiche n'est pas
+    retenue « en onboarding », le récapitulatif le demande quand même."""
+    resultat = await _creer(_embauche(**{**COMPLET, "coordonnees_bancaires": None}))
+    assert infra["repo"].create.call_args.args[0]["employment_status"] == "actif"
+    assert resultat["a_completer"] == ["Coordonnées bancaires (RIB)"]
+
+
+@pytest.mark.asyncio
 async def test_une_fiche_complete_est_active_d_emblee(infra):
     resultat = await _creer(_embauche(**COMPLET))
     assert infra["repo"].create.call_args.args[0]["employment_status"] == "actif"

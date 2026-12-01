@@ -2,7 +2,10 @@ import { AlertTriangle, UserRoundPlus } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { isProfileIncomplete } from '@/features/employee-detail/components/employeeProfileFormUtils';
+import {
+  isProfileIncomplete,
+  texteDuBandeauFicheACompleter,
+} from '@/features/employee-detail/components/employeeProfileFormUtils';
 import type { Employee } from '@/features/employee-detail/types';
 
 export interface EmployeeOnboardingCompletionProps {
@@ -25,6 +28,7 @@ export function EmployeeOnboardingCompletion({
   if (!incomplete) return null;
 
   const fullName = `${employee.first_name} ${employee.last_name}`.trim();
+  const { titre, phrase } = texteDuBandeauFicheACompleter(missingFields, fullName);
 
   return (
     <div
@@ -36,11 +40,8 @@ export function EmployeeOnboardingCompletion({
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />
             <div>
-              <p className="font-medium leading-snug">Fiche à compléter — onboarding en cours</p>
-              <p className="mt-1 text-sm text-amber-900/90">
-                La fiche de {fullName} a été créée avec le minimum. Sa paie ne peut pas être
-                générée tant que ces informations manquent.
-              </p>
+              <p className="font-medium leading-snug">{titre}</p>
+              <p className="mt-1 text-sm text-amber-900/90">{phrase}</p>
             </div>
           </div>
           {missingFields.length > 0 && (

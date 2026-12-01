@@ -292,7 +292,7 @@ def test_update_employee_success_returns_updated_data(mock_emp_repo):
     )
 
 
-@patch("app.modules.employees.application.commands.is_profile_complete")
+@patch("app.modules.employees.application.commands.fiche_suffit_au_bulletin")
 @patch("app.modules.employees.application.commands._employee_repository")
 def test_update_employee_completes_onboarding_and_activates(
     mock_emp_repo, mock_is_complete
@@ -639,7 +639,7 @@ def test_upload_employee_contract_success(mock_emp_repo, mock_get_storage):
     )
 
 
-@patch("app.modules.employees.application.commands.is_profile_complete")
+@patch("app.modules.employees.application.commands.fiche_suffit_au_bulletin")
 @patch("app.modules.employees.application.commands.get_storage_provider")
 @patch("app.modules.employees.application.commands._employee_repository")
 def test_upload_employee_contract_activates_when_onboarding_complete(
@@ -666,7 +666,7 @@ def test_upload_employee_contract_activates_when_onboarding_complete(
     )
 
 
-@patch("app.modules.employees.application.commands.is_profile_complete")
+@patch("app.modules.employees.application.commands.fiche_suffit_au_bulletin")
 @patch("app.modules.employees.application.commands.get_storage_provider")
 @patch("app.modules.employees.application.commands._employee_repository")
 def test_upload_employee_contract_no_activation_when_not_onboarding(

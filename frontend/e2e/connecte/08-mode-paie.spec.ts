@@ -267,7 +267,8 @@ test('le parcours d’une gestionnaire de paie', async ({ page }) => {
       await route.fulfill({ json: completee ? ficheReelle : aCompleter(ficheReelle) });
     });
     await page.goto(`/payroll?employee=${cible!.id}`);
-    await expect(page.getByText(`Fiche à compléter : ${manque.join(', ')}`).first()).toBeVisible({
+    // Le RIB sert au virement, pas au calcul (01/12/2026) : seul le NIR bloque le bulletin.
+    await expect(page.getByText(`Fiche à compléter : ${manque[0]}`, { exact: true }).first()).toBeVisible({
       timeout: 30_000,
     });
     await page.goto(`/employees/${cible!.id}`);
