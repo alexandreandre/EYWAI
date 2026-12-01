@@ -1,0 +1,143 @@
+"""Plusieurs DSN pour le même mois : une seule est lue (02/12/2026).
+
+Norme DSN, bloc S20.G00.05 (cahier technique 2027.1 ; fiche net-entreprises 749) :
+type 01 normale, 03 annule et remplace intégral, 04 annule, 05 annule et
+remplace sans individu ; nature 01 DSN mensuelle, 07 fin de contrat ; fraction
+« 11 » d'un seul morceau, « 21 » et « 22 » qui se complètent.
+"""
+
+from app.modules.dsn_import.application.cumuls import plan_cumul_items
+from app.modules.dsn_import.application.mapping import build_preview_items
+from app.modules.dsn_import.domain.declarations import retenir_les_declarations
+from app.modules.dsn_import.domain.parser import parse_dsn_files
+from tests.unit.dsn_import.test_depot_plusieurs_mois import _dsn
+
+
+def _avec(
+    texte: str, *, type_decl: str = "01", nature: str = "01", fraction: str = "11"
+) -> str:
+    texte = texte.replace("S20.G00.05.001,'01'", f"S20.G00.05.001,'{nature}'")
+    texte = texte.replace("S20.G00.05.002,'01'", f"S20.G00.05.002,'{type_decl}'")
+    return texte.replace(
+        "S20.G00.05.005,", f"S20.G00.05.003,'{fraction}'\nS20.G00.05.005,", 1
+    )
+
+
+def _sans_individu(texte: str) -> str:
+    """La même déclaration, sans aucun salarié (type 05)."""
+    garde = [
+        l
+        for l in texte.splitlines()
+        if l.startswith(("S10.", "S20.", "S21.G00.06", "S21.G00.11"))
+    ]
+    return _avec("\n".join(garde) + "\n", type_decl="05")
+
+
+def _depot(*fichiers: tuple[str, str]):
+    """Le chemin du serveur : tri des déclarations, aperçu, puis cumuls."""
+    parsed = parse_dsn_files(
+        [(nom, texte.encode("latin-1")) for nom, texte in fichiers]
+    )
+    anomalies = retenir_les_declarations(parsed)
+    items, _ = build_preview_items(parsed)
+    cumuls = plan_cumul_items(parsed)
+    return parsed, anomalies, items, cumuls
+
+
+def _fiches(items):
+    return [it["mapped_payload"] for it in items if it["item_type"] == "employee"]
+
+
+AOUT = _dsn("082026", salaire_010="2000.00", pas="3.0")
+SEPTEMBRE = _avec(_dsn("092026", salaire_010="2100.00", pas="3.0"))
+SEPTEMBRE_CORRIGEE = _avec(
+    _dsn("092026", salaire_010="2150.00", pas="3.5"), type_decl="03"
+)
+
+
+def test_l_annule_et_remplace_l_emporte_quel_que_soit_l_ordre_des_fichiers():
+    for ordre in ((SEPTEMBRE, SEPTEMBRE_CORRIGEE), (SEPTEMBRE_CORRIGEE, SEPTEMBRE)):
+        fichiers = [("aout.dsn", AOUT)] + [
+            (f"sept-{i}.dsn", t) for i, t in enumerate(ordre)
+        ]
+        parsed, anomalies, items, cumuls = _depot(*fichiers)
+        assert len(parsed.files) == 2
+        (fiche,) = _fiches(items)
+        assert fiche["salaire_de_base"]["valeur"] == 2150.0
+        assert fiche["specificites_paie"]["prelevement_a_la_source"]["taux"] == 3.5
+        # Un cumul par mois, pas deux pour septembre.
+        assert sorted(c["mapped_payload"]["period"][:7] for c in cumuls) == [
+            "2026-08",
+            "2026-09",
+        ]
+        assert [a["code"] for a in anomalies] == ["declaration_ecartee"]
+        assert "annule et remplace" in anomalies[0]["message"]
+        assert all(a["severity"] != "blocking" for a in anomalies)
+
+
+def test_annule_et_remplace_sans_individu_retire_les_salaries_du_mois():
+    # Septembre déclaré à tort avec un salarié, puis remplacé par une DSN sans individu.
+    parsed, _anomalies, items, cumuls = _depot(
+        ("sept.dsn", SEPTEMBRE), ("sept-ar.dsn", _sans_individu(SEPTEMBRE))
+    )
+    assert [f.file_name for f in parsed.files] == ["sept-ar.dsn"]
+    assert _fiches(items) == []
+    assert cumuls == []
+
+
+def test_la_meme_dsn_deposee_deux_fois_est_lue_une_fois_sans_arreter_le_depot():
+    parsed, anomalies, items, cumuls = _depot(
+        ("a.dsn", SEPTEMBRE), ("b.dsn", SEPTEMBRE)
+    )
+    assert len(parsed.files) == 1
+    assert len(_fiches(items)) == 1
+    assert len(cumuls) == 1
+    assert [a["severity"] for a in anomalies] == ["warning"]
+    assert "déposée 2 fois" in anomalies[0]["message"]
+
+
+def test_deux_dsn_normales_differentes_du_meme_mois_arretent_le_depot():
+    autre = _avec(_dsn("092026", salaire_010="2300.00", pas="3.0"))
+    _, anomalies, _, _ = _depot(("a.dsn", SEPTEMBRE), ("b.dsn", autre))
+    assert [a["severity"] for a in anomalies] == ["blocking"]
+    assert "ne devine pas" in anomalies[0]["message"]
+
+
+def test_deux_annule_et_remplace_du_meme_mois_arretent_le_depot():
+    autre = _avec(_dsn("092026", salaire_010="2300.00", pas="3.0"), type_decl="03")
+    _, anomalies, _, _ = _depot(("a.dsn", SEPTEMBRE_CORRIGEE), ("b.dsn", autre))
+    assert [a["severity"] for a in anomalies] == ["blocking"]
+
+
+def test_un_signalement_de_fin_de_contrat_n_est_pas_lu_comme_un_mois():
+    fctu = _avec(
+        _dsn("092026", salaire_010="2100.00", pas="3.0", fin="30092026"), nature="07"
+    )
+    parsed, anomalies, _items, cumuls = _depot(
+        ("sept.dsn", SEPTEMBRE), ("fctu.dsn", fctu)
+    )
+    assert [f.file_name for f in parsed.files] == ["sept.dsn"]
+    assert len(cumuls) == 1
+    assert "signalement de fin de contrat" in anomalies[0]["message"]
+
+
+def test_une_annulation_de_dsn_mensuelle_n_est_pas_lue():
+    annule = _avec(_dsn("092026", salaire_010="2100.00", pas="3.0"), type_decl="04")
+    parsed, anomalies, _, _ = _depot(("sept.dsn", SEPTEMBRE), ("annule.dsn", annule))
+    assert [f.file_name for f in parsed.files] == ["sept.dsn"]
+    assert "se remplace" in anomalies[0]["message"]
+
+
+def test_deux_fractions_du_meme_mois_se_completent():
+    f1 = _avec(_dsn("092026", salaire_010="2100.00", pas="3.0"), fraction="21")
+    f2 = _avec(_dsn("092026", salaire_010="2100.00", pas="3.0"), fraction="22")
+    parsed, anomalies, _, _ = _depot(("f1.dsn", f1), ("f2.dsn", f2))
+    assert len(parsed.files) == 2
+    assert anomalies == []
+
+
+def test_un_mois_par_fichier_rien_ne_change():
+    parsed, anomalies, _items, _cumuls = _depot(
+        ("aout.dsn", AOUT), ("sept.dsn", SEPTEMBRE)
+    )
+    assert len(parsed.files) == 2 and anomalies == []

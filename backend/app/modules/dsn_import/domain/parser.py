@@ -649,9 +649,12 @@ class _ParseContext:
             self.etablissement_s20.adresse_ville = valeur
 
     def _apply_s20_modern(self, rubrique: str, valeur: str) -> None:
+        # Tout le bloc déclaration est gardé : la fraction (S20.G00.05.003) dit si deux
+        # DSN du même mois se complètent ou se remplacent (02/12).
+        if rubrique.startswith("S20.G00.05."):
+            self.declaration.rubriques[rubrique] = valeur
         if rubrique == R_S20_DECL_NATURE:
             self.declaration.nature = valeur
-            self.declaration.rubriques[rubrique] = valeur
         elif rubrique == R_S20_DECL_TYPE:
             self.declaration.type_declaration = valeur
         elif rubrique == R_S20_DECL_MOIS:

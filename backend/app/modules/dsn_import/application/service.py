@@ -42,6 +42,7 @@ from app.modules.dsn_import.application.import_checks import (
     strip_enrichment_warnings,
     strip_import_context_warnings,
 )
+from app.modules.dsn_import.domain.declarations import retenir_les_declarations
 from app.modules.dsn_import.domain.parser import parse_dsn_files
 from app.modules.dsn_import.domain.user_messages import (
     IDCC_SANS_CONVENTION,
@@ -97,7 +98,10 @@ def _parse_and_stage(
     perimetre: Optional[PerimetreImport],
 ) -> Dict[str, Any]:
     parsed = parse_dsn_files(files)
-    anomalies = validate_parsed_dsn(parsed)
+    # Une déclaration par établissement et par mois : « annule et remplace » l'emporte,
+    # les signalements sont écartés, chaque fichier écarté est dit (02/12).
+    declarations_ecartees = retenir_les_declarations(parsed)
+    anomalies = validate_parsed_dsn(parsed) + declarations_ecartees
     for warning in parsed.warnings or []:
         anomalies.append(parse_warning_anomaly(str(warning)))
     preview_items, summary = build_preview_items(parsed)

@@ -33,6 +33,7 @@ from zoneinfo import ZoneInfo
 
 from app.core.database import get_supabase_admin_client
 from app.core.logging import get_logger
+from app.modules.dsn_import.domain.declarations import TYPES_ANNULE_ET_REMPLACE
 from app.modules.dsn_import.application.ouverture_dsn import (
     SOURCE_REPRISE_DSN,
     Reglages,
@@ -74,9 +75,10 @@ def _mois_suivant(periode: str) -> str:
 
 # --- Regroupement des cumuls du lot -------------------------------------------
 
-#: Type de déclaration S20.G00.05.002 qui remplace une DSN déjà déposée
-#: (03 : annule et remplace intégral, 04 : annule et remplace néant).
-TYPES_ANNULE_ET_REMPLACE = frozenset({"03", "04"})
+#: Type de déclaration S20.G00.05.002 qui remplace une DSN déjà déposée : 03 et 05
+#: (le 04 « annule » ne remplace rien ; il était compté ici jusqu'au 02/12). Le
+#: dépôt ne garde déjà qu'une déclaration par mois (domain/declarations.py) : ce
+#: tri ne sert plus qu'aux cumuls d'un lot plus ancien.
 _CLES_SOMMEES = ("brut", "net_fiscal", "pas", "heures", "hs_heures", "hs_montant",
                  "net_hs_exonerees", "reduction_generale", "ppv")
 _CLES_FACULTATIVES = ("smic_reduction", "base_02", "jours_plafond")
