@@ -83,6 +83,23 @@ def is_profile_complete(employee: Dict[str, Any]) -> bool:
     return not missing_payroll_fields(employee)
 
 
+#: Ce qui sert au virement, pas au calcul : un RIB absent n'arrête plus le
+#: bulletin (01/12/2026). La DSN ne porte aucun RIB ; après le dépôt des DSN
+#: par l'expert-comptable, la paie de novembre était refusée pour chaque
+#: salarié. Comme pour l'IBAN faux (12/10) : la fiche dit « RIB à compléter »,
+#: la liste de contrôle du mois le demande, le virement écarte le salarié.
+_CHAMPS_DU_VIREMENT = frozenset({"coordonnees_bancaires"})
+
+
+def missing_payslip_fields(employee: Dict[str, Any]) -> List[str]:
+    """Libellés des champs manquants qui empêchent de calculer le bulletin."""
+    return [
+        label
+        for key, label in PAYROLL_REQUIRED_FIELDS
+        if key not in _CHAMPS_DU_VIREMENT and _is_payroll_field_missing(key, employee)
+    ]
+
+
 def enrich_employee_profile_completeness(employee: Dict[str, Any]) -> Dict[str, Any]:
     """Ajoute profile_complete et missing_payroll_fields au dict employé."""
     employee["profile_complete"] = is_profile_complete(employee)
@@ -91,11 +108,11 @@ def enrich_employee_profile_completeness(employee: Dict[str, Any]) -> Dict[str, 
 
 
 def is_payroll_eligible(employee: Dict[str, Any]) -> bool:
-    """Salarié actif avec fiche paie complète — éligible à la génération de bulletins."""
+    """Salarié actif dont la fiche suffit au calcul — éligible à la génération de bulletins."""
     status = str(employee.get("employment_status") or DEFAULT_EMPLOYMENT_STATUS).lower()
     if status not in PAYROLL_ACTIVE_STATUSES:
         return False
-    return is_profile_complete(employee)
+    return not missing_payslip_fields(employee)
 
 
 def payroll_block_reason(employee: Dict[str, Any]) -> str | None:
@@ -114,6 +131,7 @@ def payroll_block_reason(employee: Dict[str, Any]) -> str | None:
     if status not in PAYROLL_ACTIVE_STATUSES:
         libelle = _LIBELLES_STATUT.get(status, "inconnu")
         return f"Ce collaborateur n'est pas actif (statut : {libelle})."
+    missing = missing_payslip_fields(employee)
     if missing:
         return (
             "Impossible de générer un bulletin : fiche paie incomplète. "

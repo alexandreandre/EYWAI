@@ -1,4 +1,5 @@
 import type { PayrollGenerateEmployee } from '@/features/payroll/types';
+import { champsQuiBloquentLeBulletin } from '@/features/payroll/utils/employmentPeriod';
 
 /** Les champs que le serveur dit manquants ; vide s'il n'en renvoie pas (on n'invente rien). */
 export function champsManquants(emp: Pick<PayrollGenerateEmployee, 'missing_payroll_fields'>): string[] {
@@ -16,7 +17,7 @@ export function messageAucunSelectionnable(
   const n = salaries.length;
   const nom = `${n} collaborateur${n > 1 ? 's' : ''}`;
   const fichesACompleter = salaries.some(
-    (s) => s.payroll_eligible === false || champsManquants(s).length > 0,
+    (s) => s.payroll_eligible === false || champsQuiBloquentLeBulletin(champsManquants(s)).length > 0,
   );
   if (fichesACompleter) {
     return {

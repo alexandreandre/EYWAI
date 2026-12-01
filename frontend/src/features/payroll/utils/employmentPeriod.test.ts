@@ -31,10 +31,20 @@ describe('payrollGenerationBlockReason', () => {
     missing_payroll_fields: ['Numéro de sécurité sociale', 'Coordonnées bancaires (RIB)'],
   };
 
-  it('une fiche à compléter bloque le bulletin, avec ce qui manque', () => {
+  it('une fiche à compléter bloque le bulletin, avec ce qui manque au calcul', () => {
     expect(payrollGenerationBlockReason(nouveau, 2026, 9)).toBe(
-      'Fiche à compléter : Numéro de sécurité sociale, Coordonnées bancaires (RIB)'
+      'Fiche à compléter : Numéro de sécurité sociale'
     );
+  });
+
+  it("un RIB absent ne bloque pas le bulletin : la DSN n'en porte aucun (01/12/2026)", () => {
+    expect(
+      payrollGenerationBlockReason(
+        { ...nouveau, employment_status: 'actif', missing_payroll_fields: ['Coordonnées bancaires (RIB)'] },
+        2026,
+        9
+      )
+    ).toBeNull();
   });
 
   it("avant l'embauche, c'est la date qui compte", () => {

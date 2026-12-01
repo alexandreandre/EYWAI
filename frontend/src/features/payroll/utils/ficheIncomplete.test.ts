@@ -28,6 +28,13 @@ describe('messageAucunSelectionnable', () => {
     expect(m.titre).toBe('1 collaborateur — fiche à compléter');
   });
 
+  it('un RIB seul manquant ne rend pas la fiche « à compléter » pour le bulletin', () => {
+    const m = messageAucunSelectionnable([
+      emp({ missing_payroll_fields: ['Coordonnées bancaires (RIB)'] }),
+    ]);
+    expect(m.fichesACompleter).toBe(false);
+  });
+
   it('des fiches complètes ne sont pas « à compléter » : ils sont hors période du mois', () => {
     const m = messageAucunSelectionnable([emp(), emp({ id: 'e2' })]);
     expect(m.titre).toBe('2 collaborateurs — aucun présent sur le mois choisi');

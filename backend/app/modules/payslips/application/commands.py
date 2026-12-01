@@ -15,7 +15,7 @@ from app.core.database import supabase
 from app.modules.payslips.domain.anomalies_bulletin import anomalies_critiques_actives
 from app.modules.employees.infrastructure.repository import EmployeeRepository
 from app.modules.onboarding.domain.profile import (
-    missing_payroll_fields,
+    missing_payslip_fields,
     payroll_block_reason,
 )
 from app.shared.domain.pluriel import phrase_jours_a_completer, pluriel
@@ -626,7 +626,7 @@ def _raison_de_blocage_du_salarie(
     """
     statut = str(employee.get("employment_status") or "actif").lower()
     if statut in _STATUTS_PARTIS and _sortie_dans_ou_apres_le_mois(employee, year, month):
-        manquants = missing_payroll_fields(employee)
+        manquants = missing_payslip_fields(employee)
         if manquants:
             return (
                 "Impossible de générer un bulletin : fiche paie incomplète. "

@@ -12,6 +12,16 @@ type PayrollFiche = EmploymentPeriod & {
 const STATUTS_DE_DEPART = ['parti', 'sorti', 'inactif'];
 const FICHE_A_COMPLETER = 'Fiche à compléter';
 
+/**
+ * Les manques qui empêchent de calculer le bulletin. Le RIB sert au virement,
+ * pas au calcul : la DSN n'en porte aucun, et la paie de novembre était refusée
+ * après le dépôt des DSN par l'expert-comptable (01/12/2026). Même règle que
+ * le serveur (`missing_payslip_fields`) ; la fiche reste « RIB à compléter ».
+ */
+export function champsQuiBloquentLeBulletin(manquants: readonly string[] | null | undefined): string[] {
+  return (manquants ?? []).filter((m) => m && !/rib|coordonn[eé]es bancaires/i.test(m));
+}
+
 function parseDate(value?: string | null): Date | null {
   if (!value) return null;
   const parsed = new Date(`${value.slice(0, 10)}T00:00:00`);
@@ -63,7 +73,7 @@ export function payrollGenerationBlockReason(
   const periode = payrollEmploymentBlockReason(employee, year, month);
   if (periode) return periode;
   const statut = (employee.employment_status || 'actif').toLowerCase();
-  const manque = employee.missing_payroll_fields ?? [];
+  const manque = champsQuiBloquentLeBulletin(employee.missing_payroll_fields);
   if (manque.length > 0 && !STATUTS_DE_DEPART.includes(statut)) {
     return `${FICHE_A_COMPLETER} : ${manque.join(', ')}`;
   }

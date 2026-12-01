@@ -9,6 +9,7 @@ from app.modules.onboarding.domain.profile import (
     is_payroll_eligible,
     is_profile_complete,
     missing_payroll_fields,
+    missing_payslip_fields,
     payroll_block_reason,
 )
 
@@ -102,6 +103,38 @@ class TestMissingPayrollFields:
         emp = {**_complete_employee(), "employment_status": "actif"}
         emp["coordonnees_bancaires"] = {"iban": iban}
         assert "Coordonnées bancaires (RIB)" not in missing_payroll_fields(emp)
+        assert payroll_block_reason(emp) is None
+
+
+class TestRibAbsentNArretePasLeBulletin:
+    """La DSN ne porte aucun RIB : après le dépôt des DSN par l'expert-comptable,
+    la paie de novembre était refusée pour chaque salarié (essai du 01/12/2026).
+    Le RIB sert au virement, qui l'exige toujours ; la fiche reste « à compléter »."""
+
+    @pytest.mark.parametrize("rib", [None, {}, {"iban": ""}], ids=["none", "vide", "iban_vide"])
+    def test_sans_rib_le_bulletin_se_calcule(self, rib):
+        emp = {**_complete_employee(), "employment_status": "actif", "coordonnees_bancaires": rib}
+        assert missing_payslip_fields(emp) == []
+        assert is_payroll_eligible(emp) is True
+        assert payroll_block_reason(emp) is None
+
+    def test_sans_rib_la_fiche_reste_a_completer(self):
+        emp = {**_complete_employee(), "coordonnees_bancaires": None}
+        assert missing_payroll_fields(emp) == ["Coordonnées bancaires (RIB)"]
+        assert is_profile_complete(emp) is False
+
+    def test_sans_rib_le_refus_ne_cite_que_ce_qui_bloque_le_calcul(self):
+        emp = {**_complete_employee(), "employment_status": "actif", "coordonnees_bancaires": None}
+        del emp["nir"]
+        assert payroll_block_reason(emp) == (
+            "Impossible de générer un bulletin : fiche paie incomplète. "
+            "Manque : Numéro de sécurité sociale."
+        )
+
+    def test_un_iban_mal_forme_ne_bloque_pas_non_plus(self):
+        emp = {**_complete_employee(), "employment_status": "actif"}
+        emp["coordonnees_bancaires"] = {"iban": "PAS-UN-IBAN"}
+        assert "Coordonnées bancaires (RIB)" in missing_payroll_fields(emp)
         assert payroll_block_reason(emp) is None
 
 

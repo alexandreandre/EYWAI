@@ -190,7 +190,7 @@ class EmployeeRepository(IEmployeeRepository):
             from app.modules.onboarding.domain.profile import (
                 enrich_employee_profile_completeness,
                 is_payroll_eligible,
-                is_profile_complete,
+                missing_payslip_fields,
             )
 
             # Les partis restent dans la liste paie : ils ont des bulletins à
@@ -215,7 +215,7 @@ class EmployeeRepository(IEmployeeRepository):
                 # Un parti est jugé sur sa fiche seule : sa présence sur le
                 # mois se décide à l'écran, à partir de sa date de sortie.
                 item["payroll_eligible"] = (
-                    is_profile_complete(row)
+                    not missing_payslip_fields(row)
                     if statut in ("en_sortie", "parti", "sorti", "inactif")
                     else is_payroll_eligible(row)
                 )

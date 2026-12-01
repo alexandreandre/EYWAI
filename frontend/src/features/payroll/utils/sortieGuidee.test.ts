@@ -149,10 +149,10 @@ describe('génération du bulletin de sortie', () => {
     const fiche = {
       ...JEANNE,
       current_exit_id: 'exit-1',
-      missing_payroll_fields: ['Coordonnées bancaires (RIB)'],
+      missing_payroll_fields: ['Numéro de sécurité sociale'],
     };
     const raison = payrollGenerationBlockReason(fiche, 2026, 9);
-    expect(raison).toBe('Fiche à compléter : Coordonnées bancaires (RIB)');
+    expect(raison).toBe('Fiche à compléter : Numéro de sécurité sociale');
 
     const bandeaux = bandeauxSortieDuMois(
       [fiche],
