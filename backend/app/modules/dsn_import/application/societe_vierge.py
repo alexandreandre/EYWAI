@@ -26,8 +26,9 @@ from app.modules.dsn_import.application.perimetre import PerimetreImport
 #: Clé du résumé du lot : {"company_id", "company_name"} de la société remplie.
 CLE = "remplit_la_societe_active"
 
-#: Ce que la DSN écrit sur la société vierge : les champs qu'une société créée
-#: par l'import reçoit (`commit._commit_establishment`).
+#: Ce que la DSN écrit sur une société (créée, mise à jour ou vierge remplie) :
+#: des colonnes de `companies`. Pas « address » : la table n'a que l'adresse à
+#: plat ; l'envoyer faisait refuser toute l'écriture (essai réel du 01/12).
 CHAMPS_D_IDENTITE = (
     "company_name",
     "raison_sociale",
@@ -36,7 +37,6 @@ CHAMPS_D_IDENTITE = (
     "code_naf",
     "naf_ape",
     "effectif",
-    "address",
     "adresse_rue",
     "adresse_code_postal",
     "adresse_ville",

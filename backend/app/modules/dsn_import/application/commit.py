@@ -13,6 +13,7 @@ from app.modules.dsn_import.application.cumuls import (
 )
 from app.modules.dsn_import.application.mapping import normalize_employee_edits
 from app.modules.dsn_import.application.societe_vierge import (
+    CHAMPS_D_IDENTITE,
     identite_de_la_dsn,
     message_plus_vierge,
     societe_remplie_du_lot,
@@ -1074,23 +1075,7 @@ def _commit_establishment(
     client = get_supabase_admin_client()
     insert_data = {
         k: payload[k]
-        for k in (
-            "company_name",
-            "raison_sociale",
-            "siret",
-            "siren",
-            "code_naf",
-            "naf_ape",
-            "effectif",
-            "address",
-            "adresse_rue",
-            "adresse_code_postal",
-            "adresse_ville",
-            "is_active",
-            "taux_at_mp",
-            "paie_jour_de_fin",
-            "paie_occurrence",
-        )
+        for k in (*CHAMPS_D_IDENTITE, "is_active")
         if k in payload and payload[k] is not None
     }
     if group_id:
