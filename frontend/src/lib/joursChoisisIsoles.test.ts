@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Fuseau de Paris, fixé avant toute date : en UTC, le changement d'heure
+// n'existe pas et le test du changement d'heure ne prouverait rien.
+vi.hoisted(() => {
+  process.env.TZ = 'Europe/Paris';
+});
 
 import { ECART_MAX_SANS_AVERTIR, avertissementJoursIsoles, ecartsEntreJoursChoisis } from './joursChoisisIsoles';
 
@@ -44,9 +50,39 @@ describe('jours choisis loin les uns des autres', () => {
     expect(avertissementJoursIsoles([j(10, 1), j(10, 10)])).toContain('2 jours séparés (01/10 et 10/10)');
   });
 
-  it('le changement d’heure (fin octobre) ne fausse pas le compte', () => {
-    expect(ecartsEntreJoursChoisis([j(10, 20), j(10, 29)])[0]?.joursNonCoches).toBe(8);
-    expect(avertissementJoursIsoles([j(10, 21), j(10, 29)])).toBeNull();
+  describe('le changement d’heure ne fausse pas le compte (fuseau de Paris)', () => {
+    const HEURE = 3_600_000;
+    const JOUR = 24 * HEURE;
+    /** Calculs naïfs sur l'écart en millisecondes, que le test doit faire tomber. */
+    const naifParDefaut = (a: Date, b: Date) => Math.floor((b.getTime() - a.getTime()) / JOUR) - 1;
+    const naifParExces = (a: Date, b: Date) => Math.ceil((b.getTime() - a.getTime()) / JOUR) - 1;
+
+    it('le fuseau de Paris est bien appliqué (sinon ce bloc ne prouverait rien)', () => {
+      expect(j(3, 28).getTimezoneOffset()).toBe(-60);
+      expect(j(3, 30).getTimezoneOffset()).toBe(-120);
+      expect(j(10, 24).getTimezoneOffset()).toBe(-120);
+      expect(j(10, 26).getTimezoneOffset()).toBe(-60);
+    });
+
+    it('printemps (29/03/2026, journée de 23 h) : 21/03 et 30/03 sont séparés par 8 jours non cochés', () => {
+      const [a, b] = [j(3, 21), j(3, 30)];
+      expect(b.getTime() - a.getTime()).toBe(9 * JOUR - HEURE);
+      // Le calcul naïf par défaut ne voit que 7 jours, et n'avertirait pas.
+      expect(naifParDefaut(a, b)).toBe(7);
+      expect(ecartsEntreJoursChoisis([a, b])[0]?.joursNonCoches).toBe(8);
+      expect(avertissementJoursIsoles([a, b])).toBe(
+        'Vous avez choisi 2 jours séparés (21/03 et 30/03), pas la période entre les deux. Pour une période, cochez chaque jour.',
+      );
+    });
+
+    it('automne (25/10/2026, journée de 25 h) : 22/10 et 30/10 sont séparés par 7 jours non cochés', () => {
+      const [a, b] = [j(10, 22), j(10, 30)];
+      expect(b.getTime() - a.getTime()).toBe(8 * JOUR + HEURE);
+      // Le calcul naïf par excès voit 8 jours, et avertirait à tort.
+      expect(naifParExces(a, b)).toBe(8);
+      expect(ecartsEntreJoursChoisis([a, b])).toEqual([]);
+      expect(avertissementJoursIsoles([a, b])).toBeNull();
+    });
   });
 
   it('plus de deux jours : la période qui manque est nommée', () => {
