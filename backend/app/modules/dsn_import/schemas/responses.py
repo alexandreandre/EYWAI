@@ -134,6 +134,12 @@ class DsnImportBatchSummary(BaseModel):
     summary: Dict[str, Any] = Field(default_factory=dict)
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+    #: « Annuler ce dépôt » proposé (calculé par le serveur, sans lire la société :
+    #: le dialogue refait l'examen complet), et sinon pourquoi.
+    annulable: bool = False
+    annulable_raison: Optional[str] = None
+    #: Une annulation en cours, ou arrêtée sans finir (dont un serveur coupé) : la phrase.
+    annulation_en_suspens: Optional[str] = None
 
 
 class DsnImportBatchDetailResponse(BaseModel):
@@ -217,3 +223,59 @@ class DsnImportRevokePeriodResponse(BaseModel):
     company_id: str
     period: str
     cumuls_deleted: int = 0
+
+
+class DsnImportAnnulationApercu(BaseModel):
+    """Ce que « Annuler ce dépôt » retirerait, ou pourquoi c'est refusé (V2, 02/12)."""
+
+    batch_id: str
+    possible: bool
+    refus: Optional[str] = None
+    company_id: Optional[str] = None
+    nom_actuel: Optional[str] = None
+    nom_avant: Optional[str] = None
+    salaries: int = 0
+    comptes: int = 0
+    acces_gardes: int = 0
+    bascule: Optional[str] = None
+    periode_min: Optional[str] = None
+    periode_max: Optional[str] = None
+    avec_photo: bool = False
+    #: Ce que l'annulation retirera, table par table (lignes) : pour l'équipe Martine.
+    lignes_a_retirer: Dict[str, int] = Field(default_factory=dict)
+    #: En clair pour l'écran : données de la DSN, et ce qui a été créé après le dépôt.
+    donnees_dsn: List[str] = Field(default_factory=list)
+    crees_apres: List[str] = Field(default_factory=list)
+    #: Lignes de journaux et d'historiques retirées (dites à part).
+    journaux: int = 0
+    #: Réglages de la société changés après le dépôt : ils restent tels quels.
+    reglages_gardes: int = 0
+    comptes_gardes_ailleurs: int = 0
+    equipes_gardees: int = 0
+    laissees: List[str] = Field(default_factory=list)
+    #: Une annulation arrêtée en route : ce qu'elle a dit (déjà retiré, relancer).
+    annulation_en_suspens: Optional[str] = None
+
+
+class DsnImportAnnulationResponse(BaseModel):
+    """Ce que l'annulation a retiré, et la phrase à montrer."""
+
+    batch_id: str
+    company_id: str
+    nom_avant_annulation: Optional[str] = None
+    nom_apres_annulation: Optional[str] = None
+    salaries_retires: int = 0
+    comptes_retires: int = 0
+    comptes_gardes_ailleurs: int = 0
+    comptes_gardes_adresse_reelle: int = 0
+    acces_gardes: int = 0
+    fichiers_retires: int = 0
+    cumuls_effaces: int = 0
+    dossiers_partages: int = 0
+    lignes_retirees: Dict[str, int] = Field(default_factory=dict)
+    bascule_retiree: bool = False
+    tables_laissees: List[str] = Field(default_factory=list)
+    equipes_gardees: int = 0
+    reglages_gardes: int = 0
+    vierge: bool = False
+    message: str

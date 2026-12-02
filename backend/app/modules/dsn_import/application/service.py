@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.modules.dsn_import.application.annulation_depot import refuser_un_lot_annule
 from app.modules.dsn_import.application.commit import commit_batch
 from app.modules.dsn_import.application.cumuls import build_cumuls_summary, plan_cumul_items
 from app.modules.dsn_import.application.mapping import (
@@ -633,8 +634,10 @@ def revalidate_preview(
 ) -> Dict[str, Any]:
     """Revalidation de l'aperçu, dans le périmètre de l'importeur (RH)."""
     restreint = _restreint(perimetre)
-    if lot_du_perimetre(batch_id, restreint) is None:
+    lot = lot_du_perimetre(batch_id, restreint)
+    if lot is None:
         raise LookupError("Batch introuvable")
+    refuser_un_lot_annule(lot)
     if restreint is not None and target_company_id and not restreint.couvre(target_company_id):
         raise ImportRefuse(MESSAGE_SOCIETE_CIBLE_HORS_PERIMETRE)
     if restreint is not None:
@@ -852,6 +855,8 @@ def begin_commit(
     batch = lot_du_perimetre(batch_id, restreint)
     if not batch:
         raise LookupError("Batch introuvable")
+    # Un lot annulé est « en échec » : sans ce refus, il se revalidait (V2, 02/12).
+    refuser_un_lot_annule(batch)
     status = batch.get("status")
     if status == "committed":
         raise ValueError("Ce batch a déjà été validé")
@@ -973,27 +978,36 @@ def run_commit(
         )
     except Exception as exc:
         logger.exception("Commit arrière-plan batch %s échoué", batch_id)
-        batch = repo.get_batch(batch_id) or {}
         issue = humanize_commit_error(exc)
         legacy = issue_to_legacy_string(issue)
-        repo.update_batch(
-            batch_id,
-            {
-                "status": "failed",
-                "error_message": legacy,
-                "summary": {
-                    **(batch.get("summary") or {}),
-                    "commit_report": {
-                        "stats": {"created": 0, "updated": 0, "skipped": 0, "failed": 0},
-                        "errors": [issue],
-                        "error_messages": [legacy],
-                        "group_id": None,
-                        "companies": {},
-                        "imported_employees": [],
-                    },
-                },
+        noter_l_echec_de_la_validation(batch_id, issue, legacy)
+
+
+def noter_l_echec_de_la_validation(batch_id: str, issue: Dict[str, Any], legacy: str) -> None:
+    """L'échec d'une validation : le statut, et la seule clé `commit_report` du
+    résumé, sur une relecture stricte du lot. Une lecture ratée n'écrit que le
+    statut : le résumé (photo d'avant le dépôt comprise) n'est jamais écrasé."""
+    from app.core.logging import get_logger
+
+    champs: Dict[str, Any] = {"status": "failed", "error_message": legacy}
+    try:
+        lot = repo.lire_le_lot(batch_id)
+    except Exception:  # noqa: BLE001
+        get_logger("modules.dsn_import.run_commit").exception("Lot %s illisible après l'échec", batch_id)
+        lot = None
+    if lot is not None:
+        champs["summary"] = {
+            **(lot.get("summary") or {}),
+            "commit_report": {
+                "stats": {"created": 0, "updated": 0, "skipped": 0, "failed": 0},
+                "errors": [issue],
+                "error_messages": [legacy],
+                "group_id": None,
+                "companies": {},
+                "imported_employees": [],
             },
-        )
+        }
+    repo.update_batch(batch_id, champs)
 
 
 def save_workforce_resolutions(
@@ -1006,6 +1020,7 @@ def save_workforce_resolutions(
     batch = lot_du_perimetre(batch_id, restreint)
     if not batch:
         raise LookupError("Batch introuvable")
+    refuser_un_lot_annule(batch)
     if restreint is not None:
         resolutions = aligner_les_resolutions_sur_les_ecarts(
             batch.get("summary") or {}, [dict(r) for r in resolutions]

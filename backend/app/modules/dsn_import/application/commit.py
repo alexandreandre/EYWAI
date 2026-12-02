@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.core.database import get_supabase_admin_client
 from app.core.logging import get_logger
 from app.modules.company_groups.infrastructure.repository import CompanyGroupRepository
 from app.modules.dsn_import.application.cumuls import (
+    delete_cumuls_file,
     rebuild_cumuls_with_previous_on_disk,
     write_cumuls_file,
+)
+from app.modules.dsn_import.application.annulation_depot import (
+    CLE_PHOTO,
+    PhotoIncomplete,
+    prendre_la_photo,
+    refuser_un_lot_annule,
 )
 from app.modules.dsn_import.application.mapping import normalize_employee_edits
 from app.modules.dsn_import.application.societe_vierge import (
@@ -365,6 +373,8 @@ def _commit_batch(
     batch = repo.get_batch(batch_id)
     if not batch:
         raise LookupError("Batch introuvable")
+    # Un lot annulé passe en « échec » : il ne se revalide pas pour autant (V2, 02/12).
+    refuser_un_lot_annule(batch)
     if batch.get("status") == "committed":
         raise ValueError("Ce batch a déjà été validé")
 
@@ -375,6 +385,7 @@ def _commit_batch(
     # doit l'être encore au moment d'écrire.
     # L'écran renvoie la société que l'aperçu lui a donnée pour cible : c'est la même.
     remplie: Optional[str] = None
+    photo: Optional[Dict[str, Any]] = None
     if perimetre is not None:
         cible = societe_remplie_du_lot(batch.get("summary"))
         if cible and (not target_company_id or str(target_company_id) == cible):
@@ -385,6 +396,9 @@ def _commit_batch(
                 raise ImportRefuse(message_plus_vierge(str(nom)))
             remplie = cible
             target_company_id = cible
+            # L'état d'avant le dépôt, pris avant toute écriture : « Annuler ce
+            # dépôt » le rendra (V2, 02/12).
+            photo = _photo_avant_depot(cible)
     if perimetre is not None:
         # Les corrections d'aperçu d'un RH se limitent aux champs de l'écran.
         payload_edits = corrections_permises(payload_edits)
@@ -460,6 +474,11 @@ def _commit_batch(
     # Suivi de progression : publié dans batch.summary.commit_progress, lu par le front.
     total = len(items_sorted)
     summary_state: Dict[str, Any] = dict(batch.get("summary") or {})
+    if photo is not None:
+        summary_state[CLE_PHOTO] = photo
+        # Un dépôt annulé sur une autre instance a pu laisser, sur ce disque, des
+        # cumuls que ce dépôt relirait (le mois d'avant) : effacés avant d'écrire.
+        _effacer_les_vieux_cumuls(items, payload_edits)
     emit_every = max(1, total // 25)
     last_phase: Optional[str] = None
 
@@ -644,9 +663,18 @@ def _commit_batch(
 
                     emp_company_id = str(emp_row.get("company_id") or "")
                     if emp_company_id:
-                        boeth_warning = apply_dsn_boeth_on_commit(
-                            emp_company_id, target_id, payload
-                        )
+                        try:
+                            boeth_warning = apply_dsn_boeth_on_commit(
+                                emp_company_id, target_id, payload
+                            )
+                        except Exception:  # noqa: BLE001
+                            # La fiche est créée : un échec BOETH ne doit pas la faire
+                            # passer pour un salarié hors du lot (annulation du dépôt).
+                            logger.exception("Statut BOETH non posé pour %s", target_id)
+                            boeth_warning = (
+                                "Le statut de travailleur handicapé de la DSN n'a pas pu être "
+                                "posé : à vérifier sur la fiche."
+                            )
                         if boeth_warning:
                             warnings.append(
                                 {
@@ -717,7 +745,12 @@ def _commit_batch(
                 employee_ref = _employee_ref_from_payload(payload, source_ref)
                 if employee_ref:
                     failed_employee_refs.add(employee_ref)
-            repo.update_item(item_id, {"status": "failed"})
+            # Une fiche créée avant l'erreur reste rattachée au lot (son annulation
+            # la reconnaît comme sienne).
+            repo.update_item(
+                item_id,
+                {"status": "failed", **({"target_id": target_id} if item_type == "employee" and target_id else {})},
+            )
             stats["failed"] += 1
 
     status = "committed" if not errors else "failed"
@@ -791,6 +824,9 @@ def _commit_batch(
             poser=reprendre_les_cumuls,
         )
         summary_state["commit_report"] = report
+    # L'ordre des dépôts d'une société (annulation : seul le dernier s'annule) se
+    # juge sur cette date, pas sur celle du dépôt des fichiers.
+    summary_state["valide_le"] = datetime.now(timezone.utc).isoformat()
     # Le statut s'écrit en dernier : l'écran qui attend « validé » lit un
     # rapport complet, reprise des cumuls comprise.
     repo.update_batch(
@@ -798,6 +834,64 @@ def _commit_batch(
         {"status": status, "summary": summary_state},
     )
     return report
+
+
+MESSAGE_PHOTO_IMPOSSIBLE = (
+    "Martine n'a pas pu lire l'état de la société avant le dépôt ({detail}) : sans lui, "
+    "le dépôt ne pourrait pas être annulé. Rien n'a été importé. Recommencez dans quelques minutes."
+)
+
+
+def _effacer_les_vieux_cumuls(
+    items: List[Dict[str, Any]], payload_edits: Dict[str, Dict[str, Any]]
+) -> int:
+    """Société vierge : les cumuls du disque (`data/employes/NOM_Prenom/cumuls`)
+    des salariés que le dépôt va créer, laissés là par un dépôt annulé ailleurs.
+    Un dossier qu'une fiche existante utilise (homonyme d'une autre société) reste :
+    il est à elle. Une lecture impossible laisse le dossier."""
+    from app.modules.employees.domain.rules import build_employee_folder_name
+    from app.shared.utils import remove_accents
+
+    dossiers: set[str] = set()
+    for item in items:
+        if item.get("item_type") != "employee":
+            continue
+        payload = {**(item.get("mapped_payload") or {}), **(payload_edits.get(item.get("source_ref") or "") or {})}
+        prenom, nom = payload.get("first_name"), payload.get("last_name")
+        if prenom and nom:
+            dossiers.add(
+                build_employee_folder_name(remove_accents(str(nom)).upper(), remove_accents(str(prenom)).capitalize())
+            )
+    effaces = 0
+    for dossier in sorted(dossiers):
+        try:
+            if repo.salaries_du_dossier(dossier):
+                continue
+        except Exception:  # noqa: BLE001 - dans le doute, on n'efface pas
+            logger.warning("Dossier de cumuls %s : fiches illisibles, laissé", dossier)
+            continue
+        effaces += sum(1 for mois in range(1, 13) if delete_cumuls_file(dossier, mois))
+    if effaces:
+        logger.info("Dépôt dans une société vierge : %d vieux fichier(s) de cumuls effacé(s)", effaces)
+    return effaces
+
+
+def _photo_avant_depot(company_id: str) -> Dict[str, Any]:
+    """La photo de la société vierge avant que le dépôt l'écrive. Société ou table
+    illisible (relue une fois) : `ImportRefuse`, rien n'est écrit — un dépôt sans
+    photo ne s'annulerait pas."""
+    from app.modules.dsn_import.application.perimetre import ImportRefuse
+
+    societe = repo.find_company_by_id(company_id) or repo.find_company_by_id(company_id)
+    if not societe:
+        raise ImportRefuse(MESSAGE_PHOTO_IMPOSSIBLE.format(detail="société illisible"))
+    try:
+        return prendre_la_photo(company_id, societe, vierge=True)
+    except PhotoIncomplete as illisibles:
+        logger.error("Photo avant dépôt de %s : tables illisibles %s", company_id, illisibles.tables)
+        raise ImportRefuse(
+            MESSAGE_PHOTO_IMPOSSIBLE.format(detail=f"{len(illisibles.tables)} table(s) illisible(s)")
+        ) from None
 
 
 def _reprendre_les_cumuls(

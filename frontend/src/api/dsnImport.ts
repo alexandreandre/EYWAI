@@ -144,6 +144,12 @@ export type DsnImportBatchSummary = {
   summary: Record<string, unknown>;
   created_at?: string | null;
   updated_at?: string | null;
+  /** « Annuler ce dépôt » proposé : le serveur le décide, l'écran ne devine pas. */
+  annulable?: boolean;
+  /** Pourquoi il ne s'annule pas (ordre des dépôts, validé avant la photo…). */
+  annulable_raison?: string | null;
+  /** Annulation en cours, ou arrêtée sans finir (serveur coupé compris) : la phrase du serveur. */
+  annulation_en_suspens?: string | null;
 };
 
 export type DsnImportBatchDetail = {
@@ -451,6 +457,89 @@ export async function revokeDsnPeriodImport(
   const { data } = await apiClient.post<DsnImportRevokePeriodResponse>(
     '/api/dsn-import/coverage/revoke-period',
     { company_id: companyId, period },
+  );
+  return data;
+}
+
+/** Ce que « Annuler ce dépôt » retirerait, ou pourquoi c'est refusé (V2, 02/12). */
+export type DsnImportAnnulationApercu = {
+  batch_id: string;
+  possible: boolean;
+  refus?: string | null;
+  company_id?: string | null;
+  /** Le nom de la société aujourd'hui, celui de la DSN : à taper pour confirmer. */
+  nom_actuel?: string | null;
+  /** Le nom qu'elle reprend. */
+  nom_avant?: string | null;
+  salaries: number;
+  comptes: number;
+  /** Les autres comptes (RH, expert-comptable) dont l'accès reste. */
+  acces_gardes: number;
+  /** Mois de la reprise de la paie posée par le dépôt (AAAA-MM), retirée. */
+  bascule?: string | null;
+  periode_min?: string | null;
+  periode_max?: string | null;
+  avec_photo: boolean;
+  /** Ce qui sera retiré, table par table : pour l'équipe Martine, jamais affiché. */
+  lignes_a_retirer: Record<string, number>;
+  /** En clair : les données de la DSN au niveau de la société (convention, totaux…). */
+  donnees_dsn: string[];
+  /** En clair : ce qui a été créé après le dépôt et part aussi (« 2 services »…). */
+  crees_apres: string[];
+  /** Lignes de journaux et d'historiques retirées, dites à part. */
+  journaux: number;
+  /** Réglages de la société changés après le dépôt : ils restent tels quels. */
+  reglages_gardes: number;
+  /** Comptes du dépôt qui ont un accès à une autre société : gardés. */
+  comptes_gardes_ailleurs: number;
+  /** Équipes gardées : elles portent les droits d'autres comptes. */
+  equipes_gardees: number;
+  /** En clair : ce que la société avait avant le dépôt et qui reste tel quel. */
+  laissees: string[];
+  /** Une annulation arrêtée en route : ce qu'elle a déjà retiré, et « Relancez ». */
+  annulation_en_suspens?: string | null;
+};
+
+/** Ce que l'annulation a retiré, et la phrase à montrer. */
+export type DsnImportAnnulationResultat = {
+  batch_id: string;
+  company_id: string;
+  nom_avant_annulation?: string | null;
+  nom_apres_annulation?: string | null;
+  salaries_retires: number;
+  comptes_retires: number;
+  comptes_gardes_ailleurs: number;
+  comptes_gardes_adresse_reelle: number;
+  acces_gardes: number;
+  reglages_gardes: number;
+  fichiers_retires: number;
+  cumuls_effaces: number;
+  dossiers_partages: number;
+  lignes_retirees: Record<string, number>;
+  bascule_retiree: boolean;
+  tables_laissees: string[];
+  equipes_gardees: number;
+  vierge: boolean;
+  message: string;
+};
+
+export async function fetchDsnImportAnnulation(batchId: string): Promise<DsnImportAnnulationApercu> {
+  const { data } = await apiClient.get<DsnImportAnnulationApercu>(
+    `/api/dsn-import/batches/${batchId}/annulation`,
+  );
+  return data;
+}
+
+/** Annule le dépôt ; `confirmation` : le nom actuel de la société, tapé. */
+export async function annulerDsnImportBatch(
+  batchId: string,
+  confirmation: string,
+): Promise<DsnImportAnnulationResultat> {
+  const { data } = await apiClient.post<DsnImportAnnulationResultat>(
+    `/api/dsn-import/batches/${batchId}/annuler`,
+    { confirmation },
+    // Une société de 100 salariés : plusieurs centaines d'écritures.
+    { timeout: 300_000 },
   );
   return data;
 }

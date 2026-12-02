@@ -8,7 +8,11 @@
  * dire de la reprise des cumuls.
  */
 
-import type { DsnImportCommitResponse } from '@/api/dsnImport';
+import type {
+  DsnImportAnnulationApercu,
+  DsnImportBatchSummary,
+  DsnImportCommitResponse,
+} from '@/api/dsnImport';
 
 /** L'écran d'import du RH. */
 export const RH_DSN_IMPORT_URL = '/dsn-import';
@@ -228,3 +232,132 @@ export function commitReportFromSummary(summary: Record<string, unknown>): DsnIm
     dsn_import_stats: (report as DsnImportCommitResponse).dsn_import_stats,
   };
 }
+
+// --- « Annuler ce dépôt » (V2, 02/12/2026) -----------------------------------------
+
+/** L'annulation notée dans le résumé du lot : en cours, interrompue ou faite. */
+export type AnnulationDuLot = {
+  etat?: 'en_cours' | 'interrompue' | 'faite' | string;
+  le?: string | null;
+  message?: string | null;
+  bilan?: { message?: string | null; salaries_retires?: number } | null;
+};
+
+export function annulationDuLot(summary: Record<string, unknown> | undefined): AnnulationDuLot | null {
+  const annulation = summary?.annulation;
+  return annulation && typeof annulation === 'object' ? (annulation as AnnulationDuLot) : null;
+}
+
+/** Le lot a été annulé (il passe « en échec » côté serveur, l'écran dit « Annulé »). */
+export function lotAnnule(batch: Pick<DsnImportBatchSummary, 'summary'>): boolean {
+  return annulationDuLot(batch.summary)?.etat === 'faite';
+}
+
+function normaliser(texte: string | null | undefined): string {
+  return String(texte ?? '')
+    .normalize('NFKC')
+    .replace(/[’‘]/g, "'")
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+    .toLocaleLowerCase('fr');
+}
+
+/** Le nom tapé est-il celui de la société ? (casse, espaces et apostrophes libres, comme le serveur) */
+export function confirmationValide(tapee: string, nom: string | null | undefined): boolean {
+  const attendu = normaliser(nom);
+  return attendu.length > 0 && normaliser(tapee) === attendu;
+}
+
+const MOIS = [
+  'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+  'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
+];
+
+function moisEnClair(periode: string | null | undefined): string {
+  const [annee, mois] = String(periode ?? '').split('-');
+  const m = parseInt(mois, 10);
+  return annee && m >= 1 && m <= 12 ? `${MOIS[m - 1]} ${annee}` : String(periode ?? '');
+}
+
+function pluriel(n: number, singulier: string, plurielForme: string): string {
+  return `${n} ${n > 1 ? plurielForme : singulier}`;
+}
+
+/** « a, b et c ». */
+function enClair(elements: string[]): string {
+  const liste = elements.filter(Boolean);
+  if (liste.length <= 1) return liste.join('');
+  return `${liste.slice(0, -1).join(', ')} et ${liste[liste.length - 1]}`;
+}
+
+/** Ce que l'annulation retirera, une phrase par point, avant de confirmer. */
+export function phrasesDeLApercu(apercu: DsnImportAnnulationApercu): string[] {
+  const phrases = [
+    `${pluriel(apercu.salaries, 'salarié retiré', 'salariés retirés')}, avec ${apercu.salaries > 1 ? 'leurs' : 'ses'} absences, sorties, cumuls et soldes d'ouverture.`,
+    `${pluriel(apercu.comptes, 'compte salarié supprimé', 'comptes salariés supprimés')} : ceux des salariés de ce dépôt, à l'adresse technique de l'import.`,
+  ];
+  if (apercu.bascule) {
+    phrases.push(`La reprise de la paie posée à fin ${moisEnClair(apercu.bascule)} est retirée.`);
+  }
+  if ((apercu.donnees_dsn ?? []).length > 0) {
+    phrases.push(`Les données de la DSN au niveau de la société : ${enClair(apercu.donnees_dsn)}.`);
+  }
+  if ((apercu.crees_apres ?? []).length > 0) {
+    // Décision du 02/12 : la société revient à son état d'avant le dépôt, réglages
+    // créés après compris ; l'écran le dit avant la confirmation.
+    phrases.push(`Seront aussi retirés, créés après le dépôt : ${enClair(apercu.crees_apres)}.`);
+  }
+  if ((apercu.journaux ?? 0) > 0) {
+    phrases.push(
+      `${pluriel(apercu.journaux, 'ligne de journal', 'lignes de journaux')} (historiques, rappels) ${apercu.journaux > 1 ? 'sont retirées' : 'est retirée'} aussi.`,
+    );
+  }
+  if ((apercu.reglages_gardes ?? 0) > 0) {
+    phrases.push(
+      `${pluriel(apercu.reglages_gardes, 'réglage de la société changé', 'réglages de la société changés')} après le dépôt ${apercu.reglages_gardes > 1 ? 'restent tels quels' : 'reste tel quel'}.`,
+    );
+  }
+  if ((apercu.comptes_gardes_ailleurs ?? 0) > 0) {
+    phrases.push(
+      `${pluriel(apercu.comptes_gardes_ailleurs, 'compte du dépôt gardé', 'comptes du dépôt gardés')} : ${apercu.comptes_gardes_ailleurs > 1 ? 'ils ont' : 'il a'} un accès à une autre société (seul l'accès à celle-ci est retiré).`,
+    );
+  }
+  const avant = apercu.nom_avant ? `« ${apercu.nom_avant} »` : 'son état d’avant';
+  const actuel = apercu.nom_actuel ? `« ${apercu.nom_actuel} »` : 'La société';
+  phrases.push(
+    `${actuel} redevient ${avant} : nom, SIRET, adresse, code NAF, convention collective et réglages de la DSN d'avant le dépôt.`,
+  );
+  if (apercu.acces_gardes > 0) {
+    phrases.push(
+      `Les accès des autres comptes (${apercu.acces_gardes}, RH et expert-comptable) sont gardés.`,
+    );
+  }
+  if (apercu.equipes_gardees > 0) {
+    phrases.push(
+      `${pluriel(apercu.equipes_gardees, 'équipe gardée', 'équipes gardées')} : ${apercu.equipes_gardees > 1 ? 'elles portent' : 'elle porte'} les droits d'autres comptes.`,
+    );
+  }
+  if ((apercu.laissees ?? []).length > 0) {
+    phrases.push(`Gardé tel qu'avant le dépôt : ${enClair(apercu.laissees)}.`);
+  }
+  return phrases;
+}
+
+/** Dans l'historique, sous « Annulé » : quand, et ce qui a été retiré. */
+export function phraseDuLotAnnule(summary: Record<string, unknown> | undefined): string | null {
+  const annulation = annulationDuLot(summary);
+  if (annulation?.etat !== 'faite') return null;
+  const quand = annulation.le
+    ? new Date(annulation.le).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+    : null;
+  const retires = annulation.bilan?.salaries_retires;
+  return [
+    quand ? `Annulé le ${quand}` : 'Annulé',
+    typeof retires === 'number' ? `${pluriel(retires, 'salarié retiré', 'salariés retirés')}` : null,
+  ]
+    .filter(Boolean)
+    .join(' : ');
+}
+
+

@@ -835,3 +835,411 @@ def delete_company(company_id: str) -> None:
     if not company_id:
         return
     get_supabase_admin_client().table("companies").delete().eq("id", company_id).execute()
+
+
+# --- Annulation d'un dépôt (V2, 02/12/2026) ------------------------------------
+# Lectures et retraits de `application/annulation_depot.py`. Les lectures lèvent
+# en cas d'erreur : une table illisible ne doit jamais passer pour vide.
+
+_PAGE_IDS = 1000
+_PAQUET_IDS = 200
+
+
+def ids_des_lignes(table: str, company_id: str) -> List[str]:
+    """Les identifiants des lignes de la société dans cette table, page par page."""
+    client = get_supabase_admin_client()
+    ids: List[str] = []
+    debut = 0
+    while True:
+        page = (
+            client.table(table)
+            .select("id")
+            .eq("company_id", company_id)
+            .order("id")
+            .range(debut, debut + _PAGE_IDS - 1)
+            .execute()
+            .data
+            or []
+        )
+        ids.extend(str(l["id"]) for l in page if l.get("id") is not None)
+        if len(page) < _PAGE_IDS:
+            return ids
+        debut += _PAGE_IDS
+
+
+def nombre_de_lignes(table: str, company_id: str) -> int:
+    """Le nombre de lignes de la société dans cette table."""
+    resp = (
+        get_supabase_admin_client()
+        .table(table)
+        .select("company_id", count="exact", head=True)
+        .eq("company_id", company_id)
+        .execute()
+    )
+    return int(resp.count or 0)
+
+
+def retirer_les_lignes(table: str, company_id: str, ids: Optional[List[str]]) -> int:
+    """Retire ces lignes de la société (toutes si `ids` est None). Lève si la base
+    refuse (clé étrangère) : l'appelant réessaie après les autres tables."""
+    client = get_supabase_admin_client()
+    if ids is None:
+        resp = client.table(table).delete().eq("company_id", company_id).execute()
+        return len(resp.data or [])
+    retirees = 0
+    for i in range(0, len(ids), _PAQUET_IDS):
+        resp = (
+            client.table(table)
+            .delete()
+            .eq("company_id", company_id)
+            .in_("id", ids[i : i + _PAQUET_IDS])
+            .execute()
+        )
+        retirees += len(resp.data or [])
+    return retirees
+
+
+def retirer_par_salarie(table: str, employee_ids: List[str]) -> None:
+    """Lignes d'une table sans `company_id`, rattachées aux salariés retirés."""
+    client = get_supabase_admin_client()
+    for i in range(0, len(employee_ids), _PAQUET_IDS):
+        client.table(table).delete().in_("employee_id", employee_ids[i : i + _PAQUET_IDS]).execute()
+
+
+#: Ce qu'une annulation ne défait jamais : la paie faite dans Martine.
+TABLES_DE_PAIE = (
+    "payslips",
+    "dsn_transmissions",
+    "monthly_inputs",
+    "salary_advances",
+    "salary_seizures",
+    "employee_loans",
+)
+
+
+def lignes_de_paie(company_id: str) -> Dict[str, int]:
+    """Le nombre de lignes de la société dans chaque table de paie (gardes)."""
+    return {table: nombre_de_lignes(table, company_id) for table in TABLES_DE_PAIE}
+
+
+def salaries_de_la_societe(company_id: str) -> List[Dict[str, Any]]:
+    """Les fiches de la société : identifiant, nom, compte, dossier sur le disque."""
+    client = get_supabase_admin_client()
+    lignes: List[Dict[str, Any]] = []
+    debut = 0
+    while True:
+        page = (
+            client.table("employees")
+            .select("id, user_id, employee_folder_name, first_name, last_name")
+            .eq("company_id", company_id)
+            .order("id")
+            .range(debut, debut + _PAGE_IDS - 1)
+            .execute()
+            .data
+            or []
+        )
+        lignes.extend(page)
+        if len(page) < _PAGE_IDS:
+            return lignes
+        debut += _PAGE_IDS
+
+
+def salaries_du_dossier(folder_name: str) -> List[str]:
+    """Les fiches, toutes sociétés, qui écrivent dans ce dossier du disque
+    (`NOM_Prenom` : deux homonymes de deux sociétés le partagent)."""
+    if not folder_name:
+        return []
+    lignes = (
+        get_supabase_admin_client()
+        .table("employees")
+        .select("id")
+        .eq("employee_folder_name", folder_name)
+        .execute()
+        .data
+        or []
+    )
+    return [str(l["id"]) for l in lignes if l.get("id")]
+
+
+def acces_de_la_societe(company_id: str) -> List[Dict[str, Any]]:
+    """Les accès à la société (tous les comptes)."""
+    return (
+        get_supabase_admin_client()
+        .table("user_company_accesses")
+        .select("user_id, role")
+        .eq("company_id", company_id)
+        .execute()
+        .data
+        or []
+    )
+
+
+def email_du_compte(user_id: str) -> Optional[str]:
+    """L'adresse du compte de connexion ; None si le compte n'existe plus.
+    Lève si le service des comptes ne répond pas."""
+    try:
+        reponse = get_supabase_admin_client().auth.admin.get_user_by_id(user_id)
+    except Exception as exc:  # noqa: BLE001
+        if "not found" in str(exc).lower() or "user_not_found" in str(exc).lower():
+            return None
+        raise
+    compte = getattr(reponse, "user", None) or reponse
+    return getattr(compte, "email", None) or ""
+
+
+def supprimer_le_compte_de_connexion(user_id: str) -> None:
+    """Supprime le compte de connexion (déjà absent : rien à faire)."""
+    try:
+        get_supabase_admin_client().auth.admin.delete_user(user_id)
+    except Exception as exc:  # noqa: BLE001
+        if "not found" not in str(exc).lower() and "user_not_found" not in str(exc).lower():
+            raise
+
+
+#: Ce que `retirer_le_compte_importe` a fait du compte.
+COMPTE_SUPPRIME = "supprime"
+COMPTE_GARDE_ACCES_AILLEURS = "acces_ailleurs"
+COMPTE_GARDE_ADRESSE_REELLE = "adresse_reelle"
+
+
+def retirer_le_compte_importe(user_id: str, company_id: str) -> str:
+    """Retire l'accès et les droits d'un compte créé par l'import ; s'il n'a plus
+    d'accès ailleurs, son profil et son compte de connexion aussi.
+
+    L'adresse est relue juste avant : un compte activé entre-temps à une vraie
+    adresse n'est pas touché (`COMPTE_GARDE_ADRESSE_REELLE`)."""
+    from app.modules.employees.domain.rules import DSN_IMPORT_AUTH_EMAIL_DOMAIN
+
+    email = email_du_compte(user_id)
+    if email is not None and not str(email).strip().lower().endswith(f"@{DSN_IMPORT_AUTH_EMAIL_DOMAIN}"):
+        return COMPTE_GARDE_ADRESSE_REELLE
+    client = get_supabase_admin_client()
+    client.table("user_permissions").delete().eq("user_id", user_id).eq("company_id", company_id).execute()
+    client.table("user_company_accesses").delete().eq("user_id", user_id).eq("company_id", company_id).execute()
+    ailleurs = (
+        client.table("user_company_accesses").select("company_id").eq("user_id", user_id).limit(1).execute().data
+        or []
+    )
+    if ailleurs:
+        return COMPTE_GARDE_ACCES_AILLEURS
+    client.table("profiles").delete().eq("id", user_id).execute()
+    supprimer_le_compte_de_connexion(user_id)
+    return COMPTE_SUPPRIME
+
+
+def chemins_des_documents(table: str, colonne: str, company_id: str, ids: List[str]) -> List[str]:
+    """Les chemins de stockage des documents de ces lignes (sorties, documents générés)."""
+    if not ids:
+        return []
+    client = get_supabase_admin_client()
+    chemins: List[str] = []
+    for i in range(0, len(ids), _PAQUET_IDS):
+        lignes = (
+            client.table(table)
+            .select(f"id, {colonne}")
+            .eq("company_id", company_id)
+            .in_("id", ids[i : i + _PAQUET_IDS])
+            .execute()
+            .data
+            or []
+        )
+        chemins.extend(str(l[colonne]) for l in lignes if l.get(colonne))
+    return chemins
+
+
+def fichiers_du_dossier(bucket: str, prefixe: str) -> List[str]:
+    """Les fichiers d'un dossier du stockage, sous-dossiers compris."""
+    stockage = get_supabase_admin_client().storage.from_(bucket)
+    fichiers: List[str] = []
+    pile = [prefixe.strip("/")]
+    while pile:
+        dossier = pile.pop()
+        debut = 0
+        while True:
+            entrees = stockage.list(dossier, {"limit": 100, "offset": debut}) or []
+            for entree in entrees:
+                nom = entree.get("name")
+                if not nom:
+                    continue
+                chemin = f"{dossier}/{nom}"
+                # Un dossier n'a pas d'identifiant ; un fichier en a un.
+                (fichiers if entree.get("id") else pile).append(chemin)
+            if len(entrees) < 100:
+                break
+            debut += 100
+    return fichiers
+
+
+def retirer_les_fichiers(bucket: str, chemins: List[str]) -> int:
+    """Retire ces fichiers du stockage, par paquets de 100."""
+    stockage = get_supabase_admin_client().storage.from_(bucket)
+    for i in range(0, len(chemins), 100):
+        stockage.remove(chemins[i : i + 100])
+    return len(chemins)
+
+
+def restaurer_l_identite(company_id: str, colonnes: Dict[str, Any]) -> None:
+    """Remet ces colonnes de `companies` (l'identité d'avant le dépôt)."""
+    get_supabase_admin_client().table("companies").update(colonnes).eq("id", company_id).execute()
+
+
+def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
+    """Les lots validés, réduits à ce qui dit où ils ont écrit : ni aperçu, ni
+    éléments (un aperçu porte tous les salariés du lot). Lève en cas d'erreur."""
+    lignes = (
+        get_supabase_admin_client()
+        .table(BATCHES_TABLE)
+        .select(
+            "id, created_at, cible:summary->>target_company_id, "
+            "rapport_cible:summary->commit_report->>target_company_id, "
+            "remplie:summary->commit_report->societe_remplie->>company_id, "
+            "creees:summary->commit_report->companies, "
+            "annulation:summary->annulation, "
+            "photo:summary->photo_avant_depot->>company_id, "
+            "valide_le:summary->>valide_le, "
+            "mode:summary->>import_mode"
+        )
+        .eq("status", "committed")
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+    return [
+        {
+            "id": l.get("id"),
+            "created_at": l.get("created_at"),
+            "summary": {
+                "target_company_id": l.get("cible"),
+                "annulation": l.get("annulation"),
+                "valide_le": l.get("valide_le"),
+                "import_mode": l.get("mode"),
+                # Seulement la société de la photo : de quoi savoir s'il s'annule.
+                **({"photo_avant_depot": {"company_id": l.get("photo")}} if l.get("photo") else {}),
+                "commit_report": {
+                    "target_company_id": l.get("rapport_cible"),
+                    "societe_remplie": {"company_id": l.get("remplie")},
+                    "companies": l.get("creees") if isinstance(l.get("creees"), dict) else {},
+                },
+            },
+        }
+        for l in lignes
+    ]
+
+
+
+def lire_le_lot(batch_id: str) -> Optional[Dict[str, Any]]:
+    """Le lot, ou None s'il n'existe pas. Lève si la base ne répond pas : une
+    écriture fondée sur un lot mal lu effacerait son résumé (photo comprise)."""
+    resp = get_supabase_admin_client().table(BATCHES_TABLE).select("*").eq("id", batch_id).limit(1).execute()
+    return resp.data[0] if resp.data else None
+
+
+def maj_du_lot_si_inchange(batch_id: str, champs: Dict[str, Any], maj_le: Optional[str]) -> bool:
+    """Écrit ces champs seulement si le lot n'a pas changé depuis sa lecture
+    (`updated_at` lu) ; rend faux si une autre écriture est passée entre-temps."""
+    requete = (
+        get_supabase_admin_client()
+        .table(BATCHES_TABLE)
+        .update({**champs, "updated_at": _now_iso()})
+        .eq("id", batch_id)
+    )
+    requete = requete.eq("updated_at", maj_le) if maj_le else requete.is_("updated_at", "null")
+    return bool(requete.execute().data)
+
+
+def equipes_avec_des_droits(company_id: str, team_ids: List[str], sauf_comptes: List[str]) -> List[str]:
+    """Parmi ces équipes, celles qui portent des droits (`user_permission_team_scopes`)
+    d'un compte qui n'est pas parmi `sauf_comptes` : les retirer emporterait ses droits."""
+    if not team_ids:
+        return []
+    client = get_supabase_admin_client()
+    portees = (
+        client.table("user_permission_team_scopes")
+        .select("team_id, user_permission_id")
+        .eq("company_id", company_id)
+        .in_("team_id", team_ids)
+        .execute()
+        .data
+        or []
+    )
+    droits = sorted({str(p["user_permission_id"]) for p in portees if p.get("user_permission_id")})
+    if not droits:
+        return []
+    titulaires = {
+        str(d["id"]): str(d.get("user_id") or "")
+        for d in (
+            client.table("user_permissions").select("id, user_id").in_("id", droits).execute().data or []
+        )
+    }
+    exclus = set(sauf_comptes)
+    return sorted(
+        {
+            str(p["team_id"])
+            for p in portees
+            if titulaires.get(str(p.get("user_permission_id")), "") not in exclus
+        }
+    )
+
+
+def elements_du_lot(batch_id: str) -> List[Dict[str, Any]]:
+    """Les éléments du lot, page par page, comme `list_items`, mais une lecture
+    ratée lève : elle ne doit jamais faire passer les salariés du dépôt pour des
+    salariés créés à la main."""
+    client = get_supabase_admin_client()
+    lignes: List[Dict[str, Any]] = []
+    debut = 0
+    while True:
+        page = (
+            client.table(ITEMS_TABLE)
+            .select("id, item_type, target_id, status")
+            .eq("batch_id", batch_id)
+            .order("id")
+            .range(debut, debut + _PAGE_ITEMS - 1)
+            .execute()
+            .data
+            or []
+        )
+        lignes.extend(page)
+        if len(page) < _PAGE_ITEMS:
+            return lignes
+        debut += _PAGE_ITEMS
+
+
+def verrous_de_generation_actifs(employee_ids: List[str]) -> int:
+    """Le nombre de générations de bulletin en cours (verrous non expirés) pour ces
+    salariés. Lève si la base ne répond pas."""
+    if not employee_ids:
+        return 0
+    client = get_supabase_admin_client()
+    maintenant = _now_iso()
+    actifs = 0
+    for i in range(0, len(employee_ids), _PAQUET_IDS):
+        actifs += len(
+            client.table("payslip_generation_locks")
+            .select("employee_id")
+            .in_("employee_id", employee_ids[i : i + _PAQUET_IDS])
+            .gt("locked_until", maintenant)
+            .execute()
+            .data
+            or []
+        )
+    return actifs
+
+
+def a_un_acces_ailleurs(user_id: str, company_id: str) -> bool:
+    """Le compte a-t-il un accès à une autre société ? (il sera gardé, l'accès à
+    celle-ci seul retiré). Lève si la base ne répond pas."""
+    lignes = (
+        get_supabase_admin_client()
+        .table("user_company_accesses")
+        .select("company_id")
+        .eq("user_id", user_id)
+        .neq("company_id", company_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return bool(lignes)
