@@ -5,10 +5,15 @@
  * - Rien si l'utilisateur n'a accès qu'à une entreprise
  * - Un dropdown si l'utilisateur a accès à plusieurs entreprises
  * - Variante `sidebar` : logo du groupe à gauche + sélecteur (sidebar RH déployée)
+ * - Les sociétés de test portent leur pastille ; un compte RH ou admin y crée une
+ *   société de test, et supprime celle où il se trouve s'il l'a créée. Le
+ *   sélecteur s'affiche donc aussi pour un tel compte à une seule société.
  */
 
+import { useState } from 'react';
 import { useCompany, type CompanyAccess } from '@/contexts/CompanyContext';
-import { Building2, ChevronDown, Check } from 'lucide-react';
+import { useSocietesDeTest } from '@/hooks/useSocietesDeTest';
+import { Building2, ChevronDown, Check, FlaskConical, Trash2 } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,6 +22,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { BadgeSocieteDeTest } from '@/components/societes-de-test/BadgeSocieteDeTest';
+import { CreerSocieteDeTestDialog } from '@/components/societes-de-test/CreerSocieteDeTestDialog';
+import { SupprimerSocieteDeTestDialog } from '@/components/societes-de-test/SupprimerSocieteDeTestDialog';
 import { cn } from '@/lib/utils';
 import { log } from '@/lib/logger';
 
@@ -26,6 +34,7 @@ type CompanySwitcherProps = {
 
 function useCompanySwitcherState() {
   const { accessibleCompanies, activeCompany, setActiveCompany, isLoading, error } = useCompany();
+  const { peutCreer, peutSupprimer, afficherSelecteur } = useSocietesDeTest();
 
   const groupedCompanies: Record<string, CompanyAccess[]> = {};
   accessibleCompanies.forEach((company) => {
@@ -49,6 +58,9 @@ function useCompanySwitcherState() {
     isLoading,
     error,
     activeCompanyGroup,
+    peutCreer,
+    peutSupprimer,
+    afficherSelecteur,
   };
 }
 
@@ -74,7 +86,10 @@ function CompanyListItems({
           >
             <div className="flex items-center justify-between w-full gap-2">
               <div className="flex flex-col flex-1 min-w-0">
-                <span className="font-medium truncate">{company.company_name}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="font-medium truncate">{company.company_name}</span>
+                  {company.societe_de_test && <BadgeSocieteDeTest compact />}
+                </span>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span className="capitalize">{company.role}</span>
                   {company.siret && (
@@ -102,7 +117,12 @@ export function CompanySwitcher({ variant = 'default' }: CompanySwitcherProps) {
     isLoading,
     error,
     activeCompanyGroup,
+    peutCreer,
+    peutSupprimer,
+    afficherSelecteur,
   } = useCompanySwitcherState();
+  const [creationOuverte, setCreationOuverte] = useState(false);
+  const [suppressionOuverte, setSuppressionOuverte] = useState(false);
 
   try {
     if (isLoading) {
@@ -123,9 +143,24 @@ export function CompanySwitcher({ variant = 'default' }: CompanySwitcherProps) {
       log.warn('[CompanySwitcher]', error);
     }
 
-    if (accessibleCompanies.length <= 1) {
+    if (!afficherSelecteur) {
       return null;
     }
+
+    const dialogues = (
+      <>
+        {peutCreer && (
+          <CreerSocieteDeTestDialog open={creationOuverte} onOpenChange={setCreationOuverte} />
+        )}
+        {peutSupprimer && activeCompany && (
+          <SupprimerSocieteDeTestDialog
+            societe={activeCompany}
+            open={suppressionOuverte}
+            onOpenChange={setSuppressionOuverte}
+          />
+        )}
+      </>
+    );
 
     const menuContent = (
       <DropdownMenuContent
@@ -141,8 +176,26 @@ export function CompanySwitcher({ variant = 'default' }: CompanySwitcherProps) {
           activeCompany={activeCompany}
           setActiveCompany={setActiveCompany}
         />
+        {(peutCreer || peutSupprimer) && <DropdownMenuSeparator />}
+        {peutCreer && (
+          <DropdownMenuItem className="cursor-pointer" onSelect={() => setCreationOuverte(true)}>
+            <FlaskConical className="mr-2 h-4 w-4 text-muted-foreground" aria-hidden />
+            Créer une société de test
+          </DropdownMenuItem>
+        )}
+        {peutSupprimer && (
+          <DropdownMenuItem
+            className="cursor-pointer text-destructive focus:text-destructive"
+            onSelect={() => setSuppressionOuverte(true)}
+          >
+            <Trash2 className="mr-2 h-4 w-4" aria-hidden />
+            Supprimer cette société de test
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     );
+
+    const pastilleActive = activeCompany?.societe_de_test ? <BadgeSocieteDeTest /> : null;
 
     if (variant === 'sidebar') {
       const groupLogo = activeCompanyGroup?.group_logo_url ? (
@@ -164,7 +217,9 @@ export function CompanySwitcher({ variant = 'default' }: CompanySwitcherProps) {
       return (
         <div className="flex w-full items-center gap-2 border-b border-border/60 pb-3">
           {groupLogo}
-          <DropdownMenu>
+          {/* Non modal : le menu se referme proprement quand une fenêtre de
+              société de test s'ouvre depuis lui. */}
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-2 py-2 text-left transition-colors hover:bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
               {!groupLogo && <Building2 className="h-4 w-4 shrink-0 text-primary" />}
               <div className="min-w-0 flex-1">
@@ -172,8 +227,11 @@ export function CompanySwitcher({ variant = 'default' }: CompanySwitcherProps) {
                   {activeCompany?.company_name || 'Sélectionner une entreprise'}
                 </span>
                 {activeCompany && (
-                  <span className="block truncate text-xs capitalize text-muted-foreground">
-                    {activeCompany.role}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-xs capitalize text-muted-foreground">
+                      {activeCompany.role}
+                    </span>
+                    {pastilleActive}
                   </span>
                 )}
               </div>
@@ -181,6 +239,7 @@ export function CompanySwitcher({ variant = 'default' }: CompanySwitcherProps) {
             </DropdownMenuTrigger>
             {menuContent}
           </DropdownMenu>
+          {dialogues}
         </div>
       );
     }
@@ -198,7 +257,7 @@ export function CompanySwitcher({ variant = 'default' }: CompanySwitcherProps) {
           </div>
         )}
 
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger className="flex items-center gap-2 px-3 py-2 bg-muted/50 rounded-md hover:bg-muted transition-colors outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">
             <Building2 className="h-4 w-4 text-primary flex-shrink-0" />
             <div className="flex flex-col items-start min-w-0">
@@ -206,13 +265,19 @@ export function CompanySwitcher({ variant = 'default' }: CompanySwitcherProps) {
                 {activeCompany?.company_name || 'Sélectionner une entreprise'}
               </span>
               {activeCompany && (
-                <span className="text-xs text-muted-foreground capitalize">{activeCompany.role}</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-xs text-muted-foreground capitalize">
+                    {activeCompany.role}
+                  </span>
+                  {pastilleActive}
+                </span>
               )}
             </div>
             <ChevronDown className="h-4 w-4 opacity-50 flex-shrink-0 ml-auto" />
           </DropdownMenuTrigger>
           {menuContent}
         </DropdownMenu>
+        {dialogues}
       </div>
     );
   } catch (err) {
@@ -238,6 +303,7 @@ export function CompanySwitcherCompact() {
         <span className="text-xs font-medium max-w-[100px] truncate">
           {activeCompany?.company_name}
         </span>
+        {activeCompany?.societe_de_test && <BadgeSocieteDeTest compact />}
         <ChevronDown className="h-3 w-3 opacity-50" />
       </DropdownMenuTrigger>
 
@@ -251,8 +317,11 @@ export function CompanySwitcherCompact() {
               onClick={() => setActiveCompany(company.company_id)}
               className={cn('cursor-pointer', isActive && 'bg-accent')}
             >
-              <div className="flex items-center justify-between w-full">
-                <span className="text-sm truncate">{company.company_name}</span>
+              <div className="flex items-center justify-between w-full gap-2">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="text-sm truncate">{company.company_name}</span>
+                  {company.societe_de_test && <BadgeSocieteDeTest compact />}
+                </span>
                 {isActive && <Check className="h-3 w-3" />}
               </div>
             </DropdownMenuItem>
