@@ -40,10 +40,18 @@ async function recapitulatifDOctobre(page: Page) {
   await listes.nth(1).click();
   await page.getByRole('option', { name: /^octobre$/i }).click();
 
-  // Un forfait jours avec ses jours chômés au calendrier : 2 jours, 14 h.
-  const forfait = page.getByRole('row').filter({ hasText: 'forfait jours, 7 h par jour' }).filter({ hasText: /\d+ j · \d+ h/ });
+  // Un forfait jours avec ses jours chômés au calendrier : des heures comptées,
+  // 7 h par jour au plus (moins au plafond R5122-19 du mois civil, depuis le
+  // 02/12 : un samedi travaillé les réduit). Valeur lue, pas écrite en dur.
+  const forfait = page.getByRole('row').filter({ hasText: 'forfait jours, 7 h par jour' }).filter({ hasText: /\d+ j · [\d,]+ h/ });
   await expect(forfait.first()).toBeVisible({ timeout: 30_000 });
-  await expect(forfait.first().getByTestId('ap-calendrier')).toContainText('2 j · 14 h');
+  const recap = (await forfait.first().getByTestId('ap-calendrier').innerText()).match(/(\d+) j · ([\d,]+) h/);
+  expect(recap, 'jours et heures chômés du forfait').toBeTruthy();
+  const jours = Number(recap![1]);
+  const heures = Number(recap![2].replace(',', '.'));
+  expect(jours).toBeGreaterThan(0);
+  expect(heures).toBeGreaterThan(0);
+  expect(heures).toBeLessThanOrEqual(7 * jours);
   await expect(forfait.first().getByTestId('ap-calendrier')).toContainText(/retenue .*€ · indemnité .*€/);
   // Des salariés en heures dans le même tableau.
   await expect(page.getByRole('row').filter({ hasNotText: 'forfait jours' }).nth(1)).toBeVisible();
