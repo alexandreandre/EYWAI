@@ -69,6 +69,76 @@ class EmployeePscData:
     prevoyance_lignes: List[Dict[str, Any]] = field(default_factory=list)
     mutuelle_lignes: List[Dict[str, Any]] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+    #: Ce que la DSN déclare de la part employeur (voir `parts_declarees`), pour la
+    #: répartition faite société par société (`mapping.repartir_selon_la_dsn`).
+    parts_dsn: Dict[str, Any] = field(default_factory=dict)
+
+
+#: S21.G00.81.001 « 071 - Contribution forfait social », sur la base S21.G00.78 « 05 -
+#: Assiette du forfait social » (dsnpower, ouvert le 02/12/2026).
+CODE_FORFAIT_SOCIAL = "071"
+#: CSS L137-16 (Légifrance, ouvert le 02/12/2026) : « ce taux est fixé à 8 % pour les
+#: contributions des employeurs destinées au financement des prestations complémentaires
+#: de prévoyance » ; la santé en fait partie (mesure ci-dessous).
+TAUX_FORFAIT_SOCIAL_PREVOYANCE = 0.08
+#: S21.G00.79.001 de la base brute : « 04 - Contributions patronales destinées au
+#: financement des prestations de prévoyance complémentaire », « 05 - ... de retraite
+#: supplémentaire » (dsnpower, ouvert le 02/12/2026).
+COMPOSANT_PREVOYANCE_PATRONALE = "04"
+COMPOSANT_RETRAITE_SUPPLEMENTAIRE = "05"
+
+RETRAITE_SUPPLEMENTAIRE_ECARTEE = (
+    "Retraite supplémentaire déclarée à part de la mutuelle et de la prévoyance : "
+    "{total:.2f} € dont {employeur:.2f} € à la charge de l'employeur ; non reprise, "
+    "à saisir sur la fiche si elle est due"
+)
+
+
+def _forfait_social_a_8(contrat: ContratBlock) -> Optional[float]:
+    """L'assiette du forfait social à 8 % du contrat, ou None s'il n'y en a pas.
+
+    Mesure du 02/12/2026 sur les DSN de janvier à septembre des six sociétés : elle égale
+    la part employeur de la mutuelle et de la prévoyance des fiches tenues d'après les
+    bulletins pour 226 salariés sur 237 (les autres : mois d'absence ou de régularisation)."""
+    total, vu = 0.0, False
+    for ver in contrat.versements:
+        for ci in ver.cotisations_individuelles:
+            if (ci.code or "").strip() != CODE_FORFAIT_SOCIAL or not ci.montant_assiette:
+                continue
+            montant = float(ci.montant_salarial or 0) + float(ci.montant_patronal or 0)
+            if abs(montant / ci.montant_assiette - TAUX_FORFAIT_SOCIAL_PREVOYANCE) <= 0.005:
+                total += float(ci.montant_assiette)
+                vu = True
+    return round(total, 2) if vu else None
+
+
+def _composant_de_la_base_brute(contrat: ContratBlock, code: str) -> float:
+    return round(
+        sum(
+            float(cb.montant or 0)
+            for ver in contrat.versements
+            for cb in ver.composants_base
+            if (cb.code or "").strip() == code and not (cb.identifiant_affiliation or "").strip()
+        ),
+        2,
+    )
+
+
+def _retraite_supplementaire(
+    amounts: List[PscCotisationAmounts], part_employeur: float
+) -> Optional[PscCotisationAmounts]:
+    """La cotisation 059 d'un contrat de retraite supplémentaire, reconnue à sa part employeur
+    déclarée (composant 05) : le total vaut cette part (employeur seul) ou le double (parts
+    égales). Comitech, cadres : 200,26 € pour 100,13 € ; Colorplast : 197,12 € pour 98,56 €.
+    Le contrat déclare la tranche A comme une santé au pourcentage du plafond : il allait à la
+    mutuelle (356,85 € au lieu de 156,59 €) ou à la prévoyance."""
+    if part_employeur <= 0:
+        return None
+    candidats = [
+        a for a in _nonzero_amounts(amounts)
+        if any(abs(round(a.montant_salarial + a.montant_patronal, 2) - k * part_employeur) <= 0.02 for k in (1, 2))
+    ]
+    return candidats[0] if len(candidats) == 1 else None
 
 
 def infer_pack_from_code_option(code_option: str, nb_enfants: int = 0, nb_adultes: int = 0) -> Optional[str]:
@@ -423,6 +493,13 @@ PREVOYANCE_TOTAL_PARTAGE = (
 )
 
 
+def _base_du_taux(prev_amounts: Optional[PscCotisationAmounts], brut: float) -> float:
+    """La base sur laquelle le taux de prévoyance est tiré du montant déclaré."""
+    if prev_amounts is not None and prev_amounts.base > 100:
+        return round(prev_amounts.base, 2)
+    return round(brut, 2)
+
+
 def _build_prevoyance_lignes(
     prev_amounts: PscCotisationAmounts,
     statut: str,
@@ -437,7 +514,7 @@ def _build_prevoyance_lignes(
     fois). Le taux est désormais montant ÷ brut du mois, sur le brut (il redonne le
     montant déclaré) ; un total seul est partagé à parts égales, à vérifier."""
     del statut  # même règle pour tous : la DSN donne le montant, pas le contrat
-    base = prev_amounts.base if prev_amounts.base > 100 else brut
+    base = _base_du_taux(prev_amounts, brut)
     if base <= 0:
         return []
     sal = float(prev_amounts.montant_salarial or 0)
@@ -465,10 +542,21 @@ def extract_psc_from_contrat(
 ) -> EmployeePscData:
     """Extrait mutuelle / prévoyance depuis affiliations et cotisations PSC du contrat."""
     result = EmployeePscData()
-    kinds = [(_affiliation_kind(a, contrat, organismes_psc), a) for a in contrat.affiliations]
+    amounts = _collect_psc_cotisations(contrat)
+    retraite_employeur = _composant_de_la_base_brute(contrat, COMPOSANT_RETRAITE_SUPPLEMENTAIRE)
+    retraite = _retraite_supplementaire(amounts, retraite_employeur)
+    affiliations = list(contrat.affiliations)
+    if retraite is not None:
+        amounts = [a for a in amounts if a is not retraite]
+        ident = (retraite.identifiant_affiliation or "").strip()
+        if ident:
+            affiliations = [a for a in affiliations if (a.identifiant_affiliation or "").strip() != ident]
+        result.warnings.append(RETRAITE_SUPPLEMENTAIRE_ECARTEE.format(
+            total=round(retraite.montant_salarial + retraite.montant_patronal, 2), employeur=retraite_employeur))
+    kinds = [(_affiliation_kind(a, contrat, organismes_psc), a) for a in affiliations]
     mut_affs = [a for k, a in kinds if k == "mutuelle"]
     prev_affs = [a for k, a in kinds if k == "prevoyance"]
-    affiliation = mut_affs[0] if mut_affs else (prev_affs[0] if prev_affs else (contrat.affiliations[0] if contrat.affiliations else None))
+    affiliation = mut_affs[0] if mut_affs else (prev_affs[0] if prev_affs else (affiliations[0] if affiliations else None))
 
     if affiliation:
         adhesion = _adhesion_de(affiliation, organismes_psc)
@@ -486,7 +574,6 @@ def extract_psc_from_contrat(
         )
 
     statut = map_statut_cadre(contrat.statut)
-    amounts = _collect_psc_cotisations(contrat)
     mut_amt, prev_amt = _split_amounts_by_affiliations(
         amounts, mut_affs, prev_affs, statut, affiliation
     )
@@ -542,6 +629,17 @@ def extract_psc_from_contrat(
 
     _enrich_organisme_from_etablissement(result, organismes_psc, mut_affs, prev_affs)
 
+    def _total(montants: Optional[PscCotisationAmounts]) -> float:
+        return round(montants.montant_salarial + montants.montant_patronal, 2) if montants else 0.0
+
+    result.parts_dsn = {
+        "total_mutuelle": _total(result.mutuelle_amounts) if result.mutuelle_lignes else 0.0,
+        "total_prevoyance": _total(result.prevoyance_amounts) if result.prevoyance_lignes else 0.0,
+        "base_prevoyance": _base_du_taux(result.prevoyance_amounts, brut) if result.prevoyance_lignes else None,
+        "employeur_8": _forfait_social_a_8(contrat),
+        "composant_04": _composant_de_la_base_brute(contrat, COMPOSANT_PREVOYANCE_PATRONALE),
+        "affiliee_prevoyance": bool(prev_affs),
+    }
     return result
 
 
@@ -587,5 +685,6 @@ def build_specificites_paie_psc(
                 "cadre" if map_statut_cadre(contrat.statut) == "Cadre" else "non_cadre"
             ),
             "warnings": psc.warnings,
+            "parts_dsn": psc.parts_dsn,
         },
     }

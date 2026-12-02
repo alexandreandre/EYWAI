@@ -46,7 +46,11 @@ from app.modules.dsn_import.domain.contrat_courant import (
     seulement_des_versements_apres_depart,
     versions_du_contrat,
 )
-from app.modules.dsn_import.domain.psc import a_des_cotisations_psc, build_specificites_paie_psc
+from app.modules.dsn_import.domain.psc import (
+    PREVOYANCE_TOTAL_PARTAGE,
+    a_des_cotisations_psc,
+    build_specificites_paie_psc,
+)
 from app.modules.dsn_import.domain.rubriques import (
     DISPOSITIFS_APPRENTISSAGE,
     R_S21_CTR_MOTIF_RECOURS,
@@ -495,7 +499,9 @@ def map_employee_payload(
     # Le dernier mois du contrat qui porte des cotisations : un dernier mois sans
     # montant (arrêt long, congé sans solde, régularisation) laissait la fiche sans
     # taux (relecture du 02/12 : 8 salariés actifs sur 6 sociétés).
-    contrat_psc = next((c for c in versions_du_contrat(ind, contrat) if a_des_cotisations_psc(c)), contrat)
+    contrat_psc = mois_ordinaire_de_la_psc(
+        [c for c in versions_du_contrat(ind, contrat) if a_des_cotisations_psc(c)], etab.organismes_psc
+    ) or contrat
     psc_block = build_specificites_paie_psc(contrat_psc, organismes_psc=etab.organismes_psc)
     psc_meta = psc_block.pop("_psc_meta", {})
 
@@ -758,8 +764,9 @@ def partager_la_mutuelle_dans_la_societe(items: List[Dict[str, Any]]) -> None:
     société, la moins chère déclarée pour le même organisme, est partagée par moitié,
     et chaque salarié paie le reste (options isolé + enfants, couple, famille). Les
     formules tenues à la main d'après les bulletins réels le confirment pour Cartol,
-    Colorplast, Comitech, LEWIS et MAJI ; Mont-Blanc paie toute la formule de base
-    (à corriger sur la fiche, d'où la note « à vérifier »)."""
+    Colorplast, Comitech, LEWIS et MAJI ; Mont-Blanc paie toute la formule de base.
+    C'est le repli : `repartir_selon_la_dsn`, appelée ensuite, pose la part que la DSN
+    déclare quand elle permet de l'établir (Mont-Blanc compris)."""
     groupes: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
     for it in items:
         if it.get("item_type") != "employee":
@@ -781,6 +788,228 @@ def partager_la_mutuelle_dans_la_societe(items: List[Dict[str, Any]]) -> None:
             pat = min(employeur, total)
             ligne["montant_patronal"] = pat
             ligne["montant_salarial"] = round(total - pat, 2)
+
+
+def mois_ordinaire_de_la_psc(
+    versions: List[ContratBlock], organismes_psc: Optional[List[Any]] = None
+) -> Optional[ContratBlock]:
+    """Le mois dont la fiche tire sa mutuelle et sa prévoyance : le plus récent au taux de
+    prévoyance le plus fréquent du contrat, à formule de mutuelle inchangée (02/12/2026).
+
+    Un dernier mois de régularisation (rappel de plafond, montant négatif) donnait un faux
+    taux : Cartol D.G. 2,144 % au lieu de 2,31 %, Comitech L.C. et LEWIS P.S. (−10,70 €).
+    `versions` : les mois qui portent des cotisations, du plus récent au plus ancien."""
+    if not versions:
+        return None
+    from app.modules.dsn_import.domain.psc import extract_psc_from_contrat, _base_du_taux, _base_de_cotisation
+
+    def resume(c: ContratBlock) -> Tuple[Optional[float], Optional[float]]:
+        p = extract_psc_from_contrat(c, organismes_psc)
+        m = p.mutuelle_amounts
+        v = p.prevoyance_amounts
+        total_m = round(m.montant_salarial + m.montant_patronal, 2) if m else None
+        if not v:
+            return total_m, None
+        base = _base_du_taux(v, _base_de_cotisation(c))
+        taux = round((v.montant_salarial + v.montant_patronal) / base, 4) if base > 0 else None
+        return total_m, taux
+
+    resumes = [(c, *resume(c)) for c in versions]
+    mutuelle_actuelle = resumes[0][1]
+    taux = [t for _, m, t in resumes if t is not None and m == mutuelle_actuelle]
+    if not taux:
+        return versions[0]
+    frequent = max(set(taux), key=lambda x: (taux.count(x), -taux.index(x)))
+    if taux.count(frequent) < 2:
+        return versions[0]
+    return next(c for c, m, t in resumes if t == frequent and m == mutuelle_actuelle)
+
+
+#: Écart toléré sur un montant déclaré (arrondis au centime des parts).
+_AU_CENTIME = 0.02
+#: Part des salariés qui peuvent démentir le contenu retenu du composant 04 (mois de
+#: régularisation, d'absence) sans qu'il soit écarté.
+_DEMENTIS_TOLERES = 0.10
+
+
+def _ce_que_porte_le_composant_04(lignes: List[Dict[str, float]]) -> Optional[str]:
+    """« mutuelle », « prevoyance » ou « les_deux » : ce que le logiciel de paie met dans le
+    composant 04 de la base brute pour cette société, ou None si la DSN ne permet pas de le dire.
+
+    Mesure du 02/12/2026 (Cegid Quadra, six sociétés) : la mutuelle seule pour Mont-Blanc,
+    Comitech et Colorplast, la prévoyance seule pour LEWIS, les deux pour Cartol et MAJI,
+    sans exception dans une même société. Chaque hypothèse se vérifie sur les salariés qui ont
+    les deux contrats : bornes (une part employeur ne dépasse pas le total du contrat) et,
+    pour une même formule de mutuelle, une part employeur de mutuelle fixe quel que soit le
+    salaire, quand la prévoyance suit le salaire."""
+    utiles = [l for l in lignes if l["M"] > _AU_CENTIME and l["P"] > _AU_CENTIME]
+    if not utiles:
+        return None
+
+    def mutuelle_de(l: Dict[str, float], hypothese: str) -> Optional[float]:
+        if hypothese == "mutuelle":
+            return l["c04"]
+        if hypothese == "prevoyance":
+            return round(l["t8"] - l["c04"], 2)
+        return None
+
+    def tenable(l: Dict[str, float], hypothese: str) -> bool:
+        if hypothese == "les_deux":
+            return abs(l["c04"] - l["t8"]) <= _AU_CENTIME
+        em = mutuelle_de(l, hypothese)
+        ep = round(l["t8"] - em, 2)
+        return _AU_CENTIME < em <= l["M"] + _AU_CENTIME and -_AU_CENTIME <= ep <= l["P"] + _AU_CENTIME
+
+    def fixe_par_formule(hypothese: str, tenues: List[Dict[str, float]]) -> bool:
+        par_formule: Dict[float, List[Dict[str, float]]] = {}
+        for l in tenues:
+            par_formule.setdefault(l["M"], []).append(l)
+        for groupe in par_formule.values():
+            prevoyances = {l["P"] for l in groupe}
+            if len(groupe) < 2 or max(prevoyances) - min(prevoyances) < 1.0:
+                continue
+            parts = sorted(mutuelle_de(l, hypothese) for l in groupe)
+            mediane = parts[len(parts) // 2]
+            if sum(abs(x - mediane) > _AU_CENTIME for x in parts) > _DEMENTIS_TOLERES * len(groupe):
+                return False
+        return True
+
+    for hypothese in ("mutuelle", "prevoyance", "les_deux"):
+        tenues = [l for l in utiles if tenable(l, hypothese)]
+        if len(utiles) - len(tenues) > _DEMENTIS_TOLERES * len(utiles):
+            continue
+        if hypothese != "les_deux" and not fixe_par_formule(hypothese, tenues):
+            continue
+        return hypothese
+    return None
+
+
+def _part_de_prevoyance_par_population(lignes: List[Dict[str, Any]]) -> Dict[str, float]:
+    """Quand le composant 04 porte les deux contrats : la part de la prévoyance payée par
+    l'employeur, par population (cadres, non-cadres), tirée de la pente de l'assiette à 8 %
+    sur le total de prévoyance, à formule de mutuelle égale. MAJI : 0,5 pour les non-cadres,
+    1 pour les cadres (tranche A toute à l'employeur) ; Cartol : 0,5."""
+    parts: Dict[str, float] = {}
+    for population in {l["statut"] for l in lignes}:
+        pentes: List[float] = []
+        par_formule: Dict[float, List[Dict[str, Any]]] = {}
+        for l in lignes:
+            if l["statut"] != population or l["P"] <= _AU_CENTIME:
+                continue
+            if l["M"] <= _AU_CENTIME:
+                pentes.append(l["t8"] / l["P"])
+            else:
+                par_formule.setdefault(l["M"], []).append(l)
+        for groupe in par_formule.values():
+            groupe = sorted(groupe, key=lambda l: l["P"])
+            for a, b in zip(groupe, groupe[1:]):
+                if b["P"] - a["P"] >= 1.0:
+                    pentes.append((b["t8"] - a["t8"]) / (b["P"] - a["P"]))
+        if not pentes:
+            continue
+        pentes.sort()
+        mediane = pentes[len(pentes) // 2]
+        proches = sum(abs(x - mediane) <= 0.01 for x in pentes)
+        if -0.005 <= mediane <= 1.005 and proches >= (1 - _DEMENTIS_TOLERES) * len(pentes):
+            parts[population] = min(max(round(mediane, 4), 0.0), 1.0)
+    return parts
+
+
+def repartir_selon_la_dsn(items: List[Dict[str, Any]]) -> None:
+    """La part employeur de la mutuelle et de la prévoyance que la DSN déclare (02/12/2026).
+
+    L'assiette du forfait social à 8 % est la part employeur des deux contrats ensemble
+    (`psc._forfait_social_a_8`) ; le composant 04 de la base brute en donne une partie, selon
+    le logiciel (`_ce_que_porte_le_composant_04`). Part employeur de la mutuelle, par salarié :
+      - composant 04 = mutuelle : le composant ; = prévoyance : l'assiette moins le composant ;
+      - = les deux : l'assiette moins la part de la prévoyance payée par l'employeur, tirée de
+        la pente par population (`_part_de_prevoyance_par_population`) ;
+      - sinon, sans prévoyance déclarée ni affiliée : l'assiette.
+    Une même formule a une même part employeur : un salarié qui s'en écarte (mois atypique,
+    LEWIS M.E.) reprend la part commune, si elle vaut pour la plupart. La prévoyance prend le
+    reste de l'assiette. Ce que la DSN ne permet pas d'établir garde la règle de la formule de
+    base (`partager_la_mutuelle_dans_la_societe`, « à vérifier »). Mesure sur les six
+    sociétés : avant, Mont-Blanc retenait 23,43 € au salarié sur une formule que l'employeur
+    paie entière (46,86 €) et la prévoyance des cadres de MAJI, toute à l'employeur, était
+    partagée par moitié."""
+    par_societe: Dict[str, List[Tuple[Dict[str, Any], Dict[str, Any]]]] = {}
+    for it in items:
+        if it.get("item_type") != "employee":
+            continue
+        payload = it.get("mapped_payload") or {}
+        parts = (payload.get("_psc_meta") or {}).get("parts_dsn") or {}
+        if parts.get("employeur_8") is None:
+            continue
+        ligne = {
+            "M": float(parts.get("total_mutuelle") or 0.0),
+            "P": float(parts.get("total_prevoyance") or 0.0),
+            "t8": float(parts["employeur_8"]),
+            "c04": float(parts.get("composant_04") or 0.0),
+            "base": float(parts.get("base_prevoyance") or 0.0),
+            "affiliee_prevoyance": bool(parts.get("affiliee_prevoyance")),
+            "statut": str(payload.get("statut") or ""),
+        }
+        siret = (it.get("source_ref") or "").split(":")[1] if ":" in (it.get("source_ref") or "") else ""
+        par_societe.setdefault(siret, []).append((payload, ligne))
+
+    for membres in par_societe.values():
+        lignes = [l for _, l in membres]
+        contenu = _ce_que_porte_le_composant_04(lignes)
+        pentes = _part_de_prevoyance_par_population(lignes) if contenu == "les_deux" else {}
+        for l in lignes:
+            em: Optional[float] = None
+            if l["M"] > _AU_CENTIME:
+                if contenu == "mutuelle":
+                    em = l["c04"]
+                elif contenu == "prevoyance":
+                    em = round(l["t8"] - l["c04"], 2)
+                elif contenu == "les_deux" and l["statut"] in pentes:
+                    em = round(l["t8"] - pentes[l["statut"]] * l["P"], 2)
+                elif contenu is None and l["P"] <= _AU_CENTIME and not l["affiliee_prevoyance"]:
+                    em = l["t8"]
+            l["em"] = em if em is not None and _AU_CENTIME < em <= l["M"] + _AU_CENTIME else None
+        # Une même formule, une même part employeur : la part commune l'emporte.
+        par_formule: Dict[float, List[Dict[str, Any]]] = {}
+        for l in lignes:
+            if l["em"] is not None:
+                par_formule.setdefault(l["M"], []).append(l)
+        for groupe in par_formule.values():
+            valeurs = [round(l["em"], 2) for l in groupe]
+            commune = max(set(valeurs), key=valeurs.count)
+            if len(groupe) >= 3 and valeurs.count(commune) >= 0.6 * len(groupe):
+                for l in groupe:
+                    if round(l["em"], 2) != commune:
+                        l["em"], l["atypique"] = commune, True
+        for payload, l in membres:
+            specificites = payload.get("specificites_paie") or {}
+            mutuelle = (specificites.get("mutuelle") or {}).get("lignes_specifiques") or []
+            prevoyance = (specificites.get("prevoyance") or {}).get("lignes_specifiques") or []
+            etablie = False
+            if mutuelle and l["em"] is not None:
+                em = min(l["em"], l["M"])
+                mutuelle[0]["montant_patronal"] = em
+                mutuelle[0]["montant_salarial"] = round(l["M"] - em, 2)
+                mutuelle[0].pop("repartition_estimee", None)
+                mutuelle[0]["repartition_dsn"] = True
+                etablie = True
+            if not prevoyance or l["P"] <= _AU_CENTIME or l["base"] <= 0:
+                continue
+            if l.get("atypique"):
+                continue  # son assiette du mois s'écarte de sa formule : rien n'en est tiré
+            if l["M"] > _AU_CENTIME and not (etablie or (contenu == "les_deux" and mutuelle)):
+                continue  # la part de mutuelle n'est pas établie : la prévoyance non plus
+            # « Les deux » sans pente : la mutuelle garde la règle de la formule de base
+            # (juste pour Cartol et MAJI), la prévoyance prend le reste de l'assiette.
+            em_retenue = float(mutuelle[0]["montant_patronal"]) if mutuelle and l["M"] > _AU_CENTIME else 0.0
+            ep = round(l["t8"] - em_retenue, 2)
+            if not (-_AU_CENTIME <= ep <= l["P"] + _AU_CENTIME):
+                continue
+            ep = min(max(ep, 0.0), l["P"])
+            prevoyance[0]["patronal"] = round(ep / l["base"], 6)
+            prevoyance[0]["salarial"] = round((l["P"] - ep) / l["base"], 6)
+            avertissements = (payload.get("_psc_meta") or {}).get("warnings") or []
+            if PREVOYANCE_TOTAL_PARTAGE in avertissements:
+                avertissements.remove(PREVOYANCE_TOTAL_PARTAGE)
 
 
 def build_preview_items(parsed: ParsedDsnSet) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
@@ -859,6 +1088,7 @@ def build_preview_items(parsed: ParsedDsnSet) -> Tuple[List[Dict[str, Any]], Dic
         items.extend(_build_absence_exit_items(etab, siret, non_reprises))
 
     partager_la_mutuelle_dans_la_societe(items)
+    repartir_selon_la_dsn(items)
 
     summary = {
         "siren": siren,
