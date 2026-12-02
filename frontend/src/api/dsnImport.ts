@@ -478,11 +478,18 @@ export type DsnImportAnnulationApercu = {
   periode_min?: string | null;
   periode_max?: string | null;
   avec_photo: boolean;
-  /** Ce qui sera retiré, table par table (nombre de lignes). */
+  /** Ce qui sera retiré, table par table : pour l'équipe Martine, jamais affiché. */
   lignes_a_retirer: Record<string, number>;
+  /** En clair : les données de la DSN au niveau de la société (convention, totaux…). */
+  donnees_dsn: string[];
+  /** En clair : ce qui a été créé après le dépôt et part aussi (« 2 services »…). */
+  crees_apres: string[];
   /** Équipes gardées : elles portent les droits d'autres comptes. */
   equipes_gardees: number;
-  tables_laissees: string[];
+  /** En clair : ce que la société avait avant le dépôt et qui reste tel quel. */
+  laissees: string[];
+  /** Une annulation arrêtée en route : ce qu'elle a déjà retiré, et « Relancez ». */
+  annulation_en_suspens?: string | null;
 };
 
 /** Ce que l'annulation a retiré, et la phrase à montrer. */
@@ -494,6 +501,7 @@ export type DsnImportAnnulationResultat = {
   salaries_retires: number;
   comptes_retires: number;
   comptes_gardes_ailleurs: number;
+  comptes_gardes_adresse_reelle: number;
   acces_gardes: number;
   fichiers_retires: number;
   cumuls_effaces: number;

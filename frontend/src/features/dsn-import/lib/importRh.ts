@@ -284,6 +284,13 @@ function pluriel(n: number, singulier: string, plurielForme: string): string {
   return `${n} ${n > 1 ? plurielForme : singulier}`;
 }
 
+/** « a, b et c ». */
+function enClair(elements: string[]): string {
+  const liste = elements.filter(Boolean);
+  if (liste.length <= 1) return liste.join('');
+  return `${liste.slice(0, -1).join(', ')} et ${liste[liste.length - 1]}`;
+}
+
 /** Ce que l'annulation retirera, une phrase par point, avant de confirmer. */
 export function phrasesDeLApercu(apercu: DsnImportAnnulationApercu): string[] {
   const phrases = [
@@ -292,6 +299,14 @@ export function phrasesDeLApercu(apercu: DsnImportAnnulationApercu): string[] {
   ];
   if (apercu.bascule) {
     phrases.push(`La reprise de la paie posée à fin ${moisEnClair(apercu.bascule)} est retirée.`);
+  }
+  if ((apercu.donnees_dsn ?? []).length > 0) {
+    phrases.push(`Les données de la DSN au niveau de la société : ${enClair(apercu.donnees_dsn)}.`);
+  }
+  if ((apercu.crees_apres ?? []).length > 0) {
+    // Décision du 02/12 : la société revient à son état d'avant le dépôt, réglages
+    // créés après compris ; l'écran le dit avant la confirmation.
+    phrases.push(`Seront aussi retirés, créés après le dépôt : ${enClair(apercu.crees_apres)}.`);
   }
   const avant = apercu.nom_avant ? `« ${apercu.nom_avant} »` : 'son état d’avant';
   const actuel = apercu.nom_actuel ? `« ${apercu.nom_actuel} »` : 'La société';
@@ -308,10 +323,8 @@ export function phrasesDeLApercu(apercu: DsnImportAnnulationApercu): string[] {
       `${pluriel(apercu.equipes_gardees, 'équipe gardée', 'équipes gardées')} : ${apercu.equipes_gardees > 1 ? 'elles portent' : 'elle porte'} les droits d'autres comptes.`,
     );
   }
-  if ((apercu.tables_laissees ?? []).length > 0) {
-    phrases.push(
-      `Données d'avant le dépôt laissées telles quelles : ${apercu.tables_laissees.join(', ')}.`,
-    );
+  if ((apercu.laissees ?? []).length > 0) {
+    phrases.push(`Gardé tel qu'avant le dépôt : ${enClair(apercu.laissees)}.`);
   }
   return phrases;
 }
@@ -342,14 +355,3 @@ export function phraseDeLAnnulationEnSuspens(summary: Record<string, unknown> | 
   return null;
 }
 
-/** Le décompte par table de ce qui sera retiré, du plus gros au plus petit. */
-export function decompteDesLignes(lignes: Record<string, number> | undefined): {
-  total: number;
-  tables: { table: string; lignes: number }[];
-} {
-  const tables = Object.entries(lignes ?? {})
-    .filter(([, n]) => n > 0)
-    .map(([table, n]) => ({ table, lignes: n }))
-    .sort((a, b) => b.lignes - a.lignes || a.table.localeCompare(b.table));
-  return { total: tables.reduce((somme, t) => somme + t.lignes, 0), tables };
-}

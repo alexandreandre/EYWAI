@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { DsnImportAnnulationApercu } from '@/api/dsnImport';
 import {
   confirmationValide,
-  decompteDesLignes,
   lotAnnule,
   phraseDeLAnnulationEnSuspens,
   phraseDuLotAnnule,
@@ -19,9 +18,11 @@ const apercu = (champs: Partial<DsnImportAnnulationApercu> = {}): DsnImportAnnul
   acces_gardes: 2,
   bascule: '2026-03',
   avec_photo: true,
-  lignes_a_retirer: { employees: 8, employee_schedules: 8 },
+  lignes_a_retirer: { employees: 8, company_services: 2 },
+  donnees_dsn: ['la convention collective', 'les totaux DSN de 3 mois'],
+  crees_apres: ['2 services', 'les réglages Net-Entreprises', '3 autres réglages'],
   equipes_gardees: 0,
-  tables_laissees: [],
+  laissees: [],
   ...champs,
 });
 
@@ -54,16 +55,19 @@ describe('« Annuler ce dépôt »', () => {
     expect(un).toContain("1 équipe gardée : elle porte les droits d'autres comptes.");
   });
 
-  it('le décompte par table, du plus gros au plus petit', () => {
-    expect(decompteDesLignes({ employees: 2, employee_schedules: 9, teams: 0, absence_requests: 2 })).toEqual({
-      total: 13,
-      tables: [
-        { table: 'employee_schedules', lignes: 9 },
-        { table: 'absence_requests', lignes: 2 },
-        { table: 'employees', lignes: 2 },
-      ],
-    });
-    expect(decompteDesLignes(undefined)).toEqual({ total: 0, tables: [] });
+  it('les réglages créés après le dépôt sont annoncés en clair, sans nom de table', () => {
+    const phrases = phrasesDeLApercu(apercu());
+    expect(phrases).toContain(
+      'Seront aussi retirés, créés après le dépôt : 2 services, les réglages Net-Entreprises et 3 autres réglages.',
+    );
+    expect(phrases).toContain(
+      'Les données de la DSN au niveau de la société : la convention collective et les totaux DSN de 3 mois.',
+    );
+    expect(phrases.join(' ')).not.toMatch(/[a-z]+_[a-z]+/);
+    expect(phrasesDeLApercu(apercu({ crees_apres: [] })).some((p) => p.startsWith('Seront aussi retirés'))).toBe(false);
+    expect(phrasesDeLApercu(apercu({ laissees: ['les réglages comptables'] }))).toContain(
+      "Gardé tel qu'avant le dépôt : les réglages comptables.",
+    );
   });
 
   it('dans l’historique, un lot annulé dit quand et combien de salariés', () => {
