@@ -455,6 +455,68 @@ export async function revokeDsnPeriodImport(
   return data;
 }
 
+/** Ce que « Annuler ce dépôt » retirerait, ou pourquoi c'est refusé (V2, 02/12). */
+export type DsnImportAnnulationApercu = {
+  batch_id: string;
+  possible: boolean;
+  refus?: string | null;
+  company_id?: string | null;
+  /** Le nom de la société aujourd'hui, celui de la DSN : à taper pour confirmer. */
+  nom_actuel?: string | null;
+  /** Le nom qu'elle reprend. */
+  nom_avant?: string | null;
+  salaries: number;
+  comptes: number;
+  /** Les autres comptes (RH, expert-comptable) dont l'accès reste. */
+  acces_gardes: number;
+  /** Mois de la reprise de la paie posée par le dépôt (AAAA-MM), retirée. */
+  bascule?: string | null;
+  periode_min?: string | null;
+  periode_max?: string | null;
+  avec_photo: boolean;
+};
+
+/** Ce que l'annulation a retiré, et la phrase à montrer. */
+export type DsnImportAnnulationResultat = {
+  batch_id: string;
+  company_id: string;
+  nom_avant_annulation?: string | null;
+  nom_apres_annulation?: string | null;
+  salaries_retires: number;
+  comptes_retires: number;
+  comptes_gardes_ailleurs: number;
+  acces_gardes: number;
+  fichiers_retires: number;
+  cumuls_effaces: number;
+  dossiers_partages: number;
+  lignes_retirees: Record<string, number>;
+  bascule_retiree: boolean;
+  tables_laissees: string[];
+  vierge: boolean;
+  message: string;
+};
+
+export async function fetchDsnImportAnnulation(batchId: string): Promise<DsnImportAnnulationApercu> {
+  const { data } = await apiClient.get<DsnImportAnnulationApercu>(
+    `/api/dsn-import/batches/${batchId}/annulation`,
+  );
+  return data;
+}
+
+/** Annule le dépôt ; `confirmation` : le nom actuel de la société, tapé. */
+export async function annulerDsnImportBatch(
+  batchId: string,
+  confirmation: string,
+): Promise<DsnImportAnnulationResultat> {
+  const { data } = await apiClient.post<DsnImportAnnulationResultat>(
+    `/api/dsn-import/batches/${batchId}/annuler`,
+    { confirmation },
+    // Une société de 100 salariés : plusieurs centaines d'écritures.
+    { timeout: 300_000 },
+  );
+  return data;
+}
+
 export const DSN_IMPORT_REVIEW_REASON_LABELS: Record<string, string> = {
   brut_absent: 'Brut non extrait de la DSN',
   salaire_a_verifier: 'Salaire de base à vérifier (mois incomplet ou estimé)',

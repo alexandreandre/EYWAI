@@ -8,7 +8,11 @@
  * dire de la reprise des cumuls.
  */
 
-import type { DsnImportCommitResponse } from '@/api/dsnImport';
+import type {
+  DsnImportAnnulationApercu,
+  DsnImportBatchSummary,
+  DsnImportCommitResponse,
+} from '@/api/dsnImport';
 
 /** L'écran d'import du RH. */
 export const RH_DSN_IMPORT_URL = '/dsn-import';
@@ -227,4 +231,119 @@ export function commitReportFromSummary(summary: Record<string, unknown>): DsnIm
     // créé 12 (essai réel du 01/12) : le rapport relu du lot les perdait ici.
     dsn_import_stats: (report as DsnImportCommitResponse).dsn_import_stats,
   };
+}
+
+// --- « Annuler ce dépôt » (V2, 02/12/2026) -----------------------------------------
+
+/** L'annulation notée dans le résumé du lot : en cours, interrompue ou faite. */
+export type AnnulationDuLot = {
+  etat?: 'en_cours' | 'interrompue' | 'faite' | string;
+  le?: string | null;
+  message?: string | null;
+  bilan?: { message?: string | null; salaries_retires?: number } | null;
+};
+
+export function annulationDuLot(summary: Record<string, unknown> | undefined): AnnulationDuLot | null {
+  const annulation = summary?.annulation;
+  return annulation && typeof annulation === 'object' ? (annulation as AnnulationDuLot) : null;
+}
+
+/** Le lot a été annulé (il passe « en échec » côté serveur, l'écran dit « Annulé »). */
+export function lotAnnule(batch: Pick<DsnImportBatchSummary, 'summary'>): boolean {
+  return annulationDuLot(batch.summary)?.etat === 'faite';
+}
+
+/**
+ * Le bouton « Annuler ce dépôt » : un dépôt validé, ou un dépôt qui a rempli une
+ * société vierge puis échoué en route. Le serveur dit ensuite si c'est possible.
+ */
+export function proposerLAnnulation(batch: Pick<DsnImportBatchSummary, 'status' | 'summary'>): boolean {
+  if (lotAnnule(batch)) return false;
+  if (batch.status === 'committed') return true;
+  const remplie = (batch.summary?.commit_report as { societe_remplie?: unknown } | undefined)?.societe_remplie;
+  return batch.status === 'failed' && Boolean(remplie);
+}
+
+function normaliser(texte: string | null | undefined): string {
+  return String(texte ?? '')
+    .normalize('NFKC')
+    .replace(/[’‘]/g, "'")
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ')
+    .toLocaleLowerCase('fr');
+}
+
+/** Le nom tapé est-il celui de la société ? (casse, espaces et apostrophes libres, comme le serveur) */
+export function confirmationValide(tapee: string, nom: string | null | undefined): boolean {
+  const attendu = normaliser(nom);
+  return attendu.length > 0 && normaliser(tapee) === attendu;
+}
+
+const MOIS = [
+  'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+  'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
+];
+
+function moisEnClair(periode: string | null | undefined): string {
+  const [annee, mois] = String(periode ?? '').split('-');
+  const m = parseInt(mois, 10);
+  return annee && m >= 1 && m <= 12 ? `${MOIS[m - 1]} ${annee}` : String(periode ?? '');
+}
+
+function pluriel(n: number, singulier: string, plurielForme: string): string {
+  return `${n} ${n > 1 ? plurielForme : singulier}`;
+}
+
+/** Ce que l'annulation retirera, une phrase par point, avant de confirmer. */
+export function phrasesDeLApercu(apercu: DsnImportAnnulationApercu): string[] {
+  const phrases = [
+    `${pluriel(apercu.salaries, 'salarié retiré', 'salariés retirés')}, avec ${apercu.salaries > 1 ? 'leurs' : 'ses'} absences, sorties, cumuls et soldes d'ouverture.`,
+    `${pluriel(apercu.comptes, 'compte salarié supprimé', 'comptes salariés supprimés')} (les comptes créés par l'import, à adresse technique).`,
+  ];
+  if (apercu.bascule) {
+    phrases.push(`La reprise de la paie posée à fin ${moisEnClair(apercu.bascule)} est retirée.`);
+  }
+  const avant = apercu.nom_avant ? `« ${apercu.nom_avant} »` : 'son état d’avant';
+  const actuel = apercu.nom_actuel ? `« ${apercu.nom_actuel} »` : 'La société';
+  phrases.push(
+    `${actuel} redevient ${avant} : nom, SIRET, adresse, code NAF, convention collective et réglages de la DSN d'avant le dépôt.`,
+  );
+  if (apercu.acces_gardes > 0) {
+    phrases.push(
+      `Les accès des autres comptes (${apercu.acces_gardes}, RH et expert-comptable) sont gardés.`,
+    );
+  }
+  if (!apercu.avec_photo) {
+    phrases.push(
+      "Ce dépôt a été validé avant que Martine garde l'état d'avant : la société redevient vide, ses autres réglages compris.",
+    );
+  }
+  return phrases;
+}
+
+/** Dans l'historique, sous « Annulé » : quand, et ce qui a été retiré. */
+export function phraseDuLotAnnule(summary: Record<string, unknown> | undefined): string | null {
+  const annulation = annulationDuLot(summary);
+  if (annulation?.etat !== 'faite') return null;
+  const quand = annulation.le
+    ? new Date(annulation.le).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+    : null;
+  const retires = annulation.bilan?.salaries_retires;
+  return [
+    quand ? `Annulé le ${quand}` : 'Annulé',
+    typeof retires === 'number' ? `${pluriel(retires, 'salarié retiré', 'salariés retirés')}` : null,
+  ]
+    .filter(Boolean)
+    .join(' : ');
+}
+
+/** Une annulation commencée et pas finie : l'historique le dit, le bouton la relance. */
+export function phraseDeLAnnulationEnSuspens(summary: Record<string, unknown> | undefined): string | null {
+  const annulation = annulationDuLot(summary);
+  if (annulation?.etat === 'interrompue') {
+    return annulation.message || 'Annulation interrompue : relancez « Annuler ce dépôt ».';
+  }
+  if (annulation?.etat === 'en_cours') return 'Annulation en cours…';
+  return null;
 }
