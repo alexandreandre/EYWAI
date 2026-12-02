@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { DsnImportAnnulationApercu } from '@/api/dsnImport';
 import {
   confirmationValide,
+  decompteDesLignes,
   lotAnnule,
   phraseDeLAnnulationEnSuspens,
   phraseDuLotAnnule,
   phrasesDeLApercu,
-  proposerLAnnulation,
 } from './importRh';
 
 const apercu = (champs: Partial<DsnImportAnnulationApercu> = {}): DsnImportAnnulationApercu => ({
@@ -19,23 +19,17 @@ const apercu = (champs: Partial<DsnImportAnnulationApercu> = {}): DsnImportAnnul
   acces_gardes: 2,
   bascule: '2026-03',
   avec_photo: true,
+  lignes_a_retirer: { employees: 8, employee_schedules: 8 },
+  equipes_gardees: 0,
+  tables_laissees: [],
   ...champs,
 });
 
 describe('« Annuler ce dépôt »', () => {
-  it('le bouton : un dépôt validé, ou une société vierge remplie puis échouée ; jamais un lot annulé', () => {
-    expect(proposerLAnnulation({ status: 'committed', summary: {} })).toBe(true);
-    expect(proposerLAnnulation({ status: 'previewed', summary: {} })).toBe(false);
-    expect(proposerLAnnulation({ status: 'committing', summary: {} })).toBe(false);
-    expect(proposerLAnnulation({ status: 'failed', summary: {} })).toBe(false);
-    expect(
-      proposerLAnnulation({ status: 'failed', summary: { commit_report: { societe_remplie: { company_id: 'c' } } } }),
-    ).toBe(true);
-    const annule = { status: 'failed', summary: { annulation: { etat: 'faite', le: '2026-12-02T20:00:00Z' } } };
-    expect(lotAnnule(annule)).toBe(true);
-    expect(proposerLAnnulation(annule)).toBe(false);
-    // Une annulation interrompue se relance depuis le même bouton.
-    expect(proposerLAnnulation({ status: 'committed', summary: { annulation: { etat: 'interrompue' } } })).toBe(true);
+  it('un lot annulé se reconnaît à sa marque, pas à son statut « échec »', () => {
+    expect(lotAnnule({ summary: { annulation: { etat: 'faite', le: '2026-12-02T20:00:00Z' } } })).toBe(true);
+    expect(lotAnnule({ summary: { annulation: { etat: 'interrompue' } } })).toBe(false);
+    expect(lotAnnule({ summary: {} })).toBe(false);
   });
 
   it('le nom tapé : casse, espaces et apostrophe libres ; jamais un nom vide', () => {
@@ -53,10 +47,23 @@ describe('« Annuler ce dépôt »', () => {
     expect(phrases).toContain('La reprise de la paie posée à fin mars 2026 est retirée.');
     expect(phrases.some((p) => p.startsWith('« Société fictive SARL » redevient « Société test vierge »'))).toBe(true);
     expect(phrases.some((p) => p.includes('autres comptes (2'))).toBe(true);
-    const un = phrasesDeLApercu(apercu({ salaries: 1, comptes: 1, bascule: null, acces_gardes: 0, avec_photo: false }));
+    expect(phrases[1]).toContain('ceux des salariés de ce dépôt');
+    const un = phrasesDeLApercu(apercu({ salaries: 1, comptes: 1, bascule: null, acces_gardes: 0, equipes_gardees: 1 }));
     expect(un[0]).toContain('1 salarié retiré, avec ses absences');
     expect(un.some((p) => p.includes('reprise de la paie'))).toBe(false);
-    expect(un.some((p) => p.includes("avant que Martine garde l'état d'avant"))).toBe(true);
+    expect(un).toContain("1 équipe gardée : elle porte les droits d'autres comptes.");
+  });
+
+  it('le décompte par table, du plus gros au plus petit', () => {
+    expect(decompteDesLignes({ employees: 2, employee_schedules: 9, teams: 0, absence_requests: 2 })).toEqual({
+      total: 13,
+      tables: [
+        { table: 'employee_schedules', lignes: 9 },
+        { table: 'absence_requests', lignes: 2 },
+        { table: 'employees', lignes: 2 },
+      ],
+    });
+    expect(decompteDesLignes(undefined)).toEqual({ total: 0, tables: [] });
   });
 
   it('dans l’historique, un lot annulé dit quand et combien de salariés', () => {

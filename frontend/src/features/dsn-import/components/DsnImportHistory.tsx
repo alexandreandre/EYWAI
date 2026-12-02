@@ -28,12 +28,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
-import {
-  lotAnnule,
-  phraseDeLAnnulationEnSuspens,
-  phraseDuLotAnnule,
-  proposerLAnnulation,
-} from '../lib/importRh';
+import { lotAnnule, phraseDeLAnnulationEnSuspens, phraseDuLotAnnule } from '../lib/importRh';
 import { AnnulerDepotDialog } from './AnnulerDepotDialog';
 import { normalizeCommitErrors } from './DsnImportIssueList';
 
@@ -354,7 +349,7 @@ export function DsnImportHistory({ onResume }: Props) {
                         </div>
                       </TableCell>
                       <TableCell className="text-right">
-                        {proposerLAnnulation(b) && (
+                        {b.annulable ? (
                           <Button
                             type="button"
                             variant="outline"
@@ -368,7 +363,11 @@ export function DsnImportHistory({ onResume }: Props) {
                             <Undo2 className="h-3 w-3" />
                             Annuler ce dépôt
                           </Button>
-                        )}
+                        ) : b.annulable_raison ? (
+                          <p className="ml-auto max-w-[240px] text-left text-xs text-muted-foreground">
+                            {b.annulable_raison}
+                          </p>
+                        ) : null}
                       </TableCell>
                     </TableRow>
                   );

@@ -22,7 +22,7 @@ import { useCompanyOptional } from '@/contexts/CompanyContext';
 import { useToast } from '@/hooks/use-toast';
 import { invalidateDsnCoverageForCompany } from '@/lib/dsnCoverageCache';
 import { extractDetail, getUserErrorMessage, looksTechnical } from '@/lib/errorMessages';
-import { confirmationValide, phrasesDeLApercu } from '../lib/importRh';
+import { confirmationValide, decompteDesLignes, phrasesDeLApercu } from '../lib/importRh';
 
 type Props = {
   batchId: string | null;
@@ -89,6 +89,7 @@ export function AnnulerDepotDialog({ batchId, open, onOpenChange }: Props) {
 
   const donnees = apercu.data;
   const nom = donnees?.nom_actuel ?? '';
+  const decompte = decompteDesLignes(donnees?.lignes_a_retirer);
   const peutConfirmer =
     Boolean(donnees?.possible) && confirmationValide(tape, nom) && !annulation.isPending;
 
@@ -138,6 +139,21 @@ export function AnnulerDepotDialog({ batchId, open, onOpenChange }: Props) {
                   <li key={phrase}>{phrase}</li>
                 ))}
               </ul>
+              {decompte.tables.length > 0 && (
+                <details className="text-xs text-muted-foreground">
+                  <summary className="cursor-pointer">
+                    Détail : {decompte.total} ligne{decompte.total > 1 ? 's' : ''} retirée
+                    {decompte.total > 1 ? 's' : ''}, table par table
+                  </summary>
+                  <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto pl-4 font-mono">
+                    {decompte.tables.map((t) => (
+                      <li key={t.table}>
+                        {t.table} : {t.lignes}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </div>
             {annulation.isError && (
               <Alert variant="destructive">

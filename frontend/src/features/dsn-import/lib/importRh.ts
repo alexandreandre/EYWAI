@@ -253,17 +253,6 @@ export function lotAnnule(batch: Pick<DsnImportBatchSummary, 'summary'>): boolea
   return annulationDuLot(batch.summary)?.etat === 'faite';
 }
 
-/**
- * Le bouton « Annuler ce dépôt » : un dépôt validé, ou un dépôt qui a rempli une
- * société vierge puis échoué en route. Le serveur dit ensuite si c'est possible.
- */
-export function proposerLAnnulation(batch: Pick<DsnImportBatchSummary, 'status' | 'summary'>): boolean {
-  if (lotAnnule(batch)) return false;
-  if (batch.status === 'committed') return true;
-  const remplie = (batch.summary?.commit_report as { societe_remplie?: unknown } | undefined)?.societe_remplie;
-  return batch.status === 'failed' && Boolean(remplie);
-}
-
 function normaliser(texte: string | null | undefined): string {
   return String(texte ?? '')
     .normalize('NFKC')
@@ -299,7 +288,7 @@ function pluriel(n: number, singulier: string, plurielForme: string): string {
 export function phrasesDeLApercu(apercu: DsnImportAnnulationApercu): string[] {
   const phrases = [
     `${pluriel(apercu.salaries, 'salarié retiré', 'salariés retirés')}, avec ${apercu.salaries > 1 ? 'leurs' : 'ses'} absences, sorties, cumuls et soldes d'ouverture.`,
-    `${pluriel(apercu.comptes, 'compte salarié supprimé', 'comptes salariés supprimés')} (les comptes créés par l'import, à adresse technique).`,
+    `${pluriel(apercu.comptes, 'compte salarié supprimé', 'comptes salariés supprimés')} : ceux des salariés de ce dépôt, à l'adresse technique de l'import.`,
   ];
   if (apercu.bascule) {
     phrases.push(`La reprise de la paie posée à fin ${moisEnClair(apercu.bascule)} est retirée.`);
@@ -314,9 +303,14 @@ export function phrasesDeLApercu(apercu: DsnImportAnnulationApercu): string[] {
       `Les accès des autres comptes (${apercu.acces_gardes}, RH et expert-comptable) sont gardés.`,
     );
   }
-  if (!apercu.avec_photo) {
+  if (apercu.equipes_gardees > 0) {
     phrases.push(
-      "Ce dépôt a été validé avant que Martine garde l'état d'avant : la société redevient vide, ses autres réglages compris.",
+      `${pluriel(apercu.equipes_gardees, 'équipe gardée', 'équipes gardées')} : ${apercu.equipes_gardees > 1 ? 'elles portent' : 'elle porte'} les droits d'autres comptes.`,
+    );
+  }
+  if ((apercu.tables_laissees ?? []).length > 0) {
+    phrases.push(
+      `Données d'avant le dépôt laissées telles quelles : ${apercu.tables_laissees.join(', ')}.`,
     );
   }
   return phrases;
@@ -346,4 +340,16 @@ export function phraseDeLAnnulationEnSuspens(summary: Record<string, unknown> | 
   }
   if (annulation?.etat === 'en_cours') return 'Annulation en cours…';
   return null;
+}
+
+/** Le décompte par table de ce qui sera retiré, du plus gros au plus petit. */
+export function decompteDesLignes(lignes: Record<string, number> | undefined): {
+  total: number;
+  tables: { table: string; lignes: number }[];
+} {
+  const tables = Object.entries(lignes ?? {})
+    .filter(([, n]) => n > 0)
+    .map(([table, n]) => ({ table, lignes: n }))
+    .sort((a, b) => b.lignes - a.lignes || a.table.localeCompare(b.table));
+  return { total: tables.reduce((somme, t) => somme + t.lignes, 0), tables };
 }

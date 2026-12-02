@@ -144,6 +144,10 @@ export type DsnImportBatchSummary = {
   summary: Record<string, unknown>;
   created_at?: string | null;
   updated_at?: string | null;
+  /** « Annuler ce dépôt » proposé : le serveur le décide, l'écran ne devine pas. */
+  annulable?: boolean;
+  /** Pourquoi il ne s'annule pas (ordre des dépôts, validé avant la photo…). */
+  annulable_raison?: string | null;
 };
 
 export type DsnImportBatchDetail = {
@@ -474,6 +478,11 @@ export type DsnImportAnnulationApercu = {
   periode_min?: string | null;
   periode_max?: string | null;
   avec_photo: boolean;
+  /** Ce qui sera retiré, table par table (nombre de lignes). */
+  lignes_a_retirer: Record<string, number>;
+  /** Équipes gardées : elles portent les droits d'autres comptes. */
+  equipes_gardees: number;
+  tables_laissees: string[];
 };
 
 /** Ce que l'annulation a retiré, et la phrase à montrer. */
@@ -492,6 +501,7 @@ export type DsnImportAnnulationResultat = {
   lignes_retirees: Record<string, number>;
   bascule_retiree: boolean;
   tables_laissees: string[];
+  equipes_gardees: number;
   vierge: boolean;
   message: string;
 };
