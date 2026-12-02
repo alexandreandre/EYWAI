@@ -590,8 +590,10 @@ export type ReinitialisationApercu = {
   company_id: string;
   possible: boolean;
   refus?: string | null;
-  /** Le nom de la société : il reste, et se tape pour confirmer. */
+  /** Le nom d'aujourd'hui : il se tape pour confirmer. */
   nom?: string | null;
+  /** Le nom que la société reprend : celui d'avant son premier dépôt, sinon le même. */
+  nom_rendu?: string | null;
   societe_de_test: boolean;
   salaries?: number;
   bulletins?: number;
@@ -612,6 +614,7 @@ export type ReinitialisationApercu = {
 export type ReinitialisationResultat = {
   company_id: string;
   nom?: string | null;
+  nom_rendu?: string | null;
   salaries: number;
   bulletins: number;
   retire: string[];

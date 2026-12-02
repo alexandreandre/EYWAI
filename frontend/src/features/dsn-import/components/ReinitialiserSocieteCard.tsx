@@ -38,7 +38,8 @@ export function ReinitialiserSocieteCard({ companyId, companyName }: Props) {
         <CardDescription>
           {companyName ? `« ${companyName} » est une société de test` : 'Cette société est une société de test'}
           {' '}: vous pouvez la remettre entièrement à vide (salariés, bulletins, DSN de test, dépôts,
-          identité) pour recommencer. Son nom et les accès des autres comptes restent.
+          identité) pour recommencer. Elle reprend son nom d&apos;avant le premier dépôt ; les accès
+          des autres comptes restent.
         </CardDescription>
       </CardHeader>
       <CardContent>

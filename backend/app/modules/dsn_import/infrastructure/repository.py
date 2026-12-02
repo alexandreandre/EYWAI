@@ -1314,6 +1314,8 @@ def lots_et_leurs_societes(limit: int = 2000) -> List[Dict[str, Any]]:
             "a_remplir:summary->remplit_la_societe_active->>company_id, "
             "resolus:summary->sirets_resolus, "
             "photo:summary->photo_avant_depot->>company_id, "
+            "nom_avant:summary->photo_avant_depot->identite->>company_name, "
+            "photo_prise_le:summary->photo_avant_depot->>prise_le, "
             "reinitialisees:summary->societes_reinitialisees"
         )
         .order("created_at", desc=True)
@@ -1333,7 +1335,17 @@ def lots_et_leurs_societes(limit: int = 2000) -> List[Dict[str, Any]]:
                 "societes_reinitialisees": l.get("reinitialisees") or [],
                 "remplit_la_societe_active": {"company_id": l.get("a_remplir")},
                 "sirets_resolus": l.get("resolus") if isinstance(l.get("resolus"), dict) else {},
-                **({"photo_avant_depot": {"company_id": l.get("photo")}} if l.get("photo") else {}),
+                **(
+                    {
+                        "photo_avant_depot": {
+                            "company_id": l.get("photo"),
+                            "prise_le": l.get("photo_prise_le"),
+                            "identite": {"company_name": l.get("nom_avant")},
+                        }
+                    }
+                    if l.get("photo")
+                    else {}
+                ),
                 "commit_report": {
                     "target_company_id": l.get("rapport_cible"),
                     "societe_remplie": {"company_id": l.get("remplie")},

@@ -129,7 +129,8 @@ def _societe(cid: str, nom: str, *, de_test: bool) -> dict:
         "adresse_ville": "Ville fictive", "dsn_sync_mode": "transition", "is_active": True,
         "settings": {"dsn_import": {"organismes": ["X"]}, "effectif_seuils": {"2026": 12}},
         "logo_url": "https://stockage.fictif/logo.png", "logo_scale": 1.0, "group_id": None,
-        "societe_de_test": de_test, "updated_at": "2026-12-02T20:00:00+00:00",
+        "societe_de_test": de_test, "societe_de_test_creee_par": RH if de_test else None,
+        "updated_at": "2026-12-02T20:00:00+00:00",
     }
 
 
@@ -253,6 +254,7 @@ def test_reinitialiser_une_societe_de_test_pleine_la_rend_vierge_et_garde_les_ac
     assert "2 saisies du mois, 1 absence, 1 avance ou acompte, 1 prêt et 1 saisie sur salaire." in apercu["retire"]
     assert "La reprise de la paie." in apercu["retire"]
     assert apercu["garde"][0] == f"Le nom « {NOM} », le logo et la marque « société de test »."
+    assert apercu["nom_rendu"] == NOM  # aucun dépôt n'a photographié la société : le nom reste
     assert "_" not in " ".join(apercu["retire"] + apercu["garde"])  # aucun nom de table
 
     resultat = reinitialisation.reinitialiser(
@@ -268,7 +270,8 @@ def test_reinitialiser_une_societe_de_test_pleine_la_rend_vierge_et_garde_les_ac
     # L'identité vidée ; le nom, la marque et le logo restent.
     societe = base.ligne("companies", id=TEST)
     assert societe["company_name"] == NOM and societe["raison_sociale"] == NOM
-    assert societe["societe_de_test"] is True and societe["logo_url"] == "https://stockage.fictif/logo.png"
+    assert societe["societe_de_test"] is True and societe["societe_de_test_creee_par"] == RH
+    assert societe["logo_url"] == "https://stockage.fictif/logo.png"
     assert societe["siret"] is None and societe["siren"] is None and societe["idcc"] is None
     assert societe["settings"] == {} and societe["effectif"] == 0 and societe["dsn_sync_mode"] is None
     assert societe["taux_at_mp"] is None and societe["adresse_ville"] is None
@@ -302,6 +305,7 @@ def test_reinitialiser_une_societe_de_test_pleine_la_rend_vierge_et_garde_les_ac
 
     assert resultat["vierge"] is True and resultat["salaries"] == 3 and resultat["bulletins"] == 4
     assert resultat["comptes_retires"] == 1 and resultat["comptes_gardes_ailleurs"] == 1
+    assert resultat["nom_rendu"] == NOM
     assert resultat["lots_retires"] == 2 and resultat["fichiers_retires"] == 6 and resultat["cumuls_effaces"] == 2
     assert resultat["message"].startswith(f"« {NOM} » est remise à vide : 3 salariés, 4 bulletins")
     assert "Un nouveau dépôt de DSN peut être fait tout de suite." in resultat["message"]
@@ -510,3 +514,73 @@ def test_route_un_compte_en_consultation_ne_reinitialise_pas(base, comptes, clie
 def test_route_une_societe_d_un_autre_client_est_refusee(base, comptes, client):
     http = client(_compte())
     assert http.get(f"/api/dsn-import/societes/{VRAIE}/reinitialisation").status_code == 403
+
+
+# --- Décision du 02/12 au soir : le nom d'avant le premier dépôt, la marque intouchable ------
+
+NOM_DE_LA_DSN = "SCI FICTIVE"
+
+
+def _photo(nom: str, prise_le: str) -> dict:
+    return {"company_id": TEST, "prise_le": prise_le, "vierge": True, "identite": {"company_name": nom}}
+
+
+def _deux_depots_photographies(base: BaseEnMemoire) -> None:
+    """La société remplie par une DSN (elle en porte le nom), après deux dépôts
+    photographiés : un ancien, annulé depuis, puis un récent."""
+    base.ligne("companies", id=TEST)["company_name"] = NOM_DE_LA_DSN
+    base.ligne("dsn_import_batches", id="lot-test")["summary"][annulation_depot.CLE_PHOTO] = _photo(
+        "SCI INTERMEDIAIRE FICTIVE", "2026-12-02T09:00:00+00:00"
+    )
+    base.tables["dsn_import_batches"].append(
+        {"id": "lot-annule", "status": "failed", "created_at": "2026-12-01T07:00:00+00:00",
+         "summary": {annulation_depot.CLE_PHOTO: _photo(NOM, "2026-12-01T07:00:00+00:00"),
+                     "annulation": {"etat": "faite"}}}
+    )
+
+
+def test_le_nom_redevient_celui_d_avant_le_premier_depot(base, comptes):
+    _deux_depots_photographies(base)
+    apercu = reinitialisation.apercu(TEST, perimetre=_perimetre())
+    assert apercu["nom"] == NOM_DE_LA_DSN and apercu["nom_rendu"] == NOM
+    assert apercu["garde"][0].startswith(f"Le nom d'avant le premier dépôt : « {NOM_DE_LA_DSN} » redevient « {NOM} »")
+    # On tape le nom d'aujourd'hui, celui que l'écran montre.
+    resultat = reinitialisation.reinitialiser(TEST, confirmation=NOM_DE_LA_DSN, perimetre=_perimetre(), user_id=RH)
+    societe = base.ligne("companies", id=TEST)
+    assert societe["company_name"] == NOM and societe["raison_sociale"] == NOM
+    assert societe["societe_de_test"] is True and societe["societe_de_test_creee_par"] == RH
+    assert resultat["message"].startswith(f"« {NOM_DE_LA_DSN} » redevient « {NOM} », remise à vide")
+    assert base.lignes("dsn_import_batches", id="lot-annule") == []
+
+
+def test_la_relance_garde_le_nom_d_avant_meme_apres_le_retrait_des_depots(base, comptes, monkeypatch):
+    """Arrêt à l'identité : les dépôts (et leur photo) sont déjà partis ; le nom rendu
+    vient de la marque."""
+    from app.modules.dsn_import.infrastructure import repository
+
+    _deux_depots_photographies(base)
+    original = repository.restaurer_l_identite
+    pannes = {"n": 1}
+
+    def panne_une_fois(*a, **k):
+        if pannes["n"]:
+            pannes["n"] -= 1
+            raise RuntimeError("base indisponible")
+        return original(*a, **k)
+
+    monkeypatch.setattr(repository, "restaurer_l_identite", panne_une_fois)
+    with pytest.raises(ReinitialisationInterrompue) as arret:
+        reinitialisation.reinitialiser(TEST, confirmation=NOM_DE_LA_DSN, perimetre=_perimetre(), user_id=RH)
+    assert "identité de la société" in arret.value.message
+    assert base.lignes("dsn_import_batches", id="lot-annule") == []
+    assert reinitialisation.apercu(TEST, perimetre=_perimetre())["nom_rendu"] == NOM
+    reinitialisation.reinitialiser(TEST, confirmation=NOM_DE_LA_DSN, perimetre=_perimetre(), user_id=RH)
+    assert base.ligne("companies", id=TEST)["company_name"] == NOM
+
+
+def test_l_identite_vide_ne_touche_jamais_la_marque():
+    societe = _societe(TEST, NOM, de_test=True)
+    identite = reinitialisation.identite_vide(societe, "Nom rendu")
+    assert "societe_de_test" not in identite and "societe_de_test_creee_par" not in identite
+    assert identite["company_name"] == "Nom rendu" and identite["siret"] is None
+

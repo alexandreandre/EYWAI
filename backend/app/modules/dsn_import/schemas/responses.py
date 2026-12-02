@@ -299,7 +299,10 @@ class ReinitialisationApercu(BaseModel):
     company_id: str
     possible: bool
     refus: Optional[str] = None
+    #: Le nom d'aujourd'hui : à taper pour confirmer.
     nom: Optional[str] = None
+    #: Le nom que la société reprend (celui d'avant son premier dépôt, sinon le même).
+    nom_rendu: Optional[str] = None
     societe_de_test: bool = False
     salaries: int = 0
     bulletins: int = 0
@@ -336,6 +339,7 @@ class ReinitialisationResponse(BaseModel):
 
     company_id: str
     nom: Optional[str] = None
+    nom_rendu: Optional[str] = None
     salaries: int = 0
     bulletins: int = 0
     dsn: int = 0

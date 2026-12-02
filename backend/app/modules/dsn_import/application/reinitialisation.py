@@ -16,11 +16,14 @@ conteneur, la reprise de la paie, toutes les autres lignes des tables de la
 société, les dépôts DSN de son historique, les comptes à l'adresse technique de
 l'import (@dsn-import.eywai.fr) qui n'ont pas d'accès ailleurs, et l'identité
 (SIRET, adresse, NAF, convention, taux, réglages), comme le script de remise à
-vide du 02/12. Ce qui reste : le nom, la marque « société de test », le logo et
+vide du 02/12. Le nom redevient celui d'avant le premier dépôt qui a rempli la
+société (photo du plus ancien lot), sinon il reste. Ce qui reste : la marque
+« société de test » (colonnes `societe_de_test*`, jamais touchées), le logo et
 le groupe ; les accès et droits des autres comptes (RH, expert-comptable), et une
 équipe qui porte leurs droits ; le journal des actions et les demandes
-d'assistance. Un dépôt qui a aussi écrit dans une autre société reste dans
-l'historique, noté « société réinitialisée » (il n'y compte plus).
+d'assistance. Un dépôt qui a aussi écrit
+dans une autre société reste dans l'historique, noté « société réinitialisée »
+(il n'y compte plus).
 
 Même mécanique qu'« Annuler ce dépôt » (`annulation_depot.py`) : tout est lu
 avant d'écrire (lignes, chemins des fichiers, comptes), et noté dans une marque
@@ -85,8 +88,9 @@ FICHES = ad.FICHES
 EQUIPES = ad.EQUIPES
 
 #: Les colonnes de `companies` remises à vide (état d'une société vierge, comme le
-#: script de remise à vide du 02/12). Gardés : id, dates, nom, état actif, groupe,
-#: logo, abonnement, marque « société de test ». `raison_sociale` reprend le nom.
+#: script de remise à vide du 02/12). Jamais touchés : id, dates, état actif,
+#: groupe, logo, abonnement, marque (`societe_de_test`, `societe_de_test_creee_par`).
+#: Le nom et `raison_sociale` prennent le nom rendu (`nom_a_rendre`).
 IDENTITE_VIDE: Dict[str, Any] = {
     "siret": None,
     "siren": None,
@@ -289,6 +293,8 @@ class Examen:
     comptes: List[str] = field(default_factory=list)
     comptes_ailleurs: List[str] = field(default_factory=list)
     acces_gardes: int = 0
+    #: Le nom que la société reprend (celui d'avant le premier dépôt, sinon l'actuel).
+    nom_rendu: str = ""
     equipes_gardees: List[str] = field(default_factory=list)
     lots: List[str] = field(default_factory=list)
     lots_partages: List[str] = field(default_factory=list)
@@ -307,6 +313,20 @@ def _societes_du_lot(lot: Mapping[str, Any]) -> set[str]:
     ids |= {str(c) for c in [summary.get("target_company_id"), remplie] if c}
     ids |= {str(c) for c in (summary.get("sirets_resolus") or {}).values() if c}
     return ids - {str(c) for c in summary.get("societes_reinitialisees") or []}
+
+
+def nom_a_rendre(company_id: str, lots: List[Mapping[str, Any]]) -> Optional[str]:
+    """Le nom de la société avant le premier dépôt qui l'a remplie : celui de la
+    photo du plus ancien lot pris sur elle ; None s'il n'y en a pas."""
+    photos = []
+    for lot in lots:
+        summary = lot.get("summary") or {}
+        photo = summary.get(ad.CLE_PHOTO) or {}
+        nom = (photo.get("identite") or {}).get("company_name")
+        reinitialisees = {str(c) for c in summary.get("societes_reinitialisees") or []}
+        if nom and str(photo.get("company_id") or "") == company_id and company_id not in reinitialisees:
+            photos.append((str(photo.get("prise_le") or lot.get("created_at") or ""), str(nom)))
+    return min(photos)[1] if photos else None
 
 
 def _relire(message: str) -> str:
@@ -348,6 +368,9 @@ def examiner(
     except Exception:  # noqa: BLE001
         logger.exception("Lots illisibles")
         return examen.refuser(_relire("Martine n'a pas pu lire les dépôts de DSN de la société"))
+    examen.nom_rendu = str(notes.get("nom_rendu") or "") or nom_a_rendre(cid, lots) or str(
+        societe.get("company_name") or ""
+    )
     for lot in lots:
         societes = _societes_du_lot(lot)
         if cid not in societes:
@@ -607,8 +630,14 @@ def ce_qui_part(c: Mapping[str, int], *, bascule: bool) -> List[str]:
     return phrases
 
 
-def ce_qui_reste(c: Mapping[str, int], nom: str) -> List[str]:
-    phrases = [f"Le nom « {nom} », le logo et la marque « société de test »."]
+def ce_qui_reste(c: Mapping[str, int], nom: str, nom_rendu: Optional[str] = None) -> List[str]:
+    if nom_rendu and nom_rendu != nom:
+        phrases = [
+            f"Le nom d'avant le premier dépôt : « {nom} » redevient « {nom_rendu} ». Le logo et la "
+            "marque « société de test » restent."
+        ]
+    else:
+        phrases = [f"Le nom « {nom} », le logo et la marque « société de test »."]
     if c["acces_gardes"]:
         phrases.append(
             f"Les accès des autres comptes ({c['acces_gardes']} : RH, expert-comptable), avec leurs droits."
@@ -643,12 +672,13 @@ def apercu(company_id: str, perimetre: Optional[PerimetreImport] = None) -> Dict
         "possible": possible,
         "refus": examen.refus,
         "nom": nom,
+        "nom_rendu": examen.nom_rendu or nom,
         "societe_de_test": est_une_societe_de_test(examen.societe),
         **(comptes or {}),
         "bascule": bool(examen.decompte.get(ad.BASCULE)),
         "lignes_a_retirer": dict(sorted(examen.decompte.items(), key=lambda t: (-t[1], t[0]))) if possible else {},
         "retire": ce_qui_part(comptes, bascule=bool(examen.decompte.get(ad.BASCULE))) if comptes else [],
-        "garde": ce_qui_reste(comptes, nom) if comptes else [],
+        "garde": ce_qui_reste(comptes, nom, examen.nom_rendu) if comptes else [],
         "reinitialisation_en_suspens": phrase_en_suspens(examen.marque),
     }
 
@@ -664,11 +694,14 @@ def est_de_test(company_id: str, perimetre: Optional[PerimetreImport] = None) ->
 # --- La réinitialisation --------------------------------------------------------
 
 
-def identite_vide(societe: Mapping[str, Any]) -> Dict[str, Any]:
-    """Les colonnes de `companies` remises à vide (celles que la table a)."""
+def identite_vide(societe: Mapping[str, Any], nom: Optional[str] = None) -> Dict[str, Any]:
+    """Les colonnes de `companies` remises à vide (celles que la table a), le nom
+    rendu ; jamais la marque « société de test »."""
+    nom = nom or societe.get("company_name")
     identite = {k: v for k, v in IDENTITE_VIDE.items() if k in societe}
+    identite["company_name"] = nom
     if "raison_sociale" in societe:
-        identite["raison_sociale"] = societe.get("company_name")
+        identite["raison_sociale"] = nom
     identite["settings"] = {}
     return identite
 
@@ -704,6 +737,8 @@ def reinitialiser(
         "salaries": [{k: s.get(k) for k in ("id", "user_id", "employee_folder_name")} for s in examen.salaries],
         "comptes": sorted(examen.comptes),
         "lots": sorted(examen.lots),
+        # Le nom rendu : les lots qui le portent partent avant l'identité.
+        "nom_rendu": examen.nom_rendu or nom,
         "fichiers": plan["fichiers"],
     }
 
@@ -771,7 +806,9 @@ def reinitialiser(
         etape = "identite"
         _marquer(cid, marque_en_cours(etape))
         # En dernier : l'identité vide efface aussi la marque (réglages vides).
-        repo.restaurer_l_identite(cid, identite_vide(repo.lire_la_societe(cid) or examen.societe))
+        repo.restaurer_l_identite(
+            cid, identite_vide(repo.lire_la_societe(cid) or examen.societe, examen.nom_rendu or nom)
+        )
         retire_ici.append(IDENTITE)
     except AnnulationRefusee as refus_tardif:
         if not retire_ici:
@@ -811,6 +848,7 @@ def reinitialiser(
     resultat = {
         "company_id": cid,
         "nom": nom,
+        "nom_rendu": examen.nom_rendu or nom,
         **resume,
         "bascule": bascule,
         "fichiers_retires": int(bilan.get("fichiers") or 0),
@@ -822,7 +860,7 @@ def reinitialiser(
         "comptes_gardes_adresse_reelle": statuts.count(repo.COMPTE_GARDE_ADRESSE_REELLE),
         "lignes_retirees": bilan.get("lignes") or {},
         "retire": ce_qui_part(resume, bascule=bascule),
-        "garde": ce_qui_reste(resume, nom),
+        "garde": ce_qui_reste(resume, nom, examen.nom_rendu),
     }
     resultat["vierge"] = repo.societe_est_vierge(cid)
     resultat["message"] = phrase_du_resultat(resultat)
@@ -844,8 +882,10 @@ def phrase_du_resultat(r: Mapping[str, Any]) -> str:
         )
         if r.get(cle)
     ]
+    renommee = r.get("nom_rendu") and r.get("nom_rendu") != r.get("nom")
     morceaux = [
-        f"« {r.get('nom')} » est remise à vide"
+        (f"« {r.get('nom')} » redevient « {r.get('nom_rendu')} », remise à vide" if renommee
+         else f"« {r.get('nom')} » est remise à vide")
         + (f" : {liste_en_clair(retires)} retirés" if retires else "")
         + ", avec toutes ses données et son identité (SIRET, adresse, convention, réglages)."
     ]
