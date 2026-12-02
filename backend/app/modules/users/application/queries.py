@@ -25,10 +25,31 @@ from app.modules.users.schemas.responses import CompanyAccess, User, UserDetail
 
 
 def get_my_companies(current_user: User) -> List[CompanyAccess]:
+    """Les sociétés du sélecteur.
+
+    Hors admin plateforme : les seuls accès du compte. Une société de test créée en
+    libre-service n'a qu'un accès, celui de son créateur : personne d'autre ne la voit.
+
+    Admin plateforme : toutes les sociétés actives, sauf les sociétés de test créées
+    en libre-service par d'autres comptes, auxquelles il n'a pas d'accès propre (elles
+    restent dans la console super-admin).
+    """
     if current_user.is_platform_admin:
         rows = infra_queries.fetch_active_companies_with_groups()
-        return [row_to_company_access_super_admin(c) for c in rows]
+        propres = {str(acc.company_id) for acc in current_user.accessible_companies}
+        return [
+            row_to_company_access_super_admin(c)
+            for c in rows
+            if _visible_de_l_admin_plateforme(c, str(current_user.id), propres)
+        ]
     return current_user.accessible_companies
+
+
+def _visible_de_l_admin_plateforme(company: dict, user_id: str, propres: set) -> bool:
+    createur = company.get("societe_de_test_creee_par")
+    if not company.get("societe_de_test") or not createur:
+        return True
+    return str(createur) == user_id or str(company.get("id")) in propres
 
 
 def get_me(current_user: User) -> User:
