@@ -278,7 +278,7 @@ export function EmployeeCalendarPanel({
           {recup.proposee && (
             <BoutonPoserRecuperation
               size="sm"
-              indisponible={recup.indisponible}
+              indisponible={recup.indisponiblePour(selectedDays)}
               enregistrementEnCours={isSaving}
               onPoser={() => recup.poser(selectedDays)}
             />

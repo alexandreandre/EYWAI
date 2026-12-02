@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAbsencesForEmployee, type AbsenceBalance, type AbsenceRequest } from '@/api/absences';
 import { useEmployeeAbsenceBalancesQuery } from '@/hooks/queries/useEmployeeAbsenceBalancesQuery';
 import type { AbsenceRequestModal } from '@/components/AbsenceRequestModal';
+import { accord, pluriel } from '@/lib/pluriel';
 
 /**
  * « Récupération (compteur) » posée depuis un calendrier (retour d'Elsa du
@@ -28,6 +29,24 @@ export const RAISON_RECUP_CALENDRIER_ILLISIBLE =
 
 /** Raison affichée sur un jour déjà pris en récupération. */
 export const RAISON_RECUP_DEJA_POSEE = 'Récupération déjà posée ce jour.';
+
+/** Raison affichée quand tous les jours sélectionnés sont déjà pris en récupération. */
+export const RAISON_RECUP_DEJA_POSEE_CES_JOURS = 'Récupération déjà posée ces jours-là.';
+
+/**
+ * Raison affichée tant que les absences du salarié ne sont pas lues : sans
+ * elles, un jour déjà pris en récupération ne se reconnaît pas (le serveur
+ * accepte une seconde récupération sur le même jour, décomptée deux fois).
+ */
+export const RAISON_RECUP_CHARGEMENT_ABSENCES = 'Chargement des absences…';
+
+/** Raison affichée quand la lecture des absences du salarié a échoué. */
+export const RAISON_RECUP_ABSENCES_ILLISIBLES =
+  'Absences du salarié illisibles : rechargez la page, puis réessayez.';
+
+/** Raison affichée quand la lecture des soldes a échoué : on ne sait pas s'il y a un compteur. */
+export const RAISON_RECUP_SOLDES_ILLISIBLES =
+  'Compteur de récupération illisible : rechargez la page, puis réessayez.';
 
 /**
  * Même règle que le serveur : la ligne « Récupération / modulation » des
@@ -68,28 +87,60 @@ export interface EtatDeLaRecuperation {
   indisponible: string | null;
 }
 
+/** Lecture des absences du salarié : sans elles, les jours déjà pris ne se voient pas. */
+export type LectureDesAbsences = 'lues' | 'chargement' | 'illisibles';
+
 /**
  * Garde de la fiche salarié : pas de compteur, ou salarié au forfait jours
- * (pas d'heures, donc pas de compteur) : l'option n'existe pas. Calendrier non
- * enregistré : elle reste visible, grisée, avec sa raison.
+ * (pas d'heures, donc pas de compteur) : l'option n'existe pas. Soldes
+ * illisibles : elle reste, grisée, avec la raison (jamais en silence).
+ * Calendrier non enregistré, absences pas encore lues ou illisibles : elle
+ * reste visible, grisée, avec sa raison.
  */
 export function etatDeLaRecuperation({
   compteur,
+  soldesIllisibles = false,
   isForfaitJour,
   calendrierNonEnregistre = false,
   calendrierIllisible = false,
+  absences = 'lues',
 }: {
   compteur: boolean;
+  soldesIllisibles?: boolean;
   isForfaitJour: boolean;
   calendrierNonEnregistre?: boolean;
   calendrierIllisible?: boolean;
+  absences?: LectureDesAbsences;
 }): EtatDeLaRecuperation {
-  if (!compteur || isForfaitJour) return { proposee: false, indisponible: null };
+  if (isForfaitJour) return { proposee: false, indisponible: null };
+  if (!compteur) {
+    return soldesIllisibles
+      ? { proposee: true, indisponible: RAISON_RECUP_SOLDES_ILLISIBLES }
+      : { proposee: false, indisponible: null };
+  }
   if (calendrierIllisible) return { proposee: true, indisponible: RAISON_RECUP_CALENDRIER_ILLISIBLE };
   if (calendrierNonEnregistre) {
     return { proposee: true, indisponible: RAISON_RECUP_CALENDRIER_NON_ENREGISTRE };
   }
+  if (absences === 'illisibles') return { proposee: true, indisponible: RAISON_RECUP_ABSENCES_ILLISIBLES };
+  if (absences === 'chargement') return { proposee: true, indisponible: RAISON_RECUP_CHARGEMENT_ABSENCES };
   return { proposee: true, indisponible: null };
+}
+
+/**
+ * Raison de griser la pose de ces jours : celle de l'option, ou des jours
+ * tous déjà pris en récupération. Une sélection vide ouvre la fenêtre vide.
+ */
+export function raisonPourCesJours(
+  etat: EtatDeLaRecuperation,
+  jours: readonly number[],
+  joursDejaPris: readonly number[],
+): string | null {
+  if (etat.indisponible) return etat.indisponible;
+  if (jours.length > 0 && jours.every((j) => joursDejaPris.includes(j))) {
+    return new Set(jours).size > 1 ? RAISON_RECUP_DEJA_POSEE_CES_JOURS : RAISON_RECUP_DEJA_POSEE;
+  }
+  return null;
 }
 
 /** Clé partagée avec la fiche salarié (tuiles, vue année) : React Query dédoublonne. */
@@ -106,17 +157,24 @@ export type PropsModaleRecuperation = Pick<
   | 'salarieInitial'
   | 'typeInitial'
   | 'joursInitiaux'
+  | 'remarqueJoursInitiaux'
 >;
 
 /** Récupération en cours de pose : le salarié et les jours pré-remplis de la fenêtre. */
 export interface PoseDeRecuperation {
   employeeId: string;
   jours: Date[];
+  /** Jours sélectionnés retirés parce que déjà pris en récupération. */
+  retires: number[];
+  /** Mois des jours, pour les nommer. */
+  mois: number;
 }
 
 /**
- * Pose demandée depuis le calendrier : refusée (`null`) quand l'option n'est
- * pas proposée ou qu'elle est grisée, comme le bouton.
+ * Pose demandée depuis le calendrier : les jours déjà pris en récupération
+ * sont retirés (le serveur ne refuse pas une seconde récupération le même
+ * jour). Refusée (`null`) quand l'option n'est pas proposée, qu'elle est
+ * grisée, ou que tous les jours sont déjà pris, comme le bouton.
  */
 export function poseDeRecuperation({
   employeeId,
@@ -124,15 +182,35 @@ export function poseDeRecuperation({
   annee,
   mois,
   jours,
+  joursDejaPris = [],
 }: {
   employeeId: string | undefined;
   etat: EtatDeLaRecuperation;
   annee: number;
   mois: number;
   jours: readonly number[];
+  joursDejaPris?: readonly number[];
 }): PoseDeRecuperation | null {
-  if (!employeeId || !etat.proposee || etat.indisponible) return null;
-  return { employeeId, jours: jours.map((j) => new Date(annee, mois - 1, j)) };
+  if (!employeeId || !etat.proposee || raisonPourCesJours(etat, jours, joursDejaPris)) return null;
+  const uniques = [...new Set(jours)].sort((a, b) => a - b);
+  const retires = uniques.filter((j) => joursDejaPris.includes(j));
+  const gardes = uniques.filter((j) => !joursDejaPris.includes(j));
+  return {
+    employeeId,
+    jours: gardes.map((j) => new Date(annee, mois - 1, j)),
+    retires,
+    mois,
+  };
+}
+
+/** « 1 jour déjà en récupération retiré de la sélection (05/11). » ; `null` sans retrait. */
+export function phraseJoursRetires(retires: readonly number[], mois: number): string | null {
+  if (retires.length === 0) return null;
+  const mm = String(mois).padStart(2, '0');
+  const dates = retires.map((j) => `${String(j).padStart(2, '0')}/${mm}`);
+  const liste = dates.length > 1 ? `${dates.slice(0, -1).join(', ')} et ${dates[dates.length - 1]}` : dates[0];
+  const n = retires.length;
+  return `${pluriel(n, 'jour')} déjà en récupération ${accord(n, 'retiré')} de la sélection (${liste}).`;
 }
 
 /** La fenêtre de pose : un congé RH « Récupération / modulation », salarié et jours remplis. */
@@ -149,6 +227,7 @@ export function propsModaleRecuperation(
     salarieInitial: pose?.employeeId,
     typeInitial: 'recuperation_modulation',
     joursInitiaux: pose?.jours ?? [],
+    remarqueJoursInitiaux: pose ? phraseJoursRetires(pose.retires, pose.mois) : null,
   };
 }
 
@@ -176,8 +255,8 @@ export function useRecuperationAuCalendrier({
   onPosee,
 }: Options) {
   const queryClient = useQueryClient();
-  const { data: soldes } = useEmployeeAbsenceBalancesQuery(employeeId || undefined);
-  const { data: absences } = useQuery({
+  const soldesQuery = useEmployeeAbsenceBalancesQuery(employeeId || undefined);
+  const absencesQuery = useQuery({
     queryKey: cleAbsencesDuCalendrier(employeeId),
     queryFn: async () => {
       const res = await getAbsencesForEmployee(employeeId!);
@@ -186,12 +265,22 @@ export function useRecuperationAuCalendrier({
     enabled: Boolean(employeeId),
     staleTime: 60_000,
   });
+  const absences = absencesQuery.data;
+  // Une relecture en échec garde l'ancienne liste, peut-être sans la
+  // dernière récupération posée : grisée aussi.
+  const lectureAbsences: LectureDesAbsences = absencesQuery.isError
+    ? 'illisibles'
+    : absences === undefined
+      ? 'chargement'
+      : 'lues';
 
   const etat = etatDeLaRecuperation({
-    compteur: Boolean(employeeId) && aUnCompteurDeRecuperation(soldes),
+    compteur: Boolean(employeeId) && aUnCompteurDeRecuperation(soldesQuery.data),
+    soldesIllisibles: Boolean(employeeId) && soldesQuery.isError && soldesQuery.data === undefined,
     isForfaitJour,
     calendrierNonEnregistre,
     calendrierIllisible,
+    absences: lectureAbsences,
   });
   const joursRecup = useMemo(
     () => joursDeRecuperationDuMois(absences, annee, mois),
@@ -203,9 +292,11 @@ export function useRecuperationAuCalendrier({
   const [pose, setPose] = useState<PoseDeRecuperation | null>(null);
 
   const poser = (jours: number[]) => {
-    const demandee = poseDeRecuperation({ employeeId, etat, annee, mois, jours });
+    const demandee = poseDeRecuperation({ employeeId, etat, annee, mois, jours, joursDejaPris: joursRecup });
     if (demandee) setPose(demandee);
   };
+  /** Raison de griser le bouton pour ces jours (sélection du calendrier, jour ouvert). */
+  const indisponiblePour = (jours: readonly number[]) => raisonPourCesJours(etat, jours, joursRecup);
 
   const modale = propsModaleRecuperation(pose, {
     onClose: () => setPose(null),
@@ -219,5 +310,5 @@ export function useRecuperationAuCalendrier({
   });
 
   const { proposee, indisponible } = etat;
-  return { proposee, indisponible, joursRecup, poser, modale };
+  return { proposee, indisponible, indisponiblePour, joursRecup, poser, modale };
 }

@@ -301,7 +301,7 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
                   )}
                   {recup.proposee && (
                     <BoutonPoserRecuperation
-                      indisponible={recup.indisponible}
+                      indisponible={recup.indisponiblePour(selectedDays)}
                       enregistrementEnCours={isSaving}
                       onPoser={() => recup.poser(selectedDays)}
                     />

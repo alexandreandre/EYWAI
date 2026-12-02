@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const etat = vi.hoisted(() => ({ isDirty: false, isForfaitJour: false }));
+const etat = vi.hoisted(() => ({ isDirty: false, isForfaitJour: false, selectedDays: [] as number[] }));
 
 vi.mock('@/api/absences', () => ({
   getAbsencesForEmployee: vi.fn(),
@@ -38,7 +38,7 @@ vi.mock('@/hooks/useCalendar', () => ({
     setWeekTemplate: () => {},
     applyWeekTemplate: () => {},
     applyWeekTemplateAndSave: () => {},
-    selectedDays: [],
+    selectedDays: etat.selectedDays,
     handleDaySelection: () => {},
     bulkUpdateDays: () => {},
     bulkUpdateDaysAndSave: () => {},
@@ -89,15 +89,20 @@ vi.mock('@/components/schedules/ViderCalendrierDialog', () => ({ ViderCalendrier
 
 import { EmployeeCalendarPanel } from './EmployeeCalendarPanel';
 import { queryKeys } from '@/lib/queryKeys';
-import { RAISON_RECUP_CALENDRIER_NON_ENREGISTRE, cleAbsencesDuCalendrier } from '@/hooks/useRecuperationAuCalendrier';
+import {
+  RAISON_RECUP_CALENDRIER_NON_ENREGISTRE,
+  RAISON_RECUP_CHARGEMENT_ABSENCES,
+  RAISON_RECUP_DEJA_POSEE,
+  cleAbsencesDuCalendrier,
+} from '@/hooks/useRecuperationAuCalendrier';
 
-function rendre(soldes: { type: string }[]) {
+function rendre(soldes: { type: string }[], { absencesLues = true } = {}) {
   const client = new QueryClient();
   client.setQueryData(
     queryKeys.employeeAbsenceBalances('societe-exemple', 'e-1'),
     soldes.map((s) => ({ ...s, acquired: 0, taken: 0, remaining: 7 })),
   );
-  client.setQueryData(cleAbsencesDuCalendrier('e-1'), [
+  if (absencesLues) client.setQueryData(cleAbsencesDuCalendrier('e-1'), [
     {
       id: 'a-1',
       type: 'recuperation_modulation',
@@ -123,6 +128,7 @@ describe('tiroir du calendrier commun : « Récupération (compteur) »', () => 
   beforeEach(() => {
     etat.isDirty = false;
     etat.isForfaitJour = false;
+    etat.selectedDays = [];
   });
 
   it('société avec compteur : bouton « Poser une récupération », choix dans la case, même fenêtre que la fiche', () => {
@@ -145,6 +151,22 @@ describe('tiroir du calendrier commun : « Récupération (compteur) »', () => 
     expect(html).toContain(`title="${RAISON_RECUP_CALENDRIER_NON_ENREGISTRE}"`);
     expect(attribut(html, 'case-5', 'data-recup')).toBe('oui');
     expect(attribut(html, 'case-5', 'data-recup-raison')).toBe(RAISON_RECUP_CALENDRIER_NON_ENREGISTRE);
+  });
+
+  it('absences du salarié pas encore lues : bouton et choix grisés, « Chargement des absences… »', () => {
+    const html = rendre(COMPTEUR, { absencesLues: false });
+    expect(html).toMatch(/<button[^>]*data-testid="poser-recuperation"[^>]*disabled=""/);
+    expect(html).toContain(`title="${RAISON_RECUP_CHARGEMENT_ABSENCES}"`);
+    expect(attribut(html, 'case-5', 'data-recup-raison')).toBe('Chargement des absences…');
+  });
+
+  it('sélection faite seulement de jours déjà en récupération : bouton grisé, dit', () => {
+    etat.selectedDays = [3];
+    const html = rendre(COMPTEUR);
+    expect(html).toMatch(/<button[^>]*data-testid="poser-recuperation"[^>]*disabled=""/);
+    expect(html).toContain(`title="${RAISON_RECUP_DEJA_POSEE}"`);
+    etat.selectedDays = [3, 4];
+    expect(rendre(COMPTEUR)).toMatch(/<button[^>]*data-testid="poser-recuperation"(?![^>]*disabled)[^>]*>/);
   });
 
   it('société sans compteur : ni bouton ni choix', () => {

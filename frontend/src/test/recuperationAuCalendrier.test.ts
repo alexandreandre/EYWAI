@@ -22,6 +22,7 @@ describe("Récupération au calendrier : un seul crochet pour les trois écrans"
     expect(fiche).toContain("onPoserRecup={recup.proposee ? (jour) => recup.poser([jour]) : undefined}");
     expect(fiche).toContain("poserRecupIndisponible={recup.indisponible}");
     expect(fiche).toContain("<AbsenceRequestModal {...recup.modale} />");
+    expect(fiche).toContain("indisponible={recup.indisponiblePour(selectedDays)}");
     expect(fiche).not.toContain("compteurRecup && !isForfaitJour && !isDirty");
     expect(fiche).not.toContain('typeInitial="recuperation_modulation"');
   });
@@ -32,6 +33,7 @@ describe("Récupération au calendrier : un seul crochet pour les trois écrans"
     expect(tiroir).toContain("joursRecup={recup.joursRecup}");
     expect(tiroir).toContain("poserRecupIndisponible={recup.indisponible}");
     expect(tiroir).toContain("<BoutonPoserRecuperation");
+    expect(tiroir).toContain("indisponible={recup.indisponiblePour(selectedDays)}");
     expect(tiroir).toContain("<AbsenceRequestModal {...recup.modale} />");
   });
 
@@ -39,7 +41,8 @@ describe("Récupération au calendrier : un seul crochet pour les trois écrans"
     expect(planning).toContain("useRecuperationAuCalendrier({ employeeId: ligneOuverte?.employee.id");
     expect(planning).toContain("isForfaitJour: ligneOuverte?.isForfaitJour ?? false");
     expect(planning).toContain("calendrierIllisible: Boolean(ligneOuverte?.loadError)");
-    expect(planning).toContain("recup.joursRecup.includes(day) ? RAISON_RECUP_DEJA_POSEE : recup.indisponible");
+    // Jour déjà pris, absences en cours de lecture : grisé avec la raison du crochet.
+    expect(planning).toContain("indisponible: recup.indisponiblePour([day])");
     expect(planning).toContain("recup.poser([day]); setOpenEditor(null);");
     expect(planning).toContain("<AbsenceRequestModal {...recup.modale} />");
     // Le crochet est appelé avant les retours anticipés (chargement, liste vide).
@@ -50,6 +53,16 @@ describe("Récupération au calendrier : un seul crochet pour les trois écrans"
     for (const ecran of [fiche, tiroir, planning]) {
       expect(ecran).not.toContain("recuperation_modulation");
     }
+  });
+});
+
+describe("La fenêtre dit les jours retirés de la sélection", () => {
+  const modal = lire("components/AbsenceRequestModal.tsx");
+
+  it("la remarque passée par le crochet s'affiche sous les jours", () => {
+    expect(modal).toContain("remarqueJoursInitiaux = null,");
+    expect(modal).toContain("{!isSaisiePeriode && remarqueJoursInitiaux && (");
+    expect(modal).toContain('data-testid="jours-deja-pris-retires"');
   });
 });
 

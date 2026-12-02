@@ -19,7 +19,7 @@ import { libelleApresSortie } from '@/lib/employmentStatus';
 import { estAvantLEntree, jourHorsContratAvecSaisie, libelleAvantEntree } from '@/lib/joursHorsContrat';
 import { PlanningDayEditor } from './PlanningDayEditor';
 import { AbsenceRequestModal } from '@/components/AbsenceRequestModal';
-import { RAISON_RECUP_DEJA_POSEE, useRecuperationAuCalendrier } from '@/hooks/useRecuperationAuCalendrier';
+import { useRecuperationAuCalendrier } from '@/hooks/useRecuperationAuCalendrier';
 import { libelleArrivee } from '@/lib/horairesDuJour';
 import { CursorHint } from './CursorHint';
 import { CalendarPeriodSelect } from './CalendarPeriodSelect';
@@ -636,9 +636,7 @@ export function TeamPlanningView({
                           recuperation={
                             isOpen && recup.proposee
                               ? {
-                                  indisponible: recup.joursRecup.includes(day)
-                                    ? RAISON_RECUP_DEJA_POSEE
-                                    : recup.indisponible,
+                                  indisponible: recup.indisponiblePour([day]),
                                   onPoser: () => {
                                     recup.poser([day]);
                                     setOpenEditor(null);

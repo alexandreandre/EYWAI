@@ -171,6 +171,11 @@ interface AbsenceRequestModalProps {
   typeInitial?: absencesApi.AbsenceCreationPayload['type'];
   joursInitiaux?: Date[];
   /**
+   * Ce qui a été fait des jours sélectionnés avant l'ouverture (« 1 jour déjà
+   * en récupération retiré de la sélection (05/11). »), dit sous les jours.
+   */
+  remarqueJoursInitiaux?: string | null;
+  /**
    * « Signaler un arrêt à partir de ce jour » depuis le calendrier (retour
    * d'Elsa) : premier jour de l'arrêt déjà choisi ; reste la date de fin.
    */
@@ -216,6 +221,7 @@ export function AbsenceRequestModal({
   salarieInitial,
   typeInitial,
   joursInitiaux,
+  remarqueJoursInitiaux = null,
   debutArretInitial,
 }: AbsenceRequestModalProps) {
   const effectiveMode = resolveModalMode(mode, showEmployeeSelector);
@@ -1221,6 +1227,15 @@ export function AbsenceRequestModal({
                 className="text-xs font-medium text-amber-700 dark:text-amber-400"
               >
                 {avertissementJoursEloignes}
+              </p>
+            )}
+            {!isSaisiePeriode && remarqueJoursInitiaux && (
+              <p
+                role="status"
+                data-testid="jours-deja-pris-retires"
+                className="text-xs font-medium text-amber-700 dark:text-amber-400"
+              >
+                {remarqueJoursInitiaux}
               </p>
             )}
             {priseEnHeures(absenceType) && (selectedDays?.length ?? 0) > 0 && (
