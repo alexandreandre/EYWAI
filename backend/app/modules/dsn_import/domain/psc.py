@@ -87,6 +87,11 @@ TAUX_FORFAIT_SOCIAL_PREVOYANCE = 0.08
 COMPOSANT_PREVOYANCE_PATRONALE = "04"
 COMPOSANT_RETRAITE_SUPPLEMENTAIRE = "05"
 
+PREVOYANCE_DEDUITE_A_VERIFIER = (
+    "Prévoyance : part employeur déduite de la part de mutuelle, elle-même estimée (moitié de "
+    "la formule de base) ; à vérifier sur les contrats de l'organisme"
+)
+
 PREVOYANCE_TRANCHES_A_VERIFIER = (
     "Prévoyance au-delà du plafond : un seul taux, tiré du montant du mois, juste pour ce "
     "salaire ; vérifier les taux par tranche (A et B) sur le contrat de l'organisme"
@@ -154,10 +159,13 @@ def _tranches_de_la_prevoyance(
                 tranche_b += float(cb.montant or 0)
     cle = None
     if prev_affs:
+        # Une même adhésion couvre parfois plusieurs populations (cadres, non-cadres) aux
+        # taux différents : la population (70.005) fait partie du contrat.
         aff = prev_affs[0]
         adhesion = _adhesion_de(aff, organismes_psc)
-        cle = (adhesion.reference_contrat if adhesion and adhesion.reference_contrat else None) or (
-            f"{(aff.code_option or '').strip()}|{(aff.code_population or '').strip()}")
+        reference = (adhesion.reference_contrat if adhesion and adhesion.reference_contrat else "") or (
+            aff.code_option or "").strip()
+        cle = f"{reference}|{(aff.code_population or '').strip()}"
     return {"tranche_a": round(tranche_a, 2), "tranche_b": round(tranche_b, 2), "contrat_prevoyance": cle}
 
 

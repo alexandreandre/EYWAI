@@ -28,7 +28,8 @@ NIRS = ["1800175304789", "2800575000002", "1750275000003", "2850375000004", "190
 
 
 def _salarie(i: int, mois: str, *, base: float, mutuelle: float, prevoyance: float, c04: float,
-             employeur: float | None, retraite: float = 0.0, c05: float = 0.0, statut: str = "06") -> list[str]:
+             employeur: float | None, retraite: float = 0.0, c05: float = 0.0, statut: str = "06",
+             tranche_b: float | None = None) -> list[str]:
     """Un salarié : affiliation santé (1, forfait) et prévoyance (2, tranche A), montants 059,
     composant 04 de la base brute et assiette du forfait social à 8 % (`employeur`)."""
     dernier = {2: 28, 4: 30, 6: 30, 9: 30, 11: 30}.get(int(mois[:2]), 31)
@@ -73,7 +74,7 @@ def _salarie(i: int, mois: str, *, base: float, mutuelle: float, prevoyance: flo
             "S21.G00.78.001,'31'", f"S21.G00.78.002,'01{mois}'", f"S21.G00.78.003,'{dernier}{mois}'",
             "S21.G00.78.004,'0.00'", "S21.G00.78.005,'2'",
             "S21.G00.79.001,'11'", f"S21.G00.79.004,'{min(base, 4005.0):.2f}'",
-            "S21.G00.79.001,'13'", f"S21.G00.79.004,'{max(0.0, base - 4005.0):.2f}'",
+            "S21.G00.79.001,'13'", f"S21.G00.79.004,'{max(0.0, base - 4005.0) if tranche_b is None else tranche_b:.2f}'",
             "S21.G00.81.001,'059'", f"S21.G00.81.004,'{prevoyance:.2f}'",
         ]
     if retraite:
@@ -202,13 +203,13 @@ def test_comitech_la_retraite_supplementaire_n_est_ni_la_mutuelle_ni_la_prevoyan
 
 
 def test_un_mois_de_regularisation_ne_donne_pas_le_taux_de_prevoyance():
-    """Cartol D.G., septembre : 2,144 % au lieu de 2,31 % (régularisation). Le taux est celui
-    des mois ordinaires du contrat, le plus fréquent."""
-    def mois(m: str, taux: float) -> str:
+    """Cartol D.G., septembre : 2,144 % au lieu de 2,31 %, avec la marque d'une régularisation
+    de plafond (0,60 € de tranche B sous le plafond). Le taux est celui du mois d'avant."""
+    def mois(m: str, taux: float, tranche_b: float | None = None) -> str:
         b = 3244.48
         return _dsn(m, [_salarie(0, m, base=b, mutuelle=0.0, prevoyance=round(b * taux, 2), c04=round(b * taux / 2, 2),
-                                 employeur=None)])
-    fiche = _apercu(mois("072026", 0.0231), mois("082026", 0.0231), mois("092026", 0.02144))[0]
+                                 employeur=None, tranche_b=tranche_b)])
+    fiche = _apercu(mois("072026", 0.0231), mois("082026", 0.0231), mois("092026", 0.02144, tranche_b=0.60))[0]
     (ligne,) = fiche["specificites_paie"]["prevoyance"]["lignes_specifiques"]
     assert round(ligne["salarial"] + ligne["patronal"], 4) == 0.0231
 
@@ -253,3 +254,14 @@ def test_un_seul_collegue_sous_le_plafond_confirme_par_la_tranche_b_commune():
         lignes = f["specificites_paie"]["prevoyance"]["lignes_specifiques"]
         assert [(l["base"], round(l["salarial"], 5), round(l["patronal"], 5)) for l in lignes] == [
             ("brut_plafonne", 0.01155, 0.01155), ("tranche_2", 0.0153, 0.0153)]
+
+
+def test_absent_tout_le_dernier_mois_la_prevoyance_vient_du_mois_d_avant():
+    """Cartol E.Q. : en arrêt tout septembre, mutuelle seule déclarée ; la prévoyance (2,36 %)
+    vient d'août. Avant : « taux à compléter »."""
+    def mois(m: str, prevoyance: float) -> str:
+        return _dsn(m, [_salarie(0, m, base=2000.0, mutuelle=59.27, prevoyance=prevoyance, c04=29.63,
+                                 employeur=None)])
+    fiche = _apercu(mois("082026", 47.20), mois("092026", 0.0))[0]
+    (ligne,) = fiche["specificites_paie"]["prevoyance"]["lignes_specifiques"]
+    assert round(ligne["salarial"] + ligne["patronal"], 4) == 0.0236
