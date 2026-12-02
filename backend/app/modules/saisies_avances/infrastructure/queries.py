@@ -159,7 +159,11 @@ def completer_l_etat_de_l_avance(
         for r in brouillons
     ]
     advance["motif_non_modifiable"] = motif_non_modifiable(advance, figees)
-    advance["motif_non_annulable"] = motif_non_annulable(advance, figees)
+    # Annulée mais versements ou retenues de brouillon encore là (annulation
+    # interrompue, ou rejet d'avant le 02/12/2026) : annuler de nouveau les retire.
+    advance["motif_non_annulable"] = motif_non_annulable(
+        advance, figees, reste_a_retirer=bool(brouillons or versements)
+    )
     return advance
 
 

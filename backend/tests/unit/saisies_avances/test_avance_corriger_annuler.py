@@ -8,11 +8,15 @@ revivait au recalcul du bulletin.
 
 Contrat :
 - « Modifier » corrige le montant et la date de versement tant qu'aucun
-  bulletin validé n'a retenu l'avance ; une retenue de brouillon est refaite au
-  prochain calcul, la réponse dit quel brouillon régénérer ;
-- « Annuler l'avance » vaut pour tout statut : l'avance passe « rejected »
-  (contrainte de la colonne), ses retenues de brouillon et ses versements
-  partent ; refusé si un bulletin validé l'a retenue ;
+  bulletin validé n'a retenu l'avance ; les brouillons concernés (ceux qui la
+  retiennent, celui du mois où elle sera retenue) sont marqués « recalcul en
+  attente » et ne se valident plus avant d'être régénérés ; leurs retenues sont
+  rendues à l'avance, le reste dû n'est jamais négatif ;
+- « Annuler l'avance » vaut pour tout statut : brouillons qui la retiennent
+  marqués, avance « rejected » (contrainte de la colonne), puis ses retenues de
+  brouillon et ses versements partent ; refusé si un bulletin validé l'a
+  retenue ou pour un acompte sur prime soldé ; annuler de nouveau finit le
+  ménage d'une annulation interrompue ;
 - une avance annulée n'est plus jamais retenue : ni un recalcul ni la
   suppression d'un versement ne la font revivre.
 
@@ -33,13 +37,22 @@ from app.modules.saisies_avances.application import service
 from app.modules.saisies_avances.application.annulation import (
     defaire_remboursements_du_bulletin,
 )
-from app.modules.saisies_avances.application.dto import NotFoundError, ValidationError
+from app.core.database import supabase
+from app.modules.payslips.domain.coherence import raisons_de_ne_pas_valider
+from app.modules.saisies_avances.application.dto import (
+    NotFoundError,
+    SaisiesAvancesError,
+    ValidationError,
+)
 from app.modules.saisies_avances.infrastructure.queries import (
     list_advances_with_employee_and_remaining_to_pay,
 )
 from tests.unit.base_en_memoire import BaseEnMemoire
 
 pytestmark = pytest.mark.unit
+
+#: La vraie vérification du plafond, avant que la fixture ne la neutralise.
+_VRAI_PLAFOND = service._au_dela_du_plafond_a_la_correction
 
 SAL, SOC = "salarie-1", "societe-1"
 AN = 2026
@@ -118,10 +131,22 @@ def base(monkeypatch):
 
 def _calculer(mois: int) -> dict:
     """Génération ou recalcul du bulletin du mois, comme la paie : défaire ce
-    que le bulletin avait retenu, puis retenir."""
+    que le bulletin avait retenu, retenir, puis réécrire le bulletin en entier
+    (ce qui efface une marque « recalcul en attente »)."""
     payslip_id = f"bulletin-{mois}"
     defaire_remboursements_du_bulletin(payslip_id)
-    return service.enrich_payslip({"net_a_payer": NET}, SAL, AN, mois, payslip_id=payslip_id)
+    donnees = service.enrich_payslip({"net_a_payer": NET}, SAL, AN, mois, payslip_id=payslip_id)
+    supabase.table("payslips").update({"payslip_data": donnees}).eq("id", payslip_id).execute()
+    return donnees
+
+
+def _donnees(base: BaseEnMemoire, mois: int) -> dict:
+    return base.ligne("payslips", id=f"bulletin-{mois}")["payslip_data"]
+
+
+def _valider_refuse(base: BaseEnMemoire, mois: int) -> str:
+    """La raison qui refuse la validation du bulletin (vide : il se valide)."""
+    return " ".join(raisons_de_ne_pas_valider(_donnees(base, mois)))
 
 
 def _retenu(donnees: dict) -> float:
@@ -144,7 +169,8 @@ def _modifier(**champs):
 
 def test_corriger_le_montant_d_un_acompte_verse_en_une_fois(base):
     """1 027,44 € saisis au lieu de 300 € : la demande, l'accord, le reste dû et
-    le versement unique suivent ; octobre retient 300 €."""
+    le versement unique suivent. Le brouillon d'octobre, calculé avant, ne se
+    valide plus tant qu'il n'est pas régénéré ; régénéré, il retient 300 €."""
     reponse = _modifier(montant=300)
 
     avance = _avance_en_base(base)
@@ -155,33 +181,59 @@ def test_corriger_le_montant_d_un_acompte_verse_en_une_fois(base):
     )
     assert avance["status"] == "paid"
     assert base.ligne("salary_advance_payments", id="versement-1")["payment_amount"] == 300.0
-    assert reponse["a_regenerer"] is None
+    assert reponse["a_regenerer"].startswith("Régénérez le bulletin d'octobre 2026 (brouillon)")
     assert reponse["motif_non_modifiable"] is None
+    assert "Acompte sur salaire de 1 027,44 € : modification" in _valider_refuse(base, 10)
+    assert _valider_refuse(base, 11) == ""
 
     donnees = _calculer(10)
     assert _retenu(donnees) == 300.0
     assert donnees["net_a_payer"] == pytest.approx(NET - 300.0)
+    assert _valider_refuse(base, 10) == ""
 
 
-def test_retenue_de_brouillon_refaite_au_recalcul_et_dite(base):
-    """Octobre (brouillon) a déjà retenu 1 027,44 € : la correction passe, la
-    réponse dit de régénérer octobre, et le recalcul retient 300 €, une fois."""
+def test_retenue_de_brouillon_rendue_sans_reste_negatif(base):
+    """Octobre (brouillon) a déjà retenu 1 027,44 € : la retenue est rendue à
+    l'avance, le reste dû vaut 300 € (jamais −727,44 €), octobre est marqué ;
+    régénéré, il retient 300 €, une fois."""
     assert _retenu(_calculer(10)) == pytest.approx(1027.44)
+    assert _avance_en_base(base)["remaining_amount"] == 0.0
 
     reponse = _modifier(montant=300)
 
+    assert _avance_en_base(base)["remaining_amount"] == 300.0
+    assert base.lignes("salary_advance_repayments") == []
+    assert reponse["retenues_brouillon"] == []
     assert "octobre 2026" in reponse["a_regenerer"]
-    assert "régénérez" in reponse["a_regenerer"]
-    assert reponse["retenues_brouillon"] == [{"year": 2026, "month": 10, "montant": Decimal("1027.44")}]
+    assert _valider_refuse(base, 10)
 
     donnees = _calculer(10)
     assert _retenu(donnees) == 300.0
-    avance = _avance_en_base(base)
-    assert avance["remaining_amount"] == 0.0
+    assert _avance_en_base(base)["remaining_amount"] == 0.0
     assert [l["repayment_amount"] for l in base.lignes("salary_advance_repayments")] == [300.0]
+    assert _valider_refuse(base, 10) == ""
 
     # Novembre n'a plus rien à retenir.
     assert _retenu(_calculer(11)) == 0.0
+
+
+def test_montant_sous_ce_qui_est_deja_rembourse_refuse(base):
+    """Reprise de 1 000 € dont 600 € remboursés avant Martine : descendre sous
+    600 € donnerait un reste dû négatif, c'est refusé ; 600 € la soldent."""
+    base.ligne("salary_advances", id="avance-1").update(
+        {"requested_amount": 1000.0, "approved_amount": 1000.0, "remaining_amount": 400.0}
+    )
+    base.tables["salary_advance_payments"] = []
+
+    with pytest.raises(ValidationError) as refus:
+        _modifier(montant=500)
+    assert refus.value.message.startswith("600,00 € de cette avance sont déjà remboursés")
+    assert "ne peut pas être inférieur à 600,00 €" in refus.value.message
+    assert _avance_en_base(base)["requested_amount"] == 1000.0
+    assert _valider_refuse(base, 10) == ""
+
+    _modifier(montant=600)
+    assert _avance_en_base(base)["remaining_amount"] == 0.0
 
 
 def test_modifier_refuse_si_un_bulletin_valide_a_retenu_l_avance(base):
@@ -192,19 +244,42 @@ def test_modifier_refuse_si_un_bulletin_valide_a_retenu_l_avance(base):
         _modifier(montant=300)
 
     assert "bulletin validé d'octobre 2026" in refus.value.message
-    assert "mois suivant" in refus.value.message
+    assert "ce geste ne modifie pas un bulletin validé" in refus.value.message
+    assert "ne se reprend plus" not in refus.value.message
     assert _avance_en_base(base)["requested_amount"] == 1027.44
 
 
 def test_corriger_la_date_deplace_le_premier_bulletin_qui_retient(base):
-    """Versée le 05/11 et non le 14/10 : octobre ne la retient plus, novembre oui."""
-    _modifier(date=date(2026, 11, 5))
+    """Versée le 05/11 et non le 14/10 : octobre ne la retient plus, novembre
+    oui ; le brouillon de novembre est marqué et nommé."""
+    reponse = _modifier(date=date(2026, 11, 5))
 
     avance = _avance_en_base(base)
     assert (avance["requested_date"], avance["payment_date"]) == ("2026-11-05", "2026-11-05")
     assert base.ligne("salary_advance_payments", id="versement-1")["payment_date"] == "2026-11-05"
+    assert "novembre 2026" in reponse["a_regenerer"]
+    assert _valider_refuse(base, 11)
     assert _retenu(_calculer(10)) == 0.0
     assert _retenu(_calculer(11)) == pytest.approx(1027.44)
+
+
+def test_date_avancee_vers_un_mois_qui_a_deja_un_brouillon(base):
+    """Cas du 02/12 : versement daté du 02/12 au lieu du 30/10. Octobre, déjà
+    calculé, ne la retenait pas : il est marqué et nommé, et la retient une fois
+    régénéré."""
+    base.ligne("salary_advances", id="avance-1").update(
+        {"requested_date": "2026-10-30", "payment_date": "2026-12-02"}
+    )
+    base.ligne("salary_advance_payments", id="versement-1")["payment_date"] = "2026-12-02"
+    assert _retenu(_calculer(10)) == 0.0
+
+    reponse = _modifier(date=date(2026, 10, 30))
+
+    assert reponse["a_regenerer"].startswith("Régénérez le bulletin d'octobre 2026")
+    assert _valider_refuse(base, 10)
+    assert _valider_refuse(base, 11) == ""
+    assert _retenu(_calculer(10)) == pytest.approx(1027.44)
+    assert _valider_refuse(base, 10) == ""
 
 
 def test_date_refusee_quand_l_avance_est_versee_en_plusieurs_fois(base):
@@ -240,8 +315,6 @@ def test_la_trace_du_plafond_suit_le_montant_corrige(base, monkeypatch):
     base.ligne("salary_advances", id="avance-1").update(
         {"plafond_net_override": True, "plafond_net_override_reason": service.MOTIF_AU_DELA_PAR_LA_RH}
     )
-    monkeypatch.undo()
-    base.brancher(monkeypatch)
     vus = []
 
     def disponible(employee_id, annee, mois, advance_type):
@@ -250,6 +323,7 @@ def test_la_trace_du_plafond_suit_le_montant_corrige(base, monkeypatch):
         return {"available_amount": 0}
 
     monkeypatch.setattr(service, "build_advance_available", disponible)
+    monkeypatch.setattr(service, "_au_dela_du_plafond_a_la_correction", _VRAI_PLAFOND)
 
     _modifier(montant=300)
     avance = _avance_en_base(base)
@@ -270,17 +344,22 @@ def test_annuler_un_acompte_verse(base):
     assert (avance["status"], avance["remaining_amount"], avance["rejection_reason"]) == (
         "rejected",
         0,
-        "Saisi deux fois",
+        "Annulée par la RH : Saisi deux fois",
     )
     assert base.lignes("salary_advance_payments") == []
+    # Aucun brouillon ne la retenait : rien à régénérer.
     assert reponse["a_regenerer"] is None
+    assert _valider_refuse(base, 10) == ""
     assert reponse["motif_non_annulable"] == "Avance déjà annulée."
     assert reponse["motif_non_modifiable"] == "Avance annulée : elle ne se modifie plus."
     assert _retenu(_calculer(10)) == 0.0
     assert _retenu(_calculer(11)) == 0.0
 
 
-def test_annuler_retire_la_retenue_de_brouillon_et_ne_revit_pas_au_recalcul(base):
+def test_annuler_marque_le_brouillon_qui_la_retient_et_ne_revit_pas(base):
+    """Cas du 02/12 : avance retenue sur le brouillon d'octobre, annulée, puis
+    octobre validé sans régénérer — les 90,90 € restaient retenus, figés, sans
+    ligne. Désormais octobre ne se valide plus avant d'être régénéré."""
     assert _retenu(_calculer(10)) == pytest.approx(1027.44)
 
     reponse = service.cancel_salary_advance("avance-1")
@@ -288,11 +367,15 @@ def test_annuler_retire_la_retenue_de_brouillon_et_ne_revit_pas_au_recalcul(base
     assert "octobre 2026" in reponse["a_regenerer"]
     assert base.lignes("salary_advance_repayments") == []
     assert _avance_en_base(base)["rejection_reason"] == "Annulée par la RH"
+    raison = _valider_refuse(base, 10)
+    assert "Acompte sur salaire de 1 027,44 € : annulation" in raison
+    assert "Régénérez-le avant de le valider" in raison
 
     for _ in range(2):  # recalculer deux fois laisse tout au même point
         assert _retenu(_calculer(10)) == 0.0
         avance = _avance_en_base(base)
         assert (avance["status"], avance["remaining_amount"]) == ("rejected", 0)
+        assert _valider_refuse(base, 10) == ""
 
 
 def test_annuler_refuse_si_un_bulletin_valide_a_retenu_l_avance(base):
@@ -307,6 +390,17 @@ def test_annuler_refuse_si_un_bulletin_valide_a_retenu_l_avance(base):
     assert avance["status"] == "paid"
     assert len(base.lignes("salary_advance_payments")) == 1
     assert len(base.lignes("salary_advance_repayments")) == 1
+    assert "recalcul_en_attente" not in _donnees(base, 10)
+
+
+def test_acompte_sur_prime_solde_ne_s_annule_pas(base):
+    base.ligne("salary_advances", id="avance-1").update(
+        {"advance_type": "acompte_prime", "prime_reconciled_at": "2026-11-30T10:00:00+00:00"}
+    )
+    with pytest.raises(ValidationError) as refus:
+        service.cancel_salary_advance("avance-1")
+    assert refus.value.message == "Acompte déjà soldé avec la prime définitive : il ne s'annule plus."
+    assert _avance_en_base(base)["status"] == "paid"
 
 
 @pytest.mark.parametrize("statut", ["pending", "approved"])
@@ -321,11 +415,54 @@ def test_annuler_quel_que_soit_le_statut(base, statut):
     assert _retenu(_calculer(10)) == 0.0
 
 
-def test_annuler_deux_fois_est_refuse(base):
-    service.cancel_salary_advance("avance-1")
-    with pytest.raises(ValidationError) as refus:
+def test_annuler_deux_fois_ne_refuse_pas(base):
+    service.cancel_salary_advance("avance-1", "Saisie en double")
+    reponse = service.cancel_salary_advance("avance-1", "Autre motif")
+
+    assert reponse["status"] == "rejected"
+    assert _avance_en_base(base)["rejection_reason"] == "Annulée par la RH : Saisie en double"
+
+
+def test_une_annulation_interrompue_se_reprend(base, monkeypatch):
+    """La suppression du versement échoue : l'avance est déjà annulée, la
+    retenue de brouillon retirée, octobre marqué. L'écran laisse « Annuler
+    l'avance » ouvert ; annuler de nouveau retire le versement."""
+    _calculer(10)
+    vrai = service.advance_payment_repository.delete
+
+    def en_panne(_payment_id):
+        raise RuntimeError("base indisponible")
+
+    monkeypatch.setattr(service.advance_payment_repository, "delete", en_panne)
+    with pytest.raises(RuntimeError):
         service.cancel_salary_advance("avance-1")
-    assert refus.value.message == "Avance déjà annulée."
+
+    assert _avance_en_base(base)["status"] == "rejected"
+    assert base.lignes("salary_advance_repayments") == []
+    assert _valider_refuse(base, 10)
+    assert len(base.lignes("salary_advance_payments")) == 1
+    ligne = {a["id"]: a for a in list_advances_with_employee_and_remaining_to_pay()}["avance-1"]
+    assert ligne["motif_non_annulable"] is None
+
+    monkeypatch.setattr(service.advance_payment_repository, "delete", vrai)
+    service.cancel_salary_advance("avance-1")
+    assert base.lignes("salary_advance_payments") == []
+    ligne = {a["id"]: a for a in list_advances_with_employee_and_remaining_to_pay()}["avance-1"]
+    assert ligne["motif_non_annulable"] == "Avance déjà annulée."
+
+
+def test_une_generation_en_cours_refuse_l_annulation(base, verrous_de_generation):
+    """Le bulletin d'octobre se calcule : l'annulation attend (409), rien n'est écrit."""
+    _calculer(10)
+    verrous_de_generation.tenus[(SAL, 2026, 10)] = "generation-en-cours"
+
+    with pytest.raises(SaisiesAvancesError) as refus:
+        service.cancel_salary_advance("avance-1")
+
+    assert refus.value.status_code == 409
+    assert _avance_en_base(base)["status"] == "paid"
+    assert len(base.lignes("salary_advance_repayments")) == 1
+    assert "recalcul_en_attente" not in _donnees(base, 10)
 
 
 def test_avance_inconnue(base):
@@ -338,7 +475,8 @@ def test_avance_inconnue(base):
 def test_avance_de_reprise_deja_remboursee_s_annule(base):
     """Avance de reprise du 01/01 (versée, sans versement ni accord écrits),
     remboursée chez l'ancien logiciel : retenue à tort en octobre. L'annuler,
-    motif à l'appui, la retire d'octobre pour de bon."""
+    motif à l'appui, la retire d'octobre pour de bon ; le motif commence par
+    « Annulée par la RH » : l'écran la dit « Annulée », pas « Refusée »."""
     base.tables["salary_advances"] = [
         _avance(
             advance_type="avance_salaire",
@@ -356,11 +494,12 @@ def test_avance_de_reprise_deja_remboursee_s_annule(base):
     reponse = service.cancel_salary_advance("avance-1", "Remboursée chez l'ancien logiciel")
 
     assert "octobre 2026" in reponse["a_regenerer"]
+    assert _valider_refuse(base, 10)
     assert _retenu(_calculer(10)) == 0.0
     avance = _avance_en_base(base)
     assert (avance["status"], avance["rejection_reason"]) == (
         "rejected",
-        "Remboursée chez l'ancien logiciel",
+        "Annulée par la RH : Remboursée chez l'ancien logiciel",
     )
 
 
@@ -447,15 +586,20 @@ def test_la_liste_dit_la_date_de_versement_et_ce_qui_est_possible(base):
 def test_phrase_des_brouillons_a_regenerer():
     from app.modules.saisies_avances.domain.rules import phrase_bulletins_a_regenerer
 
-    assert phrase_bulletins_a_regenerer([], "cette avance") is None
-    deux = phrase_bulletins_a_regenerer(
-        [{"year": 2026, "month": 11}, {"year": 2026, "month": 10}, {"year": 2026, "month": 10}],
-        "cette avance",
+    assert phrase_bulletins_a_regenerer([]) is None
+    assert phrase_bulletins_a_regenerer([(2026, 11), (2026, 10), (2026, 10)]) == (
+        "Régénérez les bulletins d'octobre 2026 et de novembre 2026 (brouillons) : ils ont été "
+        "calculés avant ce changement, et ne se valident plus tant qu'ils ne sont pas régénérés."
     )
-    assert deux == (
-        "Les bulletins d'octobre 2026 et de novembre 2026 (brouillons) retiennent encore "
-        "cette avance : régénérez-les pour que la retenue suive."
-    )
+
+
+def test_motif_d_annulation():
+    from app.modules.saisies_avances.domain.rules import motif_d_annulation
+
+    assert motif_d_annulation(None) == "Annulée par la RH"
+    assert motif_d_annulation("  ") == "Annulée par la RH"
+    assert motif_d_annulation("Doublon") == "Annulée par la RH : Doublon"
+    assert motif_d_annulation("Annulée par la RH : Doublon") == "Annulée par la RH : Doublon"
 
 
 def test_corriger_une_demande_en_attente(base):

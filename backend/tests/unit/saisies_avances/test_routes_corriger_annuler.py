@@ -78,7 +78,8 @@ def test_modifier_le_montant(base):
     assert corps["requested_amount"] == 300.0
     assert corps["remaining_amount"] == 300.0
     assert corps["date_de_versement"] == "2026-10-14"
-    assert corps["a_regenerer"] is None
+    # Le brouillon d'octobre, calculé avant, est à régénérer.
+    assert corps["a_regenerer"].startswith("Régénérez le bulletin d'octobre 2026")
 
 
 def test_modifier_dit_le_brouillon_a_regenerer(base):
@@ -113,7 +114,7 @@ def test_annuler_avec_motif(base):
 
     assert reponse.status_code == 200, reponse.text
     corps = reponse.json()
-    assert (corps["status"], corps["rejection_reason"]) == ("rejected", "Saisie en double")
+    assert (corps["status"], corps["rejection_reason"]) == ("rejected", "Annulée par la RH : Saisie en double")
     assert corps["motif_non_annulable"] == "Avance déjà annulée."
     assert base.lignes("salary_advance_payments") == []
 
@@ -122,6 +123,22 @@ def test_annuler_sans_corps(base):
     reponse = _client().patch(f"{BASE}/avance-1/cancel")
     assert reponse.status_code == 200, reponse.text
     assert reponse.json()["rejection_reason"] == "Annulée par la RH"
+
+
+def test_annuler_deux_fois_repond_200(base):
+    client = _client()
+    assert client.patch(f"{BASE}/avance-1/cancel").status_code == 200
+    reponse = client.patch(f"{BASE}/avance-1/cancel")
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json()["motif_non_annulable"] == "Avance déjà annulée."
+
+
+def test_generation_en_cours_repond_409(base, verrous_de_generation):
+    _calculer(10)
+    verrous_de_generation.tenus[(SAL, 2026, 10)] = "generation-en-cours"
+    reponse = _client().patch(f"{BASE}/avance-1/cancel")
+    assert reponse.status_code == 409
+    assert "en cours de calcul" in reponse.json()["detail"]
 
 
 def test_annuler_refuse_apres_un_bulletin_valide(base):
