@@ -306,3 +306,24 @@ def test_les_heures_et_les_forfaits_ne_sont_pas_signales(unite):
     (salarie,) = [it for it in items if it["item_type"] == "employee"]
     assert "duree_a_verifier" not in salarie["review_reasons"]
     assert salarie["mapped_payload"]["is_forfait_jour"] is (unite == "20")
+
+
+def test_l_ordre_des_fichiers_deposes_ne_change_pas_les_cumuls():
+    """Relecture du 02/12 : les fichiers étaient triés sur S10.G00.00.005 (essai ou réel,
+    « 02 » partout) ; déposé à rebours, LEWIS cumulait septembre à 2 867 € au lieu de 24 524 €."""
+    from app.modules.dsn_import.application.cumuls import plan_cumul_items
+
+    aout = _dsn("082026", salaire_010="2000.00", pas="3.0")
+    septembre = _dsn("092026", salaire_010="2000.00", pas="3.0")
+
+    def cumuls(*textes):
+        parsed = parse_dsn_files([(f"f{i}.dsn", t.encode("latin-1")) for i, t in enumerate(textes)])
+        build_preview_items(parsed)
+        return {
+            c["mapped_payload"]["period"][:7]: c["mapped_payload"]["cumuls_document"]["cumuls"]
+            for c in plan_cumul_items(parsed)
+        }
+
+    dans_l_ordre, a_rebours = cumuls(aout, septembre), cumuls(septembre, aout)
+    assert dans_l_ordre == a_rebours
+    assert dans_l_ordre["2026-09"] != dans_l_ordre["2026-08"]

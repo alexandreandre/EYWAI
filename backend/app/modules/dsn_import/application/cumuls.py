@@ -459,9 +459,12 @@ def plan_cumul_items(parsed: ParsedDsnSet) -> List[Dict[str, Any]]:
     """Planifie les items cumuls par salarié et par mois (ordre chronologique)."""
     from app.modules.dsn_import.application.ouverture_dsn import totaux_du_mois
 
+    # Par mois déclaré : `envoi.periode` est la rubrique S10.G00.00.005 (essai ou
+    # réel, « 02 » partout) ; le tri ne triait rien et l'ordre du dépôt faisait les
+    # cumuls (LEWIS déposé à rebours : septembre cumulé à 2 867 € au lieu de 24 524 €).
     files_sorted = sorted(
         parsed.files,
-        key=lambda f: f.envoi.periode or "",
+        key=lambda f: ParsedDsnSet._period_from_file(f) or "",
     )
     # Accumulateur par (siret, nir) -> cumuls courants
     running: Dict[Tuple[str, str], Dict[str, Any]] = {}
