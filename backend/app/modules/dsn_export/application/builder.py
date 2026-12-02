@@ -49,6 +49,7 @@ from app.modules.dsn_export.domain.cotisation_mapping import (
 )
 from app.modules.dsn_export.domain.deux_contrats import fusionner
 from app.modules.dsn_export.domain.rectification import DeclarationRemplacee
+from app.modules.dsn_export.domain.societe_de_test import essai_impose
 from app.modules.dsn_export.domain.regularisation_pas import (
     avis_versement_dgfip,
     blocs_regularisation_pas,
@@ -1913,6 +1914,8 @@ def build_parsed_dsn_from_payroll(
     warnings: List[str] = []
     parametres = settings or DsnSettings()
     norme = norme_de_la_periode(period)
+    # Société de test : fichier d'essai, quel que soit le choix de l'appelant.
+    essai = essai_impose(company, essai)
     envoi = build_envoi(dsn_type=dsn_type, essai=essai, settings=parametres, norme=norme)
     declaration = build_declaration(period, settings=parametres, remplace=remplace)
     entreprise = build_entreprise(company, settings=parametres, norme=norme)

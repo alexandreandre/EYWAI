@@ -15,6 +15,15 @@ export const DETAIL_SOCIETE_DE_TEST =
   "Société fictive pour essayer Martine : elle n'est visible que de son créateur " +
   "et n'est mêlée à aucune vraie société.";
 
+/**
+ * Nature d'un fichier DSN à l'écran. Une société de test ne produit que des
+ * fichiers d'essai : le serveur l'impose, l'écran le dit.
+ */
+export function libelleFichierDsn(essai: boolean, societeDeTest: boolean): string {
+  if (societeDeTest) return "fichier d'essai (société de test)";
+  return essai ? "fichier d'essai" : 'fichier réel';
+}
+
 /** Ce que l'écran sait d'un accès (sous-ensemble de CompanyAccess). */
 export interface AccesSociete {
   company_id: string;

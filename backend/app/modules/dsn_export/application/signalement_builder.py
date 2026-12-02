@@ -28,6 +28,7 @@ from app.modules.dsn_export.domain.evenements import (
 )
 from app.modules.dsn_export.domain.settings import DsnSettings
 from app.modules.dsn_export.domain.signalements import SignalementAFaire
+from app.modules.dsn_export.domain.societe_de_test import essai_impose
 from app.modules.dsn_export.domain.usages_signalement import NATURE_ARRET, filtrer
 from app.modules.dsn_export.domain.writer import ecrire_blocs
 
@@ -121,6 +122,8 @@ def construire_signalement(
     essai: bool,
     constitue_le: date,
 ) -> str:
+    # Société de test : fichier d'essai, quel que soit le choix de l'appelant.
+    essai = essai_impose(company, essai)
     nature = signalement.nature
     individu = _individu(employee)
     debut_contrat = _debut_contrat(employee)

@@ -3,6 +3,7 @@ import {
   afficherSelecteurDeSociete,
   confirmationSuppressionValide,
   erreurNomSocieteDeTest,
+  libelleFichierDsn,
   nomSocieteDeTest,
   peutCreerSocieteDeTest,
   peutSupprimerSocieteDeTest,
@@ -122,5 +123,14 @@ describe('après la suppression', () => {
     const liste = [deTest('t1', MOI), deTest('t2', AUTRE), deTest('t3', null), acces('a', 'rh')];
     expect(societesDeTestCreeesPar(liste, MOI)).toBe(1);
     expect(societesDeTestCreeesPar(liste, null)).toBe(0);
+  });
+});
+
+describe('nature du fichier DSN à l’écran', () => {
+  it('une société de test ne montre que des fichiers d’essai', () => {
+    expect(libelleFichierDsn(false, true)).toBe("fichier d'essai (société de test)");
+    expect(libelleFichierDsn(true, true)).toBe("fichier d'essai (société de test)");
+    expect(libelleFichierDsn(true, false)).toBe("fichier d'essai");
+    expect(libelleFichierDsn(false, false)).toBe('fichier réel');
   });
 });

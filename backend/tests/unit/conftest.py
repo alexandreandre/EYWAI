@@ -69,6 +69,11 @@ def pytest_configure(config) -> None:
         "regle_heures_sup_en_base: la règle des heures sup du salarié se lit pour de "
         "bon, sur une base en mémoire",
     )
+    config.addinivalue_line(
+        "markers",
+        "societe_de_test_en_base: la marque « société de test » se lit pour de bon, "
+        "sur une base en mémoire",
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -138,6 +143,18 @@ def aucun_compte_rh_lu_en_base(monkeypatch) -> None:
 
     monkeypatch.setattr(smtp_sender, "adresses_rh", lambda *_a, **_k: frozenset())
     monkeypatch.setattr(activation, "adresses_rh", lambda *_a, **_k: frozenset())
+
+
+@pytest.fixture(autouse=True)
+def aucune_societe_de_test_lue_en_base(request, monkeypatch) -> None:
+    """La marque « société de test » se lit en base (`companies`) : en test, aucune
+    société n'en est une, sauf pour les tests qui portent `societe_de_test_en_base`
+    (base en mémoire) ou qui la remplacent eux-mêmes."""
+    if request.node.get_closest_marker("societe_de_test_en_base"):
+        return
+    from app.shared.infrastructure import societe_de_test
+
+    monkeypatch.setattr(societe_de_test, "est_societe_de_test", lambda *_a, **_k: False)
 
 
 @pytest.fixture(autouse=True)
