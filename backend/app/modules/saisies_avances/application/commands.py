@@ -41,6 +41,16 @@ def reject_salary_advance(advance_id: str, rejection_reason: str) -> Any:
     return service.reject_salary_advance(advance_id, rejection_reason)
 
 
+def update_salary_advance(advance_id: str, update_data: Any) -> Any:
+    """Corrige le montant ou la date de versement d'une avance."""
+    return service.update_salary_advance(advance_id, update_data)
+
+
+def cancel_salary_advance(advance_id: str, motif: Any = None) -> Any:
+    """Annule une avance, quel que soit son statut."""
+    return service.cancel_salary_advance(advance_id, motif)
+
+
 def get_payment_upload_url(filename: str, user_id: Any) -> Any:
     """Génère une URL signée pour upload de preuve de paiement."""
     return service.get_payment_upload_url(filename, user_id)

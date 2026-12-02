@@ -73,6 +73,22 @@ class SalaryAdvanceCreate(BaseModel):
     plafond_net_override_reason: Optional[str] = None
 
 
+class SalaryAdvanceUpdate(BaseModel):
+    """Correction d'une avance par la RH : montant, date de versement, ou les deux.
+
+    Un champ absent ne change pas. La date de versement fixe le premier bulletin
+    qui retient l'avance."""
+
+    requested_amount: Optional[Decimal] = Field(default=None, gt=0, decimal_places=2)
+    date_de_versement: Optional[date] = None
+
+
+class SalaryAdvanceCancel(BaseModel):
+    """Annulation d'une avance par la RH, avec un motif facultatif."""
+
+    motif: Optional[str] = Field(default=None, max_length=500)
+
+
 class AcomptePrimeReconcile(BaseModel):
     """Réconciliation d'un acompte sur prime avec le montant définitif."""
 
@@ -132,6 +148,8 @@ __all__ = [
     "SalarySeizureCreate",
     "SalarySeizureUpdate",
     "SalaryAdvanceCreate",
+    "SalaryAdvanceUpdate",
+    "SalaryAdvanceCancel",
     "SalaryAdvanceApprove",
     "SalaryAdvanceReject",
     "AcomptePrimeReconcile",

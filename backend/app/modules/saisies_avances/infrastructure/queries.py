@@ -22,8 +22,12 @@ from app.modules.saisies_avances.domain.rules import (
     avance_retenable_sur_le_mois,
     compute_available_by_advance_type,
     compute_max_advance_from_net,
+    date_de_versement_de_l_avance,
     is_employee_right,
+    motif_non_annulable,
+    motif_non_modifiable,
     remaining_to_pay_value,
+    separer_retenues,
 )
 
 
@@ -94,6 +98,71 @@ def get_accounting_account(company_id: str | None, advance_type: str) -> str:
     return DEFAULT_ACCOUNTING_ACCOUNTS.get(advance_type, "425")
 
 
+_RETENUES_ILLISIBLES = (
+    "Les retenues déjà faites sur cette avance n'ont pas pu être lues : rechargez la page."
+)
+
+
+def retenues_des_avances(advance_ids: List[str]) -> List[Dict[str, Any]]:
+    """Les retenues de ces avances (`salary_advance_repayments`), chacune avec
+    l'état de son bulletin (`payslip_status` : brouillon, valide)."""
+    if not advance_ids:
+        return []
+    r = (
+        supabase.table("salary_advance_repayments")
+        .select("id, advance_id, payslip_id, year, month, repayment_amount")
+        .in_("advance_id", [str(a) for a in advance_ids])
+        .execute()
+    )
+    retenues = list((r.data if r else None) or [])
+    bulletins = sorted({str(l["payslip_id"]) for l in retenues if l.get("payslip_id")})
+    statuts: Dict[str, Any] = {}
+    if bulletins:
+        p = (
+            supabase.table("payslips")
+            .select("id, status")
+            .in_("id", bulletins)
+            .execute()
+        )
+        statuts = {str(b["id"]): b.get("status") for b in ((p.data if p else None) or [])}
+    for retenue in retenues:
+        retenue["payslip_status"] = statuts.get(str(retenue.get("payslip_id")))
+    return retenues
+
+
+def completer_l_etat_de_l_avance(
+    advance: Dict[str, Any],
+    versements: List[Dict[str, Any]],
+    retenues: List[Dict[str, Any]] | None,
+) -> Dict[str, Any]:
+    """Ajoute à l'avance ce que l'écran en dit : sa date de versement (celle qui
+    fixe le premier bulletin qui la retient), ses versements, ses retenues de
+    brouillon, et pourquoi elle ne se modifie ou ne s'annule plus.
+
+    `retenues` None : illisibles, les deux gestes sont dits impossibles."""
+    tries = sorted(versements, key=lambda v: str(v.get("payment_date") or ""))
+    premier = tries[0].get("payment_date") if tries else None
+    advance["date_de_versement"] = date_de_versement_de_l_avance(advance, premier)
+    advance["nb_versements"] = len(versements)
+    if retenues is None:
+        advance["retenues_brouillon"] = []
+        advance["motif_non_modifiable"] = _RETENUES_ILLISIBLES
+        advance["motif_non_annulable"] = _RETENUES_ILLISIBLES
+        return advance
+    brouillons, figees = separer_retenues(retenues)
+    advance["retenues_brouillon"] = [
+        {
+            "year": int(r["year"]),
+            "month": int(r["month"]),
+            "montant": Decimal(str(r.get("repayment_amount") or 0)),
+        }
+        for r in brouillons
+    ]
+    advance["motif_non_modifiable"] = motif_non_modifiable(advance, figees)
+    advance["motif_non_annulable"] = motif_non_annulable(advance, figees)
+    return advance
+
+
 def list_advances_with_employee_and_remaining_to_pay(
     employee_id: Optional[str] = None,
     status: Optional[str] = None,
@@ -142,12 +211,13 @@ def list_advances_with_employee_and_remaining_to_pay(
 
     advance_ids = [a.get("id") for a in advances if a.get("id")]
     payments_map: Dict[str, Decimal] = {}
+    versements_par_avance: Dict[str, List[Dict[str, Any]]] = {}
     if advance_ids:
         try:
             aids_str = [str(aid) for aid in advance_ids]
             pay_res = (
                 supabase.table("salary_advance_payments")
-                .select("advance_id, payment_amount")
+                .select("advance_id, payment_amount, payment_date")
                 .in_("advance_id", aids_str)
                 .execute()
             )
@@ -159,9 +229,23 @@ def list_advances_with_employee_and_remaining_to_pay(
                     key = str(aid_raw).strip()
                     amt = Decimal(str(p.get("payment_amount", 0)))
                     payments_map[key] = payments_map.get(key, Decimal("0")) + amt
+                    versements_par_avance.setdefault(key, []).append(p)
         except Exception as e:
             logger.exception("Exception")
             logger.warning(f'Erreur récupération paiements: {e}')
+
+    # Retenues déjà faites, et l'état de leur bulletin : ce qui dit si l'avance
+    # se corrige encore (bulletin validé : non) et quel brouillon régénérer.
+    retenues_par_avance: Dict[str, List[Dict[str, Any]]] | None = {}
+    if advance_ids:
+        try:
+            for retenue in retenues_des_avances([str(aid) for aid in advance_ids]):
+                retenues_par_avance.setdefault(str(retenue.get("advance_id")), []).append(retenue)
+        except Exception:
+            # Sans les retenues, on ne sait pas si l'avance se corrige : l'écran
+            # le dit, le serveur refusera de toute façon ce qui est figé.
+            logger.exception("Retenues des avances illisibles")
+            retenues_par_avance = None
 
     for advance in advances:
         try:
@@ -187,6 +271,12 @@ def list_advances_with_employee_and_remaining_to_pay(
                 payments_map.get(aid_key, Decimal("0")) if aid_key else Decimal("0")
             )
             advance["remaining_to_pay"] = remaining_to_pay_value(approved, total_paid)
+            versements = versements_par_avance.get(aid_key or "", [])
+            completer_l_etat_de_l_avance(
+                advance,
+                versements,
+                None if retenues_par_avance is None else retenues_par_avance.get(aid_key or "", []),
+            )
         except Exception as e:
             logger.exception("Exception")
             logger.warning(f"[ERROR GET ADVANCES] {advance.get('id')}: {e}")
@@ -482,7 +572,7 @@ def get_payment_with_advance(payment_id: str) -> Optional[Dict[str, Any]]:
     """Paiement avec jointure advance (id, approved_amount, remaining_amount)."""
     r = (
         supabase.table("salary_advance_payments")
-        .select("*, advance:salary_advances(id, approved_amount, remaining_amount)")
+        .select("*, advance:salary_advances(id, approved_amount, remaining_amount, status)")
         .eq("id", payment_id)
         .single()
         .execute()

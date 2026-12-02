@@ -35,9 +35,11 @@ from app.modules.saisies_avances.infrastructure.enrichment import (
     insert_advance_repayment,
     insert_seizure_deduction,
     supprimer_deductions_du_bulletin,
+    supprimer_remboursement_d_avance,
 )
 from app.modules.saisies_avances.infrastructure.queries import (
     build_advance_available,
+    completer_l_etat_de_l_avance,
     get_accounting_account,
     get_advances_to_repay,
     get_bareme_quotite_saisissable,
@@ -50,6 +52,7 @@ from app.modules.saisies_avances.infrastructure.queries import (
     list_salary_seizure_deductions_by_payslip,
     list_seizures_with_employee,
     retenues_des_autres_bulletins,
+    retenues_des_avances,
     totaliser_les_retenues,
     total_retenu_par_saisie,
 )
@@ -506,13 +509,168 @@ def approve_salary_advance(advance_id: str, approved_by_id: Any) -> Dict[str, An
     return row
 
 
+#: Refus de « Rejeter » sur une avance déjà accordée : rejeter ne retirait ni
+#: ses versements ni ses retenues, et le recalcul d'un bulletin la faisait revivre.
+REFUS_REJET_AVANCE_ACCORDEE = (
+    "Seule une demande en attente se refuse. Une avance déjà accordée s'annule avec "
+    "« Annuler l'avance », qui retire aussi ses versements et ses retenues de brouillon."
+)
+
+
 def reject_salary_advance(advance_id: str, rejection_reason: str) -> Dict[str, Any]:
-    """Rejette une avance."""
+    """Refuse une demande en attente."""
+    advance = advance_repository.get_by_id(advance_id)
+    if not advance:
+        raise NotFoundError("Avance non trouvée.")
+    if advance.get("status") != "pending":
+        raise ValidationError(REFUS_REJET_AVANCE_ACCORDEE)
     update_dict = {"status": "rejected", "rejection_reason": rejection_reason}
     row = advance_repository.update(advance_id, update_dict)
     if not row:
         raise NotFoundError("Avance non trouvée.")
     return row
+
+
+def _au_dela_du_plafond_a_la_correction(
+    advance: Dict[str, Any], montant: Decimal, jour: date
+) -> Optional[bool]:
+    """Le nouveau montant dépasse-t-il le plafond habituel ? None : on ne sait
+    pas (acompte sur prime, lecture impossible), la trace ne bouge pas.
+
+    L'avance versée compte déjà dans l'encours du salarié : on la retire, pour
+    ne pas la comparer à elle-même."""
+    advance_type = advance.get("advance_type") or "avance_salaire"
+    if advance_type == "acompte_prime":
+        return None
+    try:
+        data = build_advance_available(
+            advance["employee_id"], jour.year, jour.month, advance_type=advance_type
+        )
+    except Exception:  # noqa: BLE001 — une trace en moins, jamais une correction refusée
+        logger.warning("Plafond illisible à la correction de l'avance %s", advance.get("id"), exc_info=True)
+        return None
+    disponible = Decimal(str(data.get("available_amount") or 0))
+    if advance.get("status") == "paid":
+        disponible += max(Decimal("0"), Decimal(str(advance.get("remaining_amount") or 0)))
+    return montant > disponible
+
+
+def _etat_pour_l_ecran(
+    row: Dict[str, Any], a_regenerer: Optional[str]
+) -> Dict[str, Any]:
+    """L'avance telle que l'écran la lit, relue avec ses versements et retenues."""
+    advance_id = str(row["id"])
+    try:
+        versements = advance_payment_repository.list_by_advance_id(advance_id)
+        retenues: Optional[List[Dict[str, Any]]] = retenues_des_avances([advance_id])
+    except Exception:  # noqa: BLE001 — l'écran relit la liste de toute façon
+        logger.warning("Avance %s non relue après correction", advance_id, exc_info=True)
+        versements, retenues = [], None
+    completer_l_etat_de_l_avance(row, versements, retenues)
+    row["a_regenerer"] = a_regenerer
+    return row
+
+
+def update_salary_advance(advance_id: str, update_data: Any) -> Dict[str, Any]:
+    """Corrige le montant ou la date de versement d'une avance (RH).
+
+    Refusé dès qu'un bulletin validé a retenu l'avance. Une retenue de brouillon
+    reste telle quelle jusqu'au prochain calcul du bulletin, qui la refait :
+    la réponse dit quels brouillons régénérer."""
+    advance = advance_repository.get_by_id(advance_id)
+    if not advance:
+        raise NotFoundError("Avance non trouvée.")
+    brouillons, figees = domain_rules.separer_retenues(retenues_des_avances([advance_id]))
+    refus = domain_rules.motif_non_modifiable(advance, figees)
+    if refus:
+        raise ValidationError(refus)
+
+    versements = advance_payment_repository.list_by_advance_id(advance_id)
+    montant = getattr(update_data, "requested_amount", None)
+    maj, maj_versement, refus = domain_rules.planifier_modification(
+        advance,
+        versements,
+        montant=Decimal(str(montant)) if montant is not None else None,
+        date_versement=getattr(update_data, "date_de_versement", None),
+    )
+    if refus:
+        raise ValidationError(refus)
+
+    if "requested_amount" in maj:
+        # La RH n'est jamais refusée au-delà du plafond (R139) ; la trace du
+        # dépassement suit le montant corrigé.
+        jour = (
+            date.fromisoformat(maj["requested_date"])
+            if "requested_date" in maj
+            else domain_rules.date_de_versement_de_l_avance(advance) or date.today()
+        )
+        au_dela = _au_dela_du_plafond_a_la_correction(
+            advance, Decimal(str(maj["requested_amount"])), jour
+        )
+        if au_dela is True:
+            maj["plafond_net_override"] = True
+            maj["plafond_net_override_reason"] = (
+                advance.get("plafond_net_override_reason") or MOTIF_AU_DELA_PAR_LA_RH
+            )
+        elif au_dela is False:
+            maj["plafond_net_override"] = False
+            maj["plafond_net_override_reason"] = None
+
+    if maj_versement and len(versements) == 1:
+        advance_payment_repository.update(str(versements[0]["id"]), maj_versement)
+    row = advance_repository.update(advance_id, maj)
+    if not row:
+        raise NotFoundError("Avance non trouvée.")
+    return _etat_pour_l_ecran(
+        row,
+        domain_rules.phrase_bulletins_a_regenerer(
+            brouillons, "cette avance telle qu'elle était avant la modification"
+        ),
+    )
+
+
+def cancel_salary_advance(advance_id: str, motif: Optional[str] = None) -> Dict[str, Any]:
+    """Annule une avance, quel que soit son statut (RH).
+
+    Refusé dès qu'un bulletin validé l'a retenue. Sinon l'avance passe annulée
+    (plus rien à retenir), puis ses retenues de brouillon et ses versements sont
+    retirés. Ni un recalcul de bulletin ni la suppression d'un versement ne la
+    font revivre (`annulation.defaire_remboursements_du_bulletin`,
+    `delete_advance_payment`)."""
+    advance = advance_repository.get_by_id(advance_id)
+    if not advance:
+        raise NotFoundError("Avance non trouvée.")
+    brouillons, figees = domain_rules.separer_retenues(retenues_des_avances([advance_id]))
+    refus = domain_rules.motif_non_annulable(advance, figees)
+    if refus:
+        raise ValidationError(refus)
+    versements = advance_payment_repository.list_by_advance_id(advance_id)
+
+    # L'avance d'abord : si la suite échoue, elle n'est déjà plus retenue.
+    row = advance_repository.update(
+        advance_id,
+        {
+            "status": domain_rules.STATUT_ANNULEE,
+            "remaining_amount": 0,
+            "rejection_reason": (motif or "").strip() or domain_rules.MOTIF_ANNULATION_PAR_DEFAUT,
+            "payment_date": None,
+            "payment_method": None,
+        },
+    )
+    if not row:
+        raise NotFoundError("Avance non trouvée.")
+    for retenue in brouillons:
+        supprimer_remboursement_d_avance(str(retenue["id"]))
+    for versement in versements:
+        if versement.get("proof_file_path"):
+            try:
+                advance_payment_storage.remove(versement["proof_file_path"])
+            except Exception as e:  # noqa: BLE001 — la preuve reste au stockage, le versement part
+                logger.warning(f"Erreur suppression fichier: {e}")
+        advance_payment_repository.delete(str(versement["id"]))
+    return _etat_pour_l_ecran(
+        row, domain_rules.phrase_bulletins_a_regenerer(brouillons, "cette avance")
+    )
 
 
 def reconcile_acompte_prime(advance_id: str, reconcile_data: Any) -> Dict[str, Any]:
@@ -630,6 +788,9 @@ def delete_advance_payment(payment_id: str) -> Dict[str, bool]:
         except Exception as e:
             logger.warning(f'Erreur suppression fichier: {e}')
     advance_payment_repository.delete(payment_id)
+    if domain_rules.avance_annulee(advance):
+        # Annulée : elle le reste, retirer un versement ne la fait pas revivre.
+        return {"success": True}
     total_paid = advance_payment_repository.get_total_paid_by_advance_id(advance["id"])
     approved_amount = Decimal(str(advance.get("approved_amount", 0)))
     new_remaining = approved_amount - total_paid

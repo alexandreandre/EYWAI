@@ -635,3 +635,218 @@ def remaining_to_pay_value(approved_amount: Decimal, total_paid: Decimal) -> flo
     if approved_amount > 0:
         return float(max(Decimal("0"), remaining))
     return 0.0
+
+
+# ----- Corriger ou annuler une avance (lot AV1, 02/12/2026) -----
+#
+# Une avance saisie par erreur (mauvais montant, mauvaise date, avance de reprise
+# déjà remboursée chez l'ancien logiciel) se corrige ou s'annule tant qu'aucun
+# bulletin validé ne l'a retenue. Un bulletin validé ne se reprend plus : l'écart
+# se corrige sur le bulletin suivant. Une retenue de brouillon est refaite au
+# prochain calcul du bulletin.
+
+#: Statut d'une avance annulée ou d'une demande refusée. La colonne n'admet que
+#: pending, approved, rejected, paid et repaid : « rejected » dit « plus jamais
+#: retenue », la lecture des avances à retenir ne prend que approved et paid.
+STATUT_ANNULEE = "rejected"
+#: Motif posé quand la RH annule sans en écrire un.
+MOTIF_ANNULATION_PAR_DEFAUT = "Annulée par la RH"
+#: Le seul état de bulletin qu'un recalcul refait.
+STATUT_BULLETIN_BROUILLON = "brouillon"
+
+_MOIS_FR = (
+    "",
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+)
+
+
+def mois_en_clair(annee: int, mois: int) -> str:
+    """« octobre 2026 »."""
+    return f"{_MOIS_FR[int(mois)]} {int(annee)}"
+
+
+def _de_mois(annee: int, mois: int) -> str:
+    """« d'octobre 2026 », « de novembre 2026 »."""
+    texte = mois_en_clair(annee, mois)
+    return f"d'{texte}" if texte[:1] in "aeiouéè" else f"de {texte}"
+
+
+def _euros_signes(montant: Decimal) -> str:
+    """« 1 027,44 € » (le signe moins gardé)."""
+    texte = f"{montant:,.2f}".replace(",", " ").replace(".", ",")
+    return f"{texte} €"
+
+
+def avance_annulee(avance: Dict[str, Any]) -> bool:
+    return str(avance.get("status") or "") == STATUT_ANNULEE
+
+
+def retenue_de_brouillon(retenue: Dict[str, Any]) -> bool:
+    """Une retenue que le prochain calcul du bulletin refera. Un bulletin d'état
+    inconnu compte comme validé : on ne défait pas ce qu'on ne sait pas refaire."""
+    return str(retenue.get("payslip_status") or "") == STATUT_BULLETIN_BROUILLON
+
+
+def separer_retenues(
+    retenues: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(retenues sur brouillon, retenues sur bulletin validé), par mois."""
+    triees = sorted(retenues, key=lambda r: (int(r.get("year") or 0), int(r.get("month") or 0)))
+    brouillons = [r for r in triees if retenue_de_brouillon(r)]
+    figees = [r for r in triees if not retenue_de_brouillon(r)]
+    return brouillons, figees
+
+
+def motif_retenue_figee(figees: List[Dict[str, Any]]) -> str | None:
+    """La phrase qui dit pourquoi l'avance ne se touche plus, ou None."""
+    if not figees:
+        return None
+    premiere = figees[0]
+    montant = Decimal(str(premiere.get("repayment_amount") or 0))
+    return (
+        f"Déjà retenue sur le bulletin validé {_de_mois(premiere['year'], premiere['month'])} "
+        f"({_euros_signes(montant)}) : un bulletin validé ne se reprend plus. "
+        "L'écart se corrige sur le bulletin du mois suivant."
+    )
+
+
+def motif_non_modifiable(
+    avance: Dict[str, Any], figees: List[Dict[str, Any]]
+) -> str | None:
+    """Pourquoi « Modifier » est impossible, ou None."""
+    if avance_annulee(avance):
+        return "Avance annulée : elle ne se modifie plus."
+    if avance.get("advance_type") == "acompte_prime" and avance.get("prime_reconciled_at"):
+        return "Acompte déjà soldé avec la prime définitive : il ne se modifie plus."
+    return motif_retenue_figee(figees)
+
+
+def motif_non_annulable(
+    avance: Dict[str, Any], figees: List[Dict[str, Any]]
+) -> str | None:
+    """Pourquoi « Annuler l'avance » est impossible, ou None."""
+    if avance_annulee(avance):
+        return "Avance déjà annulée."
+    return motif_retenue_figee(figees)
+
+
+def phrase_bulletins_a_regenerer(
+    brouillons: List[Dict[str, Any]], ce_qui_reste: str
+) -> str | None:
+    """« Le bulletin d'octobre 2026 retient encore <ce_qui_reste> : régénérez-le. »
+
+    None sans retenue de brouillon."""
+    mois = sorted({(int(r["year"]), int(r["month"])) for r in brouillons})
+    if not mois:
+        return None
+    if len(mois) == 1:
+        return (
+            f"Le bulletin {_de_mois(*mois[0])} (brouillon) retient encore {ce_qui_reste} : "
+            "régénérez-le pour que la retenue suive."
+        )
+    liste = ", ".join(_de_mois(*m) for m in mois[:-1]) + f" et {_de_mois(*mois[-1])}"
+    return (
+        f"Les bulletins {liste} (brouillons) retiennent encore {ce_qui_reste} : "
+        "régénérez-les pour que la retenue suive."
+    )
+
+
+def statut_selon_versements(statut: str, total_verse: Decimal, montant: Decimal) -> str:
+    """Versée si les versements couvrent le montant, à verser sinon ; sans
+    versement, le statut ne bouge pas (une avance de reprise reste versée)."""
+    if total_verse <= 0:
+        return statut
+    return "paid" if total_verse >= montant else "approved"
+
+
+def planifier_modification(
+    avance: Dict[str, Any],
+    versements: List[Dict[str, Any]],
+    *,
+    montant: Decimal | None,
+    date_versement: date | None,
+) -> Tuple[Dict[str, Any], Dict[str, Any], str | None]:
+    """Ce qu'il faut écrire pour corriger le montant ou la date d'une avance.
+
+    Rend (colonnes de l'avance, colonnes du versement unique, refus). Le refus
+    est une phrase ; il exclut toute écriture.
+
+    - Le montant : demandé et accordé suivent ; le reste dû bouge de la même
+      différence (ce qui a été retenu, ici ou avant Martine, reste retenu). Un
+      versement unique qui couvrait toute l'avance suit le nouveau montant ;
+      sinon, les versements ne doivent pas dépasser le nouveau montant.
+    - La date de versement : elle fixe le premier bulletin qui retient l'avance.
+      La demande et le versement unique la prennent ; versée en plusieurs fois,
+      la date se corrige versement par versement.
+    """
+    statut = str(avance.get("status") or "")
+    accordee = statut != "pending"
+    demande = Decimal(str(avance.get("requested_amount") or 0))
+    montant_actuel = (
+        Decimal(str(avance["approved_amount"]))
+        if accordee and avance.get("approved_amount") is not None
+        else demande
+    )
+    tries = sorted(versements, key=lambda v: str(v.get("payment_date") or ""))
+    premier = tries[0].get("payment_date") if tries else None
+    date_actuelle = date_de_versement_de_l_avance(avance, premier)
+
+    change_montant = montant is not None and _centimes(Decimal(str(montant))) != _centimes(montant_actuel)
+    change_date = date_versement is not None and date_versement != date_actuelle
+    if not change_montant and not change_date:
+        return {}, {}, "Rien à modifier : le montant et la date de versement sont les mêmes."
+
+    maj: Dict[str, Any] = {}
+    maj_versement: Dict[str, Any] = {}
+    total_verse = sum((Decimal(str(v.get("payment_amount") or 0)) for v in versements), Decimal("0"))
+
+    if change_date and len(versements) > 1:
+        return {}, {}, (
+            "Cette avance a été versée en plusieurs fois : la date se corrige versement par "
+            "versement, dans le détail de l'avance (supprimer le versement puis l'enregistrer "
+            "de nouveau)."
+        )
+
+    if change_montant:
+        nouveau = _centimes(Decimal(str(montant)))
+        maj["requested_amount"] = float(nouveau)
+        if accordee:
+            maj["approved_amount"] = float(nouveau)
+        if (
+            len(versements) == 1
+            and _centimes(Decimal(str(versements[0].get("payment_amount") or 0))) == _centimes(montant_actuel)
+        ):
+            maj_versement["payment_amount"] = float(nouveau)
+            total_verse = nouveau
+        if total_verse > nouveau:
+            return {}, {}, (
+                f"Les versements enregistrés ({_euros_signes(total_verse)}) dépassent le nouveau "
+                f"montant ({_euros_signes(nouveau)}) : supprimez d'abord le versement en trop, "
+                "dans le détail de l'avance."
+            )
+        if statut in ("approved", "paid") and avance.get("advance_type") != "acompte_prime":
+            reste = Decimal(str(avance.get("remaining_amount") or 0)) + (nouveau - montant_actuel)
+            maj["remaining_amount"] = float(_centimes(reste))
+        if versements:
+            maj["status"] = statut_selon_versements(statut, total_verse, nouveau)
+
+    if change_date:
+        jour = date_versement.isoformat()
+        maj["requested_date"] = jour
+        if versements:
+            maj_versement["payment_date"] = jour
+        if versements or avance.get("payment_date"):
+            maj["payment_date"] = jour
+
+    return maj, maj_versement, None

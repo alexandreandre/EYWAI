@@ -4,7 +4,7 @@ Schémas de réponse du module saisies_avances.
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional
+from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict
 
@@ -65,6 +65,14 @@ class SeizableAmountCalculation(BaseModel):
     minimum_untouchable: Montant  # Salaire insaisissable minimum
 
 
+class RetenueDeBrouillon(BaseModel):
+    """Une retenue de l'avance sur un bulletin encore en brouillon."""
+
+    year: int
+    month: int
+    montant: Montant
+
+
 class SalaryAdvance(BaseModel):
     """Schéma représentant une avance ou un acompte complet depuis la BDD."""
 
@@ -99,6 +107,18 @@ class SalaryAdvance(BaseModel):
     approved_at: Optional[datetime] = None
     plafond_net_override: bool = False
     plafond_net_override_reason: Optional[str] = None
+    # Ce que l'écran de la RH en dit (liste, modification, annulation) :
+    #: le jour qui fixe le premier bulletin qui la retient (premier versement,
+    #: sinon date de versement, sinon date demandée) ;
+    date_de_versement: Optional[date] = None
+    nb_versements: Optional[int] = None
+    #: ses retenues sur des bulletins encore en brouillon ;
+    retenues_brouillon: Optional[List[RetenueDeBrouillon]] = None
+    #: pourquoi « Modifier » ou « Annuler l'avance » est impossible (None : possible) ;
+    motif_non_modifiable: Optional[str] = None
+    motif_non_annulable: Optional[str] = None
+    #: après une modification ou une annulation : les brouillons à régénérer.
+    a_regenerer: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
