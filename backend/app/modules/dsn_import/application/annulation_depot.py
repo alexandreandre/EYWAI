@@ -1105,7 +1105,11 @@ def _fusionner(plan: Dict[str, Any], notes: Mapping[str, Any]) -> Dict[str, Any]
         fichiers.setdefault(bucket, set()).update(chemins or [])
     return {
         "fichiers": {b: sorted(c) for b, c in fichiers.items() if c},
-        "dossiers": sorted({*(plan.get("dossiers") or []), *(notes.get("dossiers") or [])}),
+        # Les dossiers de cumuls ne sont pas repris des notes : le plan les recalcule
+        # avec le contrôle des homonymes (un homonyme d'une autre société apparu
+        # entre l'arrêt et la relance garde ses cumuls). Un dossier oublié est vidé
+        # au début du prochain dépôt dans la société vierge.
+        "dossiers": sorted(plan.get("dossiers") or []),
         "dossiers_partages": int(plan.get("dossiers_partages") or 0),
     }
 
