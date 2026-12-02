@@ -10,22 +10,33 @@ from app.core.logging import get_logger
 logger = get_logger("modules.companies.api.router")
 
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import PlainTextResponse
 
 from app.core.security import get_current_user
-from app.modules.companies.application import commands, pieces_societe, queries
+from app.modules.companies.application import (
+    commands,
+    pieces_societe,
+    queries,
+    societes_de_test,
+)
+from app.modules.companies.domain.societes_de_test import SocieteDeTestRefusee
 from app.modules.users.schemas.responses import User
 from app.modules.companies.application.service import resolve_company_id_for_user
 from app.modules.companies.application.export import build_company_export_csv
 from app.modules.companies.schemas.requests import (
     CompanyDetailsUpdate,
     CompanySettingsUpdate,
+    SocieteDeTestCreation,
 )
 from app.modules.companies.schemas.responses import (
     CompanyDetailsResponse,
     CompanyOverviewResponse,
     CompanySettingsResponse,
+    SocieteDeTestCreee,
+    SocieteDeTestSupprimee,
 )
 
 router = APIRouter(tags=["Company"])
@@ -259,3 +270,31 @@ def update_company_settings(
         raise HTTPException(status_code=400, detail=str(e)) from e
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+# ----- Sociétés de test (libre-service) -----
+
+
+@router.post("/societes-de-test", status_code=201, response_model=SocieteDeTestCreee)
+def creer_une_societe_de_test(
+    body: SocieteDeTestCreation,
+    current_user: User = Depends(get_current_user),
+):
+    """Crée une société de test vierge, visible de son seul créateur (RH ou admin)."""
+    try:
+        return societes_de_test.creer(body.nom, current_user)
+    except SocieteDeTestRefusee as e:
+        raise HTTPException(status_code=e.statut, detail=str(e)) from e
+
+
+@router.delete("/societes-de-test/{company_id}", response_model=SocieteDeTestSupprimee)
+def supprimer_une_societe_de_test(
+    company_id: UUID,
+    confirmation: str = Query(..., description="Nom exact de la société, tapé pour confirmer"),
+    current_user: User = Depends(get_current_user),
+):
+    """Supprime une société de test sans salarié ni bulletin (créateur ou admin)."""
+    try:
+        return societes_de_test.supprimer(str(company_id), confirmation, current_user)
+    except SocieteDeTestRefusee as e:
+        raise HTTPException(status_code=e.statut, detail=str(e)) from e

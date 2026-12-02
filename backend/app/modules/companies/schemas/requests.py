@@ -255,3 +255,12 @@ class CompanyUpdate(BaseModel):
     logo_url: Optional[str] = None
     logo_scale: Optional[float] = None
     is_active: Optional[bool] = None
+
+
+# ----- Sociétés de test (POST /api/company/societes-de-test) -----
+
+
+class SocieteDeTestCreation(BaseModel):
+    """Nom saisi ; le serveur le fait précéder de « Test — »."""
+
+    nom: str = Field(..., max_length=200, description="Nom de la société de test")
