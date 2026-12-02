@@ -358,12 +358,24 @@ def test_une_demi_journee_se_lit_sur_le_bon_mois(base):
 
 
 # --- Mois entier chômé (R5122-19, al. 2) : la durée d'un mois entier est la
-# durée mensuelle du contrat, pas 22 × 7 h ; la retenue ne dépasse jamais le
-# salaire du mois. Un profil en heures, un temps partiel, un forfait jours. ---
+# durée mensuelle du contrat, pas 21 × 7 h ; la retenue ne dépasse jamais le
+# salaire du mois. Un profil en heures, un temps partiel, un forfait jours.
+# Un mois en partie chômé se paie jour par jour, au plus sa durée prévue moins
+# les heures non chômées (décision du 02/12/2026). ---
 
 
 def _tout_le_mois(nb_jours=23, h=7.0):
+    """Les jours 1 à `nb_jours` chômés, week-ends compris (calendrier d'essai)."""
     return [_jour(j, AP, h) for j in range(1, nb_jours + 1)]
+
+
+def _mois_chome(an=2026, mois=11, h=7.0, autres=None):
+    """Un mois civil : du lundi au vendredi chômés, le week-end « weekend ».
+    Novembre 2026 compte 21 jours ouvrés."""
+    import calendar
+
+    dernier = date(an, mois, calendar.monthrange(an, mois)[1])
+    return _calendrier(an, mois, date(an, mois, 1), dernier, h=h, autres=autres)
 
 
 def _deux(saisies):
@@ -374,7 +386,7 @@ def _deux(saisies):
 
 def test_mois_entier_chome_en_heures_retient_le_salaire_et_pas_plus(base):
     employe = base.tables["employees"][0]
-    saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 11, _tout_le_mois(), [], [])
+    saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 11, _mois_chome(), [], [])
     retenue, indemnite = _deux(saisies)
     assert retenue["payroll_quantity"] == 151.67
     assert retenue["amount"] == -2166.67
@@ -388,7 +400,7 @@ def test_mois_entier_chome_a_temps_partiel_vaut_la_duree_du_contrat(base):
         "salaire_de_base": {"valeur": 1300.0},
     }
     saisies, _ = svc.lignes_du_calendrier(
-        "co", employe, 2026, 11, _tout_le_mois(h=4.8), [], []
+        "co", employe, 2026, 11, _mois_chome(h=4.8), [], []
     )
     retenue, _ = _deux(saisies)
     assert retenue["payroll_quantity"] == 104.0
@@ -403,7 +415,7 @@ def test_mois_entier_chome_au_forfait_jours_retient_le_salaire(base):
         "salaire_de_base": {"valeur": 3500.0},
     }
     saisies, _ = svc.lignes_du_calendrier(
-        "co", employe, 2026, 11, _tout_le_mois(h=1), [], []
+        "co", employe, 2026, 11, _mois_chome(h=1), [], []
     )
     retenue, _ = _deux(saisies)
     assert retenue["payroll_quantity"] == 154.0
@@ -486,22 +498,24 @@ def test_sans_sortie_rien_ne_change(base):
 # mois, et ne joue que sur un mois civil entier sous contrat. ---
 
 
-def test_un_jour_travaille_sort_du_plafond(base):
+def test_un_jour_travaille_le_mois_se_paie_jour_par_jour(base):
     employe = base.tables["employees"][0]
-    prevu = _tout_le_mois(22) + [_jour(24, "travail", 7.0)]
-    reel = [{"jour": 24, "heures_faites": 7.0}]
+    prevu = _mois_chome(autres={date(2026, 11, 24): ("travail", 7.0)})
+    reel = [{"annee": 2026, "mois": 11, "jour": 24, "heures_faites": 7.0}]
     saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 11, prevu, reel, [])
     retenue, indemnite = _deux(saisies)
-    # 151,67 h − 7 h travaillées : 144,67 h chômées, pas 154 h ni 151,67 h.
-    assert retenue["payroll_quantity"] == 144.67
-    assert retenue["amount"] == pytest.approx(-144.67 * 2166.67 / (35 * 52 / 12), abs=0.01)
-    assert indemnite["payroll_quantity"] == 144.67
+    # 20 jours chômés de 7 h ; la borne (147 h prévues − 7 h travaillées) ne
+    # retire rien. Pas la durée mensuelle moins le jour travaillé (144,67 h).
+    assert retenue["payroll_quantity"] == 140.0
+    assert retenue["amount"] == pytest.approx(-140 * 2166.67 / (35 * 52 / 12), abs=0.01)
+    assert indemnite["payroll_quantity"] == 140.0
 
 
-def test_un_jour_de_conge_sort_aussi_du_plafond(base):
+def test_un_jour_de_conge_sort_du_mois_entier_chome(base):
     employe = base.tables["employees"][0]
-    # Le 30/11/2026 est un lundi : un congé posé à 0 h vaut une journée.
-    prevu = _tout_le_mois(22) + [_jour(30, "conges_payes", 0.0)]
+    # Le 30/11/2026 est un lundi : un congé posé à 0 h vaut une journée. Rien de
+    # travaillé : la durée mensuelle moins le congé.
+    prevu = _mois_chome(autres={date(2026, 11, 30): ("conges_payes", 0.0)})
     saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 11, prevu, [], [])
     retenue, _ = _deux(saisies)
     assert retenue["payroll_quantity"] == 144.67
@@ -530,9 +544,8 @@ def test_periode_decalee_sans_plafond(base):
 
 def test_la_dsn_et_l_ecran_comptent_les_heures_du_bulletin(base):
     employe = base.tables["employees"][0]
-    prevu = [_jour_de(2026, 11, j) for j in range(1, 24)]
-    jours = svc.jours_chomes_des_bulletins("co", 2026, 11, [employe], {"e1": (prevu, [])})["e1"]
-    assert len(jours) == 23
+    jours = svc.jours_chomes_des_bulletins("co", 2026, 11, [employe], {"e1": (_mois_chome(), [])})["e1"]
+    assert len(jours) == 21
     assert round(sum(h for _, h in jours), 2) == 151.67
 
 
@@ -616,13 +629,70 @@ def test_les_heures_sup_ne_mangent_pas_le_jour_chome(base):
 def test_plafond_a_zero_le_dit(base):
     employe = base.tables["employees"][0]
     debut, fin = date(2026, 11, 1), date(2026, 11, 30)
-    # 21 jours ouvrés : 20 travaillés à 7 h (140 h) + 1 férié (7 h) dépassent 151,67 h − 7.
-    autres = {date(2026, 11, 2): (AP, 7.0), date(2026, 11, 11): ("ferie", None), date(2026, 11, 28): ("travail", 7.0)}
+    # 21 jours ouvrés (147 h prévues) : 19 travaillés, 1 férié, 1 chômé ; le
+    # samedi 28, sans heures prévues, 7 h faites. Aux heures, elles sont du
+    # mois (R5122-19) : 147 − (133 + 7 + 7) = 0 h chômée.
+    autres = {date(2026, 11, 2): (AP, 7.0), date(2026, 11, 11): ("ferie", None)}
     prevu = _calendrier(2026, 11, debut, fin, type_ouvre="travail", autres=autres)
-    prevu += [{"annee": 2026, "mois": 11, "jour": 29, "type": "travail", "heures_prevues": 7.0}]
-    saisies, alerte = svc.lignes_du_calendrier("co", employe, 2026, 11, prevu, [], [])
+    reel = [{"annee": 2026, "mois": 11, "jour": 28, "heures_faites": 7.0}]
+    saisies, alerte = svc.lignes_du_calendrier("co", employe, 2026, 11, prevu, reel, [])
     assert not [s for s in saisies if s.get("name", "").startswith(("Heures chômées", "Indemnité activité"))]
     assert alerte["code"] == "activite_partielle_sans_heure"
+
+
+def test_des_week_ends_prevus_au_planning_comptent_dans_la_duree(base):
+    """Le samedi 28 et le dimanche 29 prévus à 7 h : 161 h prévues, 154 h non
+    chômées (20 jours travaillés et le férié) : le jour chômé vaut 7 h. Sous la
+    durée mensuelle (151,67 h), il ne valait rien."""
+    employe = base.tables["employees"][0]
+    debut, fin = date(2026, 11, 1), date(2026, 11, 30)
+    autres = {
+        date(2026, 11, 2): (AP, 7.0),
+        date(2026, 11, 11): ("ferie", None),
+        date(2026, 11, 28): ("travail", 7.0),
+        date(2026, 11, 29): ("travail", 7.0),
+    }
+    prevu = _calendrier(2026, 11, debut, fin, type_ouvre="travail", autres=autres)
+    saisies, alerte = svc.lignes_du_calendrier("co", employe, 2026, 11, prevu, [], [])
+    retenue, _ = _deux(saisies)
+    assert retenue["payroll_quantity"] == 7.0 and alerte is None
+
+
+def test_un_mois_chome_sauf_un_jour_sans_solde_ne_retient_pas_plus_que_le_salaire(base):
+    """Octobre 2026 (154 h prévues) : 21 jours chômés et un jour sans solde. Les
+    heures se paient jour par jour (147 h) ; la retenue s'arrête au salaire moins
+    le jour sans solde, que le bulletin retient à part : le brut n'est jamais
+    négatif (147 h × 14,29 € + le jour sans solde dépassaient le salaire)."""
+    employe = base.tables["employees"][0]
+    prevu = _mois_chome(2026, 10, autres={date(2026, 10, 1): ("absence_non_remuneree", 7.0)})
+    saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 10, prevu, [], [])
+    retenue, indemnite = _deux(saisies)
+    assert retenue["payroll_quantity"] == 147.0 and indemnite["payroll_quantity"] == 147.0
+    assert retenue["amount"] == pytest.approx(-(2166.67 - 7 * TAUX_2166), abs=0.01)
+    assert "ramenée au salaire du mois" in retenue["description"]
+
+
+def test_au_forfait_un_samedi_travaille_ne_rattrape_pas_un_jour_chome(base):
+    """LEWIS, octobre 2026 (G. D. B.) : 4 jours chômés, 18 travaillés, le samedi
+    31 en repos mais travaillé. Au forfait, l'activité partielle se compte en
+    jours chômés de 7 h : 28 h (21 h jusqu'au 02/12)."""
+    employe = {
+        **base.tables["employees"][0],
+        "is_forfait_jour": True,
+        "specificites_paie": {"forfait_annual_days": 218},
+        "salaire_de_base": {"valeur": 3831.39},
+    }
+    autres = {date(2026, 10, j): (AP, 1) for j in (2, 9, 23, 30)}
+    autres[date(2026, 10, 31)] = ("repos", 0)
+    prevu = _calendrier(2026, 10, date(2026, 10, 1), date(2026, 10, 31), type_ouvre="travail", h=1, autres=autres)
+    reel = [
+        {"annee": 2026, "mois": 10, "jour": j["jour"], "heures_faites": 1}
+        for j in prevu
+        if j["type"] == "travail" and j["jour"] != 1
+    ] + [{"annee": 2026, "mois": 10, "jour": 31, "heures_faites": 1}]
+    saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 10, prevu, reel, [])
+    retenue, indemnite = _deux(saisies)
+    assert retenue["payroll_quantity"] == 28.0 and indemnite["payroll_quantity"] == 28.0
 
 
 def test_temps_partiel_un_ferie_non_travaille_ne_compte_pas(base):
@@ -728,10 +798,12 @@ def test_heures_faites_un_jour_de_repos_ne_sont_pas_chomees(base):
     reel = [{"annee": 2026, "mois": 11, "jour": 30, "heures_faites": 7.0}]
     saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 11, prevu, reel, [])
     retenue, _ = _deux(saisies)
-    # 20 jours chômés (140 h) : le jour de repos travaillé n'est ni chômé ni
-    # « rien de travaillé » ; le mois n'est pas retenu en entier (151,67 h avant).
-    assert retenue["payroll_quantity"] == 140.0
-    assert retenue["amount"] == pytest.approx(-140 * TAUX_2166, abs=0.01)
+    # Le jour de repos travaillé n'est ni chômé ni « rien de travaillé » ; le mois
+    # n'est pas retenu en entier (151,67 h). Aux heures, ses 7 h sont des heures
+    # travaillées du mois (R5122-19) : 140 h prévues − 7 h = 133 h, des 20 jours
+    # chômés (140 h).
+    assert retenue["payroll_quantity"] == 133.0
+    assert retenue["amount"] == pytest.approx(-133 * TAUX_2166, abs=0.01)
 
 
 def test_sortie_le_dernier_jour_apres_une_fenetre_decalee_compte_les_jours(base):

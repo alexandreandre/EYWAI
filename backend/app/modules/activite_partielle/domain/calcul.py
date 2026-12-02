@@ -180,7 +180,7 @@ def calculer(
     `assiette_horaire_avec_prime`). La retenue reste au salaire horaire.
 
     Bornes de la période (R5122-19), toutes facultatives :
-    - `heures_max` : heures chômées au plus (durée de référence moins les
+    - `heures_max` : heures chômées au plus (durée prévue du mois moins les
       heures non chômées) ;
     - `tout_chome` : rien d'autre n'est dû sur la période ; les heures valent
       alors `heures_si_tout_chome` (la durée d'un mois civil entier), s'il est
