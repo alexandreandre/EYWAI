@@ -31,6 +31,8 @@ import { useBasculeDeLaSociete } from '@/hooks/useBasculeDeLaSociete';
 import { Chargement } from '@/components/Chargement';
 import { cn } from '@/lib/utils';
 import { useCasesVoisines } from '@/components/schedules/useCasesVoisines';
+import { useRecuperationAuCalendrier } from '@/hooks/useRecuperationAuCalendrier';
+import { BoutonPoserRecuperation } from '@/components/schedules/BoutonPoserRecuperation';
 
 interface EmployeeCalendarPanelProps {
   employeeId: string;
@@ -196,6 +198,20 @@ export function EmployeeCalendarPanel({
     if (await saveAllCalendarData()) onSaved?.();
   };
 
+  // « Récupération (compteur) » comme dans la fiche salarié (équipe RH, 02/12) :
+  // même pose et même garde, grisée tant que le calendrier n'est pas enregistré.
+  const recup = useRecuperationAuCalendrier({
+    employeeId,
+    annee: selectedDate.year,
+    mois: selectedDate.month,
+    isForfaitJour,
+    calendrierNonEnregistre: isDirty,
+    onPosee: () => {
+      void refetch();
+      onSaved?.();
+    },
+  });
+
   return (
     <div className="space-y-3 pb-24">
       <CalendarSyncNotice loadError={loadError} saveError={saveError} isDirty={isDirty} onReload={() => void refetch()} />
@@ -259,6 +275,14 @@ export function EmployeeCalendarPanel({
             </ToggleGroup>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+          {recup.proposee && (
+            <BoutonPoserRecuperation
+              size="sm"
+              indisponible={recup.indisponible}
+              enregistrementEnCours={isSaving}
+              onPoser={() => recup.poser(selectedDays)}
+            />
+          )}
           {calendarView === 'month' && (
             <Button
               variant="destructive"
@@ -372,6 +396,9 @@ export function EmployeeCalendarPanel({
                             setDebutArret(new Date(selectedDate.year, selectedDate.month - 1, jour))
                           }
                           signalerArretIndisponible={isDirty ? 'Enregistrez d’abord le calendrier : la saisie de l’arrêt le recharge.' : null}
+                          joursRecup={recup.joursRecup}
+                          onPoserRecup={recup.proposee ? (jour) => recup.poser([jour]) : undefined}
+                          poserRecupIndisponible={recup.indisponible}
                         />
                       </div>
                     );
@@ -408,6 +435,8 @@ export function EmployeeCalendarPanel({
         typeInitial="arret_maladie"
         debutArretInitial={debutArret ?? undefined}
       />
+
+      <AbsenceRequestModal {...recup.modale} />
 
       <ViderCalendrierDialog
         open={viderOuvert}

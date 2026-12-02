@@ -3,10 +3,11 @@ import { useCasesVoisines } from "@/components/schedules/useCasesVoisines";
 import { LignePeriodeDuBulletin } from '@/features/payroll/components/LignePeriodeDuBulletin';
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAbsencesForEmployee } from "@/api/absences";
-import { CalendarDays, ChevronLeft, ChevronRight, Grid3x3, Hourglass, Loader2, Save, Sparkles, Trash2, Upload } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Grid3x3, Loader2, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import { ViderCalendrierDialog } from "@/components/schedules/ViderCalendrierDialog";
 import { AbsenceRequestModal } from "@/components/AbsenceRequestModal";
-import { useEmployeeAbsenceBalancesQuery } from "@/hooks/queries/useEmployeeAbsenceBalancesQuery";
+import { useRecuperationAuCalendrier } from "@/hooks/useRecuperationAuCalendrier";
+import { BoutonPoserRecuperation } from "@/components/schedules/BoutonPoserRecuperation";
 import { CalendarDayCell } from "@/components/CalendarDayCell";
 import { CalendarAbsencesHint } from "@/components/employee-detail/CalendarAbsencesHint";
 import { CalendarEntryHelp } from '@/components/schedules/CalendarEntryHelp';
@@ -140,37 +141,17 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
     staleTime: 60_000,
   });
 
-  // « Récup » au calendrier (retour d'Elsa du 16/11) : la récupération passe
-  // par une demande validée, qui retire les heures du compteur ; le jour est
-  // ensuite projeté au planning comme un congé, et la case dit « Récupération ».
+  // « Récup » au calendrier (retour d'Elsa du 16/11) : même pose et même garde
+  // que le tiroir du calendrier commun et la vue Planning (crochet partagé).
   const queryClient = useQueryClient();
-  // Même règle que le serveur : la ligne « Récupération / modulation » des
-  // soldes n'existe que si la société met des heures au compteur, ou si le
-  // salarié en a déjà (une société qui paie ses heures sup n'en a pas).
-  const { data: soldesSalarie } = useEmployeeAbsenceBalancesQuery(employeeId || undefined);
-  const compteurRecup = (soldesSalarie ?? []).some((b) => b.type === "Récupération / modulation");
-  const [recupOuverte, setRecupOuverte] = useState(false);
-  const [joursRecupInitiaux, setJoursRecupInitiaux] = useState<Date[]>([]);
-  const joursRecup = useMemo(() => {
-    const prefixe = `${selectedDate.year}-${String(selectedDate.month).padStart(2, "0")}-`;
-    return (employeeAbsences ?? [])
-      .filter(
-        (a) =>
-          a.type === "recuperation_modulation" &&
-          a.status === "validated" &&
-          !(a.heures_par_jour && Object.keys(a.heures_par_jour).length > 0),
-      )
-      .flatMap((a) => a.selected_days ?? [])
-      .map((d) => String(d).slice(0, 10))
-      .filter((iso) => iso.startsWith(prefixe))
-      .map((iso) => Number(iso.slice(8, 10)));
-  }, [employeeAbsences, selectedDate.year, selectedDate.month]);
-  const poserRecup = (jours: number[]) => {
-    setJoursRecupInitiaux(
-      jours.map((j) => new Date(selectedDate.year, selectedDate.month - 1, j)),
-    );
-    setRecupOuverte(true);
-  };
+  const recup = useRecuperationAuCalendrier({
+    employeeId,
+    annee: selectedDate.year,
+    mois: selectedDate.month,
+    isForfaitJour,
+    calendrierNonEnregistre: isDirty,
+    onPosee: reloadCalendar,
+  });
 
   const [assistedFillOpen, setAssistedFillOpen] = useState(false);
   const [viderOuvert, setViderOuvert] = useState(false);
@@ -318,22 +299,12 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
                       À jour
                     </Badge>
                   )}
-                  {compteurRecup && !isForfaitJour && (
-                    <Button
-                      variant="outline"
-                      data-testid="poser-recuperation"
-                      disabled={isDirty || isSaving}
-                      onClick={() => poserRecup(selectedDays)}
-                      title={
-                        isDirty
-                          ? "Enregistrez d'abord le calendrier"
-                          : "Poser des jours de récupération : les heures sont retirées du compteur, le salaire est maintenu"
-                      }
-                    >
-                      <Hourglass className="mr-2 h-4 w-4" />
-                      <span className="hidden sm:inline">Poser une récupération</span>
-                      <span className="sm:hidden">Récup</span>
-                    </Button>
+                  {recup.proposee && (
+                    <BoutonPoserRecuperation
+                      indisponible={recup.indisponible}
+                      enregistrementEnCours={isSaving}
+                      onPoser={() => recup.poser(selectedDays)}
+                    />
                   )}
                   <Button
                     variant="outline"
@@ -475,16 +446,13 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
                                 premierJourJuge={premierJourJuge ?? premierJourContrat}
                                 dernierJourContrat={dernierJourContrat}
                                 dernierJourJuge={dernierJourContrat}
-                                joursRecup={joursRecup}
+                                joursRecup={recup.joursRecup}
                                 onSignalerArret={(jour) =>
                                   setDebutArret(new Date(selectedDate.year, selectedDate.month - 1, jour))
                                 }
                                 signalerArretIndisponible={isDirty ? "Enregistrez d’abord le calendrier : la saisie de l’arrêt le recharge." : null}
-                                onPoserRecup={
-                                  compteurRecup && !isForfaitJour && !isDirty
-                                    ? (jour) => poserRecup([jour])
-                                    : undefined
-                                }
+                                onPoserRecup={recup.proposee ? (jour) => recup.poser([jour]) : undefined}
+                                poserRecupIndisponible={recup.indisponible}
                               />
                             </div>
                           );
@@ -523,21 +491,7 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
         />
       )}
 
-      <AbsenceRequestModal
-        isOpen={recupOuverte}
-        onClose={() => setRecupOuverte(false)}
-        onSuccess={() => {
-          setRecupOuverte(false);
-          reloadCalendar();
-          void queryClient.invalidateQueries({ queryKey: ['employee-absences-calendar', employeeId] });
-          void queryClient.invalidateQueries({ queryKey: ['absences'] });
-        }}
-        showEmployeeSelector
-        mode="rh_leave"
-        salarieInitial={employeeId}
-        typeInitial="recuperation_modulation"
-        joursInitiaux={joursRecupInitiaux}
-      />
+      <AbsenceRequestModal {...recup.modale} />
       <AbsenceRequestModal
         isOpen={debutArret !== null}
         onClose={() => setDebutArret(null)}

@@ -19,6 +19,7 @@ import { libelleApresSortie } from '@/lib/employmentStatus';
 import { estAvantLEntree, jourHorsContratAvecSaisie, libelleAvantEntree } from '@/lib/joursHorsContrat';
 import { PlanningDayEditor } from './PlanningDayEditor';
 import { AbsenceRequestModal } from '@/components/AbsenceRequestModal';
+import { RAISON_RECUP_DEJA_POSEE, useRecuperationAuCalendrier } from '@/hooks/useRecuperationAuCalendrier';
 import { libelleArrivee } from '@/lib/horairesDuJour';
 import { CursorHint } from './CursorHint';
 import { CalendarPeriodSelect } from './CalendarPeriodSelect';
@@ -66,7 +67,7 @@ interface TeamPlanningViewProps {
   onMonthChange: (month: number) => void;
   weekIndex: number;
   onWeekIndexChange: (index: number) => void;
-  /** Un arrêt vient d'être enregistré depuis un jour : recharger les calendriers. */
+  /** Un arrêt ou une récupération vient d'être posé depuis un jour : recharger les calendriers. */
   onArretEnregistre?: () => void;
 }
 
@@ -105,6 +106,19 @@ export function TeamPlanningView({
   // « Signaler un arrêt à partir de ce jour » (retour d'Elsa) : la saisie
   // d'Arrêts & IJ, salarié, nature et premier jour déjà remplis.
   const [arret, setArret] = useState<{ employeeId: string; debut: Date } | null>(null);
+  // « Récup. (compteur) » dans la saisie du jour (équipe RH, 02/12) : même pose
+  // et même garde que la fiche, lues pour le salarié du jour ouvert.
+  const ligneOuverte = openEditor
+    ? rows.find((r) => r.employee.id === openEditor.employeeId)
+    : undefined;
+  const recup = useRecuperationAuCalendrier({
+    employeeId: ligneOuverte?.employee.id,
+    annee: year,
+    mois: month,
+    isForfaitJour: ligneOuverte?.isForfaitJour ?? false,
+    calendrierIllisible: Boolean(ligneOuverte?.loadError),
+    onPosee: () => onArretEnregistre?.(),
+  });
 
   useEffect(() => {
     if (weekIndex > weeks.length - 1) {
@@ -619,6 +633,19 @@ export function TeamPlanningView({
                               debut: new Date(year, month - 1, day),
                             });
                           }}
+                          recuperation={
+                            isOpen && recup.proposee
+                              ? {
+                                  indisponible: recup.joursRecup.includes(day)
+                                    ? RAISON_RECUP_DEJA_POSEE
+                                    : recup.indisponible,
+                                  onPoser: () => {
+                                    recup.poser([day]);
+                                    setOpenEditor(null);
+                                  },
+                                }
+                              : undefined
+                          }
                         />
                       </PopoverContent>
                     </Popover>
@@ -642,6 +669,8 @@ export function TeamPlanningView({
         typeInitial="arret_maladie"
         debutArretInitial={arret?.debut}
       />
+
+      <AbsenceRequestModal {...recup.modale} />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">Légende</span>
