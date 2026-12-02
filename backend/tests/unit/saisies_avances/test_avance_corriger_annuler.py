@@ -635,3 +635,79 @@ def test_reste_du_d_une_reprise_partiellement_remboursee(base):
     _modifier(montant=900)
 
     assert _avance_en_base(base)["remaining_amount"] == 300.0
+
+
+# --- Lecture sous verrou ---
+
+
+def _generation_pendant_la_prise_du_verrou(monkeypatch, mois: int) -> list:
+    """Une génération du mois `mois` passe entre la première lecture et la prise
+    du premier verrou. Rend les verrous demandés (année, mois)."""
+    vrai = service.verrou_de_generation
+    demandes: list = []
+
+    def verrou(employee_id, annee, numero, **k):
+        if not demandes:
+            _calculer(mois)
+        demandes.append((annee, numero))
+        return vrai(employee_id, annee, numero, **k)
+
+    monkeypatch.setattr(service, "verrou_de_generation", verrou)
+    return demandes
+
+
+def test_annuler_relit_les_retenues_sous_verrou(base, monkeypatch):
+    """Octobre retient l'avance pendant que l'annulation prend son verrou : la
+    relecture sous verrou voit la retenue, la retire et marque octobre."""
+    _generation_pendant_la_prise_du_verrou(monkeypatch, 10)
+
+    reponse = service.cancel_salary_advance("avance-1")
+
+    assert "octobre 2026" in reponse["a_regenerer"]
+    assert base.lignes("salary_advance_repayments") == []
+    assert _valider_refuse(base, 10)
+    assert _retenu(_calculer(10)) == 0.0
+
+
+def test_modifier_relit_les_retenues_sous_verrou(base, monkeypatch):
+    """Lue avant le verrou, la retenue faite entre-temps n'était pas rendue :
+    la régénération aurait remonté le reste dû à 1 327,44 €."""
+    _generation_pendant_la_prise_du_verrou(monkeypatch, 10)
+
+    _modifier(montant=300)
+
+    assert _avance_en_base(base)["remaining_amount"] == 300.0
+    assert base.lignes("salary_advance_repayments") == []
+    assert _valider_refuse(base, 10)
+    assert _retenu(_calculer(10)) == 300.0
+    assert _avance_en_base(base)["remaining_amount"] == 0.0
+
+
+def test_un_mois_de_plus_a_la_relecture_prend_son_verrou(base, monkeypatch):
+    """La génération de novembre retient l'avance pendant la prise du verrou
+    d'octobre : la relecture désigne novembre, son verrou est pris, puis relu."""
+    demandes = _generation_pendant_la_prise_du_verrou(monkeypatch, 11)
+
+    reponse = service.cancel_salary_advance("avance-1")
+
+    assert demandes == [(2026, 10), (2026, 11)]
+    assert "novembre 2026" in reponse["a_regenerer"]
+    assert base.lignes("salary_advance_repayments") == []
+
+
+def test_annuler_sans_brouillon_prend_le_verrou_du_mois_de_versement(base, verrous_de_generation):
+    """Aucun brouillon ne retient l'avance : le verrou d'octobre (mois du
+    versement) est pris quand même ; tenu par une génération, c'est 409."""
+    verrous_de_generation.tenus[(SAL, 2026, 10)] = "generation-en-cours"
+
+    with pytest.raises(SaisiesAvancesError) as refus:
+        service.cancel_salary_advance("avance-1")
+
+    assert refus.value.status_code == 409
+    assert _avance_en_base(base)["status"] == "paid"
+    assert len(base.lignes("salary_advance_payments")) == 1
+
+    del verrous_de_generation.tenus[(SAL, 2026, 10)]
+    service.cancel_salary_advance("avance-1")
+    assert verrous_de_generation.tenus == {}
+    assert _avance_en_base(base)["status"] == "rejected"

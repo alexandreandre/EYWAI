@@ -157,7 +157,7 @@ export function descriptionAnnulation(avance: SalaryAdvance): string[] {
   }
   const brouillons = phraseBrouillons(avance.retenues_brouillon, "l'annulation");
   if (brouillons) lignes.push(brouillons);
-  if (!estAnnulee(avance)) lignes.push('Elle reste visible avec le filtre « Annulées ».');
+  if (!estAnnulee(avance)) lignes.push('Elle reste visible avec le filtre « Annulées ou refusées ».');
   return lignes;
 }
 
