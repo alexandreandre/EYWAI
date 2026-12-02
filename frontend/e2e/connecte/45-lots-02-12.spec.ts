@@ -155,6 +155,46 @@ function jourDuSelecteur(popover: Locator, mois: number, annee: number, numero: 
     .and(popover.locator(':not(.day-outside)'));
 }
 
+/**
+ * Vue Planning ouverte : le premier candidat qui a deux jours travaillés dans la
+ * semaine affichée, sans récupération à la journée (en attente ou validée) ; un
+ * salarié en arrêt toute la semaine n'en a pas.
+ */
+async function salarieADeuxJoursTravailles(
+  page: Page,
+  candidats: Salarie[],
+  annee: number,
+  mois: number,
+): Promise<{ salarie: Salarie; jours: number[] } | null> {
+  const recherche = page.getByPlaceholder('Rechercher nom, prénom, poste…');
+  for (const candidat of candidats) {
+    const absences = await lire<
+      { type: string; status: string; selected_days?: string[]; heures_par_jour?: Record<string, number> | null }[]
+    >(page, `/api/absences/employees/${candidat.id}`);
+    const dejaPris = new Set(
+      absences
+        .filter((a) => a.type === 'recuperation_modulation' && (a.status === 'validated' || a.status === 'pending'))
+        .flatMap((a) => a.selected_days ?? [])
+        .map((d) => String(d).slice(0, 10)),
+    );
+    await recherche.fill(candidat.nom_usage?.trim() || candidat.last_name);
+    const cases = page.getByRole('button', {
+      name: new RegExp(`^Éditer le \\d+ pour ${echapper(nomAffiche(candidat))}$`),
+    });
+    if (!(await cases.first().waitFor({ timeout: 30_000 }).then(() => true).catch(() => false))) continue;
+    const jours: number[] = [];
+    for (const c of await cases.all()) {
+      const n = Number(((await c.getAttribute('aria-label')) ?? '').match(/^Éditer le (\d+) /)?.[1]);
+      const texte = await c.innerText();
+      if (/travail/i.test(texte) && !/hors contrat/i.test(texte) && !dejaPris.has(`${annee}-${deux(mois)}-${deux(n)}`)) {
+        jours.push(n);
+      }
+    }
+    if (jours.length > 1) return { salarie: candidat, jours };
+  }
+  return null;
+}
+
 test('lot 1 — récupération au calendrier commun : heures (pose, jours isolés, deuxième pose refusée), puis forfait jours', async ({ page }) => {
   test.setTimeout(360_000);
   await page.addInitScript(() => {
@@ -220,44 +260,13 @@ test('lot 1 — récupération au calendrier commun : heures (pose, jours isolé
   await expect(page).toHaveURL(/[?&]month=\d{4}-\d{2}/);
   const [annee, mois] = (new URL(page.url()).searchParams.get('month') ?? '').split('-').map(Number);
 
-  // Le premier candidat qui a deux jours travaillés dans la semaine affichée,
-  // pas déjà pris en récupération (un salarié en arrêt toute la semaine n'en a pas).
   const recherche = page.getByPlaceholder('Rechercher nom, prénom, poste…');
-  let heures: Salarie | undefined;
-  let travailles: number[] = [];
-  for (const candidat of candidats) {
-    const absencesReelles = await lire<{ type: string; status: string; selected_days?: string[] }[]>(
-      page,
-      `/api/absences/employees/${candidat.id}`,
-    );
-    const dejaPris = new Set(
-      absencesReelles
-        .filter((a) => a.type === 'recuperation_modulation' && a.status === 'validated')
-        .flatMap((a) => a.selected_days ?? [])
-        .map((d) => String(d).slice(0, 10)),
-    );
-    await recherche.fill(candidat.nom_usage?.trim() || candidat.last_name);
-    const cases = page.getByRole('button', {
-      name: new RegExp(`^Éditer le \\d+ pour ${echapper(nomAffiche(candidat))}$`),
-    });
-    if (!(await cases.first().waitFor({ timeout: 30_000 }).then(() => true).catch(() => false))) continue;
-    const jours: number[] = [];
-    for (const c of await cases.all()) {
-      const n = Number(((await c.getAttribute('aria-label')) ?? '').match(/^Éditer le (\d+) /)?.[1]);
-      const texte = await c.innerText();
-      if (/travail/i.test(texte) && !/hors contrat/i.test(texte) && !dejaPris.has(`${annee}-${deux(mois)}-${deux(n)}`)) {
-        jours.push(n);
-      }
-    }
-    if (jours.length > 1) {
-      [heures, travailles] = [candidat, jours];
-      break;
-    }
-  }
-  expect(heures, 'un salarié aux heures avec deux jours travaillés dans la semaine affichée').toBeTruthy();
-  const [jour, autre] = travailles;
+  const trouve = await salarieADeuxJoursTravailles(page, candidats, annee, mois);
+  expect(trouve, 'un salarié aux heures avec deux jours travaillés dans la semaine affichée').toBeTruthy();
+  const heures = trouve!.salarie;
+  const [jour, autre] = trouve!.jours;
   const iso = `${annee}-${deux(mois)}-${deux(jour)}`;
-  const caseDuJour = page.getByRole('button', { name: `Éditer le ${jour} pour ${nomAffiche(heures!)}`, exact: true });
+  const caseDuJour = page.getByRole('button', { name: `Éditer le ${jour} pour ${nomAffiche(heures)}`, exact: true });
 
   // --- Pose depuis la saisie du jour de la vue Planning
   await caseDuJour.click();
@@ -290,7 +299,7 @@ test('lot 1 — récupération au calendrier commun : heures (pose, jours isolé
   await fenetre.getByRole('button', { name: 'Enregistrer le congé' }).click();
   await expect.poll(() => posees.length).toBe(1);
   expect(posees[0]).toMatchObject({
-    employee_id: heures!.id,
+    employee_id: heures.id,
     type: 'recuperation_modulation',
     selected_days: [iso],
   });
@@ -305,7 +314,7 @@ test('lot 1 — récupération au calendrier commun : heures (pose, jours isolé
 
   // --- Même garde dans le tiroir du calendrier commun.
   await page.getByRole('button', { name: 'Ouvrir le calendrier complet' }).first().click();
-  const tiroir = page.getByRole('dialog', { name: new RegExp(`^Calendrier — ${echapper(nomAffiche(heures!))}`) });
+  const tiroir = page.getByRole('dialog', { name: new RegExp(`^Calendrier — ${echapper(nomAffiche(heures))}`) });
   await expect(tiroir).toBeVisible({ timeout: 30_000 });
   const bouton = tiroir.getByTestId('poser-recuperation');
   await expect(bouton).toBeVisible({ timeout: 30_000 });
@@ -683,5 +692,256 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
     `PATCH /api/saisies-avances/salary-advances/${aModifier!.id}`,
     `PATCH /api/saisies-avances/salary-advances/${aAnnuler!.id}/cancel`,
   ]);
+  expect(preuve.venuesDuServeur, 'écritures répondues par le serveur').toEqual([]);
+});
+
+/*
+ * Version paie-2026-12-02.4 : l'activité partielle se paie au mois civil (aux
+ * heures comme au forfait jours), les brouillons calculés avant portent la
+ * marque « à régénérer » ; la fenêtre « Nouveau congé » dit le nom d'usage ; une
+ * récupération en attente prend son jour.
+ */
+
+const MARQUE_MOIS_CIVIL = /Martine paie maintenant l['’]activité partielle au mois civil/;
+
+test('lot 4 — activité partielle au mois civil (octobre 2026) et brouillons marqués à régénérer', async ({ page }) => {
+  test.setTimeout(420_000);
+  await page.addInitScript(() => {
+    if (window.top === window) localStorage.removeItem('martine-rq-cache-v2');
+  });
+  const preuve = preuveDesEcritures(page);
+  await simulerJournalErreurs(page);
+  const s = surveiller(page);
+
+  type LigneAp = {
+    employee_id: string;
+    nom: string;
+    forfait_jours?: boolean;
+    calendrier?: { jours: number[]; heures: number } | null;
+  };
+  type MoisAp = { reglage?: { active?: boolean }; refus: string | null; salaries: LigneAp[] };
+  type Bulletin = { id: string; year: number; month: number; status?: string };
+  type Detail = { payslip_data?: { recalcul_en_attente?: { motif?: string | null } | null } };
+
+  // Une société en activité partielle dont des jours chômés d'octobre tombent après le 25.
+  let recap: MoisAp | undefined;
+  for (const id of await societesDuCompte(page)) {
+    const mois = await lireChez<MoisAp>(page, id, '/api/activite-partielle/mois?year=2026&month=10');
+    if (!mois?.reglage?.active || mois.refus) continue;
+    if (mois.salaries.some((x) => (x.calendrier?.jours ?? []).some((j) => j >= 26))) {
+      recap = mois;
+      await activer(page, id);
+      break;
+    }
+  }
+  expect(recap, 'une société en activité partielle, chômée après le 25/10').toBeTruthy();
+  const salaries = await lire<Salarie[]>(page, '/api/employees');
+  const parId = new Map(salaries.map((e) => [e.id, e]));
+
+  /** Un brouillon du mois qui porte la marque du mois civil. */
+  const brouillonMarque = async (e: Salarie, mois: number): Promise<string | null> => {
+    const bulletins = (await lire<Bulletin[]>(page, `/api/employees/${e.id}/payslips`)).filter(
+      (b) => b.year === 2026 && b.month === mois && b.status === 'brouillon',
+    );
+    for (const b of bulletins) {
+      const detail = await lire<Detail>(page, `/api/payslips/${b.id}`);
+      if (MARQUE_MOIS_CIVIL.test(detail.payslip_data?.recalcul_en_attente?.motif ?? '')) return b.id;
+    }
+    return null;
+  };
+
+  // Aux heures : chômé après le 25/10, brouillon d'octobre marqué.
+  let heures: { ligne: LigneAp; salarie: Salarie; bulletin: string } | undefined;
+  for (const ligne of recap!.salaries) {
+    const salarie = parId.get(ligne.employee_id);
+    if (!salarie || salarie.is_forfait_jour || !(ligne.calendrier?.jours ?? []).some((j) => j >= 26)) continue;
+    const bulletin = await brouillonMarque(salarie, 10);
+    if (bulletin) {
+      heures = { ligne, salarie, bulletin };
+      break;
+    }
+  }
+  expect(heures, 'un salarié aux heures, chômé après le 25/10, brouillon d’octobre marqué').toBeTruthy();
+  // Au forfait jours : le brouillon de novembre marqué, sinon celui d'octobre.
+  let forfait: { salarie: Salarie; bulletin: string; mois: number } | undefined;
+  for (const mois of [11, 10]) {
+    for (const salarie of salaries.filter((e) => e.is_forfait_jour)) {
+      const bulletin = await brouillonMarque(salarie, mois);
+      if (bulletin) {
+        forfait = { salarie, bulletin, mois };
+        break;
+      }
+    }
+    if (forfait) break;
+  }
+  expect(forfait, 'un salarié au forfait jours avec un brouillon marqué').toBeTruthy();
+  console.log(`[lot 4] forfait jours : brouillon marqué de ${forfait!.mois}/2026`);
+
+  // La validation ne part pas : comptée si elle partait, répondue à la main.
+  const validations: string[] = [];
+  await page.route(/\/api\/payslips\/[^/]+\/validate(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    validations.push(route.request().url());
+    await simuler(route, { detail: 'simulée' }, 409);
+  });
+  // L'aperçu ne fait que rendre le bulletin (POST sans écriture) : répondu à la main.
+  await page.route(/\/api\/payslips\/[^/]+\/preview(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await simuler(route, { html: '<p>Aperçu QA</p>' });
+  });
+
+  // --- Onglet « Activité partielle » d'octobre : le mois entier, 26 au 31/10 compris.
+  await page.goto('/suivi-temps-travail?tab=activite-partielle');
+  await expect(page.getByTestId('ap-consigne')).toContainText(
+    'Ce tableau récapitule le mois entier, du 1er au dernier jour, comme le bulletin.',
+    { timeout: 60_000 },
+  );
+  const selecteur = (libelle: string) =>
+    page
+      .locator('div')
+      .filter({ has: page.locator('p', { hasText: new RegExp(`^${libelle}$`) }) })
+      .last()
+      .getByRole('combobox');
+  await selecteur('Année').click();
+  await page.getByRole('option', { name: '2026', exact: true }).click();
+  await selecteur('Mois').click();
+  await page.getByRole('option', { name: 'Octobre', exact: true }).click();
+  await expect(page.getByText('Heures chômées de Octobre 2026')).toBeVisible();
+  const lignesAp = [heures!.ligne, ...recap!.salaries.filter((l) => l.employee_id === forfait!.salarie.id)];
+  for (const ligne of lignesAp) {
+    const cal = ligne.calendrier;
+    if (!cal) continue;
+    const apres25 = cal.jours.filter((j) => j >= 26);
+    const cellule = page.getByRole('row').filter({ hasText: ligne.nom }).getByTestId('ap-calendrier');
+    await expect(cellule).toContainText(`${cal.jours.length} j · ${cal.heures.toLocaleString('fr-FR')} h`, {
+      timeout: 30_000,
+    });
+    console.log(
+      `[lot 4] récap ${ligne.forfait_jours ? 'forfait' : 'heures'} : ${cal.jours.length} j dont ${apres25.length} après le 25 ` +
+        `(${apres25.join(', ')}) ; écran : « ${(await cellule.innerText()).replace(/\s+/g, ' ')} »`,
+    );
+  }
+  expect(heures!.ligne.calendrier!.jours.some((j) => j >= 26)).toBe(true);
+
+  // --- La ligne de période au-dessus du calendrier de la fiche, aux heures et au forfait.
+  for (const salarie of [heures!.salarie, forfait!.salarie]) {
+    await page.goto(`/employees/${salarie.id}?tab=calendrier&year=2026&month=10`);
+    await expect(page.getByTestId('periode-du-bulletin')).toContainText(
+      /Activité partielle : le mois civil, jusqu['’]à la sortie\./,
+      { timeout: 60_000 },
+    );
+  }
+
+  // --- Brouillons marqués : la phrase, et la validation bloquée avec sa raison.
+  for (const id of [heures!.bulletin, forfait!.bulletin]) {
+    await page.goto(`/payslips/${id}/edit`);
+    const bandeau = page.getByTestId('recalcul-en-attente');
+    await expect(bandeau).toBeVisible({ timeout: 60_000 });
+    await expect(bandeau).toContainText(MARQUE_MOIS_CIVIL);
+    await expect(bandeau).toContainText('Régénérez-le avant de le valider.');
+    const valider = page.getByRole('button', { name: 'Valider le bulletin' });
+    await expect(valider).toBeDisabled();
+    const raison = await valider.getAttribute('title');
+    expect(raison, 'la raison du blocage au survol').toBeTruthy();
+    console.log(`[lot 4] « Valider le bulletin » grisé : « ${raison} »`);
+  }
+  expect(validations, 'aucune validation envoyée').toEqual([]);
+
+  await verifierPageSaine(page, s);
+  expect(
+    preuve.vues.filter((v) => !v.startsWith('POST /api/client-errors') && !/^POST \/api\/payslips\/[^/]+\/preview$/.test(v)),
+  ).toEqual([]);
+  expect(preuve.venuesDuServeur, 'écritures répondues par le serveur').toEqual([]);
+});
+
+test('lot 5 — « Nouveau congé » au nom d’usage ; une récupération en attente prend son jour', async ({ page }) => {
+  test.setTimeout(360_000);
+  await page.addInitScript(() => {
+    if (window.top === window) localStorage.removeItem('martine-rq-cache-v2');
+  });
+  const preuve = preuveDesEcritures(page);
+  await simulerJournalErreurs(page);
+  const s = surveiller(page);
+
+  // Une société au compteur de récupération, des salariés aux heures qui ont un nom d'usage.
+  const candidats: Salarie[] = [];
+  for (const id of await societesDuCompte(page)) {
+    const reglage = await lireChez<{ hour_account_enabled?: boolean }>(page, id, '/api/modulation/settings');
+    if (!reglage?.hour_account_enabled) continue;
+    const salaries = (await lireChez<Salarie[]>(page, id, '/api/employees')) ?? [];
+    for (const e of salaries.filter(
+      (x) => !x.is_forfait_jour && x.employment_status === 'actif' && x.nom_usage?.trim() && x.nom_usage.trim() !== x.last_name,
+    )) {
+      const soldes = await lireChez<{ balances: { type: string }[] }>(page, id, `/api/absences/employees/${e.id}/balances`);
+      if (soldes?.balances.some((b) => b.type === 'Récupération / modulation')) candidats.push(e);
+    }
+    if (candidats.length > 0) {
+      await activer(page, id);
+      break;
+    }
+  }
+  expect(candidats.length, 'un salarié aux heures avec un nom d’usage et un compteur de récupération').toBeGreaterThan(0);
+
+  // Une récupération EN ATTENTE simulée sur un jour : ajoutée à la liste des absences relue.
+  const enAttente = new Map<string, string[]>();
+  await page.route(/\/api\/absences\/employees\/[^/?]+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const id = new URL(route.request().url()).pathname.split('/').pop() ?? '';
+    const reponse = await route.fetch();
+    const reelles = await reponse.json().catch(() => null);
+    if (!Array.isArray(reelles) || !enAttente.has(id)) return route.fulfill({ response: reponse });
+    const simulee = {
+      id: 'qa-attente',
+      employee_id: id,
+      type: 'recuperation_modulation',
+      status: 'pending',
+      selected_days: enAttente.get(id),
+      heures_par_jour: null,
+    };
+    await route.fulfill({ response: reponse, json: [...reelles, simulee] });
+  });
+
+  await page.goto('/schedules');
+  await expect(page.getByTestId('grille-planning')).toBeVisible({ timeout: 90_000 });
+  await expect(page).toHaveURL(/[?&]month=\d{4}-\d{2}/);
+  const [annee, mois] = (new URL(page.url()).searchParams.get('month') ?? '').split('-').map(Number);
+  const trouve = await salarieADeuxJoursTravailles(page, candidats, annee, mois);
+  expect(trouve, 'un salarié au nom d’usage avec deux jours travaillés dans la semaine affichée').toBeTruthy();
+  const salarie = trouve!.salarie;
+  const [libre, attente] = trouve!.jours;
+  enAttente.set(salarie.id, [`${annee}-${deux(mois)}-${deux(attente)}`]);
+  const caseDu = (jour: number) =>
+    page.getByRole('button', { name: `Éditer le ${jour} pour ${nomAffiche(salarie)}`, exact: true });
+
+  // --- Le jour de la demande en attente : grisé, avec la raison.
+  await caseDu(attente).click();
+  await expect(page.getByTestId('choisir-recuperation-jour')).toBeDisabled({ timeout: 20_000 });
+  await expect(page.getByTestId('recuperation-indisponible')).toHaveText('Récupération déjà posée ce jour.');
+  await page.keyboard.press('Escape');
+
+  // --- Un autre jour : la fenêtre « Nouveau congé » nomme le salarié par son nom d'usage.
+  await caseDu(libre).click();
+  await expect(page.getByTestId('choisir-recuperation-jour')).toBeEnabled({ timeout: 20_000 });
+  await page.getByTestId('choisir-recuperation-jour').click();
+  const fenetre = page.getByRole('dialog', { name: 'Nouveau congé' });
+  const employe = fenetre.locator('#absence-employee');
+  await expect(employe).toBeVisible({ timeout: 30_000 });
+  await expect(employe).toHaveText(nomAffiche(salarie));
+  await expect(employe).not.toContainText(salarie.last_name);
+  await fenetre.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect(fenetre).toBeHidden();
+
+  // --- Même garde dans le tiroir : le jour en attente sélectionné grise le bouton.
+  await page.getByRole('button', { name: 'Ouvrir le calendrier complet' }).first().click();
+  const tiroir = page.getByRole('dialog', { name: new RegExp(`^Calendrier — ${echapper(nomAffiche(salarie))}`) });
+  const bouton = tiroir.getByTestId('poser-recuperation');
+  await expect(bouton).toBeVisible({ timeout: 30_000 });
+  await tiroir.getByRole('checkbox', { name: `Sélectionner le jour ${attente}`, exact: true }).click();
+  await expect(bouton).toBeDisabled();
+  await expect(tiroir.getByTestId('poser-recuperation-enveloppe')).toHaveAttribute('title', 'Récupération déjà posée ce jour.');
+  await page.keyboard.press('Escape');
+
+  await verifierPageSaine(page, s);
+  expect(preuve.vues.filter((v) => !v.startsWith('POST /api/client-errors'))).toEqual([]);
   expect(preuve.venuesDuServeur, 'écritures répondues par le serveur').toEqual([]);
 });
