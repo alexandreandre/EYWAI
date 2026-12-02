@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/components/ui/use-toast";
-import { Plus, Loader2, Check, X, Eye, Wallet, Clock, CheckCircle, XCircle, CreditCard, Scale, Download } from "lucide-react";
+import { Plus, Loader2, Check, X, Eye, Wallet, Clock, CheckCircle, XCircle, CreditCard, Scale, Download, Lock, RefreshCw } from "lucide-react";
 import { getSalaryAdvances, approveSalaryAdvance, rejectSalaryAdvance } from '@/api/saisiesAvances';
 import type { AdvanceType, SalaryAdvance, SalaryAdvanceStatus } from '@/api/saisiesAvances';
 import { generateExport } from '@/api/exports';
@@ -23,18 +23,25 @@ import { AcomptePrimeReconcileModal } from '@/components/saisies-avances/Acompte
 import { getAdvanceTypeLabel } from '@/lib/employeeSalaryAdvancesUtils';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  ActionsCorrectionAvance,
+  AnnulerAvanceDialog,
+  ModifierAvanceDialog,
+} from '@/components/saisies-avances/AvanceCorrection';
+import {
+  dateDeVersement,
+  estAnnulee,
+  filtrerAvances,
+  indiceVerrou,
+  libelleStatutAvance,
+  type FiltreStatutAvance,
+} from '@/components/saisies-avances/correctionAvance';
 
 function currentPeriod(): string {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
-
-const STATUS_LABELS: Record<SalaryAdvanceStatus, string> = {
-  'pending': 'En attente',
-  'approved': 'À verser',
-  'rejected': 'Rejetée',
-  'paid': 'Versée',
-};
 
 const STATUS_COLORS: Record<SalaryAdvanceStatus, string> = {
   'pending': 'bg-yellow-500',
@@ -58,8 +65,14 @@ export default function SalaryAdvances() {
   const [selectedAdvance, setSelectedAdvance] = useState<SalaryAdvance | null>(null);
   const [paymentAdvance, setPaymentAdvance] = useState<SalaryAdvance | null>(null);
   const [reconcileAdvance, setReconcileAdvance] = useState<SalaryAdvance | null>(null);
-  const [filterStatus, setFilterStatus] = useState<SalaryAdvanceStatus | 'all'>('all');
+  const [modifyAdvance, setModifyAdvance] = useState<SalaryAdvance | null>(null);
+  const [cancelAdvance, setCancelAdvance] = useState<SalaryAdvance | null>(null);
+  // Brouillons qui retiennent encore l'ancienne version d'une avance corrigée ou
+  // annulée : la phrase reste à l'écran jusqu'à ce que la RH la ferme.
+  const [aRegenerer, setARegenerer] = useState<string[]>([]);
+  const [filterStatus, setFilterStatus] = useState<FiltreStatutAvance>('all');
   const [filterType, setFilterType] = useState<AdvanceType | 'all'>('all');
+  const [filterMonth, setFilterMonth] = useState('');
   const [exportPeriod, setExportPeriod] = useState(currentPeriod);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -104,14 +117,26 @@ export default function SalaryAdvances() {
     }
   };
 
-  const filteredAdvances = advances.filter((a) => {
-    if (filterStatus !== 'all' && a.status !== filterStatus) return false;
-    if (filterType !== 'all' && (a.advance_type ?? 'avance_salaire') !== filterType) return false;
-    return true;
+  const apresCorrection = (resultat: SalaryAdvance, titre: string) => {
+    const nom = resultat.employee_name ?? modifyAdvance?.employee_name ?? cancelAdvance?.employee_name;
+    if (resultat.a_regenerer) {
+      const phrase = nom ? `${nom} : ${resultat.a_regenerer}` : resultat.a_regenerer;
+      setARegenerer((avant) => [...avant, phrase]);
+    }
+    toast({ title: titre, description: resultat.a_regenerer ?? undefined });
+    setModifyAdvance(null);
+    setCancelAdvance(null);
+    fetchAdvances();
+  };
+
+  const filteredAdvances = filtrerAvances(advances, {
+    statut: filterStatus,
+    nature: filterType,
+    mois: filterMonth,
   });
 
   const stats = {
-    total: advances.length,
+    total: advances.filter((a) => !estAnnulee(a)).length,
     pending: advances.filter(a => a.status === 'pending').length,
     approved: advances.filter(a => a.status === 'approved').length,
     paid: advances.filter(a => a.status === 'paid').length,
@@ -175,7 +200,7 @@ export default function SalaryAdvances() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats.total}</div>
-            <p className="text-xs text-muted-foreground">demandes</p>
+            <p className="text-xs text-muted-foreground">hors annulées</p>
           </CardContent>
         </Card>
 
@@ -214,12 +239,12 @@ export default function SalaryAdvances() {
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Rejetées</CardTitle>
+            <CardTitle className="text-sm font-medium">Annulées</CardTitle>
             <XCircle className="h-4 w-4 text-red-500" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-red-600">{stats.rejected}</div>
-            <p className="text-xs text-muted-foreground">refusées</p>
+            <p className="text-xs text-muted-foreground">annulées ou refusées</p>
           </CardContent>
         </Card>
       </div>
@@ -257,13 +282,29 @@ export default function SalaryAdvances() {
         </CardContent>
       </Card>
 
+      {aRegenerer.length > 0 && (
+        <Alert className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+          <RefreshCw className="h-4 w-4" />
+          <AlertTitle>Bulletins à régénérer</AlertTitle>
+          <AlertDescription className="space-y-1">
+            {aRegenerer.map((phrase, i) => (
+              <p key={`${i}-${phrase}`}>{phrase}</p>
+            ))}
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => setARegenerer([])}>
+              C'est noté
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* Filtres et actions */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex gap-2 flex-wrap">
           <Button
             variant={filterStatus === 'all' ? 'default' : 'outline'}
             size="sm"
             onClick={() => setFilterStatus('all')}
+            title="Toutes, sauf les annulées"
           >
             Toutes ({stats.total})
           </Button>
@@ -288,6 +329,32 @@ export default function SalaryAdvances() {
           >
             Versées ({stats.paid})
           </Button>
+          <Button
+            variant={filterStatus === 'rejected' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setFilterStatus('rejected')}
+          >
+            Annulées ({stats.rejected})
+          </Button>
+        </div>
+        <div className="flex items-end gap-2">
+          <div className="space-y-1">
+            <Label htmlFor="filtre-mois-versement" className="text-xs text-muted-foreground">
+              Mois de versement
+            </Label>
+            <Input
+              id="filtre-mois-versement"
+              type="month"
+              value={filterMonth}
+              onChange={(e) => setFilterMonth(e.target.value)}
+              className="w-[180px]"
+            />
+          </div>
+          {filterMonth && (
+            <Button variant="ghost" size="sm" onClick={() => setFilterMonth('')}>
+              Tous les mois
+            </Button>
+          )}
         </div>
         <div className="flex gap-2 flex-wrap">
           <Button
@@ -343,7 +410,7 @@ export default function SalaryAdvances() {
                       <TableHead>Compte compta</TableHead>
                       <TableHead>Montant demandé</TableHead>
                       <TableHead>Montant restant à verser</TableHead>
-                      <TableHead>Date demande</TableHead>
+                      <TableHead>Date de versement</TableHead>
                       <TableHead>Statut</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -352,7 +419,9 @@ export default function SalaryAdvances() {
                 {filteredAdvances.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
-                      Aucune demande trouvée
+                      {filterMonth || filterStatus !== 'all' || filterType !== 'all'
+                        ? 'Aucune avance pour ces filtres.'
+                        : 'Aucune avance ni acompte.'}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -403,12 +472,26 @@ export default function SalaryAdvances() {
                         })()}
                       </TableCell>
                       <TableCell>
-                        {new Date(advance.requested_date).toLocaleDateString('fr-FR')}
+                        {new Date(dateDeVersement(advance) ?? advance.requested_date).toLocaleDateString('fr-FR')}
                       </TableCell>
                       <TableCell>
                         <Badge className={STATUS_COLORS[advance.status]}>
-                          {STATUS_LABELS[advance.status]}
+                          {libelleStatutAvance(advance)}
                         </Badge>
+                        {estAnnulee(advance) && advance.rejection_reason && (
+                          <p className="mt-1 max-w-[220px] text-xs text-muted-foreground">
+                            {advance.rejection_reason}
+                          </p>
+                        )}
+                        {indiceVerrou(advance) && (
+                          <p
+                            className="mt-1 flex max-w-[220px] items-center gap-1 text-xs text-muted-foreground"
+                            title={advance.motif_non_annulable ?? undefined}
+                          >
+                            <Lock className="h-3 w-3 shrink-0" />
+                            {indiceVerrou(advance)}
+                          </p>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex gap-2 justify-end">
@@ -453,6 +536,11 @@ export default function SalaryAdvances() {
                               <CreditCard className="h-4 w-4" />
                             </Button>
                           )}
+                          <ActionsCorrectionAvance
+                            advance={advance}
+                            onModifier={() => setModifyAdvance(advance)}
+                            onAnnuler={() => setCancelAdvance(advance)}
+                          />
                           {advance.advance_type === 'acompte_prime' &&
                             advance.status === 'paid' &&
                             !advance.prime_reconciled_at && (
@@ -505,6 +593,22 @@ export default function SalaryAdvances() {
             setPaymentAdvance(null);
             fetchAdvances();
           }}
+        />
+      )}
+
+      {modifyAdvance && (
+        <ModifierAvanceDialog
+          advance={modifyAdvance}
+          onClose={() => setModifyAdvance(null)}
+          onSuccess={(resultat) => apresCorrection(resultat, 'Avance modifiée')}
+        />
+      )}
+
+      {cancelAdvance && (
+        <AnnulerAvanceDialog
+          advance={cancelAdvance}
+          onClose={() => setCancelAdvance(null)}
+          onSuccess={(resultat) => apresCorrection(resultat, 'Avance annulée')}
         />
       )}
 
