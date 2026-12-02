@@ -872,9 +872,9 @@ export function AbsenceRequestModal({
                     <SelectValue placeholder="Sélectionner un employé…" />
                   </SelectTrigger>
                   <SelectContent>
-                    {employees.map((e) => (
-                      <SelectItem key={e.id} value={e.id}>
-                        {displayNamePrenomNom(e)}
+                    {employees.map((salarie) => (
+                      <SelectItem key={salarie.id} value={salarie.id}>
+                        {displayNamePrenomNom(salarie)}
                       </SelectItem>
                     ))}
                   </SelectContent>
