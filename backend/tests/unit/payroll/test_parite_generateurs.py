@@ -94,7 +94,6 @@ COMMUNES: dict[str, dict[str, str]] = {
         "variables_du_bulletin": "les saisies du mois du bulletin",
         "saisies_du_mois": "les saisies en mémoire du bac à sable",
         "alertes_plafond_transport": "plafond annuel des frais de transport : alerte (17/11)",
-        "fin_au_depart": "mois de sortie : jusqu'au départ (heures : fenêtre des variables ; forfait : période de l'activité partielle, A9 18/11)",
         "ranger_les_saisies": "primes, frais, participations, IJSS et acomptes saisis : une seule fonction (17/11)",
         "_stamp_source_absence_conges": "les absences validées du calendrier",
         "_report_des_arrets": "arrêt arrivé après la validation du bulletin précédent : repris à ses dates (Elsa, 26/11)",
@@ -147,6 +146,7 @@ COMMUNES: dict[str, dict[str, str]] = {
         "_parse_if_json_string": "les colonnes JSON lues en texte",
         "is_forfait_jour": "la lecture du forfait jours",
         "lignes_du_calendrier": "l'activité partielle posée au calendrier (Lyon, 17/11)",
+        "bornes_du_bulletin": "les jours d'activité partielle du bulletin : le mois civil, jusqu'à la sortie (02/12)",
         "alerte_arret_sans_demande": "arrêt posé au calendrier sans demande, ou sans type : alerte",
         "alerte_arrets_contradictoires": "subrogation contradictoire entre deux arrêts : alerte",
         "ecarter_apres_la_sortie": "rien après la sortie (au forfait : pour l'activité partielle)",
@@ -228,6 +228,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
         "appliquer_le_report_aux_evenements": "arrêts repris du bulletin précédent : aux événements analysés ; au forfait, dans le moteur qui analyse ses jours",
         "marquer_les_regularisations_du_conge_parental": "idem : le forfait n'a pas de régularisation antérieure",
         "bulletin_precedent_pour_le_moteur": "fenêtre des variables du bulletin précédent : le forfait n'en a pas",
+        "fin_au_depart": (
+            "mois de sortie : la fenêtre des variables va jusqu'au départ ; le forfait n'a pas "
+            "de fenêtre, sa période y va dans le moteur (A9, 18/11)"
+        ),
         "absence_non_remuneree_avant_le_mois": "idem",
         "alertes_conge_parental_entre_bulletins": (
             "fenêtre des variables : le forfait n'en a pas, son congé parental suit "
@@ -279,7 +283,6 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
 FORFAIT_SEULEMENT: dict[str, dict[str, str]] = {
     "generateur": {
         "_periode_de_paie_company": "période de paie de la société",
-        "bornes_periode_de_paie": "activité partielle sur la période de paie (aux heures : la fenêtre des variables)",
         "message_pas_forfait_jour": "refus d'un salarié qui n'est pas au forfait",
         "run_payslip_generation_forfait": "le moteur du forfait jours",
         # CCN métallurgie art. 103.5.1 : le maintien du net en activité

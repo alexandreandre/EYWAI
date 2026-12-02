@@ -316,17 +316,16 @@ def process_payslip_generation_forfait(
         absences_rows = _stamp_source_absence_conges(planned_data_all_months, employee_id)
 
         # Activité partielle posée au calendrier : les deux lignes du mois
-        # (retenue, indemnité), calculées comme en heures (même fonction), un
+        # (retenue, indemnité), calculées comme en heures (mêmes fonctions), un
         # jour chômé valant 7 h. En mémoire seulement : le calendrier fait foi.
         from app.modules.activite_partielle.application.service import (
+            bornes_du_bulletin,
             lignes_du_calendrier,
         )
 
         # Jours après la sortie écartés, comme en heures : ils sont déjà
         # retenus par la sortie, ils ne sont ni chômés ni indemnisés.
         from app.modules.payroll.application import planning_apres_sortie
-
-        from app.shared.infrastructure.forfait_jour import bornes_periode_de_paie
 
         sortie_du_contrat = planning_apres_sortie.date_de_sortie(
             employee_data.get("exit_last_working_day")
@@ -340,14 +339,6 @@ def process_payslip_generation_forfait(
         # aux heures : le prorata de sortie les retient, rien n'y est compté.
         alerte_apres_sortie = planning_apres_sortie.alerte_planning_apres_sortie(
             jours_apres_sortie, sortie_du_contrat, year, month
-        )
-        # Les jours de la période de paie de la société, comme les jours
-        # d'absence au forfait, hors jours payés avant la reprise ; au mois de
-        # sortie, jusqu'au dernier jour du contrat (A9, 18/11).
-        from app.shared.domain.periode_variables import fin_au_depart
-
-        debut_ap, fin_ap = bornes_periode_de_paie(
-            {"periode_de_paie": _periode_de_paie_company(company_data)}, year, month
         )
         # Les saisies telles que lues (base, et bac à sable s'il y en a un) :
         # l'empreinte d'entrée porte sur elles, pas sur la liste que le
@@ -364,7 +355,10 @@ def process_payslip_generation_forfait(
             prevu_ap,
             reel_ap,
             list(saisies_res.data or []),
-            bornes=(debut_ap, fin_au_depart(fin_ap, year, month, sortie_du_contrat)),
+            # Les jours du mois civil, comme aux heures, pas la période de paie
+            # du forfait (R5122-14) ; hors jours payés avant la reprise ; au
+            # mois de sortie, jusqu'au dernier jour du contrat.
+            bornes=bornes_du_bulletin(year, month, sortie=sortie_du_contrat),
         )
 
         last_day = calendar.monthrange(year, month)[1]

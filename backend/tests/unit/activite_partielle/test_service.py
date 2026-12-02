@@ -70,18 +70,10 @@ class _Base:
 
 @pytest.fixture
 def base(monkeypatch):
-    import calendar as _cal
-    from datetime import date as _date
-
     import app.shared.reprise_paie as reprise
 
-    # Ni bascule de reprise, ni fenêtre de société : le mois civil.
+    # Sans bascule de reprise. La période est le mois civil (`bornes_du_bulletin`).
     monkeypatch.setattr(reprise, "fin_de_la_reprise_au_premier_mois", lambda *a, **k: None)
-    monkeypatch.setattr(
-        svc,
-        "bornes_du_bulletin",
-        lambda co, an, mois, forfait_jours: (_date(an, mois, 1), _date(an, mois, _cal.monthrange(an, mois)[1])),
-    )
     b = _Base()
     b.tables["employees"] = [
         {
@@ -283,8 +275,9 @@ def test_forfait_jours_un_jour_vaut_7_h():
     assert heures_chomees(jours) == 10.5
 
 
-# --- Lyon, 17/11 : un jour chômé compte dans le bulletin qui retient les
-# absences de ce même jour, ni deux fois, ni jamais. ------------------------
+# --- Lot A1, 02/12 : un jour chômé est payé par le bulletin de son mois civil
+# (R5122-14, comme l'ancien logiciel), ni deux fois, ni jamais. Du 17/11 au
+# 02/12, il suivait la fenêtre des variables (LEWIS : 21/09-25/10). -----------
 
 from datetime import date  # noqa: E402
 
@@ -293,19 +286,46 @@ def _jour_de(an, mois, j, type_=AP, h=7.0):
     return {"annee": an, "mois": mois, "jour": j, "type": type_, "heures_prevues": h}
 
 
-def test_les_jours_suivent_la_periode_du_bulletin(base):
-    """Fenêtre d'octobre du 21/09 au 25/10 : le 28/09 et le 2/10 y sont, le
-    28/10 part au bulletin de novembre."""
+def test_les_bornes_du_bulletin_sont_le_mois_civil():
+    """Une seule source, aux heures comme au forfait : du 01/10 au 31/10,
+    jusqu'à la sortie."""
+    assert svc.bornes_du_bulletin(2026, 10) == (date(2026, 10, 1), date(2026, 10, 31))
+    assert svc.bornes_du_bulletin(2026, 2) == (date(2026, 2, 1), date(2026, 2, 28))
+    assert svc.bornes_du_bulletin(2026, 10, sortie="2026-10-15") == (
+        date(2026, 10, 1),
+        date(2026, 10, 15),
+    )
+    assert svc.bornes_du_bulletin(2026, 10, sortie=date(2026, 11, 3)) == (
+        date(2026, 10, 1),
+        date(2026, 10, 31),
+    )
+
+
+def test_les_jours_suivent_le_mois_civil(base):
+    """Fenêtre des variables d'octobre du 21/09 au 25/10 : le 28/09 reste en
+    septembre, le 2/10 et le 28/10 sont payés en octobre, rien en novembre."""
     employe = base.tables["employees"][0]
     prevu = [_jour_de(2026, 9, 28), _jour_de(2026, 10, 2), _jour_de(2026, 10, 28)]
     saisies, _ = svc.lignes_du_calendrier(
-        "co", employe, 2026, 10, prevu, [], [], bornes=(date(2026, 9, 21), date(2026, 10, 25))
+        "co", employe, 2026, 10, prevu, [], [], bornes=svc.bornes_du_bulletin(2026, 10)
     )
     assert saisies[0]["payroll_quantity"] == 14.0
     novembre, _ = svc.lignes_du_calendrier(
-        "co", employe, 2026, 11, prevu, [], [], bornes=(date(2026, 10, 26), date(2026, 11, 22))
+        "co", employe, 2026, 11, prevu, [], [], bornes=svc.bornes_du_bulletin(2026, 11)
     )
-    assert novembre[0]["payroll_quantity"] == 7.0
+    assert novembre == []
+
+
+@pytest.mark.parametrize("forfait", [False, True], ids=["heures", "forfait_jours"])
+def test_l_ecran_et_la_dsn_comptent_le_26_au_31_en_octobre(base, forfait):
+    employe = {**base.tables["employees"][0], "is_forfait_jour": forfait}
+    if forfait:
+        employe["specificites_paie"] = {"forfait_annual_days": 218}
+    prevu = [_jour_de(2026, 9, 24), _jour_de(2026, 10, 2), _jour_de(2026, 10, 26), _jour_de(2026, 10, 30)]
+    octobre = svc.jours_chomes_des_bulletins("co", 2026, 10, [employe], {"e1": (prevu, [])})
+    novembre = svc.jours_chomes_des_bulletins("co", 2026, 11, [employe], {"e1": (prevu, [])})
+    assert [(d.month, d.day) for d, _ in octobre["e1"]] == [(10, 2), (10, 26), (10, 30)]
+    assert "e1" not in novembre
 
 
 def test_le_premier_mois_apres_la_reprise_ne_repaie_pas_l_ancien_logiciel(base, monkeypatch):
@@ -318,9 +338,11 @@ def test_le_premier_mois_apres_la_reprise_ne_repaie_pas_l_ancien_logiciel(base, 
     employe = base.tables["employees"][0]
     prevu = [_jour_de(2026, 9, 28), _jour_de(2026, 10, 2)]
     saisies, _ = svc.lignes_du_calendrier(
-        "co", employe, 2026, 10, prevu, [], [], bornes=(date(2026, 9, 21), date(2026, 10, 25))
+        "co", employe, 2026, 10, prevu, [], [], bornes=svc.bornes_du_bulletin(2026, 10)
     )
     assert saisies[0]["payroll_quantity"] == 7.0
+    jours = svc.jours_chomes_des_bulletins("co", 2026, 10, [employe], {"e1": (prevu, [])})
+    assert [(d.month, d.day) for d, _ in jours["e1"]] == [(10, 2)]
 
 
 def test_une_demi_journee_se_lit_sur_le_bon_mois(base):
@@ -413,10 +435,9 @@ def test_sortie_en_heures_ecarte_les_jours_d_apres(base):
     assert _jours_ap(employe, [10, 11, 13, 16]) == [10, 11]
 
 
-def test_sortie_apres_la_fenetre_paie_jusqu_a_la_sortie(base, monkeypatch):
-    monkeypatch.setattr(
-        svc, "bornes_du_bulletin", lambda *a, **k: (date(2026, 10, 23), date(2026, 11, 19))
-    )
+def test_sortie_le_26_paie_jusqu_a_la_sortie(base):
+    """Sortie le 26/11 : la période va du 01 au 26/11, au-delà de la fenêtre des
+    variables (arrêtée au 22/11) ; le 27, après la sortie, n'est pas payé."""
     employe = {**base.tables["employees"][0], "contract_end_date": "2026-11-26"}
     assert _jours_ap(employe, [18, 20, 25, 27]) == [18, 20, 25]
 
@@ -431,12 +452,9 @@ def test_sortie_au_forfait_jours_ecarte_les_jours_d_apres(base):
     assert _jours_ap(employe, [10, 13]) == [10]
 
 
-def test_sortie_au_forfait_apres_la_periode_decalee_jusqu_a_la_sortie(base, monkeypatch):
-    """A9 (18/11) : période du forfait au 25/11, sortie le 27/11 ; le bulletin
-    paie jusqu'au 27, l'écran et la DSN aussi."""
-    monkeypatch.setattr(
-        svc, "bornes_du_bulletin", lambda *a, **k: (date(2026, 10, 26), date(2026, 11, 25))
-    )
+def test_sortie_au_forfait_apres_la_periode_de_paie_jusqu_a_la_sortie(base):
+    """A9 (18/11) : période de paie du forfait au 22/11, sortie le 27/11 ; le
+    bulletin paie le mois civil jusqu'au 27, l'écran et la DSN aussi."""
     employe = {
         **base.tables["employees"][0],
         "is_forfait_jour": True,
@@ -446,12 +464,10 @@ def test_sortie_au_forfait_apres_la_periode_decalee_jusqu_a_la_sortie(base, monk
     assert _jours_ap(employe, [24, 26, 27, 30]) == [24, 26, 27]
 
 
-def test_un_nouveau_contrat_ne_compte_pas_les_jours_d_avant_son_entree(base, monkeypatch):
-    """Relecture A9 (18/11) : période du 26/10 au 25/11, CDI au 02/11 ; les jours
-    chômés d'avant l'entrée sont ceux de l'ancien contrat."""
-    monkeypatch.setattr(
-        svc, "bornes_du_bulletin", lambda *a, **k: (date(2026, 10, 26), date(2026, 11, 25))
-    )
+def test_un_nouveau_contrat_ne_compte_pas_les_jours_d_avant_son_entree(base):
+    """Relecture A9 (18/11) : CDI au 02/11 ; les jours chômés d'avant l'entrée
+    sont ceux de l'ancien contrat. Avec des bornes données qui débordent sur
+    octobre (période décalée), l'embauche les borne aussi."""
     employe = {**base.tables["employees"][0], "hire_date": "2026-11-02"}
     prevu = [_jour_de(2026, 10, 27), _jour_de(2026, 10, 30), _jour_de(2026, 11, 2), _jour_de(2026, 11, 3)]
     res = svc.jours_chomes_des_bulletins("co", 2026, 11, [employe], {employe["id"]: (prevu, [])})
