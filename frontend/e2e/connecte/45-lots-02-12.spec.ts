@@ -166,7 +166,7 @@ test('lot 1 — récupération au calendrier commun : heures (pose, jours isolé
 
   // Une société au compteur de récupération, avec des salariés actifs aux heures
   // (ligne « Récupération / modulation » dans leurs soldes) et un au forfait jours.
-  let candidats: Salarie[] = [];
+  const candidats: Salarie[] = [];
   let forfait: Salarie | undefined;
   for (const id of await societesDuCompte(page)) {
     const reglage = await lireChez<{ hour_account_enabled?: boolean }>(page, id, '/api/modulation/settings');
