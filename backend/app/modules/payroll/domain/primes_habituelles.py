@@ -16,7 +16,11 @@ from typing import Any
 
 _PRIME = re.compile(r"\bprime\b|\bgratification\b|\bbonus\b|\bastreinte\b", re.IGNORECASE)
 _CALCULEE_PAR_MARTINE = re.compile(r"anciennet", re.IGNORECASE)
-_MOTS_VIDES = frozenset({"prime", "primes", "de", "du", "des", "la", "le", "les", "d", "l", "soumises"})
+_MOTS_VIDES = frozenset(
+    {"prime", "primes", "de", "du", "des", "la", "le", "les", "d", "l", "soumises"}
+    # « Prime à la pièce » et « Indemnité à la journée » n'ont rien en commun.
+    | {"a", "au", "aux", "en", "et", "sur", "par", "pour"}
+)
 
 #: Une même prime, deux noms d'un logiciel à l'autre. Courte et explicite : chaque paire
 #: vient d'un cas vu en base. LEWIS : « Prime de présence » dans l'ancien logiciel,
@@ -104,6 +108,19 @@ def deja_saisie(
     mots = _mots(libelle)
     mots = mots.union(*((synonymes or {}).get(m, frozenset()) for m in mots))
     return any(mots & _mots(nom) for nom in saisies)
+
+
+def message_regle_a_verifier(
+    prime: PrimeHabituelle, libelle_mois: str, regle: str, restriction: str
+) -> str:
+    """Une règle automatique porte cette prime mais ne paie que certains postes ou
+    jours : rien ne dit qu'elle couvre ce salarié comme l'ancien logiciel."""
+    montant = f"{prime.montant:.2f}".replace(".", ",")
+    return (
+        f"L'ancien logiciel versait « {prime.libelle} » chaque mois ({montant} € en "
+        f"{libelle_mois}) ; la règle automatique « {regle} » de Martine {restriction} : "
+        "vérifiez qu'elle couvre ce salarié."
+    )
 
 
 def message_prime(prime: PrimeHabituelle, libelle_mois: str) -> str:

@@ -20,6 +20,7 @@ from app.modules.payroll.application.periode_variables_service import (
 from app.modules.payroll.domain.primes_habituelles import (
     deja_saisie,
     message_prime,
+    message_regle_a_verifier,
     primes_habituelles,
     synonymes_surs,
 )
@@ -45,7 +46,10 @@ from app.modules.payroll.schemas.preflight_responses import (
     PreflightAnomaliesResponse,
     PreflightDayEcartDetail,
 )
-from app.modules.payroll_variables.domain.rules import employee_matches_conditions
+from app.modules.payroll_variables.domain.rules import (
+    ce_que_la_regle_choisit,
+    employee_matches_conditions,
+)
 from app.modules.schedules.application.periode_a_saisir_service import (
     charger_periodes_a_saisir,
     resume_api,
@@ -275,6 +279,46 @@ def _noms_de_la_regle(regle: Dict[str, Any]) -> List[str]:
     return [str(n) for n in (regle.get("label"), libelle) if n]
 
 
+#: Les seuls salariés que la génération des variables traite.
+_STATUTS_GENERES = ("actif", "active")
+
+
+def _regles_du_salarie(
+    emp: Dict[str, Any], automatiques: List[Dict[str, Any]]
+) -> tuple[List[str], List[tuple[List[str], str, str]]]:
+    """Les règles automatiques qui visent ce salarié.
+
+    Deux listes : les noms des règles qui paient sans choisir (elles font taire le
+    rappel), et celles qui ne paient que certains postes ou jours (noms, libellé,
+    restriction : le rappel reste, il le dit). Rien pour un salarié que la
+    génération ne traite pas (en sortie…). Une condition illisible ne fait jamais
+    tomber la revue : la règle ne compte pas, le rappel reste.
+    """
+    if str(emp.get("employment_status") or "") not in _STATUTS_GENERES:
+        return [], []
+    sans_choix: List[str] = []
+    avec_choix: List[tuple[List[str], str, str]] = []
+    for regle in automatiques:
+        try:
+            if not employee_matches_conditions(emp, regle.get("conditions") or {}):
+                continue
+            restriction = ce_que_la_regle_choisit(regle)
+        except Exception:  # noqa: BLE001 - une règle malformée garde le rappel
+            logger.warning(
+                "Règle de variables illisible (%s) : rappel de prime gardé",
+                regle.get("label"),
+                exc_info=True,
+            )
+            continue
+        if restriction is None:
+            sans_choix.extend(_noms_de_la_regle(regle))
+        else:
+            avec_choix.append(
+                (_noms_de_la_regle(regle), str(regle.get("label") or ""), restriction)
+            )
+    return sans_choix, avec_choix
+
+
 def _anomalies_primes_a_saisir(
     company_id: str, year: int, month: int, employees: List[Dict[str, Any]]
 ) -> List[PreflightAnomaly]:
@@ -286,8 +330,10 @@ def _anomalies_primes_a_saisir(
     Une prime qu'une règle automatique active prépare à chaque bulletin (réglage
     « préparer les variables avant le bulletin ») n'est pas à saisir : avant le
     lancement, la saisie n'existe pas encore, et la saisir à la main la paierait deux
-    fois. Seulement pour les salariés que la règle vise. Réglage coupé : rien n'écrit
-    la prime en mode paie, le rappel reste.
+    fois. Seulement pour les salariés actifs que la règle vise, et seulement si elle
+    paie sans choisir de postes ni de jours (`ce_que_la_regle_choisit`) : sinon le
+    rappel reste et dit de vérifier la règle. Réglage coupé : rien n'écrit la prime
+    en mode paie, le rappel reste.
     """
     try:
         bascule = lire_bascule(company_id)
@@ -321,7 +367,10 @@ def _anomalies_primes_a_saisir(
         )
         regles = (
             supabase.table("company_payroll_variable_rules")
-            .select("label, enabled, generation_mode, conditions, company_bonus_types(libelle)")
+            .select(
+                "label, enabled, generation_mode, rule_type, conditions, "
+                "company_bonus_types(libelle)"
+            )
             .eq("company_id", company_id)
             .execute()
             .data
@@ -376,18 +425,23 @@ def _anomalies_primes_a_saisir(
     anomalies: List[PreflightAnomaly] = []
     for emp in employees:
         eid = str(emp["id"])
-        portees = saisies.get(eid, []) + [
-            nom
-            for r in automatiques
-            if employee_matches_conditions(emp, r.get("conditions") or {})
-            for nom in _noms_de_la_regle(r)
-        ]
-        a_saisir = [
-            p
-            for p in primes_habituelles(dernier.get(eid), avant.get(eid))
-            if not deja_saisie(p.libelle, portees, synonymes)
-        ]
-        if not a_saisir:
+        sans_choix, avec_choix = _regles_du_salarie(emp, automatiques)
+        portees = saisies.get(eid, []) + sans_choix
+        messages: List[str] = []
+        for p in primes_habituelles(dernier.get(eid), avant.get(eid)):
+            if deja_saisie(p.libelle, portees, synonymes):
+                continue
+            regle = next(
+                ((libelle, restriction) for noms, libelle, restriction in avec_choix
+                 if deja_saisie(p.libelle, noms, synonymes)),
+                None,
+            )
+            messages.append(
+                message_regle_a_verifier(p, bascule.libelle, *regle)
+                if regle
+                else message_prime(p, bascule.libelle)
+            )
+        if not messages:
             continue
         anomalies.append(
             PreflightAnomaly(
@@ -398,7 +452,7 @@ def _anomalies_primes_a_saisir(
                 type="prime_a_saisir",
                 severity="a_verifier",
                 status="a_traiter",
-                message=" ".join(message_prime(p, bascule.libelle) for p in a_saisir),
+                message=" ".join(messages),
             )
         )
     return anomalies

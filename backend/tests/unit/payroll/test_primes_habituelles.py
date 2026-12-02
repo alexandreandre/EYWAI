@@ -110,3 +110,9 @@ def test_message_dit_quoi_faire():
     assert "Prime de présence" in message
     assert "25,00 €" in message
     assert "Saisissez-la" in message
+
+
+def test_les_petits_mots_ne_rapprochent_pas():
+    assert not deja_saisie("Prime à la pièce", ["Indemnité à la journée"])
+    assert not deja_saisie("Prime au rendement", ["Panier au poste de nuit"])
+    assert deja_saisie("Prime à la pièce", ["Prime pièce"])
