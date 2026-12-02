@@ -3,7 +3,8 @@
 Super admin : tout, comme avant. RH ou administrateur de société (E4,
 30/11/2026) : import vers ses seules sociétés, ses seuls lots ; la révocation
 d'une période, la matrice de couverture et le suivi des retards restent à
-l'équipe Martine (`verify_super_admin`).
+l'équipe Martine (`verify_super_admin`). « Annuler ce dépôt » (V2, 02/12) : les
+mêmes droits que pour valider.
 """
 
 from __future__ import annotations
@@ -18,10 +19,11 @@ from app.modules.dsn_import.api.dependencies import (
     verify_super_admin,
     verify_super_admin_or_company_access,
 )
-from app.modules.dsn_import.application import service
+from app.modules.dsn_import.application import annulation_depot, service
 from app.modules.dsn_import.application.perimetre import ImportRefuse, PerimetreImport
 from app.modules.dsn_import.schemas.requests import (
     ActivateImportedEmployeeBody,
+    DsnImportAnnulerBody,
     DsnImportCommitBody,
     DsnImportRevalidateBody,
     DsnImportRevokePeriodBody,
@@ -29,6 +31,8 @@ from app.modules.dsn_import.schemas.requests import (
 )
 from app.modules.dsn_import.schemas.responses import (
     ActivateImportedEmployeeResponse,
+    DsnImportAnnulationApercu,
+    DsnImportAnnulationResponse,
     DsnImportAnomaly,
     DsnImportBatchDetailResponse,
     DsnImportBatchListResponse,
@@ -46,6 +50,12 @@ from app.modules.dsn_import.schemas.responses import (
 )
 
 router = APIRouter(prefix="/api/dsn-import", tags=["Import DSN"])
+
+
+def _resume_public(summary: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Le résumé du lot sans la photo d'avant le dépôt (identifiants de lignes,
+    réservés à l'annulation)."""
+    return {k: v for k, v in (summary or {}).items() if k != annulation_depot.CLE_PHOTO}
 
 
 @router.post("/parse", response_model=DsnImportParseResponse)
@@ -157,7 +167,7 @@ def list_pending_import_batches(
             period_min=r.get("period_min"),
             period_max=r.get("period_max"),
             status=r.get("status", "parsed"),
-            summary=r.get("summary") or {},
+            summary=_resume_public(r.get("summary")),
             created_at=r.get("created_at"),
             updated_at=r.get("updated_at"),
         )
@@ -192,7 +202,7 @@ def list_import_batches(
             period_min=r.get("period_min"),
             period_max=r.get("period_max"),
             status=r.get("status", "parsed"),
-            summary=r.get("summary") or {},
+            summary=_resume_public(r.get("summary")),
             created_at=r.get("created_at"),
             updated_at=r.get("updated_at"),
         )
@@ -219,13 +229,13 @@ def get_import_batch(
             period_min=b.get("period_min"),
             period_max=b.get("period_max"),
             status=b.get("status", "parsed"),
-            summary=b.get("summary") or {},
+            summary=_resume_public(b.get("summary")),
             created_at=b.get("created_at"),
             updated_at=b.get("updated_at"),
         ),
         items=detail.get("items") or [],
         preview=detail.get("preview") or {},
-        summary=detail.get("summary") or {},
+        summary=_resume_public(detail.get("summary")),
     )
 
 
@@ -249,6 +259,8 @@ def revalidate_import_batch(
         raise HTTPException(status_code=404, detail="Batch introuvable.") from None
     except ImportRefuse as e:
         raise HTTPException(status_code=403, detail=e.message) from e
+    except annulation_depot.LotAnnule as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
     return DsnImportRevalidateResponse(
         anomalies=[DsnImportAnomaly(**a) for a in result.get("anomalies") or []],
@@ -270,6 +282,8 @@ def save_workforce_resolutions(
         return service.save_workforce_resolutions(batch_id, resolutions, perimetre=ctx)
     except LookupError:
         raise HTTPException(status_code=404, detail="Batch introuvable.") from None
+    except annulation_depot.LotAnnule as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.post("/batches/{batch_id}/commit", response_model=DsnImportCommitStartResponse)
@@ -332,6 +346,50 @@ def commit_import_batch(
         )
 
     return DsnImportCommitStartResponse(status="committing", batch_id=batch_id)
+
+
+@router.get("/batches/{batch_id}/annulation", response_model=DsnImportAnnulationApercu)
+def apercu_de_l_annulation(
+    batch_id: str,
+    ctx: PerimetreImport = Depends(verify_dsn_importer),
+    current_user=Depends(get_current_user),
+) -> DsnImportAnnulationApercu:
+    """Ce que « Annuler ce dépôt » retirerait, ou pourquoi c'est refusé. Lecture seule."""
+    try:
+        apercu = annulation_depot.apercu(batch_id, perimetre=ctx)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Dépôt introuvable : rien à annuler.") from None
+    if apercu.get("company_id"):
+        verifier_l_acces_import(current_user, apercu["company_id"])
+    return DsnImportAnnulationApercu(**apercu)
+
+
+@router.post("/batches/{batch_id}/annuler", response_model=DsnImportAnnulationResponse)
+def annuler_le_depot(
+    batch_id: str,
+    body: DsnImportAnnulerBody,
+    ctx: PerimetreImport = Depends(verify_dsn_importer),
+    current_user=Depends(get_current_user),
+) -> DsnImportAnnulationResponse:
+    """Annule un dépôt qui a rempli une société vierge et la remet telle qu'avant.
+
+    Refus (409, rien n'est écrit) : bulletin même en brouillon, DSN envoyée, saisie
+    du mois, avance, saisie sur salaire, prêt, compte réel, autre dépôt, société
+    qui n'était pas vierge, nom mal tapé."""
+    try:
+        company_id = annulation_depot.societe_du_lot(batch_id, perimetre=ctx)
+        if company_id:
+            verifier_l_acces_import(current_user, company_id)
+        resultat = annulation_depot.annuler(
+            batch_id, confirmation=body.confirmation, perimetre=ctx, user_id=ctx.user_id
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Dépôt introuvable : rien à annuler.") from None
+    except annulation_depot.AnnulationRefusee as e:
+        raise HTTPException(status_code=409, detail=e.message) from e
+    except annulation_depot.AnnulationInterrompue as e:
+        raise HTTPException(status_code=500, detail=e.message) from e
+    return DsnImportAnnulationResponse(**resultat)
 
 
 @router.post("/employees/activate", response_model=ActivateImportedEmployeeResponse)

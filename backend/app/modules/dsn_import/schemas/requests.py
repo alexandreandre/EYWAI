@@ -85,3 +85,9 @@ class ActivateImportedEmployeeBody(BaseModel):
 class DsnImportRevokePeriodBody(BaseModel):
     company_id: str = Field(description="Entreprise concernée")
     period: str = Field(description="Période YYYY-MM à révoquer")
+
+
+class DsnImportAnnulerBody(BaseModel):
+    """Confirmation d'« Annuler ce dépôt » : le nom de la société, tapé."""
+
+    confirmation: str = Field(min_length=1, description="Nom actuel de la société, tapé pour confirmer")

@@ -217,3 +217,42 @@ class DsnImportRevokePeriodResponse(BaseModel):
     company_id: str
     period: str
     cumuls_deleted: int = 0
+
+
+class DsnImportAnnulationApercu(BaseModel):
+    """Ce que « Annuler ce dépôt » retirerait, ou pourquoi c'est refusé (V2, 02/12)."""
+
+    batch_id: str
+    possible: bool
+    refus: Optional[str] = None
+    company_id: Optional[str] = None
+    nom_actuel: Optional[str] = None
+    nom_avant: Optional[str] = None
+    salaries: int = 0
+    comptes: int = 0
+    acces_gardes: int = 0
+    bascule: Optional[str] = None
+    periode_min: Optional[str] = None
+    periode_max: Optional[str] = None
+    avec_photo: bool = False
+
+
+class DsnImportAnnulationResponse(BaseModel):
+    """Ce que l'annulation a retiré, et la phrase à montrer."""
+
+    batch_id: str
+    company_id: str
+    nom_avant_annulation: Optional[str] = None
+    nom_apres_annulation: Optional[str] = None
+    salaries_retires: int = 0
+    comptes_retires: int = 0
+    comptes_gardes_ailleurs: int = 0
+    acces_gardes: int = 0
+    fichiers_retires: int = 0
+    cumuls_effaces: int = 0
+    dossiers_partages: int = 0
+    lignes_retirees: Dict[str, int] = Field(default_factory=dict)
+    bascule_retiree: bool = False
+    tables_laissees: List[str] = Field(default_factory=list)
+    vierge: bool = False
+    message: str
