@@ -87,6 +87,11 @@ TAUX_FORFAIT_SOCIAL_PREVOYANCE = 0.08
 COMPOSANT_PREVOYANCE_PATRONALE = "04"
 COMPOSANT_RETRAITE_SUPPLEMENTAIRE = "05"
 
+PREVOYANCE_TRANCHES_A_VERIFIER = (
+    "Prévoyance au-delà du plafond : un seul taux, tiré du montant du mois, juste pour ce "
+    "salaire ; vérifier les taux par tranche (A et B) sur le contrat de l'organisme"
+)
+
 RETRAITE_SUPPLEMENTAIRE_ECARTEE = (
     "Retraite supplémentaire déclarée à part de la mutuelle et de la prévoyance : "
     "{total:.2f} € dont {employeur:.2f} € à la charge de l'employeur ; non reprise, "
@@ -122,6 +127,38 @@ def _composant_de_la_base_brute(contrat: ContratBlock, code: str) -> float:
         ),
         2,
     )
+
+
+#: 79.001 d'une base 31 : la tranche A (11), les tranches au-delà (B, C, D, 2).
+COMPOSANT_TRANCHE_A = "11"
+
+
+def _tranches_de_la_prevoyance(
+    contrat: ContratBlock,
+    prev_affs: List[AffiliationBlock],
+    organismes_psc: Optional[List[OrganismePscBlock]],
+) -> Dict[str, Any]:
+    """Les tranches A et au-delà déclarées pour la prévoyance (composants 79 de sa base 31)
+    et le contrat qui les porte (référence de l'adhésion, sinon option et population) : les
+    salariés d'un même contrat ont les mêmes taux par tranche."""
+    idents = {(a.identifiant_affiliation or "").strip() for a in prev_affs} - {""}
+    tranche_a = tranche_b = 0.0
+    for ver in contrat.versements:
+        for cb in ver.composants_base:
+            if (cb.identifiant_affiliation or "").strip() not in idents:
+                continue
+            code = (cb.code or "").strip()
+            if code == COMPOSANT_TRANCHE_A:
+                tranche_a += float(cb.montant or 0)
+            elif code in COMPOSANTS_TRANCHES_HAUTES:
+                tranche_b += float(cb.montant or 0)
+    cle = None
+    if prev_affs:
+        aff = prev_affs[0]
+        adhesion = _adhesion_de(aff, organismes_psc)
+        cle = (adhesion.reference_contrat if adhesion and adhesion.reference_contrat else None) or (
+            f"{(aff.code_option or '').strip()}|{(aff.code_population or '').strip()}")
+    return {"tranche_a": round(tranche_a, 2), "tranche_b": round(tranche_b, 2), "contrat_prevoyance": cle}
 
 
 def _retraite_supplementaire(
@@ -639,6 +676,7 @@ def extract_psc_from_contrat(
         "employeur_8": _forfait_social_a_8(contrat),
         "composant_04": _composant_de_la_base_brute(contrat, COMPOSANT_PREVOYANCE_PATRONALE),
         "affiliee_prevoyance": bool(prev_affs),
+        **_tranches_de_la_prevoyance(contrat, prev_affs, organismes_psc),
     }
     return result
 

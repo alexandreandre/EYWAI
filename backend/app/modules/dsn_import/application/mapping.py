@@ -48,6 +48,7 @@ from app.modules.dsn_import.domain.contrat_courant import (
 )
 from app.modules.dsn_import.domain.psc import (
     PREVOYANCE_TOTAL_PARTAGE,
+    PREVOYANCE_TRANCHES_A_VERIFIER,
     a_des_cotisations_psc,
     build_specificites_paie_psc,
 )
@@ -1010,6 +1011,81 @@ def repartir_selon_la_dsn(items: List[Dict[str, Any]]) -> None:
             avertissements = (payload.get("_psc_meta") or {}).get("warnings") or []
             if PREVOYANCE_TOTAL_PARTAGE in avertissements:
                 avertissements.remove(PREVOYANCE_TOTAL_PARTAGE)
+    poser_les_tranches_de_prevoyance(items)
+
+
+#: Une tranche B plus petite donne un taux brouillé par l'arrondi au centime (Cartol :
+#: 1,82 % pour 0,60 € de tranche B, au lieu de 1,53 %).
+_TRANCHE_B_MINIMALE = 100.0
+
+
+def poser_les_tranches_de_prevoyance(items: List[Dict[str, Any]]) -> None:
+    """Les taux par tranche de la prévoyance d'un salarié au-delà du plafond (02/12/2026).
+
+    Le taux unique tiré du montant du mois ne vaut que pour ce salaire. La tranche A vient
+    des collègues du même contrat sous le plafond (au moins deux, d'accord), la tranche B
+    s'en déduit : sur les DSN de 2026, Cartol (1,155 % et 1,53 % de chaque côté) et MAJI
+    (0 / 1,69 % puis 1,206 / 0,804 %) redonnent les fiches. Sans collègue, ou si la tranche B
+    sort hors de toute vraisemblance, le taux unique reste, signalé."""
+    par_contrat: Dict[Tuple[str, str], List[Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any]]]] = {}
+    for it in items:
+        if it.get("item_type") != "employee":
+            continue
+        payload = it.get("mapped_payload") or {}
+        parts = (payload.get("_psc_meta") or {}).get("parts_dsn") or {}
+        lignes = ((payload.get("specificites_paie") or {}).get("prevoyance") or {}).get("lignes_specifiques") or []
+        base = float(parts.get("base_prevoyance") or 0.0)
+        if len(lignes) != 1 or base <= 0 or not parts.get("tranche_a"):
+            continue
+        siret = (it.get("source_ref") or "").split(":")[1] if ":" in (it.get("source_ref") or "") else ""
+        cle = (siret, str(parts.get("contrat_prevoyance") or ""))
+        par_contrat.setdefault(cle, []).append((payload, parts, lignes[0]))
+
+    for membres in par_contrat.values():
+        sous = [
+            (round(l["salarial"] * b / p["tranche_a"], 5), round(l["patronal"] * b / p["tranche_a"], 5))
+            for _, p, l in membres
+            for b in [float(p["base_prevoyance"])]
+            if float(p.get("tranche_b") or 0) <= _AU_CENTIME
+        ]
+        taux_a = max(set(sous), key=sous.count) if sous else None
+
+        def tranche_b(p: Dict[str, Any], ligne: Dict[str, Any]) -> Tuple[float, float]:
+            b, ta, tb = float(p["base_prevoyance"]), float(p["tranche_a"]), float(p["tranche_b"])
+            return ((ligne["salarial"] * b - taux_a[0] * ta) / tb, (ligne["patronal"] * b - taux_a[1] * ta) / tb)
+
+        fiable = taux_a is not None and sous.count(taux_a) >= 2 and sous.count(taux_a) >= 0.6 * len(sous)
+        if taux_a is not None and not fiable and len(set(sous)) == 1:
+            # Un seul collègue sous le plafond : confirmé si au moins deux salariés au-delà en
+            # tirent la même tranche B (Cartol : 1,53 % pour D.F., J.L. et C.P.).
+            b_tirees = [tranche_b(p, l) for _, p, l in membres if float(p.get("tranche_b") or 0) >= _TRANCHE_B_MINIMALE]
+            fiable = len(b_tirees) >= 2 and all(
+                max(x[i] for x in b_tirees) - min(x[i] for x in b_tirees) <= 0.0002 for i in (0, 1))
+        # La tranche B du contrat, quand plusieurs salariés en tirent la même : elle vaut aussi
+        # pour ceux dont la tranche B est trop petite pour donner un taux (Cartol, 0,60 €).
+        commune: Optional[Tuple[float, float]] = None
+        if fiable:
+            b_tirees = [tranche_b(p, l) for _, p, l in membres if float(p.get("tranche_b") or 0) >= _TRANCHE_B_MINIMALE]
+            if len(b_tirees) >= 2 and all(
+                max(x[i] for x in b_tirees) - min(x[i] for x in b_tirees) <= 0.0002 for i in (0, 1)
+            ):
+                commune = tuple(round(sorted(x[i] for x in b_tirees)[len(b_tirees) // 2], 5) for i in (0, 1))
+        for payload, p, ligne in membres:
+            tb = float(p.get("tranche_b") or 0)
+            if tb <= _AU_CENTIME:
+                continue
+            avertissements = (payload.get("_psc_meta") or {}).setdefault("warnings", [])
+            if fiable and (tb >= _TRANCHE_B_MINIMALE or commune is not None):
+                sal_b, pat_b = commune if commune is not None else tranche_b(p, ligne)
+                if -0.0005 <= sal_b <= 0.1 and -0.0005 <= pat_b <= 0.1:
+                    payload["specificites_paie"]["prevoyance"]["lignes_specifiques"] = [
+                        {**ligne, "id": "prevoyance_dsn", "base": "brut_plafonne", "salarial": taux_a[0], "patronal": taux_a[1]},
+                        {**ligne, "id": "prevoyance_dsn_2", "libelle": "Prévoyance tranche B (import DSN)",
+                         "base": "tranche_2", "salarial": round(max(sal_b, 0.0), 5), "patronal": round(max(pat_b, 0.0), 5)},
+                    ]
+                    continue
+            if PREVOYANCE_TRANCHES_A_VERIFIER not in avertissements:
+                avertissements.append(PREVOYANCE_TRANCHES_A_VERIFIER)
 
 
 def build_preview_items(parsed: ParsedDsnSet) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:

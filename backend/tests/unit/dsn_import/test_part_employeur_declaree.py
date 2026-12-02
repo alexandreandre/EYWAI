@@ -211,3 +211,45 @@ def test_un_mois_de_regularisation_ne_donne_pas_le_taux_de_prevoyance():
     fiche = _apercu(mois("072026", 0.0231), mois("082026", 0.0231), mois("092026", 0.02144))[0]
     (ligne,) = fiche["specificites_paie"]["prevoyance"]["lignes_specifiques"]
     assert round(ligne["salarial"] + ligne["patronal"], 4) == 0.0231
+
+
+def test_cadre_au_dela_du_plafond_taux_par_tranche_tires_des_collegues():
+    """MAJI : prévoyance cadre 0 % / 1,69 % en tranche A, 1,206 % / 0,804 % en tranche B.
+    Deux cadres sous le plafond donnent la tranche A ; le cadre au-delà en déduit la B.
+    Avant : un seul taux sur le brut, juste pour le salaire du mois seulement."""
+    def cadre(i: int, b: float) -> list[str]:
+        ta, tb = min(b, 4005.0), max(0.0, b - 4005.0)
+        sal, pat = round(tb * 0.01206, 2), round(ta * 0.0169 + tb * 0.00804, 2)
+        return _salarie(i, "092026", base=b, mutuelle=60.00, prevoyance=round(sal + pat, 2),
+                        c04=round(30.00 + pat, 2), employeur=round(30.00 + pat, 2), statut="04")
+    fiches = _apercu(_dsn("092026", [cadre(0, 3000.0), cadre(1, 3500.0), cadre(2, 6666.66)]))
+    lignes = fiches[2]["specificites_paie"]["prevoyance"]["lignes_specifiques"]
+    assert [(l["base"], round(l["salarial"], 5), round(l["patronal"], 5)) for l in lignes] == [
+        ("brut_plafonne", 0.0, 0.0169), ("tranche_2", 0.01206, 0.00804)]
+    assert not any("tranche" in a for a in _avertissements(fiches[2]))
+
+
+def test_cadre_au_dela_du_plafond_sans_collegue_est_signale():
+    """LEWIS : un seul cadre, au-delà du plafond : rien pour tirer la tranche A, signalé."""
+    from app.modules.dsn_import.domain.psc import PREVOYANCE_TRANCHES_A_VERIFIER
+
+    b = 6250.0
+    fiches = _apercu(_dsn("092026", [_salarie(0, "092026", base=b, mutuelle=116.06, prevoyance=83.48,
+                                              c04=41.74, employeur=round(58.03 + 41.74, 2), statut="04")]))
+    assert PREVOYANCE_TRANCHES_A_VERIFIER in _avertissements(fiches[0])
+
+
+def test_un_seul_collegue_sous_le_plafond_confirme_par_la_tranche_b_commune():
+    """Cartol : un seul cadre sous le plafond ; trois au-delà tirent tous 1,53 % de tranche B,
+    ce qui confirme la tranche A (1,155 %) ; le cadre à 0,60 € de tranche B prend la commune."""
+    def cadre(i: int, b: float) -> list[str]:
+        ta, tb = min(b, 4005.0), max(0.0, b - 4005.0)
+        part = round(ta * 0.01155 + tb * 0.0153, 2)
+        return _salarie(i, "092026", base=b, mutuelle=59.27, prevoyance=round(2 * part, 2),
+                        c04=round(29.63 + part, 2), employeur=round(29.63 + part, 2), statut="04")
+    fiches = _apercu(_dsn("092026", [cadre(0, 3244.48), cadre(1, 6746.67), cadre(2, 4411.80), cadre(3, 5030.0),
+                                     cadre(4, 4005.60)]))
+    for f in fiches[1:]:
+        lignes = f["specificites_paie"]["prevoyance"]["lignes_specifiques"]
+        assert [(l["base"], round(l["salarial"], 5), round(l["patronal"], 5)) for l in lignes] == [
+            ("brut_plafonne", 0.01155, 0.01155), ("tranche_2", 0.0153, 0.0153)]
