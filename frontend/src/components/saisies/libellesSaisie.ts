@@ -37,6 +37,50 @@ export function sousTitreSaisies(year: number, month: number, filtreSurUnSalarie
     : `Liste de toutes les saisies ponctuelles pour ${mois}.`;
 }
 
+/** Une règle de prime de la société, ce que la liste vide en lit. */
+export type RegleDePrime = { label: string; enabled: boolean; generation_mode: string; sort_order?: number };
+
+/**
+ * La liste du mois est vide. Les primes automatiques (règles de la société) ne
+ * s'écrivent qu'au calcul de chaque bulletin, ou avec « Préparer variables du mois »
+ * hors mode paie : sans le dire, une liste vide avant la paie se lit comme une
+ * panne (02/12). Sans règle automatique, la phrase d'avant.
+ */
+export function messageAucuneSaisie(
+  year: number,
+  month: number,
+  regles: RegleDePrime[],
+  boutonPreparer: boolean,
+): string {
+  const noms = [
+    ...new Set(
+      regles
+        .filter((r) => r.enabled && r.generation_mode === 'auto' && (r.label ?? '').trim())
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        .map((r) => r.label.trim()),
+    ),
+  ];
+  if (noms.length === 0) return 'Aucune saisie enregistrée pour ce mois.';
+  const quand = boutonPreparer
+    ? 'quand vous lancez le bulletin du mois, ou avec « Préparer variables du mois »'
+    : 'quand vous lancez le bulletin du mois';
+  const primes =
+    noms.length === 1
+      ? `La prime automatique « ${noms[0]} » s'écrit ${quand}.`
+      : `Les primes automatiques (${
+          noms.length > 3
+            ? `${noms.slice(0, 3).join(', ')}…`
+            : `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}`
+        }) s'écrivent ${quand}.`;
+  const voir = noms.length === 1 ? 'la voir' : 'les voir';
+  const mois = MOIS[month - 1] ?? '';
+  return [
+    `Aucune saisie enregistrée pour ${moisEnToutesLettres(year, month)}.`,
+    primes,
+    `Lancez la paie ${deDevant(mois)} pour ${voir} ici.`,
+  ].join(' ');
+}
+
 export type BulletinARecalculer = { employee_id: string; year: number; month: number };
 
 function deMois(year: number, month: number): string {

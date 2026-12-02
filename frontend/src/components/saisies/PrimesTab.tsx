@@ -50,6 +50,7 @@ import {
   LIBELLE_SOUMISE_COTISATIONS,
   LIBELLE_SOUMISE_IMPOT,
   heuresDeclareesDeLaSaisie,
+  messageAucuneSaisie,
   messageBulletinsARecalculer,
   sousTitreSaisies,
 } from './libellesSaisie';
@@ -575,7 +576,7 @@ export function PrimesTab({
                     <TableCell colSpan={6} className="text-center h-24">
                       {focusEmployeeId
                         ? 'Aucune saisie pour ce salarié sur ce mois.'
-                        : 'Aucune saisie enregistrée pour ce mois.'}
+                        : messageAucuneSaisie(selectedYear, selectedMonth, regles, !payrollFocus)}
                     </TableCell>
                   </TableRow>
                 )}
