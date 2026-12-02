@@ -271,6 +271,13 @@ def create_absence_request(
         if refus:
             raise ValueError(refus)
 
+    if absence_type == "recuperation_modulation":
+        refus = _refus_recuperation_deja_posee(
+            selected_days, absence_repository.list_by_employee_id(employee_id) or []
+        )
+        if refus:
+            raise ValueError(refus)
+
     db_data = {
         "employee_id": employee_id,
         "company_id": company_id,
@@ -529,6 +536,32 @@ def update_absence_request_status(
             )
 
     return data
+
+
+def _refus_recuperation_deja_posee(jours: list, existantes: list) -> str | None:
+    """Une récupération ne se pose pas deux fois sur le même jour (rejeu du
+    02/12) : le compteur d'heures serait débité deux fois. Les calendriers
+    retirent déjà ces jours ; « Congés & Absences » passait par ici sans
+    contrôle. Une modification annule l'ancienne demande avant de recréer la
+    nouvelle : elle n'est pas comptée ici."""
+    demandes = {str(j)[:10] for j in jours}
+    pris = set()
+    for row in existantes:
+        if row.get("type") != "recuperation_modulation":
+            continue
+        if row.get("status") not in ("pending", "validated"):
+            continue
+        pris |= demandes & {str(j)[:10] for j in row.get("selected_days") or []}
+    if not pris:
+        return None
+    dates = ", ".join(date.fromisoformat(j).strftime("%d/%m/%Y") for j in sorted(pris))
+    return (
+        f"Récupération déjà posée le {dates} : retirez ce jour, ou modifiez la "
+        "récupération existante."
+        if len(pris) == 1
+        else f"Récupération déjà posée les {dates} : retirez ces jours, ou modifiez "
+        "les récupérations existantes."
+    )
 
 
 def _refus_chevauchement_conge_parental(
