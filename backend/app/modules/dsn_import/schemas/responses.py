@@ -134,6 +134,10 @@ class DsnImportBatchSummary(BaseModel):
     summary: Dict[str, Any] = Field(default_factory=dict)
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+    #: « Annuler ce dépôt » proposé (calculé par le serveur, sans lire la société :
+    #: le dialogue refait l'examen complet), et sinon pourquoi.
+    annulable: bool = False
+    annulable_raison: Optional[str] = None
 
 
 class DsnImportBatchDetailResponse(BaseModel):
@@ -235,6 +239,10 @@ class DsnImportAnnulationApercu(BaseModel):
     periode_min: Optional[str] = None
     periode_max: Optional[str] = None
     avec_photo: bool = False
+    #: Ce que l'annulation retirera, table par table (lignes).
+    lignes_a_retirer: Dict[str, int] = Field(default_factory=dict)
+    equipes_gardees: int = 0
+    tables_laissees: List[str] = Field(default_factory=list)
 
 
 class DsnImportAnnulationResponse(BaseModel):
@@ -254,5 +262,6 @@ class DsnImportAnnulationResponse(BaseModel):
     lignes_retirees: Dict[str, int] = Field(default_factory=dict)
     bascule_retiree: bool = False
     tables_laissees: List[str] = Field(default_factory=list)
+    equipes_gardees: int = 0
     vierge: bool = False
     message: str

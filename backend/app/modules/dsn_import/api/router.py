@@ -52,6 +52,25 @@ from app.modules.dsn_import.schemas.responses import (
 router = APIRouter(prefix="/api/dsn-import", tags=["Import DSN"])
 
 
+def _resume_du_lot(r: Dict[str, Any], lots: List[Dict[str, Any]]) -> DsnImportBatchSummary:
+    """Un lot de l'historique, avec « Annuler ce dépôt » décidé par le serveur."""
+    annulable, raison = annulation_depot.annulabilite(r, lots)
+    return DsnImportBatchSummary(
+        id=str(r["id"]),
+        uploaded_by=str(r.get("uploaded_by", "")),
+        file_names=r.get("file_names") or [],
+        siren=r.get("siren"),
+        period_min=r.get("period_min"),
+        period_max=r.get("period_max"),
+        status=r.get("status", "parsed"),
+        summary=_resume_public(r.get("summary")),
+        created_at=r.get("created_at"),
+        updated_at=r.get("updated_at"),
+        annulable=annulable,
+        annulable_raison=raison,
+    )
+
+
 def _resume_public(summary: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Le résumé du lot sans la photo d'avant le dépôt (identifiants de lignes,
     réservés à l'annulation)."""
@@ -158,21 +177,7 @@ def list_pending_import_batches(
     ctx: PerimetreImport = Depends(verify_dsn_importer),
 ) -> DsnImportBatchListResponse:
     rows = service.list_pending_batches(limit=limit, perimetre=ctx)
-    batches = [
-        DsnImportBatchSummary(
-            id=str(r["id"]),
-            uploaded_by=str(r.get("uploaded_by", "")),
-            file_names=r.get("file_names") or [],
-            siren=r.get("siren"),
-            period_min=r.get("period_min"),
-            period_max=r.get("period_max"),
-            status=r.get("status", "parsed"),
-            summary=_resume_public(r.get("summary")),
-            created_at=r.get("created_at"),
-            updated_at=r.get("updated_at"),
-        )
-        for r in rows
-    ]
+    batches = [_resume_du_lot(r, rows) for r in rows]
     return DsnImportBatchListResponse(batches=batches)
 
 
@@ -193,21 +198,7 @@ def list_import_batches(
     ctx: PerimetreImport = Depends(verify_dsn_importer),
 ) -> DsnImportBatchListResponse:
     rows = service.list_batches(limit=limit, perimetre=ctx)
-    batches = [
-        DsnImportBatchSummary(
-            id=str(r["id"]),
-            uploaded_by=str(r.get("uploaded_by", "")),
-            file_names=r.get("file_names") or [],
-            siren=r.get("siren"),
-            period_min=r.get("period_min"),
-            period_max=r.get("period_max"),
-            status=r.get("status", "parsed"),
-            summary=_resume_public(r.get("summary")),
-            created_at=r.get("created_at"),
-            updated_at=r.get("updated_at"),
-        )
-        for r in rows
-    ]
+    batches = [_resume_du_lot(r, rows) for r in rows]
     return DsnImportBatchListResponse(batches=batches)
 
 
@@ -221,18 +212,7 @@ def get_import_batch(
         raise HTTPException(status_code=404, detail="Batch introuvable.")
     b = detail["batch"]
     return DsnImportBatchDetailResponse(
-        batch=DsnImportBatchSummary(
-            id=str(b["id"]),
-            uploaded_by=str(b.get("uploaded_by", "")),
-            file_names=b.get("file_names") or [],
-            siren=b.get("siren"),
-            period_min=b.get("period_min"),
-            period_max=b.get("period_max"),
-            status=b.get("status", "parsed"),
-            summary=_resume_public(b.get("summary")),
-            created_at=b.get("created_at"),
-            updated_at=b.get("updated_at"),
-        ),
+        batch=_resume_du_lot(b, [b]),
         items=detail.get("items") or [],
         preview=detail.get("preview") or {},
         summary=_resume_public(detail.get("summary")),
@@ -359,6 +339,8 @@ def apercu_de_l_annulation(
         apercu = annulation_depot.apercu(batch_id, perimetre=ctx)
     except LookupError:
         raise HTTPException(status_code=404, detail="Dépôt introuvable : rien à annuler.") from None
+    except annulation_depot.AnnulationRefusee as e:
+        raise HTTPException(status_code=409, detail=e.message) from e
     if apercu.get("company_id"):
         verifier_l_acces_import(current_user, apercu["company_id"])
     return DsnImportAnnulationApercu(**apercu)

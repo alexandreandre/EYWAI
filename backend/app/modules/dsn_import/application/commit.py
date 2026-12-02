@@ -13,6 +13,7 @@ from app.modules.dsn_import.application.cumuls import (
 )
 from app.modules.dsn_import.application.annulation_depot import (
     CLE_PHOTO,
+    PhotoIncomplete,
     prendre_la_photo,
     refuser_un_lot_annule,
 )
@@ -813,16 +814,28 @@ def _commit_batch(
     return report
 
 
-def _photo_avant_depot(company_id: str) -> Optional[Dict[str, Any]]:
-    """La photo de la société vierge avant que le dépôt l'écrive ; None si elle
-    n'a pas pu être prise (le dépôt se fait quand même, son annulation sera refusée
-    si la société contient autre chose que lui)."""
+MESSAGE_PHOTO_IMPOSSIBLE = (
+    "Martine n'a pas pu lire l'état de la société avant le dépôt ({detail}) : sans lui, "
+    "le dépôt ne pourrait pas être annulé. Rien n'a été importé. Recommencez dans quelques minutes."
+)
+
+
+def _photo_avant_depot(company_id: str) -> Dict[str, Any]:
+    """La photo de la société vierge avant que le dépôt l'écrive. Société ou table
+    illisible (relue une fois) : `ImportRefuse`, rien n'est écrit — un dépôt sans
+    photo ne s'annulerait pas."""
+    from app.modules.dsn_import.application.perimetre import ImportRefuse
+
+    societe = repo.find_company_by_id(company_id) or repo.find_company_by_id(company_id)
+    if not societe:
+        raise ImportRefuse(MESSAGE_PHOTO_IMPOSSIBLE.format(detail="société illisible"))
     try:
-        societe = repo.find_company_by_id(company_id) or {}
         return prendre_la_photo(company_id, societe, vierge=True)
-    except Exception:  # noqa: BLE001 - jamais un dépôt refusé pour la photo
-        logger.exception("Photo avant dépôt de %s non prise", company_id)
-        return None
+    except PhotoIncomplete as illisibles:
+        logger.error("Photo avant dépôt de %s : tables illisibles %s", company_id, illisibles.tables)
+        raise ImportRefuse(
+            MESSAGE_PHOTO_IMPOSSIBLE.format(detail=f"{len(illisibles.tables)} table(s) illisible(s)")
+        ) from None
 
 
 def _reprendre_les_cumuls(

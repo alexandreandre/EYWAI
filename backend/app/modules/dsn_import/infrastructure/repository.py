@@ -923,14 +923,14 @@ def lignes_de_paie(company_id: str) -> Dict[str, int]:
 
 
 def salaries_de_la_societe(company_id: str) -> List[Dict[str, Any]]:
-    """Les fiches de la société : identifiant, compte, dossier sur le disque."""
+    """Les fiches de la société : identifiant, nom, compte, dossier sur le disque."""
     client = get_supabase_admin_client()
     lignes: List[Dict[str, Any]] = []
     debut = 0
     while True:
         page = (
             client.table("employees")
-            .select("id, user_id, employee_folder_name")
+            .select("id, user_id, employee_folder_name, first_name, last_name")
             .eq("company_id", company_id)
             .order("id")
             .range(debut, debut + _PAGE_IDS - 1)
@@ -1081,7 +1081,8 @@ def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
             "rapport_cible:summary->commit_report->>target_company_id, "
             "remplie:summary->commit_report->societe_remplie->>company_id, "
             "creees:summary->commit_report->companies, "
-            "annulation:summary->annulation"
+            "annulation:summary->annulation, "
+            "photo:summary->photo_avant_depot->>company_id"
         )
         .eq("status", "committed")
         .order("created_at", desc=True)
@@ -1097,6 +1098,8 @@ def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
             "summary": {
                 "target_company_id": l.get("cible"),
                 "annulation": l.get("annulation"),
+                # Seulement la société de la photo : de quoi savoir s'il s'annule.
+                **({"photo_avant_depot": {"company_id": l.get("photo")}} if l.get("photo") else {}),
                 "commit_report": {
                     "target_company_id": l.get("rapport_cible"),
                     "societe_remplie": {"company_id": l.get("remplie")},
@@ -1106,3 +1109,58 @@ def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
         }
         for l in lignes
     ]
+
+
+
+def lire_le_lot(batch_id: str) -> Optional[Dict[str, Any]]:
+    """Le lot, ou None s'il n'existe pas. Lève si la base ne répond pas : une
+    écriture fondée sur un lot mal lu effacerait son résumé (photo comprise)."""
+    resp = get_supabase_admin_client().table(BATCHES_TABLE).select("*").eq("id", batch_id).limit(1).execute()
+    return resp.data[0] if resp.data else None
+
+
+def maj_du_lot_si_inchange(batch_id: str, champs: Dict[str, Any], maj_le: Optional[str]) -> bool:
+    """Écrit ces champs seulement si le lot n'a pas changé depuis sa lecture
+    (`updated_at` lu) ; rend faux si une autre écriture est passée entre-temps."""
+    requete = (
+        get_supabase_admin_client()
+        .table(BATCHES_TABLE)
+        .update({**champs, "updated_at": _now_iso()})
+        .eq("id", batch_id)
+    )
+    requete = requete.eq("updated_at", maj_le) if maj_le else requete.is_("updated_at", "null")
+    return bool(requete.execute().data)
+
+
+def equipes_avec_des_droits(company_id: str, team_ids: List[str], sauf_comptes: List[str]) -> List[str]:
+    """Parmi ces équipes, celles qui portent des droits (`user_permission_team_scopes`)
+    d'un compte qui n'est pas parmi `sauf_comptes` : les retirer emporterait ses droits."""
+    if not team_ids:
+        return []
+    client = get_supabase_admin_client()
+    portees = (
+        client.table("user_permission_team_scopes")
+        .select("team_id, user_permission_id")
+        .eq("company_id", company_id)
+        .in_("team_id", team_ids)
+        .execute()
+        .data
+        or []
+    )
+    droits = sorted({str(p["user_permission_id"]) for p in portees if p.get("user_permission_id")})
+    if not droits:
+        return []
+    titulaires = {
+        str(d["id"]): str(d.get("user_id") or "")
+        for d in (
+            client.table("user_permissions").select("id, user_id").in_("id", droits).execute().data or []
+        )
+    }
+    exclus = set(sauf_comptes)
+    return sorted(
+        {
+            str(p["team_id"])
+            for p in portees
+            if titulaires.get(str(p.get("user_permission_id")), "") not in exclus
+        }
+    )
