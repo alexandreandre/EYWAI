@@ -66,7 +66,9 @@ export const AVANT_LA_PREMIERE_PAIE: readonly string[] = [
   'Les soldes de congés de chaque salarié (onglet Congés de sa fiche) : la DSN ne les porte pas.',
   "Les taux d'impôt personnalisés du dernier compte rendu de la DGFiP : la DSN ne donne que le taux du dernier mois déclaré.",
   "Les salaires, durées du travail et anciennetés marqués « à vérifier » à l'aperçu (entrée en cours de mois, dirigeant déclaré sans durée, ancienneté invraisemblable), et les RIB pour le virement.",
-  "La répartition de la mutuelle entre salarié et employeur : la DSN ne déclare que le total.",
+  "La répartition de la mutuelle et de la prévoyance entre salarié et employeur : la DSN ne déclare que le total, Martine la partage à parts égales.",
+  "Le jour d'arrêté des variables (page de la société) : la DSN ne le donne pas, Martine prend le mois civil.",
+  "Les primes et règles propres à la société (assiduité, paniers, heures mises en récupération) et les arrêts en cours après le dernier mois déposé.",
 ];
 
 /** Après la validation d'un dépôt dans une société vierge : ce qu'elle est devenue. */

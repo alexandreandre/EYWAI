@@ -262,6 +262,22 @@ def _brut_from_contrat(contrat: ContratBlock) -> float:
     return float(extract_monthly_totals(stub).get("brut", 0.0) or 0.0)
 
 
+def _base_de_cotisation(contrat: ContratBlock) -> float:
+    """La base brute Sécurité sociale déclarée (bloc S21.G00.78, code 03), sinon le brut
+    du mois : le brut du mois compte l'indemnité d'activité partielle, qui n'est pas
+    une base de cotisation (LEWIS, septembre : 2 350,55 € contre 1 916,60 € soumis ;
+    le taux de prévoyance en sortait à 1,19 % au lieu de 1,46 %)."""
+    base_03 = 0.0
+    for ver in contrat.versements:
+        bases = ver.rubriques.get("bases")
+        if isinstance(bases, dict):
+            try:
+                base_03 += float(bases.get("03") or 0)
+            except (TypeError, ValueError):
+                pass
+    return base_03 if base_03 > 0 else _brut_from_contrat(contrat)
+
+
 def _classify_amounts_legacy(
     amounts: List[PscCotisationAmounts],
     affiliation: Optional[AffiliationBlock],
@@ -354,37 +370,45 @@ def _enrich_organisme_from_etablissement(
             result.reference_contrat_dsn = org.reference_contrat or None
 
 
+#: Avertissement : la DSN ne donne que le total de la cotisation de prévoyance.
+PREVOYANCE_TOTAL_PARTAGE = (
+    "Prévoyance : la DSN ne donne que le total ; taux partagé à parts égales entre "
+    "salarié et employeur, à vérifier sur le contrat de l'organisme"
+)
+
+
 def _build_prevoyance_lignes(
     prev_amounts: PscCotisationAmounts,
     statut: str,
     brut: float,
 ) -> List[Dict[str, Any]]:
-    if statut != "Cadre":
-        return []
+    """Le taux de prévoyance du contrat, tiré du montant déclaré du mois (02/12/2026).
 
+    Essai du premier bulletin sur une copie de LEWIS : les non-cadres (40 sur 41)
+    n'avaient aucun taux (la paie prenait un taux par défaut, 0,465 % contre 0,73 %
+    de chaque côté) ; le cadre avait tout le total en part salariale, calculé sur le
+    brut mais appliqué au brut plafonné, et 1,5 % patronal en plus (contrat payé deux
+    fois). Le taux est désormais montant ÷ brut du mois, sur le brut (il redonne le
+    montant déclaré) ; un total seul est partagé à parts égales, à vérifier."""
+    del statut  # même règle pour tous : la DSN donne le montant, pas le contrat
     base = prev_amounts.base if prev_amounts.base > 100 else brut
     if base <= 0:
         return []
-
-    taux_sal = round(prev_amounts.montant_salarial / base, 6) if prev_amounts.montant_salarial else 0.0
-    taux_pat = round(prev_amounts.montant_patronal / base, 6) if prev_amounts.montant_patronal else 0.0
-
-    if taux_pat <= 0 and taux_sal <= 0:
-        total = prev_amounts.montant_salarial + prev_amounts.montant_patronal
-        if total > 0:
-            taux_pat = round(total / base, 6)
-
-    if taux_pat <= 0 and taux_sal <= 0:
+    sal = float(prev_amounts.montant_salarial or 0)
+    pat = float(prev_amounts.montant_patronal or 0)
+    if sal <= 0 and pat <= 0:
         return []
-
+    if pat <= 0:
+        # Le parseur range le total déclaré (bloc S21.G00.81, code 059) en part salariale.
+        sal = pat = sal / 2
     return [
         {
             "id": "prevoyance_dsn",
             "libelle": "Prévoyance (import DSN)",
-            "salarial": taux_sal,
-            "patronal": max(taux_pat, 0.015) if taux_pat <= 0 else taux_pat,
+            "salarial": round(sal / base, 6),
+            "patronal": round(pat / base, 6),
             "forfait_social": 0.08,
-            "base": "brut_plafonne",
+            "base": "brut",
         }
     ]
 
@@ -420,7 +444,7 @@ def extract_psc_from_contrat(
     mut_amt, prev_amt = _split_amounts_by_affiliations(
         amounts, mut_affs, prev_affs, statut, affiliation
     )
-    brut = _brut_from_contrat(contrat)
+    brut = _base_de_cotisation(contrat)
 
     if mut_affs or mut_amt:
         if mut_amt and (mut_amt.montant_salarial or mut_amt.montant_patronal):
@@ -444,12 +468,12 @@ def extract_psc_from_contrat(
             result.prevoyance_adhesion = True
             result.prevoyance_amounts = prev_amt
             result.prevoyance_lignes = _build_prevoyance_lignes(prev_amt, statut, brut)
-            if statut == "Cadre" and not result.prevoyance_lignes:
+            if not result.prevoyance_lignes:
                 result.warnings.append(
-                    "Prévoyance cadre détectée — taux non dérivables (brut DSN absent), compléter la fiche"
+                    "Prévoyance détectée — taux non dérivables (brut DSN absent), compléter la fiche"
                 )
-            elif statut != "Cadre":
-                result.warnings.append("Prévoyance non-cadre détectée — taux entreprise à vérifier")
+            elif not prev_amt.montant_patronal:
+                result.warnings.append(PREVOYANCE_TOTAL_PARTAGE)
         elif prev_affs:
             result.prevoyance_adhesion = True
             result.warnings.append("Affiliation prévoyance sans montant DSN — taux à compléter")
@@ -464,13 +488,6 @@ def extract_psc_from_contrat(
             result.warnings.append("Affiliation prévoyance sans montant DSN — taux à compléter")
 
     _enrich_organisme_from_etablissement(result, organismes_psc, mut_affs, prev_affs)
-
-    if result.prevoyance_lignes and brut > 0 and prev_amt:
-        total = (prev_amt.montant_salarial or 0) + (prev_amt.montant_patronal or 0)
-        if total > 0 and prev_amt.base <= 0:
-            result.warnings.append(
-                "Taux prévoyance dérivés du forfait DSN — vérifier répartition salarial / patronal"
-            )
 
     return result
 
