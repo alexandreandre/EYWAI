@@ -14,14 +14,15 @@ test, les saisies, absences, avances, prêts et saisies sur salaire, les
 documents et les fichiers du stockage, les cumuls écrits sur le disque du
 conteneur, la reprise de la paie, toutes les autres lignes des tables de la
 société, les dépôts DSN de son historique, les comptes à l'adresse technique de
-l'import (@dsn-import.eywai.fr) qui n'ont pas d'accès ailleurs, et l'identité
-(SIRET, adresse, NAF, convention, taux, réglages), comme le script de remise à
-vide du 02/12. Le nom redevient celui d'avant le premier dépôt qui a rempli la
-société (photo du plus ancien lot), sinon il reste. Ce qui reste : la marque
-« société de test » (colonnes `societe_de_test*`, jamais touchées), le logo et
-le groupe ; les accès et droits des autres comptes (RH, expert-comptable), et une
-équipe qui porte leurs droits ; le journal des actions et les demandes
-d'assistance. Un dépôt qui a aussi écrit
+l'import (@dsn-import.eywai.fr) qui n'ont pas d'accès ailleurs, l'accès à cette
+société des autres comptes de salariés retirés (vraie adresse, rôle salarié : le
+compte reste), et l'identité (SIRET, adresse, NAF, convention, taux, réglages),
+comme le script de remise à vide du 02/12. Le nom redevient celui d'avant le
+premier dépôt qui a rempli la société (photo du plus ancien lot), sinon il reste.
+Ce qui reste : la marque « société de test » (colonnes `societe_de_test*`,
+jamais touchées), le logo et le groupe ; les accès et droits des RH,
+administrateurs et expert-comptable, et une équipe qui porte leurs droits ; le
+journal des actions et les demandes d'assistance. Un dépôt qui a aussi écrit
 dans une autre société reste dans l'historique, noté « société réinitialisée »
 (il n'y compte plus).
 
@@ -86,6 +87,10 @@ TABLES_GARDEES = frozenset(
 )
 FICHES = ad.FICHES
 EQUIPES = ad.EQUIPES
+
+#: Les rôles dont l'accès à la société reste, même quand la fiche salarié du compte
+#: part : administrateur, RH (l'expert-comptable a ce rôle), collaborateur RH.
+ROLES_GARDES = ("admin", "rh", "collaborateur_rh")
 
 #: Les colonnes de `companies` remises à vide (état d'une société vierge, comme le
 #: script de remise à vide du 02/12). Jamais touchés : id, dates, état actif,
@@ -178,7 +183,7 @@ RESERVE = (
 EN_PARTIE = {
     "lignes": "une partie des salariés et des données de la société",
     "fichiers": "une partie des fichiers",
-    "comptes": "une partie des comptes de l'import",
+    "comptes": "une partie des comptes de l'import et des accès des salariés",
     "lots": "une partie des dépôts DSN de l'historique",
     "identite": "peut-être l'identité de la société",
 }
@@ -186,14 +191,14 @@ ETAPES = {
     "gardes": "vérification",
     "lignes": "salariés et données de la société",
     "fichiers": "fichiers",
-    "comptes": "comptes de l'import",
+    "comptes": "comptes et accès des salariés",
     "lots": "dépôts DSN de l'historique",
     "identite": "identité de la société",
 }
 DEJA_LES_SALARIES = "les salariés et leurs données (bulletins compris)"
 DEJA_DES_DONNEES = "des données de la société"
 DEJA_LES_FICHIERS = "les fichiers de la société"
-DEJA_LES_COMPTES = "les comptes de l'import"
+DEJA_LES_COMPTES = "les comptes de l'import et les accès des salariés retirés"
 DEJA_LES_LOTS = "les dépôts DSN de l'historique"
 IDENTITE = "l'identité de la société"
 
@@ -292,6 +297,8 @@ class Examen:
     bulletins_brouillons: int = 0
     comptes: List[str] = field(default_factory=list)
     comptes_ailleurs: List[str] = field(default_factory=list)
+    #: Comptes de salariés retirés, à une vraie adresse : leur accès ici part, eux restent.
+    acces_retires: List[str] = field(default_factory=list)
     acces_gardes: int = 0
     #: Le nom que la société reprend (celui d'avant le premier dépôt, sinon l'actuel).
     nom_rendu: str = ""
@@ -401,8 +408,9 @@ def examiner(
     if refus:
         return examen.refuser(refus)
     avec_acces = {str(a["user_id"]) for a in acces if a.get("user_id")}
-    candidats = avec_acces | {str(s["user_id"]) for s in examen.salaries if s.get("user_id")}
-    candidats |= {str(u) for u in notes.get("comptes") or []}
+    roles = {str(a["user_id"]): str(a.get("role") or "") for a in acces if a.get("user_id")}
+    des_salaries = {str(s["user_id"]) for s in examen.salaries if s.get("user_id")}
+    candidats = avec_acces | des_salaries | {str(u) for u in notes.get("comptes") or []}
     try:
         for user_id in sorted(candidats):
             email = repo.email_du_compte(user_id)
@@ -410,7 +418,12 @@ def examiner(
                 examen.comptes.append(user_id)
                 if repo.a_un_acces_ailleurs(user_id, cid):
                     examen.comptes_ailleurs.append(user_id)
-            elif user_id in avec_acces:
+            elif user_id not in avec_acces:
+                continue
+            elif user_id in des_salaries and roles.get(user_id) not in ROLES_GARDES:
+                # Le salarié part : son accès à cette société aussi ; son compte reste.
+                examen.acces_retires.append(user_id)
+            else:
                 examen.acces_gardes += 1
     except Exception:  # noqa: BLE001
         logger.exception("Comptes de %s illisibles", cid)
@@ -562,6 +575,7 @@ def comptes_du_resume(examen: Examen) -> Dict[str, int]:
         "lots_gardes": len(examen.lots_partages),
         "comptes": len(examen.comptes) - len(examen.comptes_ailleurs),
         "comptes_gardes_ailleurs": len(examen.comptes_ailleurs),
+        "acces_retires": len(examen.acces_retires),
         "acces_gardes": examen.acces_gardes,
         "equipes_gardees": len(examen.equipes_gardees),
         "autres_lignes": sum(d.values()) - nommees,
@@ -619,6 +633,11 @@ def ce_qui_part(c: Mapping[str, int], *, bascule: bool) -> List[str]:
         phrases.append(
             f"{_n(c['comptes'], 'compte salarié', 'comptes salariés')} à l'adresse technique de l'import."
         )
+    if c.get("acces_retires"):
+        phrases.append(
+            f"L'accès à cette société de {_n(c['acces_retires'], 'salarié', 'salariés')} "
+            "dont le compte est à sa vraie adresse (le compte reste)."
+        )
     if c["autres_lignes"]:
         phrases.append(
             f"{_n(c['autres_lignes'], 'autre ligne', 'autres lignes')} : réglages, planning, "
@@ -640,7 +659,7 @@ def ce_qui_reste(c: Mapping[str, int], nom: str, nom_rendu: Optional[str] = None
         phrases = [f"Le nom « {nom} », le logo et la marque « société de test »."]
     if c["acces_gardes"]:
         phrases.append(
-            f"Les accès des autres comptes ({c['acces_gardes']} : RH, expert-comptable), avec leurs droits."
+            f"Les accès des RH, administrateurs et expert-comptable ({c['acces_gardes']}), avec leurs droits."
         )
     if c["comptes_gardes_ailleurs"]:
         phrases.append(
@@ -796,6 +815,9 @@ def reinitialiser(
         etape = "comptes"
         _marquer(cid, marque_en_cours(etape))
         statuts = [repo.retirer_le_compte_importe(uid, cid) for uid in examen.comptes]
+        acces_retires = sum(
+            1 for uid in examen.acces_retires if repo.retirer_l_acces_du_salarie(uid, cid, list(ROLES_GARDES))
+        )
         retire_ici.append(DEJA_LES_COMPTES)
         etape = "lots"
         _marquer(cid, marque_en_cours(etape))
@@ -858,6 +880,7 @@ def reinitialiser(
         "comptes_retires": statuts.count(repo.COMPTE_SUPPRIME),
         "comptes_gardes_ailleurs": statuts.count(repo.COMPTE_GARDE_ACCES_AILLEURS),
         "comptes_gardes_adresse_reelle": statuts.count(repo.COMPTE_GARDE_ADRESSE_REELLE),
+        "acces_retires": acces_retires,
         "lignes_retirees": bilan.get("lignes") or {},
         "retire": ce_qui_part(resume, bascule=bascule),
         "garde": ce_qui_reste(resume, nom, examen.nom_rendu),
@@ -889,8 +912,15 @@ def phrase_du_resultat(r: Mapping[str, Any]) -> str:
         + (f" : {liste_en_clair(retires)} retirés" if retires else "")
         + ", avec toutes ses données et son identité (SIRET, adresse, convention, réglages)."
     ]
+    if r.get("acces_retires"):
+        morceaux.append(
+            f"L'accès à la société de {r['acces_retires']} salarié(s) à leur vraie adresse est retiré "
+            "(leur compte reste)."
+        )
     if r.get("acces_gardes"):
-        morceaux.append(f"Les accès des autres comptes ({r['acces_gardes']}) sont gardés.")
+        morceaux.append(
+            f"Les accès des RH, administrateurs et expert-comptable ({r['acces_gardes']}) sont gardés."
+        )
     if r.get("comptes_gardes_ailleurs"):
         morceaux.append(
             f"{r['comptes_gardes_ailleurs']} compte(s) de l'import gardé(s) : ils ont un accès à une autre société."

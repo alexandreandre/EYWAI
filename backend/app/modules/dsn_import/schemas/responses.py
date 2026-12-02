@@ -322,6 +322,7 @@ class ReinitialisationApercu(BaseModel):
     lots_gardes: int = 0
     comptes: int = 0
     comptes_gardes_ailleurs: int = 0
+    acces_retires: int = 0
     acces_gardes: int = 0
     equipes_gardees: int = 0
     autres_lignes: int = 0
@@ -350,6 +351,7 @@ class ReinitialisationResponse(BaseModel):
     comptes_retires: int = 0
     comptes_gardes_ailleurs: int = 0
     comptes_gardes_adresse_reelle: int = 0
+    acces_retires: int = 0
     acces_gardes: int = 0
     lignes_retirees: Dict[str, int] = Field(default_factory=dict)
     retire: List[str] = Field(default_factory=list)

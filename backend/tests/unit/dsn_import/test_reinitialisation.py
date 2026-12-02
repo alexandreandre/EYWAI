@@ -171,6 +171,7 @@ def base(monkeypatch, comptes, disque) -> BaseEnMemoire:
             "user_permissions": [
                 {"id": "perm-expert", "user_id": EXPERT, "company_id": TEST},
                 {"id": "perm-u1", "user_id": U1, "company_id": TEST},
+                {"id": "perm-u3", "user_id": U3, "company_id": TEST},
             ],
             "teams": [{"id": "equipe-droits", "company_id": TEST}, {"id": "equipe-vide", "company_id": TEST}],
             "user_permission_team_scopes": [
@@ -246,13 +247,18 @@ def test_reinitialiser_une_societe_de_test_pleine_la_rend_vierge_et_garde_les_ac
     assert apercu["saisies"] == 2 and apercu["absences"] == 1 and apercu["bascule"] is True
     assert apercu["lots"] == 2 and apercu["lots_gardes"] == 1
     assert apercu["comptes"] == 1 and apercu["comptes_gardes_ailleurs"] == 1
-    assert apercu["acces_gardes"] == 3  # RH, expert-comptable, salarié activé à sa vraie adresse
+    assert apercu["acces_gardes"] == 2  # RH et expert-comptable
+    assert apercu["acces_retires"] == 1  # le salarié activé à sa vraie adresse : son accès ici part
     assert apercu["equipes_gardees"] == 1
     assert apercu["fichiers"] == 6 and apercu["cumuls"] == 2
     assert "4 bulletins de paie (3 validés et 1 en brouillon)." in apercu["retire"]
     assert "1 DSN de test préparée dans Martine." in apercu["retire"]
     assert "2 saisies du mois, 1 absence, 1 avance ou acompte, 1 prêt et 1 saisie sur salaire." in apercu["retire"]
     assert "La reprise de la paie." in apercu["retire"]
+    assert (
+        "L'accès à cette société de 1 salarié dont le compte est à sa vraie adresse (le compte reste)."
+        in apercu["retire"]
+    )
     assert apercu["garde"][0] == f"Le nom « {NOM} », le logo et la marque « société de test »."
     assert apercu["nom_rendu"] == NOM  # aucun dépôt n'a photographié la société : le nom reste
     assert "_" not in " ".join(apercu["retire"] + apercu["garde"])  # aucun nom de table
@@ -275,11 +281,14 @@ def test_reinitialiser_une_societe_de_test_pleine_la_rend_vierge_et_garde_les_ac
     assert societe["siret"] is None and societe["siren"] is None and societe["idcc"] is None
     assert societe["settings"] == {} and societe["effectif"] == 0 and societe["dsn_sync_mode"] is None
     assert societe["taux_at_mp"] is None and societe["adresse_ville"] is None
-    # Les accès des comptes qui ne sont pas de l'import restent, avec leurs droits.
+    # Les accès RH et expert-comptable restent, avec leurs droits.
     acces = {a["user_id"] for a in base.lignes("user_company_accesses", company_id=TEST)}
-    assert acces == {RH, EXPERT, U3}
+    assert acces == {RH, EXPERT}
     assert base.lignes("user_permissions", id="perm-expert") and base.lignes("user_permission_team_scopes", id="portee")
-    assert {RH, EXPERT, U3} <= set(comptes.emails)
+    assert {RH, EXPERT} <= set(comptes.emails)
+    # Le salarié à sa vraie adresse : son accès et ses droits ici partent, son compte reste.
+    assert U3 in comptes.emails and base.lignes("profiles", id=U3)
+    assert base.lignes("user_permissions", id="perm-u3") == []
     # Le compte de l'import seulement ici : supprimé ; celui qui a un accès ailleurs : gardé.
     assert U1 not in comptes.emails and base.lignes("profiles", id=U1) == []
     assert base.lignes("user_permissions", id="perm-u1") == []
@@ -305,7 +314,7 @@ def test_reinitialiser_une_societe_de_test_pleine_la_rend_vierge_et_garde_les_ac
 
     assert resultat["vierge"] is True and resultat["salaries"] == 3 and resultat["bulletins"] == 4
     assert resultat["comptes_retires"] == 1 and resultat["comptes_gardes_ailleurs"] == 1
-    assert resultat["nom_rendu"] == NOM
+    assert resultat["acces_retires"] == 1 and resultat["nom_rendu"] == NOM
     assert resultat["lots_retires"] == 2 and resultat["fichiers_retires"] == 6 and resultat["cumuls_effaces"] == 2
     assert resultat["message"].startswith(f"« {NOM} » est remise à vide : 3 salariés, 4 bulletins")
     assert "Un nouveau dépôt de DSN peut être fait tout de suite." in resultat["message"]
@@ -412,7 +421,7 @@ def test_relance_apres_un_arret(base, comptes, monkeypatch):
     with pytest.raises(ReinitialisationInterrompue) as arret:
         reinitialisation.reinitialiser(TEST, confirmation=NOM, perimetre=_perimetre(), user_id=RH)
     message = arret.value.message
-    assert "s'est arrêtée à l'étape « comptes de l'import »" in message and "Relancez" in message
+    assert "s'est arrêtée à l'étape « comptes et accès des salariés »" in message and "Relancez" in message
     assert "les salariés et leurs données (bulletins compris)" in message
     marque = base.ligne("companies", id=TEST)["settings"][reinitialisation.CLE_MARQUE]
     assert marque["etat"] == "interrompue" and marque["message"] == message
@@ -430,7 +439,7 @@ def test_relance_apres_un_arret(base, comptes, monkeypatch):
     assert resultat["vierge"] is True
     societe = base.ligne("companies", id=TEST)
     assert societe["siret"] is None and societe["settings"] == {}
-    assert {a["user_id"] for a in base.lignes("user_company_accesses", company_id=TEST)} == {RH, EXPERT, U3}
+    assert {a["user_id"] for a in base.lignes("user_company_accesses", company_id=TEST)} == {RH, EXPERT}
 
 
 def test_une_reinitialisation_en_cours_bloque_un_second_clic(base, comptes):
@@ -516,7 +525,7 @@ def test_route_une_societe_d_un_autre_client_est_refusee(base, comptes, client):
     assert http.get(f"/api/dsn-import/societes/{VRAIE}/reinitialisation").status_code == 403
 
 
-# --- Décision du 02/12 au soir : le nom d'avant le premier dépôt, la marque intouchable ------
+# --- Décisions du 02/12 au soir : nom d'avant, accès des salariés ---------------------------
 
 NOM_DE_LA_DSN = "SCI FICTIVE"
 
@@ -576,6 +585,16 @@ def test_la_relance_garde_le_nom_d_avant_meme_apres_le_retrait_des_depots(base, 
     assert reinitialisation.apercu(TEST, perimetre=_perimetre())["nom_rendu"] == NOM
     reinitialisation.reinitialiser(TEST, confirmation=NOM_DE_LA_DSN, perimetre=_perimetre(), user_id=RH)
     assert base.ligne("companies", id=TEST)["company_name"] == NOM
+
+
+def test_l_acces_d_un_salarie_rh_ou_admin_reste(base, comptes):
+    """Un salarié qui est aussi RH de la société : sa fiche part, son accès RH reste."""
+    base.ligne("user_company_accesses", id="acc-u3")["role"] = "rh"
+    apercu = reinitialisation.apercu(TEST, perimetre=_perimetre())
+    assert apercu["acces_retires"] == 0 and apercu["acces_gardes"] == 3
+    reinitialisation.reinitialiser(TEST, confirmation=NOM, perimetre=_perimetre(), user_id=RH)
+    assert base.lignes("user_company_accesses", id="acc-u3")
+    assert base.lignes("employees", company_id=TEST) == []
 
 
 def test_l_identite_vide_ne_touche_jamais_la_marque():

@@ -1357,6 +1357,27 @@ def lots_et_leurs_societes(limit: int = 2000) -> List[Dict[str, Any]]:
     ]
 
 
+def retirer_l_acces_du_salarie(user_id: str, company_id: str, roles_gardes: List[str]) -> bool:
+    """Retire l'accès à cette société (et les droits qui y sont) d'un compte dont
+    la fiche est partie, sauf s'il y a l'un des `roles_gardes` (RH, administrateur,
+    expert-comptable) ; le compte lui-même reste. Rend vrai si l'accès est parti."""
+    client = get_supabase_admin_client()
+    retires = (
+        client.table("user_company_accesses")
+        .delete()
+        .eq("user_id", user_id)
+        .eq("company_id", company_id)
+        .not_.in_("role", list(roles_gardes))
+        .execute()
+        .data
+        or []
+    )
+    if not retires:
+        return False
+    client.table("user_permissions").delete().eq("user_id", user_id).eq("company_id", company_id).execute()
+    return True
+
+
 def retirer_les_lots(batch_ids: List[str]) -> int:
     """Retire ces lots de l'historique (leurs éléments partent avec eux)."""
     client = get_supabase_admin_client()
