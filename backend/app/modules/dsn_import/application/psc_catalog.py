@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Optional
 
 from app.core.database import get_supabase_admin_client
@@ -104,6 +105,19 @@ def sync_employee_psc_catalog(
     montant_pat = float(ligne.get("montant_patronal") or 0)
     if montant_sal <= 0 and montant_pat <= 0:
         return
+    note = None
+    if montant_pat <= 0 < montant_sal:
+        # La DSN ne déclare que le total de la cotisation (bloc S21.G00.81, code 059) :
+        # tout tombait sur le salarié (essai sur une copie de LEWIS, 02/12 : 116,06 € de
+        # retenue au lieu de 58,03 €). « L'employeur assure au minimum la moitié du
+        # financement » (CSS L911-7, III) : part égale par défaut, à vérifier.
+        total = montant_sal
+        montant_pat = math.ceil(round(total * 100) / 2) / 100  # au moins la moitié, au centime
+        montant_sal = round(total - montant_pat, 2)
+        note = (
+            f"La DSN ne donne que le total ({total:.2f} €) : réparti à parts égales, part "
+            "employeur minimale (CSS L911-7). À vérifier sur le contrat de l'organisme."
+        )
 
     meta = payload.get("_psc_meta") or {}
     pack = mutuelle.get("pack_couverture") or meta.get("pack_couverture")
@@ -124,6 +138,8 @@ def sync_employee_psc_catalog(
         "statut_categoriel": statut,
         "source": "dsn_import",
     }
+    if note:
+        catalog_row["note"] = note
     if pack:
         catalog_row["pack_couverture"] = pack
     if dsn.get("code_option"):

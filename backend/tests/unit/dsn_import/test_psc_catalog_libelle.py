@@ -104,3 +104,33 @@ def test_deux_montants_de_la_meme_formule_ont_chacun_leur_ligne_de_catalogue():
     assert len(types) == 2
     assert set(affectations) == {"e1", "e2", "e3"}
     assert affectations["e2"] == affectations["e3"] != affectations["e1"]
+
+
+def test_le_total_seul_de_la_dsn_est_reparti_a_parts_egales():
+    """Essai sur une copie de LEWIS, 02/12 : la DSN ne déclare que le total (116,06 €) ;
+    tout tombait sur le salarié. CSS L911-7, III : l'employeur finance au moins la moitié."""
+    client = _Client()
+    with patch.object(psc_catalog, "get_supabase_admin_client", return_value=client):
+        psc_catalog.sync_employee_psc_catalog("societe", "e1", _payload(116.06))
+    (formule,) = client.base["company_mutuelle_types"]
+    assert (formule["montant_salarial"], formule["montant_patronal"]) == (58.03, 58.03)
+    assert "parts égales" in formule["note"]
+
+
+def test_une_repartition_declaree_est_gardee():
+    client = _Client()
+    payload = _payload(30.0)
+    payload["specificites_paie"]["mutuelle"]["lignes_specifiques"][0]["montant_patronal"] = 45.0
+    with patch.object(psc_catalog, "get_supabase_admin_client", return_value=client):
+        psc_catalog.sync_employee_psc_catalog("societe", "e1", payload)
+    (formule,) = client.base["company_mutuelle_types"]
+    assert (formule["montant_salarial"], formule["montant_patronal"]) == (30.0, 45.0)
+    assert "note" not in formule
+
+
+def test_un_total_impair_laisse_la_moitie_au_moins_a_l_employeur():
+    client = _Client()
+    with patch.object(psc_catalog, "get_supabase_admin_client", return_value=client):
+        psc_catalog.sync_employee_psc_catalog("societe", "e1", _payload(116.07))
+    (formule,) = client.base["company_mutuelle_types"]
+    assert (formule["montant_salarial"], formule["montant_patronal"]) == (58.03, 58.04)
