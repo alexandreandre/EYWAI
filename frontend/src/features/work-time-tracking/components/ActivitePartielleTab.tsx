@@ -130,7 +130,7 @@ export function ActivitePartielleTab() {
         Posez les jours chômés dans le calendrier du salarié : type <strong>Activité partielle</strong>,
         un jour ou plusieurs à la fois. Une demi-journée travaillée : saisissez les heures faites, le reste
         est chômé. Au bulletin, Martine retire les heures chômées et paie l’indemnité (taux du réglage de la
-        société). Ce tableau récapitule le mois.
+        société). Ce tableau récapitule le mois entier, du 1er au dernier jour, comme le bulletin.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <div>
