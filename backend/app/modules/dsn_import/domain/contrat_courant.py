@@ -177,11 +177,20 @@ def _meme_contrat(a: ContratBlock, b: ContratBlock) -> bool:
     return not (da and db and da != db)
 
 
-# --- L'ancienneté venue du contrat précédent ---------------------------------
+# --- L'ancienneté --------------------------------------------------------------
 
-#: Nature S21.G00.40.007 : 01 CDI, 02 CDD de droit privé.
-NATURE_CDI = "01"
+#: Nature S21.G00.40.007 : 02 CDD de droit privé ; CDI : 01 de droit privé, 07
+#: intermittent, 08 intérimaire, 82 de chantier ou d'opération, 91 engagement
+#: maritime (contrôle CCH-14 du bloc S21.G00.86, cahier technique 2027.1).
 NATURE_CDD = "02"
+NATURES_CDI = frozenset({"01", "07", "08", "82", "91"})
+#: Bloc S21.G00.86 : type 07 « ancienneté dans l'entreprise » ; unité 01 jours,
+#: 02 mois, 03 années ; valeur « connue à la fin de la période déclarée ».
+TYPE_ANCIENNETE_ENTREPRISE = "07"
+UNITES_ANCIENNETE = {"01": "jours", "02": "mois", "03": "années"}
+#: Avant 14 ans, aucun contrat de travail (C. trav. L4153-1) : une ancienneté qui
+#: remonte plus haut est une erreur de déclaration (Cartol : 859 mois, 1955).
+AGE_MINIMUM_DU_TRAVAIL = 14
 
 
 def _code_nature(ct: ContratBlock) -> str:
@@ -190,10 +199,15 @@ def _code_nature(ct: ContratBlock) -> str:
 
 
 def _sans_interruption(fin: date, debut: date) -> bool:
-    """Le contrat suivant commence le lendemain, ou après un samedi et un dimanche."""
+    """Le contrat suivant commence le lendemain, ou après des samedis, dimanches et
+    jours fériés seulement (fin le jeudi 30/04, reprise le lundi 04/05)."""
+    from app.modules.absences.domain.rtt_forfait import french_public_holiday_dates
+
     if debut <= fin:
         return False
-    return all((fin + timedelta(days=k)).weekday() >= 5 for k in range(1, (debut - fin).days))
+    feries = set(french_public_holiday_dates(fin.year)) | set(french_public_holiday_dates(debut.year))
+    jours = (fin + timedelta(days=k) for k in range(1, (debut - fin).days))
+    return all(j.weekday() >= 5 or j in feries for j in jours)
 
 
 def debut_de_l_anciennete(ind: IndividuBlock, contrat: ContratBlock) -> Optional[date]:
@@ -204,7 +218,7 @@ def debut_de_l_anciennete(ind: IndividuBlock, contrat: ContratBlock) -> Optional
       avait acquise au terme du contrat à durée déterminée » (C. trav. L1243-11) ;
     - apprentissage suivi d'un CDI ou d'un CDD dans la même entreprise : « la durée du
       contrat d'apprentissage est prise en compte pour le calcul de la rémunération et
-      l'ancienneté » (C. trav. L6222-16) ; tenu ici sans interruption, comme le CDD.
+      l'ancienneté » (C. trav. L6222-16), sans condition de délai dans le texte.
 
     Avant, la fiche partait du début du contrat en cours : l'ancienneté du CDD était
     perdue (prime d'ancienneté, prévoyance, indemnités de sortie)."""
@@ -219,13 +233,77 @@ def debut_de_l_anciennete(ind: IndividuBlock, contrat: ContratBlock) -> Optional
     if not precedents:
         return None
     precedent = max(precedents, key=lambda c: (_fin(c), c.periode_dsn or ""))
-    if not _sans_interruption(_fin(precedent), debut):
-        return None
     apprentissage = (precedent.dispositif or "").strip() in DISPOSITIFS_APPRENTISSAGE
-    cdd_puis_cdi = _code_nature(precedent) == NATURE_CDD and _code_nature(contrat) == NATURE_CDI
+    cdd_puis_cdi = (
+        _code_nature(precedent) == NATURE_CDD
+        and _code_nature(contrat) in NATURES_CDI
+        and _sans_interruption(_fin(precedent), debut)
+    )
     if not (apprentissage or cdd_puis_cdi):
         return None
     return debut_de_l_anciennete(ind, precedent) or _debut(precedent)
+
+
+@dataclass(frozen=True)
+class AncienneteDeclaree:
+    debut: Optional[date]
+    #: Pourquoi elle est à relire (année près, invraisemblable), ou None.
+    motif: Optional[str] = None
+
+
+def anciennete_declaree(ind: IndividuBlock, contrat: ContratBlock) -> Optional[AncienneteDeclaree]:
+    """L'ancienneté dans l'entreprise que la DSN déclare pour ce contrat (bloc
+    S21.G00.86, type 07), au dernier mois déclaré, ramenée à une date de début.
+
+    Relecture du 02/12 : le bloc était lu sans servir ; une société remplie par le
+    dépôt partait de la date du contrat (LEWIS : 32 salariés sur 44 transférés le
+    23/09/2025, sans prime d'ancienneté au premier bulletin). Sur LEWIS, la date
+    tirée de la DSN redonne celle de la fiche tenue à la main 40 fois sur 40."""
+    numero = _numero(contrat)
+    trouves = []
+    for c in ind.contrats:
+        if _contrat_fantome(c) or not _meme_contrat(c, contrat):
+            continue
+        for ver in c.versements:
+            for bloc in ver.cotisations_agregees:
+                if (bloc.code or "").strip() != TYPE_ANCIENNETE_ENTREPRISE:
+                    continue
+                numero_bloc = (bloc.rubriques.get("S21.G00.86.005") or "").strip()
+                if numero and numero_bloc and numero_bloc != numero:
+                    continue
+                trouves.append((c.periode_dsn or "", bloc))
+    if not trouves:
+        return None
+    periode, bloc = max(trouves, key=lambda x: x[0])
+    try:
+        annee, mois = int(periode[:4]), int(periode[5:7])
+        valeur = int(round(bloc.taux))
+    except (TypeError, ValueError):
+        return None
+    unite = (bloc.code_base or "").strip()
+    if valeur <= 0 or unite not in UNITES_ANCIENNETE:
+        return None
+    fin_du_mois = date(annee, mois, calendar.monthrange(annee, mois)[1])
+    motif = None
+    try:
+        if unite == "01":
+            debut = fin_du_mois - timedelta(days=valeur - 1)
+        elif unite == "02":
+            rang = annee * 12 + (mois - 1) - valeur + 1
+            debut = date(rang // 12, rang % 12 + 1, 1)
+        else:
+            debut = date(annee - valeur, mois, 1)
+            motif = f"Ancienneté déclarée en années ({valeur} ans) : début au {debut:%m/%Y} à un an près, à vérifier."
+    except ValueError:
+        return AncienneteDeclaree(None, f"Ancienneté déclarée invraisemblable ({valeur} {UNITES_ANCIENNETE[unite]}) : non reprise.")
+    naissance = _jour(ind.date_naissance)
+    if naissance and debut < date(naissance.year + AGE_MINIMUM_DU_TRAVAIL, naissance.month, min(naissance.day, 28)):
+        return AncienneteDeclaree(
+            None,
+            f"Ancienneté déclarée invraisemblable ({valeur} {UNITES_ANCIENNETE[unite]}, avant ses "
+            f"{AGE_MINIMUM_DU_TRAVAIL} ans) : non reprise, à saisir.",
+        )
+    return AncienneteDeclaree(debut, motif)
 
 
 # --- Le salaire de base ------------------------------------------------------

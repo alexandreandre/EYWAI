@@ -121,7 +121,9 @@ def map_temps_partiel_dsn(
         heures = 35.0
 
     # Modalité TP sans quotité exploitable : conserver le flag mais tenter la ref.
-    if is_tp and heures >= 35.0 - 0.01 and q_contrat > 0:
+    # Seulement pour une quotité en heures : 10 jours par mois ne font pas 10 h par
+    # semaine (unité 12 « journée », relecture du 02/12).
+    if is_tp and heures >= 35.0 - 0.01 and q_contrat > 0 and unite in ("", "10", "21"):
         heures = round(q_contrat * 12.0 / 52.0, 2) if mensuelle else round(q_contrat, 2)
 
     from app.modules.employees.domain.rules import normalize_temps_travail_fields

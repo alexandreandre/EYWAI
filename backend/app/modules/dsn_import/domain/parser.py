@@ -926,11 +926,19 @@ class _ParseContext:
             ca.code = valeur.strip()
             ca.rubriques[rubrique] = valeur
         elif rubrique == R_S21_CA_BASE:
-            self._ensure_cotisation_agregee().code_base = valeur.strip()
+            ca = self._ensure_cotisation_agregee()
+            ca.code_base = valeur.strip()
+            ca.rubriques[rubrique] = valeur
         elif rubrique == R_S21_CA_TAUX:
-            self._ensure_cotisation_agregee().taux = _float_val(valeur)
+            ca = self._ensure_cotisation_agregee()
+            ca.taux = _float_val(valeur)
+            ca.rubriques[rubrique] = valeur
         elif rubrique == R_S21_CA_MONTANT:
-            self._ensure_cotisation_agregee().montant = _float_val(valeur)
+            # Le bloc S21.G00.86 est l'ancienneté (type, unité, valeur, numéro du
+            # contrat) : le numéro du contrat se garde tel quel (« 00000 », 02/12).
+            ca = self._ensure_cotisation_agregee()
+            ca.montant = _float_val(valeur)
+            ca.rubriques[rubrique] = valeur
         elif rubrique == R_S21_CCET_CODE:
             cc = self._ensure_composant_cot_etab()
             cc.code = valeur.strip()

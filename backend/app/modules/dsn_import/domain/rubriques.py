@@ -332,7 +332,7 @@ CONTRACT_NATURE_MAP = {
     "70": "CDI",
     "80": "CDD",
     "81": "CDD",
-    "82": "CDD",
+    "82": "CDI",  # CDI de chantier ou d'opération (cahier technique, CCH-14 du bloc 86)
     "89": "CDD",
 }
 

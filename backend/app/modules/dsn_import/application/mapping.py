@@ -37,6 +37,7 @@ from app.modules.dsn_import.domain.dsn_absence_exit_mapping import (
 )
 from app.modules.dsn_import.domain.contrat_courant import (
     MOTIF_SANS_010,
+    anciennete_declaree,
     debut_de_l_anciennete,
     dernier_contrat,
     salaire_de_base_du_contrat,
@@ -91,7 +92,8 @@ REVIEW_REASON_LABELS: Dict[str, str] = {
     "boeth_conflict": "Conflit BOETH — la fiche sera conservée",
     "salaire_a_verifier": "Salaire de base à vérifier (mois incomplet ou estimé)",
     "versement_apres_depart": "Ancien salarié : seulement une prime versée après son départ (dates à vérifier, ou ignorer)",
-    "duree_a_verifier": "Durée du travail déclarée ni en heures ni en jours : 35 h retenues, à vérifier",
+    "duree_a_verifier": "Durée du travail que Martine ne lit pas dans la DSN : 35 h retenues, à vérifier",
+    "anciennete_a_verifier": "Ancienneté déclarée à l'année près ou invraisemblable : à vérifier",
 }
 
 #: Unité de la quotité (S21.G00.40.011) que l'import ne sait pas lire : 10 heure,
@@ -131,6 +133,8 @@ def compute_review_reasons_from_payload(
         reasons.append("versement_apres_depart")
     if payload.get("_duree_non_lue") and not (is_existing and effective_action == "skip"):
         reasons.append("duree_a_verifier")
+    if payload.get("_anciennete_motif") and not (is_existing and effective_action == "skip"):
+        reasons.append("anciennete_a_verifier")
     if not payload.get("nir") and (payload.get("ntt") or payload.get("matricule")):
         reasons.append("nir_incomplet")
     if is_temps_travail_incoherent(
@@ -428,6 +432,15 @@ def extract_pas(contrat: ContratBlock) -> Dict[str, Any]:
     return pas
 
 
+def _date_iso(valeur: Optional[str]):
+    from datetime import date as _d
+
+    try:
+        return _d.fromisoformat(str(valeur)[:10]) if valeur else None
+    except ValueError:
+        return None
+
+
 def map_employee_payload(
     ind: IndividuBlock,
     etab: EtablissementBlock,
@@ -459,8 +472,12 @@ def map_employee_payload(
     # successifs : 3 fiches tenues à la main sur 4 font de même, 01/12).
     hire = normalize_date_dsn(contrat.date_debut) or normalize_date_dsn(contrat.rubriques.get("S21.G00.40.001", ""))
     end = normalize_date_dsn(contrat.date_fin)
-    # Un CDD ou un apprentissage juste avant compte dans l'ancienneté (L1243-11, L6222-16).
-    anciennete = debut_de_l_anciennete(ind, contrat)
+    # L'ancienneté que la DSN déclare (bloc S21.G00.86), et un CDD ou un apprentissage
+    # juste avant (L1243-11, L6222-16) : la plus ancienne, si elle précède l'entrée.
+    declaree = anciennete_declaree(ind, contrat)
+    debuts = [d for d in (debut_de_l_anciennete(ind, contrat), declaree.debut if declaree else None) if d]
+    entree = _date_iso(hire)
+    anciennete = min(debuts) if debuts and (entree is None or min(debuts) < entree) else None
 
     contract_type = map_contract_type(contrat.nature)
     if str(contrat.dispositif or "").strip() in DISPOSITIFS_APPRENTISSAGE:
@@ -557,7 +574,10 @@ def map_employee_payload(
         "_salaire_motif": motif_salaire if base_a_verifier else None,
         "_versement_apres_depart": seulement_des_versements_apres_depart(ind),
         # Unité de durée que l'import ne lit pas : la fiche dit 35 h, à vérifier.
-        "_duree_non_lue": UNITES_DE_QUOTITE_NON_LUES.get((contrat.unite_quotite or "").strip()),
+        "_duree_non_lue": None if (contrat.fin_contrat and contrat.fin_contrat.date_fin)
+        else UNITES_DE_QUOTITE_NON_LUES.get((contrat.unite_quotite or "").strip()),
+        # Ancienneté de la DSN à l'année près ou invraisemblable : à relire.
+        "_anciennete_motif": declaree.motif if declaree else None,
     }
 
     # Champs d'état civil persistés uniquement si la migration correspondante est

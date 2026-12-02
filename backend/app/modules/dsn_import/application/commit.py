@@ -1192,6 +1192,12 @@ def _commit_employee(
         # la DSN ne la donne que pour un CDD ou un apprentissage juste avant (02/12).
         if existing.get("seniority_reference_date"):
             clean_payload.pop("seniority_reference_date", None)
+        # Ni la durée du travail d'une fiche quand la DSN la déclare dans une unité
+        # que Martine ne lit pas (99, journée…) : le forfait d'une fiche juste restait
+        # écrasé en 35 h (relecture du 02/12).
+        if payload.get("_duree_non_lue"):
+            for champ in ("is_forfait_jour", "is_temps_partiel", "duree_hebdomadaire"):
+                clean_payload.pop(champ, None)
         employee_id = str(existing["id"])
         update_employee(employee_id, clean_payload, depuis_import=True)
         try:

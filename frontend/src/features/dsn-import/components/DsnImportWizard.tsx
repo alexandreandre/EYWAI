@@ -346,6 +346,9 @@ function effectiveReviewReasons(
   if (payload._duree_non_lue && !(item.is_existing && action === 'skip')) {
     reasons.push('duree_a_verifier');
   }
+  if (payload._anciennete_motif && !(item.is_existing && action === 'skip')) {
+    reasons.push('anciennete_a_verifier');
+  }
   if (!payload.nir && (payload.ntt || payload.matricule)) {
     reasons.push('nir_incomplet');
   }

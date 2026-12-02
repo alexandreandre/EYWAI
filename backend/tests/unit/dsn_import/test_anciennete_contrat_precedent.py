@@ -11,6 +11,8 @@ Avant, la fiche partait du début du contrat en cours : l'ancienneté du CDD ét
 from unittest.mock import patch
 
 from app.modules.dsn_import.application.commit import commit_batch
+from app.modules.dsn_import.application.mapping import build_preview_items
+from app.modules.dsn_import.domain.parser import parse_dsn_files
 from tests.unit.dsn_import.test_depot_plusieurs_mois import _dsn, _fiche
 
 
@@ -152,3 +154,52 @@ def test_une_date_d_anciennete_saisie_n_est_pas_ecrasee_par_le_depot():
     (appel,) = update_emp.call_args_list
     assert "seniority_reference_date" not in appel.args[1]
     assert appel.args[1]["hire_date"] == "2026-04-01"
+
+
+def _anciennete(texte: str, unite: str, valeur: str, numero: str = "00002") -> str:
+    return texte + (
+        f"S21.G00.86.001,'07'\nS21.G00.86.002,'{unite}'\nS21.G00.86.003,'{valeur}'\nS21.G00.86.005,'{numero}'\n"
+    )
+
+
+SEPT_CDI = _cdi("092026", "23092025")
+
+
+def test_l_anciennete_declaree_en_mois_donne_la_date_d_anciennete():
+    """LEWIS, 02/12 : transférés le 23/09/2025, la DSN déclare 192 mois d'ancienneté ;
+    sans elle, pas de prime d'ancienneté au premier bulletin."""
+    fiche = _fiche(_anciennete(SEPT_CDI, "02", "192"))
+    assert fiche["hire_date"] == "2025-09-23"
+    assert fiche["seniority_reference_date"] == "2010-10-01"
+
+
+def test_l_anciennete_declaree_en_jours_est_exacte():
+    fiche = _fiche(_anciennete(SEPT_CDI, "01", "4000"))
+    assert fiche["seniority_reference_date"] == "2015-10-19"  # 30/09/2026 moins 3 999 jours
+
+
+def test_l_anciennete_declaree_en_annees_est_a_verifier():
+    parsed = parse_dsn_files([("f.dsn", _anciennete(SEPT_CDI, "03", "12").encode("latin-1"))])
+    items, _ = build_preview_items(parsed)
+    (salarie,) = [it for it in items if it["item_type"] == "employee"]
+    assert salarie["mapped_payload"]["seniority_reference_date"] == "2014-09-01"
+    assert salarie["review_reasons"] == ["anciennete_a_verifier"]
+
+
+def test_une_anciennete_invraisemblable_n_est_pas_reprise_et_se_dit():
+    # Cartol : 859 mois, soit 1955, pour un salarié né en 1975.
+    texte = _anciennete(SEPT_CDI, "02", "859").replace("S21.G00.30.004,'Jeanne'", "S21.G00.30.004,'Jeanne'\nS21.G00.30.006,'01011975'")
+    parsed = parse_dsn_files([("f.dsn", texte.encode("latin-1"))])
+    items, _ = build_preview_items(parsed)
+    (salarie,) = [it for it in items if it["item_type"] == "employee"]
+    assert "seniority_reference_date" not in salarie["mapped_payload"]
+    assert salarie["review_reasons"] == ["anciennete_a_verifier"]
+    assert "invraisemblable" in salarie["mapped_payload"]["_anciennete_motif"]
+
+
+def test_l_anciennete_d_un_autre_contrat_n_est_pas_prise():
+    assert "seniority_reference_date" not in _fiche(_anciennete(SEPT_CDI, "02", "192", numero="00009"))
+
+
+def test_une_anciennete_plus_courte_que_le_contrat_ne_change_rien():
+    assert "seniority_reference_date" not in _fiche(_anciennete(SEPT_CDI, "02", "12"))
