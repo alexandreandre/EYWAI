@@ -157,3 +157,72 @@ def conditions_du_type(rule_type: str, conditions: dict[str, Any] | None) -> dic
     propres = CONDITIONS_PROPRES.get(rule_type, frozenset())
     d_autres_types = frozenset().union(*CONDITIONS_PROPRES.values()) - propres
     return {k: v for k, v in (conditions or {}).items() if k not in d_autres_types}
+
+
+#: Types qui ne paient que sur un événement du mois (poste d'un type, heure de nuit,
+#: astreinte, montant de la fiche, solde de modulation) : jamais « chaque mois ».
+_TYPES_QUI_CHOISISSENT: dict[str, str] = {
+    "per_shift_type": "ne paie que certains types de poste",
+    "per_night_hour": "ne paie que les heures de nuit",
+    "per_astreinte_week": "ne paie que les semaines d'astreinte",
+    "per_astreinte_week_tiered": "ne paie que les semaines d'astreinte",
+    "per_astreinte_weekend_km": "ne paie que les déplacements d'astreinte du week-end",
+    "per_astreinte_weekend_majoration": "ne paie que le travail d'astreinte du week-end",
+    "transport_domicile_travail": "prend son montant sur la fiche du salarié",
+    "per_modulation_payout": "ne paie que le solde de modulation",
+}
+
+
+def _heure(valeur: Any) -> str:
+    return str(valeur or "").strip().removesuffix(":00")
+
+
+def _nombre(valeur: Any) -> str:
+    return f"{float(valeur):g}".replace(".", ",")
+
+
+def ce_que_la_regle_choisit(rule: dict[str, Any]) -> str | None:
+    """Ce qui limite ce qu'une règle paie, en mots ; None si elle paie sans choisir.
+
+    Sans choix : montant fixe (`fixed_monthly`), chaque jour travaillé
+    (`per_worked_day` sans plage d'heure de début ni seuil d'heures ; `heures_par_jour`
+    est la quantité payée par jour), chaque semaine ou mois sans absence lu au
+    calendrier (`per_week_without_absence` avec `periode_assiduite`). Ses autres
+    conditions (`absence_types`, `types_qui_font_perdre`, `proratiser_temps_partiel`,
+    `amount_per_week`, `workflow_steps`) disent comment la prime se perd sur absence :
+    c'est la prime elle-même, pas un choix de postes.
+
+    Choix : plages d'heure de début (`plages_debut`), seuil d'heures (`min_heures`),
+    seuil de postes verrouillés (`min_locked_shifts_per_week`), assiduité sans
+    période (lue sur les postes verrouillés et les demandes d'absence), et tous les
+    types de `_TYPES_QUI_CHOISISSENT`. Un type inconnu choisit. Les clés d'un autre
+    type sont ignorées, comme à la génération (`conditions_du_type`).
+    """
+    rule_type = str(rule.get("rule_type") or "")
+    conditions = conditions_du_type(rule_type, rule.get("conditions"))
+    if rule_type in _TYPES_QUI_CHOISISSENT:
+        phrase = _TYPES_QUI_CHOISISSENT[rule_type]
+        codes = conditions.get("shift_type_codes") if rule_type == "per_shift_type" else None
+        return f"{phrase} ({', '.join(str(c) for c in codes)})" if codes else phrase
+    if rule_type == "fixed_monthly":
+        return None
+    if rule_type == "per_worked_day":
+        choix = []
+        plages = conditions.get("plages_debut") or []
+        if plages:
+            choix.append(
+                "début " + " ou ".join(f"{_heure(p.get('de'))}-{_heure(p.get('a'))} h" for p in plages)
+            )
+        if conditions.get("min_heures"):
+            choix.append(f"d'au moins {_nombre(conditions['min_heures'])} h")
+        return f"ne paie que certains postes ({', '.join(choix)})" if choix else None
+    if rule_type == "per_week_without_absence":
+        if conditions.get("min_locked_shifts_per_week"):
+            return (
+                "ne paie que les semaines d'au moins "
+                f"{_nombre(conditions['min_locked_shifts_per_week'])} postes"
+            )
+        if conditions.get("periode_assiduite") in ("mois", "semaine"):
+            return None
+        return "ne paie que les semaines sans absence d'un type choisi, sur les postes verrouillés"
+    return "ne paie que dans certains cas"

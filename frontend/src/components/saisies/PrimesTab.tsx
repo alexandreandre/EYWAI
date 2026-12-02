@@ -2,7 +2,7 @@
 import { useConfirmation } from '@/hooks/useConfirmation';
 import { libelleMontantSaisie, montantAEditer, montantAEnvoyer } from './sensSaisie';
 import { useState, useEffect, useCallback } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { actionRecalculerMaintenant } from './actionRecalculerMaintenant';
 import { useActiveCompanyId } from '@/hooks/queries/useCompanyId';
@@ -43,6 +43,8 @@ import {
 } from './joursSansArrivee';
 import { libelleNombreDePaniers, lireNombreDePaniers, nombreDePaniersModifiable } from './panierSaisie';
 import apiClient from '@/api/apiClient';
+import { getPlanningSettings } from '@/api/planning';
+import { queryKeys } from '@/lib/queryKeys';
 import { useAuth } from '@/contexts/AuthContext';
 import { isPayrollFocusActive } from '@/lib/payrollFocus';
 import { accord, pluriel } from '@/lib/pluriel';
@@ -50,6 +52,7 @@ import {
   LIBELLE_SOUMISE_COTISATIONS,
   LIBELLE_SOUMISE_IMPOT,
   heuresDeclareesDeLaSaisie,
+  messageAucuneSaisie,
   messageBulletinsARecalculer,
   sousTitreSaisies,
 } from './libellesSaisie';
@@ -100,6 +103,14 @@ export function PrimesTab({
   const [relectureDesJours, setRelectureDesJours] = useState(0);
   // Les règles de variables : le montant d'un panier généré suit son nombre.
   const [regles, setRegles] = useState<PayrollVariableRule[]>([]);
+  // « Préparer les variables avant le bulletin » : coupé (ou illisible), le
+  // bulletin n'écrit aucune prime automatique et la liste vide ne le promet pas.
+  const { data: reglagesPlanning } = useQuery({
+    queryKey: queryKeys.planningSettings(companyIdActif),
+    queryFn: getPlanningSettings,
+    enabled: Boolean(companyIdActif),
+  });
+  const primesAuBulletin = Boolean(reglagesPlanning?.auto_generate_payroll_variables_before_payslip);
 
   // Helper pour générer les listes des sélecteurs
   const yearOptions = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - 2 + i);
@@ -575,7 +586,10 @@ export function PrimesTab({
                     <TableCell colSpan={6} className="text-center h-24">
                       {focusEmployeeId
                         ? 'Aucune saisie pour ce salarié sur ce mois.'
-                        : 'Aucune saisie enregistrée pour ce mois.'}
+                        : messageAucuneSaisie(selectedYear, selectedMonth, regles, {
+                            auBulletin: primesAuBulletin,
+                            boutonPreparer: !payrollFocus,
+                          })}
                     </TableCell>
                   </TableRow>
                 )}

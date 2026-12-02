@@ -37,6 +37,58 @@ export function sousTitreSaisies(year: number, month: number, filtreSurUnSalarie
     : `Liste de toutes les saisies ponctuelles pour ${mois}.`;
 }
 
+/** Une règle de prime de la société, ce que la liste vide en lit. */
+export type RegleDePrime = { label: string; enabled: boolean; generation_mode: string; sort_order?: number };
+
+/**
+ * La liste du mois est vide. Les primes automatiques (règles de la société) ne
+ * s'écrivent qu'au calcul de chaque bulletin, si la société l'a réglé, ou avec
+ * « Préparer variables du mois » hors mode paie : sans le dire, une liste vide
+ * avant la paie se lit comme une panne (02/12). Rien qui les écrive (réglage
+ * coupé en mode paie) ou aucune règle automatique : la phrase d'avant.
+ */
+export function messageAucuneSaisie(
+  year: number,
+  month: number,
+  regles: RegleDePrime[],
+  { auBulletin, boutonPreparer }: { auBulletin: boolean; boutonPreparer: boolean },
+): string {
+  const noms = [
+    ...new Set(
+      regles
+        .filter((r) => r.enabled && r.generation_mode === 'auto' && (r.label ?? '').trim())
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+        .map((r) => r.label.trim()),
+    ),
+  ];
+  if (noms.length === 0 || (!auBulletin && !boutonPreparer)) {
+    return 'Aucune saisie enregistrée pour ce mois.';
+  }
+  const quand = [
+    auBulletin ? 'quand vous lancez le bulletin du mois' : null,
+    boutonPreparer ? 'avec « Préparer variables du mois »' : null,
+  ]
+    .filter(Boolean)
+    .join(', ou ');
+  const primes =
+    noms.length === 1
+      ? `La prime automatique « ${noms[0]} » s'écrit ${quand}.`
+      : `Les primes automatiques (${
+          noms.length > 3
+            ? `${noms.slice(0, 3).join(', ')}…`
+            : `${noms.slice(0, -1).join(', ')} et ${noms[noms.length - 1]}`
+        }) s'écrivent ${quand}.`;
+  const voir = noms.length === 1 ? 'la voir' : 'les voir';
+  const mois = MOIS[month - 1] ?? '';
+  return [
+    `Aucune saisie enregistrée pour ${moisEnToutesLettres(year, month)}.`,
+    primes,
+    auBulletin ? `Lancez la paie ${deDevant(mois)} pour ${voir} ici.` : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 export type BulletinARecalculer = { employee_id: string; year: number; month: number };
 
 function deMois(year: number, month: number): string {
