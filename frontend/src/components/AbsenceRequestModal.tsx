@@ -27,6 +27,7 @@ import { useToast } from "@/components/ui/use-toast";
 import * as absencesApi from "@/api/absences";
 import { fetchEmployees, type EmployeeLite } from "@/api/employees";
 import { filterEmployeesSaisissables } from "@/lib/employmentStatus";
+import { displayNamePrenomNom } from "@/lib/employeeName";
 import { moisDePaieRetenu } from "@/features/payroll/utils/moisDePaie";
 import { moisDePaieParDefaut } from "@/features/payroll/utils/payrollMonth";
 import { useEmployeeAbsenceBalancesQuery } from "@/hooks/queries/useEmployeeAbsenceBalancesQuery";
@@ -873,7 +874,7 @@ export function AbsenceRequestModal({
                   <SelectContent>
                     {employees.map((e) => (
                       <SelectItem key={e.id} value={e.id}>
-                        {e.first_name} {e.last_name}
+                        {displayNamePrenomNom(e)}
                       </SelectItem>
                     ))}
                   </SelectContent>
