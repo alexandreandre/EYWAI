@@ -576,8 +576,14 @@ export default function PayslipEdit() {
         <Alert variant="destructive" data-testid="recalcul-en-attente">
           <AlertTitle>Bulletin non recalculé</AlertTitle>
           <AlertDescription>
-            Les dernières corrections sont enregistrées, mais le recalcul a échoué (
-            {recalculEnAttente.erreur}). Régénérez le bulletin avant de le valider.
+            {recalculEnAttente.motif ? (
+              recalculEnAttente.motif
+            ) : (
+              <>
+                Les dernières corrections sont enregistrées, mais le recalcul a échoué (
+                {recalculEnAttente.erreur}). Régénérez le bulletin avant de le valider.
+              </>
+            )}
           </AlertDescription>
         </Alert>
       ) : null}

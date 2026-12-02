@@ -178,7 +178,7 @@ export function SalaryAdvanceDetail({ advance, onClose, onUpdate }: SalaryAdvanc
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Statut</p>
                 <div className="mt-1">
-                  <EmployeeSalaryAdvanceStatusBadge status={advance.status} />
+                  <EmployeeSalaryAdvanceStatusBadge status={advance.status} advance={advance} />
                 </div>
               </div>
               <div>

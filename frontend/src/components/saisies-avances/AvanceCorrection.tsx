@@ -117,6 +117,10 @@ export function FormulaireModifierAvance({
           </p>
         </div>
       </div>
+      <p className="text-sm text-muted-foreground">
+        Après l’enregistrement, le bulletin en brouillon du mois de versement, s’il existe déjà, ne se
+        validera plus avant d’être régénéré.
+      </p>
       {versements === 1 && (
         <p className="text-sm text-muted-foreground">
           Le versement enregistré suit : s’il couvrait toute l’avance, il prend le nouveau montant ; il prend la

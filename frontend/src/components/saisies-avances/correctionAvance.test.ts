@@ -11,6 +11,8 @@ vi.mock('@/api/saisiesAvances', () => ({
   cancelSalaryAdvance: vi.fn(),
 }));
 
+import { EmployeeSalaryAdvanceStatusBadge } from '@/components/employee-salary-advances/EmployeeSalaryAdvanceStatusBadge';
+import { getStatusBadgeConfig } from '@/lib/employeeSalaryAdvancesUtils';
 import {
   ActionsCorrectionAvance,
   ContenuAnnulerAvance,
@@ -31,7 +33,7 @@ import {
 } from './correctionAvance';
 
 const FIGEE =
-  "Déjà retenue sur le bulletin validé d'octobre 2026 (300,00 €) : un bulletin validé ne se reprend plus. L'écart se corrige sur le bulletin du mois suivant.";
+  "Déjà retenue sur le bulletin validé d'octobre 2026 (300,00 €) : ce geste ne modifie pas un bulletin validé. L'écart se corrige sur le bulletin du mois suivant, ou en régénérant d'abord ce bulletin (tant qu'il n'est pas remis au salarié, il repasse en brouillon).";
 
 const AVANCE: SalaryAdvance = {
   id: 'avance-1',
@@ -73,6 +75,28 @@ describe('statut et filtres', () => {
       libelleStatutAvance(avance({ status: 'rejected', approved_at: undefined, approved_amount: undefined }))
     ).toBe('Refusée');
     expect(libelleStatutAvance(avance({ status: 'approved' }))).toBe('À verser');
+  });
+
+  it('une avance de reprise annulée (sans accord écrit) dit « Annulée », par son motif', () => {
+    const reprise = avance({
+      status: 'rejected',
+      approved_at: undefined,
+      approved_amount: undefined,
+      rejection_reason: "Annulée par la RH : Remboursée chez l'ancien logiciel",
+    });
+    expect(libelleStatutAvance(reprise)).toBe('Annulée');
+  });
+
+  it('fiche et espace salarié : même règle, plus de « Rejetée »', () => {
+    const refusee = avance({ status: 'rejected', approved_at: undefined, approved_amount: undefined });
+    expect(getStatusBadgeConfig('rejected', refusee).label).toBe('Refusée');
+    expect(getStatusBadgeConfig('rejected', avance({ status: 'rejected' })).label).toBe('Annulée');
+    expect(getStatusBadgeConfig('rejected').label).toBe('Annulée ou refusée');
+    const html = rendu(
+      createElement(EmployeeSalaryAdvanceStatusBadge, { status: 'rejected', advance: avance({ status: 'rejected' }) })
+    );
+    expect(html).toContain('Annulée');
+    expect(html).not.toContain('Rejetée');
   });
 
   it('« Toutes » cache les annulées ; « Annulées » ne montre qu’elles', () => {
@@ -118,10 +142,28 @@ describe('boutons « Modifier » et « Annuler l’avance »', () => {
   });
 
   it('une avance annulée ne se modifie ni ne s’annule de nouveau', () => {
-    const annulee = avance({ status: 'rejected' });
+    const annulee = avance({
+      status: 'rejected',
+      motif_non_modifiable: undefined,
+      motif_non_annulable: undefined,
+    });
     expect(etatModifier(annulee).raison).toBe('Avance annulée : elle ne se modifie plus.');
     expect(etatAnnuler(annulee).raison).toBe('Avance déjà annulée.');
     expect(indiceVerrou(annulee)).toBeNull();
+  });
+
+  it('une annulation interrompue (versement restant) se reprend : le bouton reste ouvert', () => {
+    const interrompue = avance({
+      status: 'rejected',
+      motif_non_modifiable: 'Avance annulée : elle ne se modifie plus.',
+      motif_non_annulable: null,
+      nb_versements: 1,
+    });
+    expect(etatAnnuler(interrompue)).toEqual({ possible: true, raison: null });
+    const lignes = descriptionAnnulation(interrompue);
+    expect(lignes[0]).toContain("est déjà annulée, mais son annulation n'est pas allée au bout");
+    expect(lignes).toContain("Son versement enregistré est supprimé : l'export des acomptes ne le montrera plus.");
+    expect(lignes).not.toContain('Elle reste visible avec le filtre « Annulées ».');
   });
 });
 
@@ -156,7 +198,7 @@ describe('Modifier', () => {
       })
     );
     expect(html).toContain(
-      "Le bulletin d'octobre 2026 (brouillon) retient déjà cette avance : après la modification, régénérez-le pour que la retenue suive."
+      "Le bulletin d'octobre 2026 (brouillon) retient déjà cette avance : après la modification, il ne se validera plus avant d'être régénéré."
     );
   });
 
@@ -199,7 +241,7 @@ describe('Annuler l’avance', () => {
     expect(lignes[0]).toMatch(/^L'avance de 1\s027,44\s€ de Prénom Fictif ne sera plus retenue sur aucun bulletin\.$/);
     expect(lignes).toContain("Son versement enregistré est supprimé : l'export des acomptes ne le montrera plus.");
     expect(lignes).toContain(
-      "Le bulletin d'octobre 2026 (brouillon) retient déjà cette avance : après l'annulation, régénérez-le pour que la retenue suive."
+      "Le bulletin d'octobre 2026 (brouillon) retient déjà cette avance : après l'annulation, il ne se validera plus avant d'être régénéré."
     );
     expect(lignes[lignes.length - 1]).toBe('Elle reste visible avec le filtre « Annulées ».');
   });
@@ -234,7 +276,7 @@ describe('Annuler l’avance', () => {
         "l'annulation"
       )
     ).toBe(
-      "Les bulletins d'octobre 2026 et de novembre 2026 (brouillons) retiennent déjà cette avance : après l'annulation, régénérez-les pour que la retenue suive."
+      "Les bulletins d'octobre 2026 et de novembre 2026 (brouillons) retiennent déjà cette avance : après l'annulation, ils ne se valideront plus avant d'être régénérés."
     );
   });
 

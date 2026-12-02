@@ -11,6 +11,9 @@ import type {
   SalaryAdvanceStatus,
   SalaryAdvanceUpdate,
 } from '@/api/saisiesAvances';
+import { libelleStatutAvance } from '@/lib/employeeSalaryAdvancesUtils';
+
+export { libelleStatutAvance };
 
 /** « Toutes » : toutes sauf les annulées, qui ont leur propre filtre. */
 export type FiltreStatutAvance = SalaryAdvanceStatus | 'all';
@@ -44,22 +47,6 @@ const MOIS = [
 
 export function estAnnulee(avance: SalaryAdvance): boolean {
   return avance.status === 'rejected';
-}
-
-/** Une avance accordée puis annulée dit « Annulée » ; une demande refusée, « Refusée ». */
-export function libelleStatutAvance(avance: SalaryAdvance): string {
-  switch (avance.status) {
-    case 'pending':
-      return 'En attente';
-    case 'approved':
-      return 'À verser';
-    case 'paid':
-      return 'Versée';
-    case 'rejected':
-      return avance.approved_at || avance.approved_amount != null ? 'Annulée' : 'Refusée';
-    default:
-      return avance.status;
-  }
 }
 
 /** « octobre 2026 ». */
@@ -96,15 +83,27 @@ export function filtrerAvances(avances: SalaryAdvance[], filtres: FiltresAvances
   });
 }
 
+// Le serveur dit ce qui est possible ; sans sa réponse (champ absent), une
+// avance annulée ne se touche plus. Une annulée dont il reste un versement ou une
+// retenue de brouillon s'annule de nouveau : le serveur rend alors `null`.
 export function etatModifier(avance: SalaryAdvance): EtatGeste {
   const raison =
-    avance.motif_non_modifiable ?? (estAnnulee(avance) ? 'Avance annulée : elle ne se modifie plus.' : null);
-  return { possible: raison === null, raison };
+    avance.motif_non_modifiable !== undefined
+      ? avance.motif_non_modifiable
+      : estAnnulee(avance)
+        ? 'Avance annulée : elle ne se modifie plus.'
+        : null;
+  return { possible: !raison, raison: raison || null };
 }
 
 export function etatAnnuler(avance: SalaryAdvance): EtatGeste {
-  const raison = avance.motif_non_annulable ?? (estAnnulee(avance) ? 'Avance déjà annulée.' : null);
-  return { possible: raison === null, raison };
+  const raison =
+    avance.motif_non_annulable !== undefined
+      ? avance.motif_non_annulable
+      : estAnnulee(avance)
+        ? 'Avance déjà annulée.'
+        : null;
+  return { possible: !raison, raison: raison || null };
 }
 
 /** Ce que la ligne dit sous le statut d'une avance qui ne s'annule plus (hors
@@ -126,10 +125,10 @@ export function phraseBrouillons(
   if (mois.length === 0) return null;
   const libelles = mois.map((m) => deMois(Number(m.slice(0, 4)), Number(m.slice(5, 7))));
   if (libelles.length === 1) {
-    return `Le bulletin ${libelles[0]} (brouillon) retient déjà cette avance : après ${apres}, régénérez-le pour que la retenue suive.`;
+    return `Le bulletin ${libelles[0]} (brouillon) retient déjà cette avance : après ${apres}, il ne se validera plus avant d'être régénéré.`;
   }
   const liste = `${libelles.slice(0, -1).join(', ')} et ${libelles[libelles.length - 1]}`;
-  return `Les bulletins ${liste} (brouillons) retiennent déjà cette avance : après ${apres}, régénérez-les pour que la retenue suive.`;
+  return `Les bulletins ${liste} (brouillons) retiennent déjà cette avance : après ${apres}, ils ne se valideront plus avant d'être régénérés.`;
 }
 
 function euros(montant: number): string {
@@ -145,7 +144,9 @@ export function montantDeLAvance(avance: SalaryAdvance): number {
 /** Ce que dit la confirmation avant d'annuler, une phrase par ligne. */
 export function descriptionAnnulation(avance: SalaryAdvance): string[] {
   const qui = avance.employee_name ? ` de ${avance.employee_name}` : '';
-  const lignes = [`L'avance de ${euros(montantDeLAvance(avance))}${qui} ne sera plus retenue sur aucun bulletin.`];
+  const lignes = estAnnulee(avance)
+    ? [`L'avance de ${euros(montantDeLAvance(avance))}${qui} est déjà annulée, mais son annulation n'est pas allée au bout : il reste à retirer ce qui suit.`]
+    : [`L'avance de ${euros(montantDeLAvance(avance))}${qui} ne sera plus retenue sur aucun bulletin.`];
   const versements = Number(avance.nb_versements ?? 0);
   if (versements > 0) {
     lignes.push(
@@ -156,7 +157,7 @@ export function descriptionAnnulation(avance: SalaryAdvance): string[] {
   }
   const brouillons = phraseBrouillons(avance.retenues_brouillon, "l'annulation");
   if (brouillons) lignes.push(brouillons);
-  lignes.push('Elle reste visible avec le filtre « Annulées ».');
+  if (!estAnnulee(avance)) lignes.push('Elle reste visible avec le filtre « Annulées ».');
   return lignes;
 }
 
