@@ -68,7 +68,7 @@ export const AVANT_LA_PREMIERE_PAIE: readonly string[] = [
   "Les salaires, durées du travail et anciennetés marqués « à vérifier » à l'aperçu (entrée en cours de mois, dirigeant déclaré sans durée, ancienneté invraisemblable), et les RIB pour le virement.",
   "La répartition de la mutuelle et de la prévoyance entre salarié et employeur : Martine la lit dans la DSN (part employeur déclarée pour le forfait social) ; quand la DSN ne permet pas de la dire, elle met à l'employeur la moitié de la formule de base et la moitié du taux, à vérifier sur le contrat de l'organisme.",
   "Le jour d'arrêté des variables (page de la société) : la DSN ne le donne pas, Martine prend le mois civil.",
-  "Les primes et règles propres à la société (assiduité, paniers, heures mises en récupération) et les arrêts en cours après le dernier mois déposé.",
+  "Les primes et règles propres à la société (assiduité, paniers, heures mises en récupération) et les arrêts en cours après le dernier mois déposé : la DSN compte les primes du mois dans le brut sans les nommer, et déclare les paniers en frais au forfait sans leur règle.",
 ];
 
 /** Après la validation d'un dépôt dans une société vierge : ce qu'elle est devenue. */
