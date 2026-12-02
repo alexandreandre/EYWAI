@@ -3,7 +3,6 @@ import type { DsnImportAnnulationApercu } from '@/api/dsnImport';
 import {
   confirmationValide,
   lotAnnule,
-  phraseDeLAnnulationEnSuspens,
   phraseDuLotAnnule,
   phrasesDeLApercu,
 } from './importRh';
@@ -21,6 +20,9 @@ const apercu = (champs: Partial<DsnImportAnnulationApercu> = {}): DsnImportAnnul
   lignes_a_retirer: { employees: 8, company_services: 2 },
   donnees_dsn: ['la convention collective', 'les totaux DSN de 3 mois'],
   crees_apres: ['2 services', 'les réglages Net-Entreprises', '3 autres réglages'],
+  journaux: 0,
+  reglages_gardes: 0,
+  comptes_gardes_ailleurs: 0,
   equipes_gardees: 0,
   laissees: [],
   ...champs,
@@ -79,12 +81,13 @@ describe('« Annuler ce dépôt »', () => {
     expect(phraseDuLotAnnule({})).toBeNull();
   });
 
-  it('une annulation interrompue ou en cours se voit dans l’historique', () => {
-    expect(
-      phraseDeLAnnulationEnSuspens({ annulation: { etat: 'interrompue', message: 'Arrêtée à l’étape « comptes ».' } }),
-    ).toBe('Arrêtée à l’étape « comptes ».');
-    expect(phraseDeLAnnulationEnSuspens({ annulation: { etat: 'en_cours' } })).toBe('Annulation en cours…');
-    expect(phraseDeLAnnulationEnSuspens({ annulation: { etat: 'faite' } })).toBeNull();
-    expect(phraseDeLAnnulationEnSuspens({})).toBeNull();
+
+  it('journaux, réglages gardés et comptes gardés ailleurs sont dits à part', () => {
+    const phrases = phrasesDeLApercu(apercu({ journaux: 4, reglages_gardes: 1, comptes_gardes_ailleurs: 2 }));
+    expect(phrases).toContain('4 lignes de journaux (historiques, rappels) sont retirées aussi.');
+    expect(phrases).toContain('1 réglage de la société changé après le dépôt reste tel quel.');
+    expect(phrases).toContain(
+      "2 comptes du dépôt gardés : ils ont un accès à une autre société (seul l'accès à celle-ci est retiré).",
+    );
   });
 });

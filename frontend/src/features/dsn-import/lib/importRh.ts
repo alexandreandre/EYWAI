@@ -308,6 +308,21 @@ export function phrasesDeLApercu(apercu: DsnImportAnnulationApercu): string[] {
     // créés après compris ; l'écran le dit avant la confirmation.
     phrases.push(`Seront aussi retirés, créés après le dépôt : ${enClair(apercu.crees_apres)}.`);
   }
+  if ((apercu.journaux ?? 0) > 0) {
+    phrases.push(
+      `${pluriel(apercu.journaux, 'ligne de journal', 'lignes de journaux')} (historiques, rappels) ${apercu.journaux > 1 ? 'sont retirées' : 'est retirée'} aussi.`,
+    );
+  }
+  if ((apercu.reglages_gardes ?? 0) > 0) {
+    phrases.push(
+      `${pluriel(apercu.reglages_gardes, 'réglage de la société changé', 'réglages de la société changés')} après le dépôt ${apercu.reglages_gardes > 1 ? 'restent tels quels' : 'reste tel quel'}.`,
+    );
+  }
+  if ((apercu.comptes_gardes_ailleurs ?? 0) > 0) {
+    phrases.push(
+      `${pluriel(apercu.comptes_gardes_ailleurs, 'compte du dépôt gardé', 'comptes du dépôt gardés')} : ${apercu.comptes_gardes_ailleurs > 1 ? 'ils ont' : 'il a'} un accès à une autre société (seul l'accès à celle-ci est retiré).`,
+    );
+  }
   const avant = apercu.nom_avant ? `« ${apercu.nom_avant} »` : 'son état d’avant';
   const actuel = apercu.nom_actuel ? `« ${apercu.nom_actuel} »` : 'La société';
   phrases.push(
@@ -345,13 +360,4 @@ export function phraseDuLotAnnule(summary: Record<string, unknown> | undefined):
     .join(' : ');
 }
 
-/** Une annulation commencée et pas finie : l'historique le dit, le bouton la relance. */
-export function phraseDeLAnnulationEnSuspens(summary: Record<string, unknown> | undefined): string | null {
-  const annulation = annulationDuLot(summary);
-  if (annulation?.etat === 'interrompue') {
-    return annulation.message || 'Annulation interrompue : relancez « Annuler ce dépôt ».';
-  }
-  if (annulation?.etat === 'en_cours') return 'Annulation en cours…';
-  return null;
-}
 

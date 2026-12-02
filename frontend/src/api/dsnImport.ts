@@ -148,6 +148,8 @@ export type DsnImportBatchSummary = {
   annulable?: boolean;
   /** Pourquoi il ne s'annule pas (ordre des dépôts, validé avant la photo…). */
   annulable_raison?: string | null;
+  /** Annulation en cours, ou arrêtée sans finir (serveur coupé compris) : la phrase du serveur. */
+  annulation_en_suspens?: string | null;
 };
 
 export type DsnImportBatchDetail = {
@@ -484,6 +486,12 @@ export type DsnImportAnnulationApercu = {
   donnees_dsn: string[];
   /** En clair : ce qui a été créé après le dépôt et part aussi (« 2 services »…). */
   crees_apres: string[];
+  /** Lignes de journaux et d'historiques retirées, dites à part. */
+  journaux: number;
+  /** Réglages de la société changés après le dépôt : ils restent tels quels. */
+  reglages_gardes: number;
+  /** Comptes du dépôt qui ont un accès à une autre société : gardés. */
+  comptes_gardes_ailleurs: number;
   /** Équipes gardées : elles portent les droits d'autres comptes. */
   equipes_gardees: number;
   /** En clair : ce que la société avait avant le dépôt et qui reste tel quel. */
@@ -503,6 +511,7 @@ export type DsnImportAnnulationResultat = {
   comptes_gardes_ailleurs: number;
   comptes_gardes_adresse_reelle: number;
   acces_gardes: number;
+  reglages_gardes: number;
   fichiers_retires: number;
   cumuls_effaces: number;
   dossiers_partages: number;

@@ -28,7 +28,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
-import { lotAnnule, phraseDeLAnnulationEnSuspens, phraseDuLotAnnule } from '../lib/importRh';
+import { lotAnnule, phraseDuLotAnnule } from '../lib/importRh';
 import { AnnulerDepotDialog } from './AnnulerDepotDialog';
 import { normalizeCommitErrors } from './DsnImportIssueList';
 
@@ -297,7 +297,8 @@ export function DsnImportHistory({ onResume }: Props) {
                   const statut = statutAffiche(b);
                   const failure = statut === 'failed' ? firstCommitError(b) : null;
                   const annule = statut === 'annule' ? phraseDuLotAnnule(b.summary) : null;
-                  const enSuspens = phraseDeLAnnulationEnSuspens(b.summary);
+                  // Décidé par le serveur : un « en cours » de plus de 15 minutes est dit interrompu.
+                  const enSuspens = b.annulation_en_suspens ?? null;
                   return (
                     <TableRow
                       key={b.id}
