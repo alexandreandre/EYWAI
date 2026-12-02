@@ -11,6 +11,11 @@ from app.modules.dsn_import.application.cumuls import (
     rebuild_cumuls_with_previous_on_disk,
     write_cumuls_file,
 )
+from app.modules.dsn_import.application.annulation_depot import (
+    CLE_PHOTO,
+    prendre_la_photo,
+    refuser_un_lot_annule,
+)
 from app.modules.dsn_import.application.mapping import normalize_employee_edits
 from app.modules.dsn_import.application.societe_vierge import (
     CHAMPS_D_IDENTITE,
@@ -365,6 +370,8 @@ def _commit_batch(
     batch = repo.get_batch(batch_id)
     if not batch:
         raise LookupError("Batch introuvable")
+    # Un lot annulé passe en « échec » : il ne se revalide pas pour autant (V2, 02/12).
+    refuser_un_lot_annule(batch)
     if batch.get("status") == "committed":
         raise ValueError("Ce batch a déjà été validé")
 
@@ -375,6 +382,7 @@ def _commit_batch(
     # doit l'être encore au moment d'écrire.
     # L'écran renvoie la société que l'aperçu lui a donnée pour cible : c'est la même.
     remplie: Optional[str] = None
+    photo: Optional[Dict[str, Any]] = None
     if perimetre is not None:
         cible = societe_remplie_du_lot(batch.get("summary"))
         if cible and (not target_company_id or str(target_company_id) == cible):
@@ -385,6 +393,9 @@ def _commit_batch(
                 raise ImportRefuse(message_plus_vierge(str(nom)))
             remplie = cible
             target_company_id = cible
+            # L'état d'avant le dépôt, pris avant toute écriture : « Annuler ce
+            # dépôt » le rendra (V2, 02/12).
+            photo = _photo_avant_depot(cible)
     if perimetre is not None:
         # Les corrections d'aperçu d'un RH se limitent aux champs de l'écran.
         payload_edits = corrections_permises(payload_edits)
@@ -460,6 +471,8 @@ def _commit_batch(
     # Suivi de progression : publié dans batch.summary.commit_progress, lu par le front.
     total = len(items_sorted)
     summary_state: Dict[str, Any] = dict(batch.get("summary") or {})
+    if photo is not None:
+        summary_state[CLE_PHOTO] = photo
     emit_every = max(1, total // 25)
     last_phase: Optional[str] = None
 
@@ -798,6 +811,18 @@ def _commit_batch(
         {"status": status, "summary": summary_state},
     )
     return report
+
+
+def _photo_avant_depot(company_id: str) -> Optional[Dict[str, Any]]:
+    """La photo de la société vierge avant que le dépôt l'écrive ; None si elle
+    n'a pas pu être prise (le dépôt se fait quand même, son annulation sera refusée
+    si la société contient autre chose que lui)."""
+    try:
+        societe = repo.find_company_by_id(company_id) or {}
+        return prendre_la_photo(company_id, societe, vierge=True)
+    except Exception:  # noqa: BLE001 - jamais un dépôt refusé pour la photo
+        logger.exception("Photo avant dépôt de %s non prise", company_id)
+        return None
 
 
 def _reprendre_les_cumuls(
