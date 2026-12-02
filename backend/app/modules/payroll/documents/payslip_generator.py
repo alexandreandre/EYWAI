@@ -1328,9 +1328,12 @@ def process_payslip_generation(
         # Activité partielle posée au calendrier : les deux lignes du mois
         # (retenue, indemnité) en sont calculées et remplacent la saisie à la
         # main. En mémoire seulement : le calendrier fait foi. Les jours payés
-        # sont ceux de la fenêtre des variables, comme les absences non
-        # rémunérées (sortie comprise), hors jours payés avant la reprise.
+        # sont ceux du mois civil, jusqu'à la sortie (`bornes_du_bulletin`,
+        # même source qu'au forfait jours, R5122-14), hors jours payés avant la
+        # reprise ; pas la fenêtre des variables, qui reste celle des heures
+        # sup, des paniers et des absences non rémunérées.
         from app.modules.activite_partielle.application.service import (
+            bornes_du_bulletin,
             lignes_du_calendrier,
         )
 
@@ -1349,7 +1352,7 @@ def process_payslip_generation(
             planned_data_all_months,
             actual_data_all_months,
             list(saisies_res.data or []),
-            bornes=(fenetre_variables.debut, fenetre_variables.fin),
+            bornes=bornes_du_bulletin(year, month, sortie=sortie_du_contrat),
         )
         alerte_apres_sortie = planning_apres_sortie.alerte_planning_apres_sortie(
             jours_apres_sortie, sortie_du_contrat, year, month, fenetre_variables.fin

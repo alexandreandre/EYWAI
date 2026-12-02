@@ -300,16 +300,8 @@ def _travail(jour, heures=7.0):
 
 @pytest.fixture
 def periode_du_bulletin(monkeypatch):
-    """Heures : fenêtre des variables 21/08–20/09 ; forfait : mois civil."""
-    bornes = {
-        False: (date(2026, 8, 21), date(2026, 9, 20)),
-        True: (date(2026, 9, 1), date(2026, 9, 30)),
-    }
-    monkeypatch.setattr(
-        ap_service,
-        "bornes_du_bulletin",
-        lambda company_id, year, month, *, forfait_jours: bornes[forfait_jours],
-    )
+    """Le mois civil (`bornes_du_bulletin`), aux heures comme au forfait ; sans
+    bascule de reprise."""
     monkeypatch.setattr(ap_service, "_apres_la_reprise", lambda c, y, m, debut: debut)
     monkeypatch.setattr(ap_service, "lire_reglage", lambda c: {"heures_par_jour": None})
 
@@ -334,15 +326,15 @@ def test_jours_lus_dans_la_periode_du_bulletin(periode_du_bulletin):
         ],
         ap_service.calendriers_des_lignes(lignes, 2026, 9),
     )
-    # En heures : 25 et 26/08 sont payés en septembre, le 22/09 ira en
-    # octobre ; le 4/09 n'a chômé que la demi-journée non faite.
+    # En heures : le mois civil (lot A1, 02/12) ; les 25 et 26/08 sont au
+    # bulletin d'août, le 22/09 à celui de septembre ; le 4/09 n'a chômé que la
+    # demi-journée non faite.
     assert jours["e1"] == [
-        (date(2026, 8, 25), 7.0),
-        (date(2026, 8, 26), 7.0),
         (date(2026, 9, 3), 7.0),
         (date(2026, 9, 4), 3.5),
+        (date(2026, 9, 22), 7.0),
     ]
-    # Au forfait : période civile, 7 h le jour chômé.
+    # Au forfait : le mois civil aussi, 7 h le jour chômé.
     assert jours["e2"] == [(date(2026, 9, 3), 7.0), (date(2026, 9, 22), 7.0)]
     assert "e3" not in jours
 

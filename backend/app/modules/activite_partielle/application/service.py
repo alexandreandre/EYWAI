@@ -291,9 +291,10 @@ def _sous_contrat_toute_la_periode(
 ) -> bool:
     """Ni entré ni sorti pendant la période ou le mois de paie : une sortie
     dans le mois proratise le salaire. Période décalée (elle commence le mois
-    d'avant) et sortie dans le mois, même le dernier jour : le bulletin de
-    sortie rattrape les jours jusqu'à la sortie (`fin_au_depart`), plus d'un
-    mois de jours ; ils comptent un par un."""
+    d'avant) et sortie dans le mois, même le dernier jour : plus d'un mois de
+    jours, ils comptent un par un. Le bulletin paie le mois civil
+    (`bornes_du_bulletin`) : une période décalée ne vient que de bornes
+    données à `lignes_du_calendrier`."""
     from app.modules.payroll.application.planning_apres_sortie import date_de_sortie
 
     premier = date(year, month, 1)
@@ -366,8 +367,10 @@ def _plafond_de_la_periode(
       (`_plafond_du_mois`) ; heures chômées au plus = référence moins les
       heures non chômées ; tout chômé, elles valent la référence (151,67 h en
       février comme en octobre).
-    - Période décalée (semaines entières) : sa durée est celle des jours
-      qu'elle compte, les jours chômés comptent un par un.
+    - Période décalée (semaines entières, bornes données à la main) : sa
+      durée est celle des jours qu'elle compte, les jours chômés comptent un
+      par un. Le bulletin, l'écran et la DSN prennent le mois civil
+      (`bornes_du_bulletin`).
     """
     if not _sous_contrat_toute_la_periode(e, debut, fin, year, month):
         return {}
@@ -532,36 +535,30 @@ def _jours_du_calendrier(
     )
 
 
-def bornes_du_bulletin(
-    company_id: str, year: int, month: int, *, forfait_jours: bool
-) -> tuple[date, date]:
-    """Les jours d'activité partielle que le bulletin du mois paie : ceux dont
-    il retient aussi les absences (Lyon, 17/11/2026). En heures, la fenêtre des
-    variables, comme les absences non rémunérées ; au forfait jours, la période
-    de paie de la société, comme les jours d'absence. Le premier mois après la
-    reprise, les jours que l'ancien logiciel a payés sont exclus.
+def bornes_du_bulletin(year: int, month: int, *, sortie: Any = None) -> tuple[date, date]:
+    """Les jours d'activité partielle que le bulletin du mois paie : ceux de son
+    mois civil, du 1er au dernier jour, aux heures comme au forfait jours. Une
+    seule source pour les deux générateurs, l'écran « Activité partielle » et
+    la DSN.
+
+    L'allocation est liquidée mensuellement (R5122-14) ; l'ancien logiciel paie
+    de même (« Act. partiel. JJMMAA », LEWIS). Du 17/11 au 02/12/2026, les jours
+    suivaient la fenêtre des variables (heures) ou la période de paie (forfait
+    jours) : octobre de LEWIS ne payait que le 01 au 25/10, le 26 au 31/10
+    glissait en novembre. Les heures sup, les paniers et les absences non
+    rémunérées gardent la fenêtre des variables.
+
+    `sortie` (date ou texte ISO) : au mois de sortie, la période s'arrête au
+    dernier jour du contrat. Les jours d'avant la reprise (`_apres_la_reprise`)
+    et d'avant l'embauche (`_pas_avant_l_embauche`) en sont retirés par
+    `lignes_du_calendrier` et `_jours_et_plafonds`.
     """
-    if forfait_jours:
-        from app.modules.payroll.documents.payslip_generator_forfait import (
-            _periode_de_paie_company,
-        )
-        from app.shared.infrastructure.forfait_jour import bornes_periode_de_paie
+    from app.modules.payroll.application.planning_apres_sortie import date_de_sortie
 
-        societe = (
-            _db().table("companies").select("*").eq("id", company_id).single().execute().data
-            or {}
-        )
-        debut, fin = bornes_periode_de_paie(
-            {"periode_de_paie": _periode_de_paie_company(societe)}, year, month
-        )
-    else:
-        from app.modules.payroll.application.periode_variables_service import (
-            resoudre_fenetre_variables,
-        )
-
-        fenetre = resoudre_fenetre_variables(company_id, year, month)
-        debut, fin = fenetre.debut, fenetre.fin
-    return debut, fin
+    debut = date(year, month, 1)
+    fin = date(year, month, calendar.monthrange(year, month)[1])
+    depart = date_de_sortie(sortie)
+    return debut, (min(fin, depart) if depart is not None else fin)
 
 
 def _apres_la_reprise(company_id: str, year: int, month: int, debut: date) -> date:
@@ -585,18 +582,16 @@ def lignes_du_calendrier(
     """Saisies du bulletin, avec l'activité partielle lue dans le calendrier.
 
     `prevu` et `reel` : les jours lus (ils portent `annee` et `mois`) ;
-    `bornes` : la période du bulletin (`bornes_du_bulletin`), le mois civil à
-    défaut. Les jours d'avant la reprise en sont exclus. Sans jour « Activité
+    `bornes` : la période du bulletin (`bornes_du_bulletin` : le mois civil,
+    jusqu'à la sortie), le mois civil à défaut. Les jours d'avant la reprise et
+    d'avant l'embauche en sont exclus. Sans jour « Activité
     partielle » dans la période, rien ne change (la saisie à la main, s'il y
     en a une, compte). Sinon les deux lignes sont calculées depuis les jours
     chômés et remplacent celles saisies à la main : le calendrier fait foi.
     Rien n'est écrit en base. Rend aussi l'alerte du bulletin quand le calcul
     n'a pas pu se faire ou sort du réglage.
     """
-    debut, fin = bornes or (
-        date(year, month, 1),
-        date(year, month, calendar.monthrange(year, month)[1]),
-    )
+    debut, fin = bornes or bornes_du_bulletin(year, month)
     saisies = _calcul_des_lignes_de_l_onglet(company_id, employee, saisies)
     if not any(str(j.get("type") or "") == TYPE_JOUR for j in prevu):
         return saisies, None
@@ -747,7 +742,9 @@ def _au_dela_de_la_duree_legale(e: dict[str, Any]) -> str | None:
 
 
 def mois_voisins(year: int, month: int) -> list[tuple[int, int]]:
-    """Le mois et ses deux voisins : la période d'un bulletin peut déborder."""
+    """Le mois et ses deux voisins, lus ensemble (`calendriers_des_lignes`) ;
+    l'activité partielle n'en garde que les jours de sa période, le mois civil
+    (`bornes_du_bulletin`)."""
     return [
         (year - 1, 12) if month == 1 else (year, month - 1),
         (year, month),
@@ -784,21 +781,18 @@ def _pas_avant_l_embauche(e: dict[str, Any], debut: date) -> date:
 
 
 def _avant_la_sortie(
-    e: dict[str, Any], prevu: list, reel: list, fin: date, year: int, month: int
+    e: dict[str, Any], prevu: list, reel: list, year: int, month: int
 ) -> tuple[list, list, date]:
     """La sortie lue comme les deux générateurs la lisent : jours d'après la
-    sortie écartés ; la fenêtre (heures) ou la période (forfait jours) va
-    jusqu'au jour de sortie (`fin_au_depart`). Sans cela, l'écran et la DSN comptaient des jours chômés
-    que le bulletin ne paie pas, ou en oubliaient."""
+    sortie écartés, période jusqu'au jour de sortie (`bornes_du_bulletin`).
+    Sans cela, l'écran et la DSN comptaient des jours chômés que le bulletin ne
+    paie pas, ou en oubliaient."""
     from app.modules.payroll.application import planning_apres_sortie
-    from app.shared.domain.periode_variables import fin_au_depart
 
     sortie = planning_apres_sortie.date_de_sortie(_sortie(e))
-    if sortie is None:
-        return prevu, reel, fin
-    prevu, reel, _ = planning_apres_sortie.ecarter_apres_la_sortie(prevu, reel, sortie)
-    # Heures et forfait jours (A9, 18/11) : la période va jusqu'au jour de sortie.
-    fin = fin_au_depart(fin, year, month, sortie)
+    _, fin = bornes_du_bulletin(year, month, sortie=sortie)
+    if sortie is not None:
+        prevu, reel, _ = planning_apres_sortie.ecarter_apres_la_sortie(prevu, reel, sortie)
     return prevu, reel, fin
 
 
@@ -811,9 +805,9 @@ def jours_chomes_des_bulletins(
     reglage: dict[str, Any] | None = None,
 ) -> dict[str, list[tuple[date, float]]]:
     """Par salarié : (date, heures chômées) des jours que le bulletin du mois
-    paie, même période que lui (`bornes_du_bulletin`), hors jours d'avant la
-    reprise. Un salarié sans jour « Activité partielle » posé n'y est pas.
-    Au plafond de la période (R5122-19), les heures des derniers jours sont
+    paie, même période que lui (`bornes_du_bulletin` : le mois civil, jusqu'à
+    la sortie), hors jours d'avant la reprise et d'avant l'embauche. Un
+    salarié sans jour « Activité partielle » posé n'y est pas. Au plafond de la période (R5122-19), les heures des derniers jours sont
     réduites : la somme est celle du bulletin, les dates restent."""
     return {
         eid: _ramener_aux_heures_du_bulletin(jours, bornes)
@@ -855,7 +849,7 @@ def _jours_et_plafonds(
     calendriers: dict[str, tuple[list, list]],
     reglage: dict[str, Any] | None = None,
 ) -> dict[str, tuple[list[tuple[date, float]], dict[str, Any]]]:
-    bornes: dict[bool, tuple[date, date]] = {}
+    debut_du_mois: date | None = None
     resultat: dict[
         str, tuple[list[tuple[date, float]], dict[str, Any]]
     ] = {}
@@ -866,13 +860,11 @@ def _jours_et_plafonds(
             continue
         if reglage is None:
             reglage = lire_reglage(company_id)
-        forfait = bool(e.get("is_forfait_jour"))
-        if forfait not in bornes:
-            debut, fin = bornes_du_bulletin(company_id, year, month, forfait_jours=forfait)
-            bornes[forfait] = (_apres_la_reprise(company_id, year, month, debut), fin)
-        debut, fin = bornes[forfait]
-        debut = _pas_avant_l_embauche(e, debut)
-        prevu, reel, fin = _avant_la_sortie(e, prevu, reel, fin, year, month)
+        if debut_du_mois is None:
+            debut, _ = bornes_du_bulletin(year, month)
+            debut_du_mois = _apres_la_reprise(company_id, year, month, debut)
+        debut = _pas_avant_l_embauche(e, debut_du_mois)
+        prevu, reel, fin = _avant_la_sortie(e, prevu, reel, year, month)
         prevu_p = dans_la_periode(prevu, debut, fin, annee=year, mois=month)
         reel_p = dans_la_periode(reel, debut, fin, annee=year, mois=month)
         jours = _jours_du_calendrier(e, reglage, prevu_p, reel_p)
@@ -888,7 +880,7 @@ def recap_du_calendrier(
     company_id: str, year: int, month: int, salaries: list[dict[str, Any]], reglage: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
     """Par salarié : jours et heures chômés que le bulletin du mois paie (même
-    période que lui, `bornes_du_bulletin`), et leur effet."""
+    période que lui, `bornes_du_bulletin` : le mois civil), et leur effet."""
     ids = [str(e["id"]) for e in salaries]
     if not ids:
         return {}
