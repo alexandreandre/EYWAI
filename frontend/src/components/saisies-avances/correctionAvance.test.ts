@@ -99,7 +99,7 @@ describe('statut et filtres', () => {
     expect(html).not.toContain('Rejetée');
   });
 
-  it('« Toutes » cache les annulées ; « Annulées » ne montre qu’elles', () => {
+  it('« Toutes » cache les annulées ou refusées ; leur filtre ne montre qu’elles', () => {
     const liste = [avance({ id: 'a' }), avance({ id: 'b', status: 'rejected' })];
     const ids = (statut: 'all' | 'rejected') =>
       filtrerAvances(liste, { statut, nature: 'all', mois: '' }).map((a) => a.id);
@@ -163,7 +163,7 @@ describe('boutons « Modifier » et « Annuler l’avance »', () => {
     const lignes = descriptionAnnulation(interrompue);
     expect(lignes[0]).toContain("est déjà annulée, mais son annulation n'est pas allée au bout");
     expect(lignes).toContain("Son versement enregistré est supprimé : l'export des acomptes ne le montrera plus.");
-    expect(lignes).not.toContain('Elle reste visible avec le filtre « Annulées ».');
+    expect(lignes).not.toContain('Elle reste visible avec le filtre « Annulées ou refusées ».');
   });
 });
 
@@ -243,7 +243,7 @@ describe('Annuler l’avance', () => {
     expect(lignes).toContain(
       "Le bulletin d'octobre 2026 (brouillon) retient déjà cette avance : après l'annulation, il ne se validera plus avant d'être régénéré."
     );
-    expect(lignes[lignes.length - 1]).toBe('Elle reste visible avec le filtre « Annulées ».');
+    expect(lignes[lignes.length - 1]).toBe('Elle reste visible avec le filtre « Annulées ou refusées ».');
   });
 
   it('avance de reprise sans versement : rien sur les versements', () => {

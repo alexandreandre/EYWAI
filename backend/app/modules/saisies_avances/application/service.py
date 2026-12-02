@@ -587,19 +587,6 @@ MESSAGE_GENERATION_EN_COURS = (
 )
 
 
-@contextmanager
-def _verrous_des_mois(employee_id: str, mois: Any) -> Iterator[None]:
-    """Les verrous de génération des bulletins concernés, pris dans l'ordre des
-    mois : aucune génération de ces mois ne tourne pendant la correction."""
-    with ExitStack() as pile:
-        try:
-            for annee, numero in sorted(set(mois)):
-                pile.enter_context(verrou_de_generation(employee_id, annee, numero))
-        except GenerationDejaEnCours as exc:
-            raise SaisiesAvancesError(MESSAGE_GENERATION_EN_COURS, status_code=409) from exc
-        yield
-
-
 def _premier_versement(versements: List[Dict[str, Any]]) -> Any:
     dates = sorted(str(v.get("payment_date")) for v in versements if v.get("payment_date"))
     return dates[0] if dates else None
@@ -634,14 +621,33 @@ def _rendre_les_retenues_de_brouillon(advance_id: str, brouillons: List[Dict[str
         supprimer_remboursement_d_avance(str(retenue["id"]))
 
 
-def update_salary_advance(advance_id: str, update_data: Any) -> Dict[str, Any]:
-    """Corrige le montant ou la date de versement d'une avance (RH).
+@contextmanager
+def _relu_sous_verrous(employee_id: str, lire: Any) -> Iterator[Dict[str, Any]]:
+    """Lit l'état de l'avance (`lire()` rend l'état et les mois de bulletin
+    qu'il touche), prend les verrous de génération de ces mois, puis relit sous
+    verrou : c'est cette relecture qui décide (refus, marque, écritures). Si
+    elle désigne un mois de plus (une génération a retenu l'avance entre-temps),
+    son verrou est pris et on relit encore."""
+    with ExitStack() as pile:
+        tenus: set = set()
+        _etat, mois = lire()  # hors verrou : seulement pour savoir quoi verrouiller
+        for _essai in range(3):
+            for annee, numero in sorted(set(mois) - tenus):
+                try:
+                    pile.enter_context(verrou_de_generation(employee_id, annee, numero))
+                except GenerationDejaEnCours as exc:
+                    raise SaisiesAvancesError(MESSAGE_GENERATION_EN_COURS, status_code=409) from exc
+                tenus.add((annee, numero))
+            etat, mois = lire()
+            if set(mois) <= tenus:
+                yield etat
+                return
+        raise SaisiesAvancesError(MESSAGE_GENERATION_EN_COURS, status_code=409)
 
-    Refusé dès qu'un bulletin validé a retenu l'avance. Les brouillons concernés
-    (ceux qui la retiennent, celui du mois où elle sera retenue) sont marqués
-    « recalcul en attente » : ils ne se valident plus avant d'être régénérés.
-    Leurs retenues sont rendues à l'avance ; la régénération retient le nouveau
-    montant, à la nouvelle date."""
+
+def _lire_pour_modifier(advance_id: str, update_data: Any) -> tuple[Dict[str, Any], set]:
+    """L'avance, ses retenues et ses versements, et ce que la modification
+    écrira ; refus levés ici. Rend aussi les mois des bulletins touchés."""
     advance = advance_repository.get_by_id(advance_id)
     if not advance:
         raise NotFoundError("Avance non trouvée.")
@@ -671,34 +677,85 @@ def update_salary_advance(advance_id: str, update_data: Any) -> Dict[str, Any]:
         else domain_rules.date_de_versement_de_l_avance(advance, _premier_versement(versements))
         or date.today()
     )
-    if "requested_amount" in maj:
-        # La RH n'est jamais refusée au-delà du plafond (R139) ; la trace du
-        # dépassement suit le montant corrigé.
-        au_dela = _au_dela_du_plafond_a_la_correction(
-            advance, Decimal(str(maj["requested_amount"])), jour
-        )
-        if au_dela is True:
-            maj["plafond_net_override"] = True
-            maj["plafond_net_override_reason"] = (
-                advance.get("plafond_net_override_reason") or MOTIF_AU_DELA_PAR_LA_RH
-            )
-        elif au_dela is False:
-            maj["plafond_net_override"] = False
-            maj["plafond_net_override_reason"] = None
-
     a_marquer = {str(r["payslip_id"]): (int(r["year"]), int(r["month"])) for r in brouillons}
-    employee_id = str(advance["employee_id"])
-    for bulletin in brouillons_du_mois(employee_id, jour.year, jour.month):
+    for bulletin in brouillons_du_mois(str(advance["employee_id"]), jour.year, jour.month):
         a_marquer[str(bulletin["id"])] = (jour.year, jour.month)
-    with _verrous_des_mois(employee_id, set(a_marquer.values()) | {(jour.year, jour.month)}):
-        marques = _marquer_les_brouillons(advance, a_marquer, "modification")
-        _rendre_les_retenues_de_brouillon(advance_id, brouillons)
-        if maj_versement and len(versements) == 1:
-            advance_payment_repository.update(str(versements[0]["id"]), maj_versement)
+    etat = {
+        "advance": advance,
+        "brouillons": brouillons,
+        "versements": versements,
+        "maj": maj,
+        "maj_versement": maj_versement,
+        "jour": jour,
+        "a_marquer": a_marquer,
+    }
+    return etat, set(a_marquer.values()) | {(jour.year, jour.month)}
+
+
+def update_salary_advance(advance_id: str, update_data: Any) -> Dict[str, Any]:
+    """Corrige le montant ou la date de versement d'une avance (RH).
+
+    Refusé dès qu'un bulletin validé a retenu l'avance. Les brouillons concernés
+    (ceux qui la retiennent, celui du mois où elle sera retenue) sont marqués
+    « recalcul en attente » : ils ne se valident plus avant d'être régénérés.
+    Leurs retenues sont rendues à l'avance ; la régénération retient le nouveau
+    montant, à la nouvelle date. Tout se décide sur une lecture faite sous les
+    verrous de génération de ces mois."""
+    advance = advance_repository.get_by_id(advance_id)
+    if not advance:
+        raise NotFoundError("Avance non trouvée.")
+    employee_id = str(advance["employee_id"])
+    with _relu_sous_verrous(employee_id, lambda: _lire_pour_modifier(advance_id, update_data)) as etat:
+        advance, maj, versements = etat["advance"], etat["maj"], etat["versements"]
+        if "requested_amount" in maj:
+            # La RH n'est jamais refusée au-delà du plafond (R139) ; la trace du
+            # dépassement suit le montant corrigé.
+            au_dela = _au_dela_du_plafond_a_la_correction(
+                advance, Decimal(str(maj["requested_amount"])), etat["jour"]
+            )
+            if au_dela is True:
+                maj["plafond_net_override"] = True
+                maj["plafond_net_override_reason"] = (
+                    advance.get("plafond_net_override_reason") or MOTIF_AU_DELA_PAR_LA_RH
+                )
+            elif au_dela is False:
+                maj["plafond_net_override"] = False
+                maj["plafond_net_override_reason"] = None
+
+        marques = _marquer_les_brouillons(advance, etat["a_marquer"], "modification")
+        _rendre_les_retenues_de_brouillon(advance_id, etat["brouillons"])
+        if etat["maj_versement"] and len(versements) == 1:
+            advance_payment_repository.update(str(versements[0]["id"]), etat["maj_versement"])
         row = advance_repository.update(advance_id, maj)
     if not row:
         raise NotFoundError("Avance non trouvée.")
     return _etat_pour_l_ecran(row, domain_rules.phrase_bulletins_a_regenerer(marques))
+
+
+def _lire_pour_annuler(advance_id: str) -> tuple[Dict[str, Any], set]:
+    """L'avance, ses retenues de brouillon et ses versements ; refus levés ici.
+    Les mois touchés : ceux des brouillons qui la retiennent, et celui de son
+    versement (une génération de ce mois pourrait la retenir pendant l'annulation)."""
+    advance = advance_repository.get_by_id(advance_id)
+    if not advance:
+        raise NotFoundError("Avance non trouvée.")
+    brouillons, figees = domain_rules.separer_retenues(retenues_des_avances([advance_id]))
+    refus = domain_rules.refus_d_annuler(advance, figees)
+    if refus:
+        raise ValidationError(refus)
+    versements = advance_payment_repository.list_by_advance_id(advance_id)
+    a_marquer = {str(r["payslip_id"]): (int(r["year"]), int(r["month"])) for r in brouillons}
+    mois = set(a_marquer.values())
+    jour = domain_rules.date_de_versement_de_l_avance(advance, _premier_versement(versements))
+    if jour is not None:
+        mois.add((jour.year, jour.month))
+    etat = {
+        "advance": advance,
+        "brouillons": brouillons,
+        "versements": versements,
+        "a_marquer": a_marquer,
+    }
+    return etat, mois
 
 
 def cancel_salary_advance(advance_id: str, motif: Optional[str] = None) -> Dict[str, Any]:
@@ -709,21 +766,16 @@ def cancel_salary_advance(advance_id: str, motif: Optional[str] = None) -> Dict[
     annulant de nouveau) : les brouillons qui la retiennent sont marqués
     « recalcul en attente », l'avance passe annulée (plus rien à retenir), puis
     ses retenues de brouillon et ses versements partent. Déjà annulée, il ne
-    reste que ce ménage. Ni un recalcul ni la suppression d'un versement ne la
-    font revivre (`annulation.defaire_remboursements_du_bulletin`,
+    reste que ce ménage. Tout se décide sur une lecture faite sous les verrous
+    de génération des mois touchés. Ni un recalcul ni la suppression d'un
+    versement ne la font revivre (`annulation.defaire_remboursements_du_bulletin`,
     `delete_advance_payment`)."""
     advance = advance_repository.get_by_id(advance_id)
     if not advance:
         raise NotFoundError("Avance non trouvée.")
-    brouillons, figees = domain_rules.separer_retenues(retenues_des_avances([advance_id]))
-    refus = domain_rules.refus_d_annuler(advance, figees)
-    if refus:
-        raise ValidationError(refus)
-    versements = advance_payment_repository.list_by_advance_id(advance_id)
-
-    a_marquer = {str(r["payslip_id"]): (int(r["year"]), int(r["month"])) for r in brouillons}
-    with _verrous_des_mois(str(advance["employee_id"]), set(a_marquer.values())):
-        marques = _marquer_les_brouillons(advance, a_marquer, "annulation")
+    with _relu_sous_verrous(str(advance["employee_id"]), lambda: _lire_pour_annuler(advance_id)) as etat:
+        advance = etat["advance"]
+        marques = _marquer_les_brouillons(advance, etat["a_marquer"], "annulation")
         row: Optional[Dict[str, Any]] = advance
         if not domain_rules.avance_annulee(advance):
             row = advance_repository.update(
@@ -738,9 +790,9 @@ def cancel_salary_advance(advance_id: str, motif: Optional[str] = None) -> Dict[
             )
             if not row:
                 raise NotFoundError("Avance non trouvée.")
-        for retenue in brouillons:
+        for retenue in etat["brouillons"]:
             supprimer_remboursement_d_avance(str(retenue["id"]))
-        for versement in versements:
+        for versement in etat["versements"]:
             if versement.get("proof_file_path"):
                 try:
                     advance_payment_storage.remove(versement["proof_file_path"])
