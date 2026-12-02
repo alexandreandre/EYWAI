@@ -45,6 +45,7 @@ from app.modules.payroll.schemas.preflight_responses import (
     PreflightAnomaliesResponse,
     PreflightDayEcartDetail,
 )
+from app.modules.payroll_variables.domain.rules import employee_matches_conditions
 from app.modules.schedules.application.periode_a_saisir_service import (
     charger_periodes_a_saisir,
     resume_api,
@@ -267,6 +268,13 @@ def _anomalies_retenues_a_poser(
     return anomalies
 
 
+def _noms_de_la_regle(regle: Dict[str, Any]) -> List[str]:
+    """Le nom de la règle et celui de la saisie qu'elle écrit (type de prime lié)."""
+    type_de_prime = regle.get("company_bonus_types")
+    libelle = type_de_prime.get("libelle") if isinstance(type_de_prime, dict) else None
+    return [str(n) for n in (regle.get("label"), libelle) if n]
+
+
 def _anomalies_primes_a_saisir(
     company_id: str, year: int, month: int, employees: List[Dict[str, Any]]
 ) -> List[PreflightAnomaly]:
@@ -274,6 +282,12 @@ def _anomalies_primes_a_saisir(
 
     Regardé les premiers mois après la bascule. Jamais bloquant, et sans effet sur la
     revue si la lecture échoue : c'est un rappel, pas un contrôle du calcul.
+
+    Une prime qu'une règle automatique active prépare à chaque bulletin (réglage
+    « préparer les variables avant le bulletin ») n'est pas à saisir : avant le
+    lancement, la saisie n'existe pas encore, et la saisir à la main la paierait deux
+    fois. Seulement pour les salariés que la règle vise. Réglage coupé : rien n'écrit
+    la prime en mode paie, le rappel reste.
     """
     try:
         bascule = lire_bascule(company_id)
@@ -307,8 +321,17 @@ def _anomalies_primes_a_saisir(
         )
         regles = (
             supabase.table("company_payroll_variable_rules")
-            .select("label")
+            .select("label, enabled, generation_mode, conditions, company_bonus_types(libelle)")
             .eq("company_id", company_id)
+            .execute()
+            .data
+            or []
+        )
+        reglage = (
+            supabase.table("company_planning_settings")
+            .select("auto_generate_payroll_variables_before_payslip")
+            .eq("company_id", company_id)
+            .limit(1)
             .execute()
             .data
             or []
@@ -331,8 +354,8 @@ def _anomalies_primes_a_saisir(
     saisies: Dict[str, List[str]] = {}
     for ligne in saisies_du_mois:
         saisies.setdefault(str(ligne["employee_id"]), []).append(str(ligne.get("name") or ""))
-    # Présence ↔ assiduité, sauf si la société a les deux primes (vu par toute la
-    # société : un salarié sans l'une ne dit pas qu'elle n'existe pas).
+    # Présence ↔ assiduité, sauf si la société a les deux primes : décidé sur les
+    # bulletins repris et les règles de la société, jamais sur les saisies du mois.
     synonymes = synonymes_surs(
         (
             str(l.get("libelle") or "")
@@ -340,16 +363,29 @@ def _anomalies_primes_a_saisir(
             for l in (b.get("calcul_du_brut") or [])
             if isinstance(l, dict)
         ),
-        [str(r.get("label") or "") for r in regles]
-        + [str(l.get("name") or "") for l in saisies_du_mois],
+        [nom for r in regles for nom in _noms_de_la_regle(r)],
     )
+    avant_bulletin = bool(
+        reglage and reglage[0].get("auto_generate_payroll_variables_before_payslip")
+    )
+    automatiques = [
+        r
+        for r in regles
+        if avant_bulletin and r.get("enabled") and r.get("generation_mode") == "auto"
+    ]
     anomalies: List[PreflightAnomaly] = []
     for emp in employees:
         eid = str(emp["id"])
+        portees = saisies.get(eid, []) + [
+            nom
+            for r in automatiques
+            if employee_matches_conditions(emp, r.get("conditions") or {})
+            for nom in _noms_de_la_regle(r)
+        ]
         a_saisir = [
             p
             for p in primes_habituelles(dernier.get(eid), avant.get(eid))
-            if not deja_saisie(p.libelle, saisies.get(eid, []), synonymes)
+            if not deja_saisie(p.libelle, portees, synonymes)
         ]
         if not a_saisir:
             continue

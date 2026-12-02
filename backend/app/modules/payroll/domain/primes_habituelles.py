@@ -1,8 +1,9 @@
 """Les primes que l'ancien logiciel versait chaque mois.
 
-Martine ne calcule pas ces primes (présence, assiduité, poste…) : la RH les saisit.
-Après la bascule, rien ne dit que la saisie est à faire : Martine rappelle celles
-versées les deux derniers mois repris. Module pur.
+Martine ne calcule pas ces primes (présence, assiduité, poste…) : la RH les saisit,
+sauf quand une règle automatique de la société les prépare à chaque bulletin. Après la
+bascule, rien ne dit que la saisie est à faire : Martine rappelle celles versées les
+deux derniers mois repris. Module pur.
 """
 
 from __future__ import annotations
@@ -72,9 +73,13 @@ def synonymes_surs(
     """Les synonymes qui valent pour une société : mot de l'ancien logiciel -> mots de Martine.
 
     Jamais quand la société a les deux primes. Mont Blanc verse une prime de présence ET
-    une prime d'assiduité, dans l'ancien logiciel comme dans Martine : saisir l'une ne dit
-    rien de l'autre. Un synonyme ne vaut donc que si l'ancien logiciel n'emploie pas déjà
-    le mot de Martine, ni Martine celui de l'ancien logiciel. Dans les deux sens.
+    une prime d'assiduité, dans l'ancien logiciel comme dans ses règles : saisir l'une ne
+    dit rien de l'autre. Un synonyme ne vaut donc que si l'ancien logiciel n'emploie pas
+    déjà le mot de Martine, ni Martine celui de l'ancien logiciel. Dans les deux sens.
+
+    `noms_anciens` : les lignes des bulletins repris ; `noms_martine` : les règles de la
+    société. Jamais les saisies du mois : une « Régul. prime de présence » tapée pour un
+    salarié ne dit pas que la société a deux primes.
     """
     anciens = frozenset().union(*map(_mots, noms_anciens))
     martine = frozenset().union(*map(_mots, noms_martine))
@@ -91,7 +96,8 @@ def deja_saisie(
     saisies: Iterable[str],
     synonymes: Mapping[str, frozenset[str]] | None = None,
 ) -> bool:
-    """Une variable du mois porte déjà cette prime (mêmes mots, sans « prime de »).
+    """Une variable du mois, ou une règle automatique, porte déjà cette prime (mêmes
+    mots, sans « prime de »).
 
     `synonymes` : ceux de `synonymes_surs` pour la société ; sans eux, mots communs seuls.
     """
