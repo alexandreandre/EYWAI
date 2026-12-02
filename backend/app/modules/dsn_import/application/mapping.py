@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from datetime import timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.modules.dsn_import.domain.model import (
@@ -42,8 +44,9 @@ from app.modules.dsn_import.domain.contrat_courant import (
     dernier_contrat,
     salaire_de_base_du_contrat,
     seulement_des_versements_apres_depart,
+    versions_du_contrat,
 )
-from app.modules.dsn_import.domain.psc import build_specificites_paie_psc
+from app.modules.dsn_import.domain.psc import a_des_cotisations_psc, build_specificites_paie_psc
 from app.modules.dsn_import.domain.rubriques import (
     DISPOSITIFS_APPRENTISSAGE,
     R_S21_CTR_MOTIF_RECOURS,
@@ -475,16 +478,25 @@ def map_employee_payload(
     # L'ancienneté que la DSN déclare (bloc S21.G00.86), et un CDD ou un apprentissage
     # juste avant (L1243-11, L6222-16) : la plus ancienne, si elle précède l'entrée.
     declaree = anciennete_declaree(ind, contrat)
-    debuts = [d for d in (debut_de_l_anciennete(ind, contrat), declaree.debut if declaree else None) if d]
     entree = _date_iso(hire)
-    anciennete = min(debuts) if debuts and (entree is None or min(debuts) < entree) else None
+    debuts = [d for d in (debut_de_l_anciennete(ind, contrat),) if d and (entree is None or d < entree)]
+    # Une ancienneté déclarée à moins d'un mois de l'entrée est l'entrée elle-même : Cartol
+    # compte les jours depuis le 1er du mois d'entrée (relecture du 02/12 : entrée le 20/04,
+    # ancienneté posée au 01/04, seuils atteints 19 jours trop tôt).
+    if declaree and declaree.debut and (entree is None or declaree.debut < entree - timedelta(days=31)):
+        debuts.append(declaree.debut)
+    anciennete = min(debuts) if debuts else None
 
     contract_type = map_contract_type(contrat.nature)
     if str(contrat.dispositif or "").strip() in DISPOSITIFS_APPRENTISSAGE:
         contract_type = "apprentissage"
     pas = extract_pas(contrat)
     sexe = map_sexe(ind.sexe)
-    psc_block = build_specificites_paie_psc(contrat, organismes_psc=etab.organismes_psc)
+    # Le dernier mois du contrat qui porte des cotisations : un dernier mois sans
+    # montant (arrêt long, congé sans solde, régularisation) laissait la fiche sans
+    # taux (relecture du 02/12 : 8 salariés actifs sur 6 sociétés).
+    contrat_psc = next((c for c in versions_du_contrat(ind, contrat) if a_des_cotisations_psc(c)), contrat)
+    psc_block = build_specificites_paie_psc(contrat_psc, organismes_psc=etab.organismes_psc)
     psc_meta = psc_block.pop("_psc_meta", {})
 
     primes_dsn = [
@@ -576,6 +588,8 @@ def map_employee_payload(
         # Unité de durée que l'import ne lit pas : la fiche dit 35 h, à vérifier.
         "_duree_non_lue": None if (contrat.fin_contrat and contrat.fin_contrat.date_fin)
         else UNITES_DE_QUOTITE_NON_LUES.get((contrat.unite_quotite or "").strip()),
+        # Toujours posé (parti compris) : la validation ne réécrit pas la durée d'une fiche.
+        "_quotite_illisible": (contrat.unite_quotite or "").strip() in UNITES_DE_QUOTITE_NON_LUES,
         # Ancienneté de la DSN à l'année près ou invraisemblable : à relire.
         "_anciennete_motif": declaree.motif if declaree else None,
     }
@@ -635,7 +649,7 @@ def _build_absence_exit_items(
         # La sortie se lit sur le dernier contrat déclaré : à l'import de plusieurs
         # mois, le contrat de janvier ne porte pas la fin déclarée en juin (01/12).
         # Un salarié réembauché après une fin (CDD puis CDI) n'est pas sorti.
-        dernier = dernier_contrat(ind) or contrat
+        dernier = dernier_contrat(ind, avec_signalements=True) or contrat
         if dernier.fin_contrat and dernier.fin_contrat.date_fin:
             exit_payload = build_exit_payload_from_fin_contrat(
                 dernier.fin_contrat,
@@ -736,6 +750,39 @@ def absences_non_reprises(non_reprises: Dict[Tuple[str, str], int]) -> List[Dict
     ]
 
 
+def partager_la_mutuelle_dans_la_societe(items: List[Dict[str, Any]]) -> None:
+    """Part employeur de la mutuelle quand la DSN ne donne que le total (02/12/2026).
+
+    « L'employeur assure au minimum la moitié du financement de la couverture
+    collective à adhésion obligatoire » (CSS L911-7, III) : la formule de base de la
+    société, la moins chère déclarée pour le même organisme, est partagée par moitié,
+    et chaque salarié paie le reste (options isolé + enfants, couple, famille). Les
+    formules tenues à la main d'après les bulletins réels le confirment pour Cartol,
+    Colorplast, Comitech, LEWIS et MAJI ; Mont-Blanc paie toute la formule de base
+    (à corriger sur la fiche, d'où la note « à vérifier »)."""
+    groupes: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+    for it in items:
+        if it.get("item_type") != "employee":
+            continue
+        mutuelle = ((it.get("mapped_payload") or {}).get("specificites_paie") or {}).get("mutuelle") or {}
+        lignes = mutuelle.get("lignes_specifiques") or []
+        if not lignes or not lignes[0].get("repartition_estimee"):
+            continue
+        siret = (it.get("source_ref") or "").split(":")[1] if ":" in (it.get("source_ref") or "") else ""
+        organisme = str((mutuelle.get("dsn") or {}).get("code_organisme") or (mutuelle.get("dsn") or {}).get("reference_contrat") or "")
+        groupes.setdefault((siret, organisme), []).append(lignes[0])
+    for lignes in groupes.values():
+        totaux = [round(float(l.get("montant_salarial") or 0) + float(l.get("montant_patronal") or 0), 2) for l in lignes]
+        base = min((x for x in totaux if x > 0), default=0.0)
+        if base <= 0:
+            continue
+        employeur = math.ceil(round(base * 100) / 2) / 100
+        for ligne, total in zip(lignes, totaux):
+            pat = min(employeur, total)
+            ligne["montant_patronal"] = pat
+            ligne["montant_salarial"] = round(total - pat, 2)
+
+
 def build_preview_items(parsed: ParsedDsnSet) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """Construit les items de preview et le résumé."""
     items: List[Dict[str, Any]] = []
@@ -810,6 +857,8 @@ def build_preview_items(parsed: ParsedDsnSet) -> Tuple[List[Dict[str, Any]], Dic
             items.append(emp_item)
 
         items.extend(_build_absence_exit_items(etab, siret, non_reprises))
+
+    partager_la_mutuelle_dans_la_societe(items)
 
     summary = {
         "siren": siren,

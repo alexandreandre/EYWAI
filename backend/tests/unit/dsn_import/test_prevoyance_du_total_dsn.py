@@ -44,3 +44,46 @@ def test_la_base_est_la_base_brute_soumise_pas_le_brut_avec_l_activite_partielle
     versement.rubriques["bases"] = {"02": 1916.60, "03": 1916.60}
     contrat = ContratBlock(versements=[versement])
     assert _base_de_cotisation(contrat) == 1916.60
+
+
+def _salarie_mutuelle(total: float, organisme: str = "GAN") -> dict:
+    pat = round(total / 2, 2)
+    return {
+        "item_type": "employee",
+        "source_ref": "emp:12345678900011:x",
+        "mapped_payload": {"specificites_paie": {"mutuelle": {
+            "dsn": {"code_organisme": organisme},
+            "lignes_specifiques": [{"montant_salarial": round(total - pat, 2), "montant_patronal": pat, "repartition_estimee": True}],
+        }}},
+    }
+
+
+def test_la_moitie_de_la_formule_de_base_de_la_societe_va_a_l_employeur():
+    """Comitech, bulletins réels : isolé 58,47 € partagé (29,23 / 29,24), famille
+    156,59 € → 127,36 € salarié et 29,23 € employeur. CSS L911-7, III."""
+    from app.modules.dsn_import.application.mapping import partager_la_mutuelle_dans_la_societe
+
+    items = [_salarie_mutuelle(58.47), _salarie_mutuelle(156.59), _salarie_mutuelle(30.0, organisme="AUTRE")]
+    partager_la_mutuelle_dans_la_societe(items)
+    parts = [
+        (l["montant_salarial"], l["montant_patronal"])
+        for it in items
+        for l in it["mapped_payload"]["specificites_paie"]["mutuelle"]["lignes_specifiques"]
+    ]
+    assert parts == [(29.23, 29.24), (127.35, 29.24), (15.0, 15.0)]
+
+
+def test_un_mois_de_regularisation_ne_donne_pas_le_taux():
+    from app.modules.dsn_import.domain.model import CotisationIndividuelleBlock
+    from app.modules.dsn_import.domain.psc import a_des_cotisations_psc
+
+    def mois(montant: float) -> ContratBlock:
+        versement = VersementBlock()
+        versement.rubriques["bases"] = {"03": 2000.0}
+        versement.cotisations_individuelles.append(
+            CotisationIndividuelleBlock(code="059", montant_salarial=montant, identifiant_affiliation="1")
+        )
+        return ContratBlock(versements=[versement])
+
+    assert a_des_cotisations_psc(mois(29.20)) is True
+    assert a_des_cotisations_psc(mois(-10.70)) is False

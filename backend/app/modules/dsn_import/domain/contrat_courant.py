@@ -161,13 +161,36 @@ def _cle(t: tuple[int, ContratBlock]) -> tuple:
     return (ct.periode_dsn or "", _fin(ct) is None, _debut(ct) or date.min, index)
 
 
-def dernier_contrat(ind: IndividuBlock) -> Optional[ContratBlock]:
+#: Posé par le tri des déclarations sur les contrats d'un signalement gardé (fin de
+#: contrat, arrêt d'un mois sans DSN mensuelle) : il donne la sortie, pas la fiche.
+CLE_SIGNALEMENT = "_nature_declaration"
+
+
+def du_signalement(ct: ContratBlock) -> bool:
+    return bool((ct.rubriques or {}).get(CLE_SIGNALEMENT))
+
+
+def dernier_contrat(ind: IndividuBlock, *, avec_signalements: bool = False) -> Optional[ContratBlock]:
     """Le contrat du dernier mois déclaré ; ce mois-là, le contrat sans fin puis le
-    plus récent. Un contrat fantôme (prime après départ) ne compte pas."""
+    plus récent. Un contrat fantôme (prime après départ) ne compte pas, ni celui d'un
+    signalement (relecture du 02/12 : un arrêt d'octobre vidait le taux d'impôt, la
+    mutuelle et la prévoyance de la fiche), sauf pour lire une sortie."""
     if not ind.contrats:
         return None
     vrais = [c for c in ind.contrats if not _contrat_fantome(c)] or ind.contrats
+    if not avec_signalements:
+        vrais = [c for c in vrais if not du_signalement(c)] or vrais
     return max(enumerate(vrais), key=_cle)[1]
+
+
+def versions_du_contrat(ind: IndividuBlock, contrat: ContratBlock) -> List[ContratBlock]:
+    """Les mois déclarés de ce contrat, du plus récent au plus ancien (sans les primes
+    après départ ni les signalements)."""
+    versions = [
+        c for c in ind.contrats
+        if _meme_contrat(c, contrat) and not _contrat_fantome(c) and not du_signalement(c)
+    ]
+    return sorted(versions, key=lambda c: c.periode_dsn or "", reverse=True) or [contrat]
 
 
 def _meme_contrat(a: ContratBlock, b: ContratBlock) -> bool:
@@ -337,7 +360,10 @@ def _jours_couverts(rems: Iterable) -> Optional[tuple[int, int]]:
 
 def salaire_de_base_du_contrat(ind: IndividuBlock, contrat: ContratBlock) -> Optional[SalaireDeBase]:
     """Le salaire mensuel de base lu sur le type 010, ou None si la DSN n'en porte pas."""
-    meme = [c for c in ind.contrats if _meme_contrat(c, contrat) and not _contrat_fantome(c)] or [contrat]
+    meme = [
+        c for c in ind.contrats
+        if _meme_contrat(c, contrat) and not _contrat_fantome(c) and not du_signalement(c)
+    ] or [contrat]
     dernier_mois = max(c.periode_dsn or "" for c in meme)
     for c in sorted(meme, key=lambda c: c.periode_dsn or "", reverse=True):
         complets = [r for r in lignes(c, TYPE_SALAIRE_DE_BASE) if _mois_complet(r)]

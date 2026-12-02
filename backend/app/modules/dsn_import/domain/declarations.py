@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.modules.dsn_import.domain.contrat_courant import CLE_SIGNALEMENT
 from app.modules.dsn_import.domain.model import DsnFile, ParsedDsnSet
 from app.modules.dsn_import.domain.user_messages import build_anomaly
 
@@ -85,6 +86,14 @@ def _contenu(dsn_file: DsnFile) -> tuple[tuple[str, str], ...]:
     )
 
 
+def _nirs(dsn_file: DsnFile) -> set[str]:
+    return {
+        (ind.nir or ind.identifiant or "").strip()
+        for etab in ParsedDsnSet._etablissements_from_file(dsn_file)
+        for ind in etab.individus
+    } - {""}
+
+
 def retenir_les_declarations(parsed: ParsedDsnSet) -> list[dict[str, Any]]:
     """Garde dans `parsed.files` une déclaration par établissement, mois et fraction,
     et rend les anomalies qui disent chaque fichier écarté."""
@@ -109,13 +118,19 @@ def retenir_les_declarations(parsed: ParsedDsnSet) -> list[dict[str, Any]]:
     # les DSN de janvier à septembre), il donne la sortie ou l'arrêt, sans cumuls
     # (relecture du 02/12 : écarté, le salarié restait actif et payé).
     mois_deposes = {_cle(f)[:2] for f in mensuelles}
-    annules = {(_cle(f)[:2], _code(f.declaration.nature)) for f in signalements
-               if _code(f.declaration.type_declaration) == TYPE_ANNULE}
+    # Une annulation ne vise que les salariés qu'elle déclare (relecture du 02/12 :
+    # l'annulation de la fin de contrat de A écartait aussi celle de B).
+    annules: dict[tuple, set[str]] = {}
+    for f in signalements:
+        if _code(f.declaration.type_declaration) == TYPE_ANNULE:
+            annules.setdefault((_cle(f)[:2], _code(f.declaration.nature)), set()).update(_nirs(f))
     gardes: list[DsnFile] = []
     for f in signalements:
         nature = _code(f.declaration.nature)
         quoi = _NATURES.get(nature, f"une déclaration de nature {nature}")
-        if _code(f.declaration.type_declaration) == TYPE_ANNULE or (_cle(f)[:2], nature) in annules:
+        if _code(f.declaration.type_declaration) == TYPE_ANNULE or (
+            _nirs(f) & annules.get((_cle(f)[:2], nature), set())
+        ):
             anomalies.append(_anomalie(f"{f.file_name} : {quoi}, annulé(e) dans le dépôt : pas lu."))
         elif _cle(f)[:2] in mois_deposes:
             anomalies.append(
@@ -132,6 +147,10 @@ def retenir_les_declarations(parsed: ParsedDsnSet) -> list[dict[str, Any]]:
                 )
             )
             gardes.append(f)
+            for etab in ParsedDsnSet._etablissements_from_file(f):
+                for ind in etab.individus:
+                    for contrat in ind.contrats:
+                        contrat.rubriques[CLE_SIGNALEMENT] = nature
 
     groupes: dict[tuple[str, str, str], list[DsnFile]] = {}
     for f in mensuelles:

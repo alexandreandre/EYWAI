@@ -1195,7 +1195,7 @@ def _commit_employee(
         # Ni la durée du travail d'une fiche quand la DSN la déclare dans une unité
         # que Martine ne lit pas (99, journée…) : le forfait d'une fiche juste restait
         # écrasé en 35 h (relecture du 02/12).
-        if payload.get("_duree_non_lue"):
+        if payload.get("_duree_non_lue") or payload.get("_quotite_illisible"):
             for champ in ("is_forfait_jour", "is_temps_partiel", "duree_hebdomadaire"):
                 clean_payload.pop(champ, None)
         employee_id = str(existing["id"])

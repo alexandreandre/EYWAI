@@ -203,3 +203,10 @@ def test_l_anciennete_d_un_autre_contrat_n_est_pas_prise():
 
 def test_une_anciennete_plus_courte_que_le_contrat_ne_change_rien():
     assert "seniority_reference_date" not in _fiche(_anciennete(SEPT_CDI, "02", "12"))
+
+
+def test_une_anciennete_comptee_depuis_le_premier_du_mois_d_entree_ne_change_rien():
+    """Cartol, relecture du 02/12 : entrée le 20/04, la DSN compte les jours depuis le
+    01/04 ; la fiche gardait le 01/04, seuils atteints 19 jours trop tôt."""
+    sept = _cdi("092026", "20042026")
+    assert "seniority_reference_date" not in _fiche(_anciennete(sept, "01", "183"))

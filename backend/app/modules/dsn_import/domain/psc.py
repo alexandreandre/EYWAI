@@ -17,6 +17,8 @@ listes fixes ; ils ne servent plus qu'en dernier repli, faute de lien.
 
 from __future__ import annotations
 
+import math
+
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -262,6 +264,14 @@ def _brut_from_contrat(contrat: ContratBlock) -> float:
     return float(extract_monthly_totals(stub).get("brut", 0.0) or 0.0)
 
 
+def a_des_cotisations_psc(contrat: ContratBlock) -> bool:
+    """Le mois porte des cotisations de mutuelle ou de prévoyance positives (pas une
+    régularisation) et une base soumise."""
+    montants = _nonzero_amounts(_collect_psc_cotisations(contrat))
+    total = sum(a.montant_salarial + a.montant_patronal for a in montants)
+    return bool(montants) and all(a.montant_salarial + a.montant_patronal > 0 for a in montants) and total > 0 and _base_de_cotisation(contrat) > 0
+
+
 def _base_de_cotisation(contrat: ContratBlock) -> float:
     """La base brute Sécurité sociale déclarée (bloc S21.G00.78, code 03), sinon le brut
     du mois : le brut du mois compte l'indemnité d'activité partielle, qui n'est pas
@@ -370,6 +380,42 @@ def _enrich_organisme_from_etablissement(
             result.reference_contrat_dsn = org.reference_contrat or None
 
 
+PREVOYANCE_PLUSIEURS_CONTRATS = (
+    "Plusieurs contrats de prévoyance (ou une retraite supplémentaire) déclarés : taux non "
+    "repris, à saisir sur la fiche d'après les contrats des organismes"
+)
+
+
+def _montants_lies(
+    amounts: List[PscCotisationAmounts], affs: List[AffiliationBlock]
+) -> List[PscCotisationAmounts]:
+    """Les cotisations non nulles rattachées (78.005) aux affiliations données."""
+    ids = {(a.identifiant_affiliation or "").strip() for a in affs} - {""}
+    return [a for a in _nonzero_amounts(amounts) if (a.identifiant_affiliation or "").strip() in ids]
+
+
+def _repartition_mutuelle(
+    total: PscCotisationAmounts, formules: List[PscCotisationAmounts]
+) -> tuple[float, float, bool]:
+    """(part salariale, part patronale, estimée ?) de la mutuelle (02/12/2026).
+
+    La DSN ne déclare que le total de chaque formule (bloc S21.G00.81, code 059).
+    « L'employeur assure au minimum la moitié du financement de la couverture
+    collective à adhésion obligatoire » (CSS L911-7, III) : la moitié de la formule de
+    base (la moins chère) à l'employeur, le reste (options famille) au salarié.
+    Comitech et Colorplast, bulletins réels : isolé 58,47 € partagé, famille 98,12 €
+    au salarié, redonnés au centime ; tout le total allait au salarié."""
+    sal = round(float(total.montant_salarial or 0), 2)
+    pat = round(float(total.montant_patronal or 0), 2)
+    if pat > 0:
+        return sal, pat, False
+    montant_total = round(sal + pat, 2)
+    base = min((round(a.montant_salarial + a.montant_patronal, 2) for a in formules), default=montant_total)
+    base = min(base, montant_total) if base > 0 else montant_total
+    employeur = math.ceil(round(base * 100) / 2) / 100
+    return round(montant_total - employeur, 2), employeur, True
+
+
 #: Avertissement : la DSN ne donne que le total de la cotisation de prévoyance.
 PREVOYANCE_TOTAL_PARTAGE = (
     "Prévoyance : la DSN ne donne que le total ; taux partagé à parts égales entre "
@@ -450,13 +496,15 @@ def extract_psc_from_contrat(
         if mut_amt and (mut_amt.montant_salarial or mut_amt.montant_patronal):
             result.mutuelle_adhesion = True
             result.mutuelle_amounts = mut_amt
+            sal, pat, estimee = _repartition_mutuelle(mut_amt, _montants_lies(amounts, mut_affs))
             result.mutuelle_lignes = [
                 {
                     "id": "mutuelle_dsn",
                     "libelle": "Mutuelle (import DSN)",
-                    "montant_salarial": round(mut_amt.montant_salarial, 2),
-                    "montant_patronal": round(mut_amt.montant_patronal, 2),
+                    "montant_salarial": sal,
+                    "montant_patronal": pat,
                     "part_patronale_soumise_a_csg": True,
+                    **({"repartition_estimee": True} if estimee else {}),
                 }
             ]
         elif mut_affs:
@@ -467,8 +515,13 @@ def extract_psc_from_contrat(
         if prev_amt and (prev_amt.montant_salarial or prev_amt.montant_patronal):
             result.prevoyance_adhesion = True
             result.prevoyance_amounts = prev_amt
-            result.prevoyance_lignes = _build_prevoyance_lignes(prev_amt, statut, brut)
-            if not result.prevoyance_lignes:
+            plusieurs = len(_montants_lies(amounts, prev_affs)) > 1
+            result.prevoyance_lignes = [] if plusieurs else _build_prevoyance_lignes(prev_amt, statut, brut)
+            if plusieurs:
+                # Comitech, relecture du 02/12 : une retraite supplémentaire (5 % du brut)
+                # additionnée à la prévoyance faisait retenir 155 € de trop au salarié.
+                result.warnings.append(PREVOYANCE_PLUSIEURS_CONTRATS)
+            elif not result.prevoyance_lignes:
                 result.warnings.append(
                     "Prévoyance détectée — taux non dérivables (brut DSN absent), compléter la fiche"
                 )

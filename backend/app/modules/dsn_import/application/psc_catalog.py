@@ -106,7 +106,12 @@ def sync_employee_psc_catalog(
     if montant_sal <= 0 and montant_pat <= 0:
         return
     note = None
-    if montant_pat <= 0 < montant_sal:
+    if ligne.get("repartition_estimee"):
+        note = (
+            "La DSN ne donne que le total : moitié de la formule de base à l'employeur (CSS "
+            "L911-7), options au salarié. À vérifier sur le contrat de l'organisme."
+        )
+    elif montant_pat <= 0 < montant_sal:
         # La DSN ne déclare que le total de la cotisation (bloc S21.G00.81, code 059) :
         # tout tombait sur le salarié (essai sur une copie de LEWIS, 02/12 : 116,06 € de
         # retenue au lieu de 58,03 €). « L'employeur assure au minimum la moitié du

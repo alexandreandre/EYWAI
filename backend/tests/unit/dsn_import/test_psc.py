@@ -96,7 +96,10 @@ def test_parse_dsn_psc_fixture_end_to_end():
     mutuelle = payload["specificites_paie"]["mutuelle"]
     assert mutuelle["adhesion"] is True
     assert mutuelle["pack_couverture"] == "famille"
-    assert mutuelle["lignes_specifiques"][0]["montant_salarial"] == 78.0
+    # Part salariale et patronale déclarées (P26) : gardées telles quelles.
+    ligne = mutuelle["lignes_specifiques"][0]
+    assert (ligne["montant_salarial"], ligne["montant_patronal"]) == (78.0, 45.0)
+    assert "repartition_estimee" not in ligne
 
 
 def test_parse_dsn_psc_cegid_dual_affiliation():
@@ -134,7 +137,8 @@ def test_parse_dsn_psc_cegid_dual_affiliation():
     # mutuelle (code sur 9 chiffres) ; l'affiliation 841 renvoie à une adhésion absente du fichier et
     # rien d'autre ne dit son contrat : aucune prévoyance n'est déduite de l'ordre des cotisations.
     assert mutuelle["adhesion"] is True
-    assert mutuelle["lignes_specifiques"][0]["montant_salarial"] == 78.0
+    ligne = mutuelle["lignes_specifiques"][0]
+    assert ligne["montant_salarial"] + ligne["montant_patronal"] == 78.0
     assert (mutuelle.get("dsn") or {}).get("code_organisme") == "779558501"
     assert prevoyance["adhesion"] is False
 
@@ -183,7 +187,8 @@ def test_mutuelle_et_prevoyance_suivent_leur_affiliation_et_non_l_ordre_ni_la_po
     dsn = _dsn_liee()
     spec = map_employee_payload(dsn.etablissement.individus[0], dsn.etablissement, dsn.etablissement.siret)["specificites_paie"]
     assert spec["mutuelle"]["adhesion"] is True
-    assert spec["mutuelle"]["lignes_specifiques"][0]["montant_salarial"] == 59.27
+    ligne = spec["mutuelle"]["lignes_specifiques"][0]
+    assert round(ligne["montant_salarial"] + ligne["montant_patronal"], 2) == 59.27
     assert spec["prevoyance"]["adhesion"] is True
     assert (spec["mutuelle"].get("dsn") or {}).get("code_organisme") == "779558501"
 
