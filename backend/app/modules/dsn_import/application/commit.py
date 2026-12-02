@@ -663,9 +663,18 @@ def _commit_batch(
 
                     emp_company_id = str(emp_row.get("company_id") or "")
                     if emp_company_id:
-                        boeth_warning = apply_dsn_boeth_on_commit(
-                            emp_company_id, target_id, payload
-                        )
+                        try:
+                            boeth_warning = apply_dsn_boeth_on_commit(
+                                emp_company_id, target_id, payload
+                            )
+                        except Exception:  # noqa: BLE001
+                            # La fiche est créée : un échec BOETH ne doit pas la faire
+                            # passer pour un salarié hors du lot (annulation du dépôt).
+                            logger.exception("Statut BOETH non posé pour %s", target_id)
+                            boeth_warning = (
+                                "Le statut de travailleur handicapé de la DSN n'a pas pu être "
+                                "posé : à vérifier sur la fiche."
+                            )
                         if boeth_warning:
                             warnings.append(
                                 {
@@ -736,7 +745,12 @@ def _commit_batch(
                 employee_ref = _employee_ref_from_payload(payload, source_ref)
                 if employee_ref:
                     failed_employee_refs.add(employee_ref)
-            repo.update_item(item_id, {"status": "failed"})
+            # Une fiche créée avant l'erreur reste rattachée au lot (son annulation
+            # la reconnaît comme sienne).
+            repo.update_item(
+                item_id,
+                {"status": "failed", **({"target_id": target_id} if item_type == "employee" and target_id else {})},
+            )
             stats["failed"] += 1
 
     status = "committed" if not errors else "failed"

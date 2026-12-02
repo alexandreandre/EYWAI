@@ -107,12 +107,20 @@ EQUIPES = "teams"
 #: retire déjà avec la fiche).
 TABLES_PAR_SALARIE = ("employee_mutuelle_types", "participation_campaign_advances")
 
-#: Le dépôt ne range ses fichiers que là : le PDF d'identifiants de chaque compte.
-BUCKET_IDENTIFIANTS = "creation_compte"
-#: Documents rangés par ligne (sortie, document généré) : (table, colonne, bucket).
+#: Les dossiers de stockage d'un salarié (`{société}/{salarié}`), comme à la
+#: suppression d'une fiche (`employees/application/deletion_cleanup.py`).
+BUCKETS_DU_SALARIE = ("creation_compte", "contracts", "piece_identite")
+#: Documents rangés par ligne : (table, colonnes du chemin, bucket). Lus avant toute
+#: écriture : une fiche retirée emporte les lignes qui les nomment.
 DOCUMENTS_PAR_LIGNE = (
-    ("exit_documents", "storage_path", "exit_documents"),
-    ("generated_documents", "file_url", "generated_documents"),
+    ("exit_documents", ("storage_path",), "exit_documents"),
+    ("employee_documents", ("storage_path",), "exit_documents"),
+    ("generated_documents", ("file_url", "docx_file_url"), "generated_documents"),
+    ("absence_requests", ("attachment_url",), "leave_attachments"),
+    ("absence_request_justificatifs", ("storage_path",), "leave_attachments"),
+    ("salary_certificates", ("storage_path",), "salary_certificates"),
+    ("contracts", ("file_path",), "contracts"),
+    ("expense_reports", ("receipt_url",), "expense_receipts"),
 )
 
 #: Une annulation « en cours » plus vieille que ça s'est arrêtée sans le dire.
@@ -207,6 +215,56 @@ def lot_annule(batch: Mapping[str, Any] | None) -> bool:
     return annulation_du_lot(batch).get("etat") == FAITE
 
 
+#: Ce que l'étape en cours a pu retirer en partie quand le serveur s'est arrêté.
+EN_PARTIE = {
+    "lignes": "une partie des salariés du dépôt et de leurs données",
+    "bascule": "peut-être la reprise de la paie",
+    "fichiers": "une partie des fichiers du dépôt",
+    "comptes": "une partie des comptes salariés du dépôt",
+    "identite": "peut-être l'identité de la société",
+}
+
+
+def etat_de_l_annulation(annulation: Mapping[str, Any]) -> Optional[str]:
+    """FAITE, EN_COURS, INTERROMPUE ou None. Un « en cours » de plus de 15 minutes
+    est une annulation interrompue (serveur arrêté en route)."""
+    etat = annulation.get("etat")
+    if etat == EN_COURS:
+        debut = _instant(annulation.get("depuis") or annulation.get("debut"))
+        if debut is None or _maintenant() - debut >= DUREE_MAX_EN_COURS:
+            return INTERROMPUE
+    return etat or None
+
+
+def deja_retire_du_lot(annulation: Mapping[str, Any]) -> List[str]:
+    """Ce qu'une annulation arrêtée a déjà retiré ; pour un « en cours » abandonné,
+    l'étape où elle s'est arrêtée compte comme commencée."""
+    if etat_de_l_annulation(annulation) != INTERROMPUE:
+        return []
+    deja = list(annulation.get("deja_retire") or [])
+    if annulation.get("etat") == EN_COURS and EN_PARTIE.get(annulation.get("etape") or ""):
+        deja.append(EN_PARTIE[annulation["etape"]])
+    return deja
+
+
+def phrase_en_suspens(batch: Mapping[str, Any]) -> Optional[str]:
+    """Pour l'historique et l'aperçu : une annulation en cours, ou arrêtée sans finir."""
+    annulation = annulation_du_lot(batch)
+    etat = etat_de_l_annulation(annulation)
+    if etat == EN_COURS:
+        return "Annulation en cours…"
+    if etat != INTERROMPUE:
+        return None
+    if annulation.get("etat") == INTERROMPUE and annulation.get("message"):
+        return str(annulation["message"])
+    deja = deja_retire_du_lot(annulation)
+    return (
+        "L'annulation s'est arrêtée sans finir (serveur interrompu)"
+        + (f" : elle a déjà retiré {liste_en_clair(deja)}" if deja else "")
+        + ". Relancez « Annuler ce dépôt » pour finir le travail."
+    )
+
+
 def refuser_un_lot_annule(batch: Mapping[str, Any] | None) -> None:
     """Un lot annulé, ou dont l'annulation a commencé, ne se revalide pas : ce
     qu'il a créé est retiré, ou en train de l'être. Lève `LotAnnule`."""
@@ -266,16 +324,15 @@ def _raison_du_lot(batch: Mapping[str, Any]) -> Optional[str]:
     """Ce que le lot seul dit de son annulation (sans lire la base) : None s'il
     s'annule, sinon la raison."""
     annulation = annulation_du_lot(batch)
-    if annulation.get("etat") == FAITE:
+    etat = etat_de_l_annulation(annulation)
+    if etat == FAITE:
         quand = _date_en_clair(annulation.get("le"))
         return f"Ce dépôt est déjà annulé{f' (le {quand})' if quand else ''}."
-    if annulation.get("etat") == EN_COURS:
-        debut = _instant(annulation.get("debut"))
-        if debut is not None and _maintenant() - debut < DUREE_MAX_EN_COURS:
-            return (
-                "L'annulation de ce dépôt est déjà en cours : patientez une minute, puis "
-                "rouvrez l'historique."
-            )
+    if etat == EN_COURS:
+        return (
+            "L'annulation de ce dépôt est déjà en cours : patientez une minute, puis "
+            "rouvrez l'historique."
+        )
     statut = batch.get("status")
     if statut == "committing" and not _validation_bloquee(batch):
         return "La validation de ce dépôt est en cours : attendez qu'elle finisse."
@@ -330,15 +387,19 @@ def _raison_d_ordre(batch: Mapping[str, Any], lots: List[Mapping[str, Any]]) -> 
     validation = _date_de_validation(dernier)
     quand = _date_en_clair(validation.isoformat() if validation else None) or "plus récent"
     raison_du_dernier = _raison_du_lot(dernier) or _raison_d_ordre(dernier, lots)
-    debut = (
-        f"Un dépôt plus récent (le {quand}) a écrit dans cette société : seul le dernier "
-        "dépôt s'annule."
-    )
-    if raison_du_dernier:
+    mensuel = ((dernier.get("summary") or {}).get("import_mode") or "") == "monthly"
+    quel = "Un dépôt mensuel" if mensuel else "Un autre dépôt"
+    if raison_du_dernier and photo_du_lot(dernier) is None:
+        # Le cas des deux dépôts : la société vierge remplie, puis un dépôt ordinaire
+        # (mensuel le plus souvent) dans la société remplie. Ce dernier ne s'annule pas.
         return (
-            f"{debut} Celui du {quand} ne s'annule pas depuis l'écran "
-            f"({raison_du_dernier.rstrip('.')})."
+            f"{quel} (validé le {quand}) a suivi celui-ci dans la même société. Martine ne sait "
+            "pas annuler ce second dépôt, et seul le dernier dépôt d'une société s'annule : "
+            "celui-ci ne s'annule donc plus depuis l'écran. Contactez l'équipe Martine."
         )
+    debut = f"{quel} (validé le {quand}) a suivi celui-ci dans la même société : seul le dernier dépôt s'annule."
+    if raison_du_dernier:
+        return f"{debut} Celui du {quand} ne s'annule pas depuis l'écran ({raison_du_dernier.rstrip('.')})."
     return f"{debut} Annulez d'abord celui du {quand}, puis celui-ci."
 
 
@@ -355,8 +416,10 @@ def annulabilite(
     ):
         return False, None  # l'historique dit déjà « Annulé », « Non importé » ou « Échec »
     raison = _raison_du_lot(batch)
-    if raison in (RAISON_SANS_PHOTO, RAISON_SANS_ETAT_D_AVANT):
-        return False, None  # un ancien dépôt : rien à dire aux clients dans l'historique
+    if raison in (RAISON_SANS_PHOTO, RAISON_SANS_ETAT_D_AVANT, RAISON_PAS_VIERGE):
+        # Un ancien dépôt, ou un dépôt ordinaire (pas dans une société vierge) : rien
+        # à dire dans l'historique, il ne s'annule simplement pas.
+        return False, None
     raison = raison or _raison_d_ordre(batch, list(lots))
     return raison is None, raison
 
@@ -482,6 +545,8 @@ class Examen:
     decompte: Dict[str, int] = field(default_factory=dict)
     laissees: List[str] = field(default_factory=list)
     equipes_gardees: List[str] = field(default_factory=list)
+    #: Comptes du lot qui ont un accès à une autre société : gardés (accès retiré ici).
+    comptes_ailleurs: List[str] = field(default_factory=list)
     #: Ce qu'une annulation arrêtée en route a déjà retiré (marque « interrompue »).
     deja_retire: List[str] = field(default_factory=list)
 
@@ -520,7 +585,7 @@ def _salaries_du_lot(batch_id: str) -> set[str]:
     return {
         str(i.get("target_id"))
         for i in repo.elements_du_lot(batch_id)
-        if i.get("item_type") == "employee" and i.get("target_id") and i.get("status") == "committed"
+        if i.get("item_type") == "employee" and i.get("target_id") and i.get("status") in ("committed", "failed")
     }
 
 
@@ -543,8 +608,7 @@ def examiner(
     Lecture seule."""
     examen = Examen(batch=batch)
     annulation = annulation_du_lot(batch)
-    if annulation.get("etat") == INTERROMPUE:
-        examen.deja_retire = list(annulation.get("deja_retire") or [])
+    examen.deja_retire = deja_retire_du_lot(annulation)
     raison = _raison_du_lot(batch)
     if raison:
         return examen.refuser(raison)
@@ -644,11 +708,14 @@ def examiner(
     comptes = sorted({str(s["user_id"]) for s in examen.salaries if s.get("user_id")})
     autres = sorted({str(a.get("user_id")) for a in acces if a.get("user_id")} - set(comptes))
     reels, gardes = 0, 0
+    ailleurs: List[str] = []
     try:
         for user_id in comptes:
             email = repo.email_du_compte(user_id)
             if email is not None and not _est_un_compte_de_l_import(email):
                 reels += 1
+            elif repo.a_un_acces_ailleurs(user_id, company_id):
+                ailleurs.append(user_id)
         for user_id in autres:
             email = repo.email_du_compte(user_id)
             if email is not None and not _est_un_compte_de_l_import(email):
@@ -665,6 +732,7 @@ def examiner(
             "dépôt) : l'annulation supprimerait de vrais comptes. Rien n'a été retiré."
         )
     examen.comptes = comptes
+    examen.comptes_ailleurs = ailleurs
     examen.acces_gardes = gardes
 
     if inventaire:
@@ -766,6 +834,24 @@ def _inventaire(examen: Examen) -> None:
 
 
 
+#: Journaux et historiques : dits à part (« N lignes de journal »), jamais « réglages ».
+JOURNAUX = frozenset(
+    {
+        "hr_deadline_reminder_logs",
+        "planning_lock_history",
+        "exports_history",
+        "export_dispatches",
+        "copilot_interactions",
+        "relectures_ia_vus",
+        "relectures_ia_bulletins",
+        "recruitment_timeline_events",
+        "payroll_preflight_acknowledgements",
+        "payroll_anomaly_resolutions",
+        "schedule_import_runs",
+    }
+)
+
+
 def _accorder(n: int, singulier: str, pluriel: str) -> str:
     return singulier.format(n=n) if n == 1 else pluriel.format(n=n)
 
@@ -777,11 +863,13 @@ def ce_qui_sera_retire(decompte: Mapping[str, int]) -> Dict[str, List[str]]:
     dites par la phrase des salariés."""
     donnees_dsn: List[str] = []
     crees_apres: List[str] = []
-    autres = 0
+    autres = journaux = 0
     for table, n in sorted(decompte.items(), key=lambda t: (-t[1], t[0])):
-        if not n or table in TABLES_DES_SALARIES_DU_DEPOT:
-            continue
-        if table in DONNEES_DE_LA_DSN:
+        if not n or table in TABLES_DES_SALARIES_DU_DEPOT or table.startswith("employee_"):
+            continue  # dit par la phrase des salariés
+        if table in JOURNAUX:
+            journaux += n
+        elif table in DONNEES_DE_LA_DSN:
             donnees_dsn.append(_accorder(n, *DONNEES_DE_LA_DSN[table]))
         elif table in LIBELLES_CREES_APRES:
             crees_apres.append(_accorder(n, *LIBELLES_CREES_APRES[table]))
@@ -789,7 +877,7 @@ def ce_qui_sera_retire(decompte: Mapping[str, int]) -> Dict[str, List[str]]:
             autres += n
     if autres:
         crees_apres.append(_accorder(autres, "1 autre réglage", "{n} autres réglages"))
-    return {"donnees_dsn": donnees_dsn, "crees_apres": crees_apres}
+    return {"donnees_dsn": donnees_dsn, "crees_apres": crees_apres, "journaux": journaux}
 
 
 def _laissees_en_clair(tables: List[str]) -> List[str]:
@@ -799,11 +887,48 @@ def _laissees_en_clair(tables: List[str]) -> List[str]:
     ]
 
 
+#: Les clés de `companies.settings` que le dépôt écrit (`commit.py`,
+#: `societe_vierge.identite_de_la_dsn` : organismes et bordereaux de la DSN).
+CLES_DE_REGLAGES_DU_DEPOT = ("dsn_import",)
+
+
+def reglages_rendus(actuels: Any, photo: Mapping[str, Any]) -> Dict[str, Any]:
+    """`companies.settings` après l'annulation : les réglages d'aujourd'hui, sauf les
+    clés que le dépôt écrit, rendues telles qu'avant lui (retirées si absentes).
+    Les réglages changés après le dépôt (paiement, banque, seuils, taux) restent."""
+    reglages = dict(actuels) if isinstance(actuels, Mapping) else {}
+    avant = (photo.get("identite") or {}).get("settings")
+    avant = avant if isinstance(avant, Mapping) else {}
+    for cle in CLES_DE_REGLAGES_DU_DEPOT:
+        if cle in avant:
+            reglages[cle] = avant[cle]
+        else:
+            reglages.pop(cle, None)
+    return reglages
+
+
+def reglages_changes_apres(actuels: Any, photo: Mapping[str, Any]) -> int:
+    """Le nombre de réglages de la société changés depuis le dépôt (hors ceux du
+    dépôt) : ils restent tels quels, l'aperçu le dit."""
+    reglages = dict(actuels) if isinstance(actuels, Mapping) else {}
+    avant = (photo.get("identite") or {}).get("settings")
+    avant = avant if isinstance(avant, Mapping) else {}
+    cles = (set(reglages) | set(avant)) - set(CLES_DE_REGLAGES_DU_DEPOT)
+    return sum(1 for c in cles if reglages.get(c) != avant.get(c))
+
+
+def identite_rendue(examen: "Examen", societe_actuelle: Mapping[str, Any]) -> Dict[str, Any]:
+    """Les colonnes de `companies` remises : celles que le dépôt écrit, d'après la
+    photo ; dans `settings`, seulement les clés du dépôt."""
+    identite = {k: v for k, v in ((examen.photo or {}).get("identite") or {}).items() if k != "settings"}
+    identite["settings"] = reglages_rendus(societe_actuelle.get("settings"), examen.photo or {})
+    return identite
+
+
 def apercu(batch_id: str, perimetre: Optional[PerimetreImport] = None) -> Dict[str, Any]:
     """Ce que l'écran annonce avant de confirmer. Lecture seule."""
     batch = _lot(batch_id, perimetre)
     examen = examiner(batch, perimetre)
-    annulation = annulation_du_lot(batch)
     en_clair = ce_qui_sera_retire(examen.decompte)
     return {
         "batch_id": str(batch_id),
@@ -813,7 +938,8 @@ def apercu(batch_id: str, perimetre: Optional[PerimetreImport] = None) -> Dict[s
         "nom_actuel": examen.societe.get("company_name"),
         "nom_avant": examen.nom_avant,
         "salaries": len(examen.salaries),
-        "comptes": len(examen.comptes),
+        "comptes": len(examen.comptes) - len(examen.comptes_ailleurs),
+        "comptes_gardes_ailleurs": len(examen.comptes_ailleurs),
         "acces_gardes": examen.acces_gardes,
         "bascule": _bascule_du_lot(batch),
         "periode_min": batch.get("period_min"),
@@ -822,9 +948,13 @@ def apercu(batch_id: str, perimetre: Optional[PerimetreImport] = None) -> Dict[s
         "lignes_a_retirer": dict(sorted(examen.decompte.items(), key=lambda t: (-t[1], t[0]))),
         "donnees_dsn": en_clair["donnees_dsn"],
         "crees_apres": en_clair["crees_apres"],
+        "journaux": en_clair["journaux"],
+        "reglages_gardes": (
+            reglages_changes_apres(examen.societe.get("settings"), examen.photo) if examen.photo else 0
+        ),
         "equipes_gardees": len(examen.equipes_gardees),
         "laissees": _laissees_en_clair(examen.laissees),
-        "annulation_en_suspens": annulation.get("message") if annulation.get("etat") == INTERROMPUE else None,
+        "annulation_en_suspens": phrase_en_suspens(batch),
     }
 
 
@@ -868,13 +998,19 @@ def _lire_les_fichiers(examen: Examen) -> Dict[str, Any]:
     fichiers: Dict[str, set[str]] = {}
     for s in examen.salaries:
         for cle in {s.get("id"), s.get("user_id"), s.get("employee_folder_name")}:
-            if cle:
-                fichiers.setdefault(BUCKET_IDENTIFIANTS, set()).update(
-                    repo.fichiers_du_dossier(BUCKET_IDENTIFIANTS, f"{cid}/{cle}")
-                )
-    for table, colonne, bucket in DOCUMENTS_PAR_LIGNE:
+            if not cle:
+                continue
+            for bucket in BUCKETS_DU_SALARIE:
+                fichiers.setdefault(bucket, set()).update(repo.fichiers_du_dossier(bucket, f"{cid}/{cle}"))
+        if s.get("id"):  # documents de sortie publiés dans l'espace du salarié
+            fichiers.setdefault("exit_documents", set()).update(
+                repo.fichiers_du_dossier("exit_documents", f"employees/{s['id']}")
+            )
+    for table, colonnes, bucket in DOCUMENTS_PAR_LIGNE:
         ids = examen.lignes.get(table)
-        if ids:
+        if not ids:
+            continue
+        for colonne in colonnes:
             fichiers.setdefault(bucket, set()).update(repo.chemins_des_documents(table, colonne, cid, ids))
     # Cumuls sur le disque (`data/employes/NOM_Prenom/cumuls/MM.json`) : un redépôt
     # enchaîne sur le mois d'avant qu'il y trouve. Un dossier qu'un homonyme d'une
@@ -961,6 +1097,22 @@ ETAPES = {
 }
 
 
+def _fusionner(plan: Dict[str, Any], notes: Mapping[str, Any]) -> Dict[str, Any]:
+    """Le plan des fichiers de ce clic, plus ceux qu'une annulation arrêtée avait lus :
+    une fiche déjà retirée n'est plus là pour dire où étaient ses documents."""
+    fichiers = {b: set(c) for b, c in (plan.get("fichiers") or {}).items()}
+    for bucket, chemins in (notes.get("fichiers") or {}).items():
+        fichiers.setdefault(bucket, set()).update(chemins or [])
+    return {
+        "fichiers": {b: sorted(c) for b, c in fichiers.items() if c},
+        "dossiers": sorted({*(plan.get("dossiers") or []), *(notes.get("dossiers") or [])}),
+        "dossiers_partages": int(plan.get("dossiers_partages") or 0),
+    }
+
+
+IDENTITE = "l'identité de la société"
+
+
 def annuler(
     batch_id: str,
     *,
@@ -983,8 +1135,10 @@ def annuler(
             )
         )
     cid = str(examen.company_id)
+    precedente = annulation_du_lot(batch) or None
+    notes_avant = (precedente or {}).get("a_retirer") or {}
     try:
-        plan = _lire_les_fichiers(examen)
+        plan = _fusionner(_lire_les_fichiers(examen), notes_avant)
     except Exception:  # noqa: BLE001
         logger.exception("Fichiers du lot %s illisibles", batch_id)
         raise AnnulationRefusee(
@@ -994,29 +1148,45 @@ def annuler(
                 examen.deja_retire,
             )
         ) from None
-    precedente = annulation_du_lot(batch) or None
     deja_avant = list(examen.deja_retire)
     retire_ici: List[str] = []
     debut = _maintenant().isoformat()
+    jeton = uuid.uuid4().hex
+    # Ce qui sera retiré, noté avant toute écriture : la relance d'une annulation
+    # arrêtée le retrouve (fiches, comptes, fichiers, dossiers de cumuls).
     notes = {
         "salaries": [
             {k: s.get(k) for k in ("id", "user_id", "employee_folder_name")} for s in examen.salaries
-        ]
+        ],
+        "fichiers": plan["fichiers"],
+        "dossiers": plan["dossiers"],
     }
-    _commencer(
-        batch,
-        {"etat": EN_COURS, "debut": debut, "par": user_id, "jeton": uuid.uuid4().hex,
-         "a_retirer": notes, "deja_retire": deja_avant},
-    )
+
+    def deja() -> List[str]:
+        return [*deja_avant, *(r for r in retire_ici if r not in deja_avant)]
+
+    def marque_en_cours(etape: str) -> Dict[str, Any]:
+        return {"etat": EN_COURS, "debut": debut, "depuis": _maintenant().isoformat(), "etape": etape,
+                "par": user_id, "jeton": jeton, "a_retirer": notes, "deja_retire": deja(),
+                "identite_rendue": IDENTITE in deja()}
+
+    _commencer(batch, marque_en_cours("gardes"))
+
+    def avancer(etape: str) -> None:
+        """Avant chaque étape qui écrit : elle est notée, avec ce qui est déjà retiré
+        (un serveur coupé en route laisse une marque qui le dit)."""
+        _marquer(batch_id, marque_en_cours(etape))
 
     def arret(etape: str, message: str, detail: Optional[str] = None) -> None:
-        _marquer(
-            batch_id,
-            {"etat": INTERROMPUE, "etape": etape, "message": message, "detail": detail,
-             "le": _maintenant().isoformat(), "a_retirer": notes,
-             "deja_retire": [*deja_avant, *(r for r in retire_ici if r not in deja_avant)],
-             "identite_rendue": "l'identité de la société" in retire_ici},
-        )
+        try:
+            _marquer(
+                batch_id,
+                {"etat": INTERROMPUE, "etape": etape, "message": message, "detail": detail,
+                 "le": _maintenant().isoformat(), "a_retirer": notes, "deja_retire": deja(),
+                 "identite_rendue": IDENTITE in deja()},
+            )
+        except Exception:  # noqa: BLE001 - la marque « en cours » finira « interrompue » seule
+            logger.exception("Lot %s : l'arrêt n'a pas pu être noté", batch_id)
 
     etape = "gardes"
     bilan: Dict[str, Any] = {}
@@ -1025,21 +1195,26 @@ def annuler(
         if refus:
             raise AnnulationRefusee(refus)
         etape = "lignes"
+        avancer(etape)
         bilan["lignes"] = _retirer_les_lignes(examen, retire_ici)
         etape = "bascule"
+        avancer(etape)
         bilan["bascule"] = _retirer_la_bascule(examen)
         if bilan["bascule"]:
             retire_ici.append("la reprise de la paie")
         etape = "fichiers"
+        avancer(etape)
         bilan.update(_retirer_les_fichiers(plan))
         retire_ici.append("les fichiers du dépôt")
         etape = "comptes"
+        avancer(etape)
         statuts = [repo.retirer_le_compte_importe(uid, cid) for uid in examen.comptes]
         retire_ici.append("les comptes salariés du dépôt")
         etape = "identite"
-        identite = dict((examen.photo or {}).get("identite") or {})
+        avancer(etape)
+        identite = identite_rendue(examen, repo.find_company_by_id(cid) or examen.societe)
         repo.restaurer_l_identite(cid, identite)
-        retire_ici.append("l'identité de la société")
+        retire_ici.append(IDENTITE)
         etape = "lot"
         le = _maintenant().isoformat()
         resultat = {
@@ -1059,6 +1234,7 @@ def annuler(
             "bascule_retiree": bool(bilan["bascule"]),
             "tables_laissees": _laissees_en_clair(examen.laissees),
             "equipes_gardees": len(examen.equipes_gardees),
+            "reglages_gardes": reglages_changes_apres(examen.societe.get("settings"), examen.photo or {}),
         }
         resultat["vierge"] = repo.societe_est_vierge(cid)
         resultat["message"] = phrase_du_resultat(resultat)
@@ -1072,13 +1248,17 @@ def annuler(
     except AnnulationRefusee as refus_tardif:
         if not retire_ici:
             # Rien n'a été retiré par ce clic : le lot redevient tel qu'avant lui.
-            _marquer(batch_id, precedente)
+            try:
+                _marquer(batch_id, precedente)
+            except Exception:  # noqa: BLE001
+                logger.exception("Lot %s : la marque n'a pas pu être rendue", batch_id)
             raise AnnulationRefusee(suite_d_une_annulation_arretee(refus_tardif.message, deja_avant)) from None
         cause = re.sub(r"\s*Rien n'a été retiré\.", "", refus_tardif.message).strip()
         message = (
             f"{cause} L'annulation s'est arrêtée en route : elle a déjà retiré "
-            f"{liste_en_clair([*deja_avant, *retire_ici])}, la société garde son nom de la DSN. "
-            "Relancez « Annuler ce dépôt » pour finir le travail une fois ce point réglé."
+            f"{liste_en_clair(deja())}"
+            + (", la société garde son nom de la DSN" if IDENTITE not in deja() else "")
+            + ". Relancez « Annuler ce dépôt » pour finir le travail une fois ce point réglé."
         )
         arret(etape, message)
         raise AnnulationRefusee(message) from refus_tardif
@@ -1093,17 +1273,13 @@ def annuler(
                 f"L'annulation n'a pas pu commencer (étape « {ETAPES[etape]} ») : rien n'a été "
                 "retiré. Recommencez dans quelques minutes."
             ) from exc
-        deja = [*deja_avant, *(r for r in retire_ici if r not in deja_avant)]
         message = (
             f"L'annulation s'est arrêtée à l'étape « {ETAPES[etape]} ». Elle a déjà retiré "
-            f"{liste_en_clair(deja)}"
-            + (", la société garde son nom de la DSN" if "l'identité de la société" not in deja else "")
+            f"{liste_en_clair(deja())}"
+            + (", la société garde son nom de la DSN" if IDENTITE not in deja() else "")
             + ". Relancez « Annuler ce dépôt » pour finir le travail."
         )
-        try:
-            arret(etape, message, str(exc)[:500])
-        except Exception:  # noqa: BLE001
-            logger.exception("Lot %s : l'interruption n'a pas pu être notée", batch_id)
+        arret(etape, message, str(exc)[:500])
         raise AnnulationInterrompue(message) from exc
 
 
@@ -1138,6 +1314,10 @@ def phrase_du_resultat(r: Mapping[str, Any]) -> str:
         morceaux.append(
             f"{r['dossiers_partages']} dossier(s) de cumuls sur le disque laissé(s) : un homonyme d'une "
             "autre société les partage."
+        )
+    if r.get("reglages_gardes"):
+        morceaux.append(
+            f"{r['reglages_gardes']} réglage(s) de la société changé(s) après le dépôt reste(nt) tel(s) quel(s)."
         )
     if r.get("tables_laissees"):
         morceaux.append(

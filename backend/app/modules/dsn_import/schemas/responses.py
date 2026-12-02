@@ -138,6 +138,8 @@ class DsnImportBatchSummary(BaseModel):
     #: le dialogue refait l'examen complet), et sinon pourquoi.
     annulable: bool = False
     annulable_raison: Optional[str] = None
+    #: Une annulation en cours, ou arrêtée sans finir (dont un serveur coupé) : la phrase.
+    annulation_en_suspens: Optional[str] = None
 
 
 class DsnImportBatchDetailResponse(BaseModel):
@@ -244,6 +246,11 @@ class DsnImportAnnulationApercu(BaseModel):
     #: En clair pour l'écran : données de la DSN, et ce qui a été créé après le dépôt.
     donnees_dsn: List[str] = Field(default_factory=list)
     crees_apres: List[str] = Field(default_factory=list)
+    #: Lignes de journaux et d'historiques retirées (dites à part).
+    journaux: int = 0
+    #: Réglages de la société changés après le dépôt : ils restent tels quels.
+    reglages_gardes: int = 0
+    comptes_gardes_ailleurs: int = 0
     equipes_gardees: int = 0
     laissees: List[str] = Field(default_factory=list)
     #: Une annulation arrêtée en route : ce qu'elle a dit (déjà retiré, relancer).
@@ -269,5 +276,6 @@ class DsnImportAnnulationResponse(BaseModel):
     bascule_retiree: bool = False
     tables_laissees: List[str] = Field(default_factory=list)
     equipes_gardees: int = 0
+    reglages_gardes: int = 0
     vierge: bool = False
     message: str

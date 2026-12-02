@@ -55,6 +55,7 @@ router = APIRouter(prefix="/api/dsn-import", tags=["Import DSN"])
 def _resume_du_lot(r: Dict[str, Any], lots: List[Dict[str, Any]]) -> DsnImportBatchSummary:
     """Un lot de l'historique, avec « Annuler ce dépôt » décidé par le serveur."""
     annulable, raison = annulation_depot.annulabilite(r, lots)
+    en_suspens = annulation_depot.phrase_en_suspens(r)
     return DsnImportBatchSummary(
         id=str(r["id"]),
         uploaded_by=str(r.get("uploaded_by", "")),
@@ -68,13 +69,19 @@ def _resume_du_lot(r: Dict[str, Any], lots: List[Dict[str, Any]]) -> DsnImportBa
         updated_at=r.get("updated_at"),
         annulable=annulable,
         annulable_raison=raison,
+        annulation_en_suspens=en_suspens,
     )
 
 
 def _resume_public(summary: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Le résumé du lot sans la photo d'avant le dépôt (identifiants de lignes,
     réservés à l'annulation)."""
-    return {k: v for k, v in (summary or {}).items() if k != annulation_depot.CLE_PHOTO}
+    public = {k: v for k, v in (summary or {}).items() if k != annulation_depot.CLE_PHOTO}
+    annulation = public.get(annulation_depot.CLE_ANNULATION)
+    if isinstance(annulation, dict):
+        # La liste notée (fiches, fichiers) ne sert qu'à relancer : elle reste au serveur.
+        public[annulation_depot.CLE_ANNULATION] = {k: v for k, v in annulation.items() if k != "a_retirer"}
+    return public
 
 
 @router.post("/parse", response_model=DsnImportParseResponse)

@@ -1096,7 +1096,8 @@ def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
             "creees:summary->commit_report->companies, "
             "annulation:summary->annulation, "
             "photo:summary->photo_avant_depot->>company_id, "
-            "valide_le:summary->>valide_le"
+            "valide_le:summary->>valide_le, "
+            "mode:summary->>import_mode"
         )
         .eq("status", "committed")
         .order("created_at", desc=True)
@@ -1113,6 +1114,7 @@ def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
                 "target_company_id": l.get("cible"),
                 "annulation": l.get("annulation"),
                 "valide_le": l.get("valide_le"),
+                "import_mode": l.get("mode"),
                 # Seulement la société de la photo : de quoi savoir s'il s'annule.
                 **({"photo_avant_depot": {"company_id": l.get("photo")}} if l.get("photo") else {}),
                 "commit_report": {
@@ -1224,3 +1226,20 @@ def verrous_de_generation_actifs(employee_ids: List[str]) -> int:
             or []
         )
     return actifs
+
+
+def a_un_acces_ailleurs(user_id: str, company_id: str) -> bool:
+    """Le compte a-t-il un accès à une autre société ? (il sera gardé, l'accès à
+    celle-ci seul retiré). Lève si la base ne répond pas."""
+    lignes = (
+        get_supabase_admin_client()
+        .table("user_company_accesses")
+        .select("company_id")
+        .eq("user_id", user_id)
+        .neq("company_id", company_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return bool(lignes)
