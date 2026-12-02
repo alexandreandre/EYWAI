@@ -131,22 +131,23 @@ describe('messageAucuneSaisie', () => {
     generation_mode: 'auto',
     ...autre,
   });
+  const modePaie = { auBulletin: true, boutonPreparer: false };
 
   it('sans règle automatique, la phrase d\'avant', () => {
-    expect(messageAucuneSaisie(2026, 10, [], false)).toBe('Aucune saisie enregistrée pour ce mois.');
+    expect(messageAucuneSaisie(2026, 10, [], modePaie)).toBe('Aucune saisie enregistrée pour ce mois.');
     expect(
       messageAucuneSaisie(
         2026,
         10,
         [regle('Panier', 0, { enabled: false }), regle('Astreinte', 1, { generation_mode: 'suggest' })],
-        false,
+        modePaie,
       ),
     ).toBe('Aucune saisie enregistrée pour ce mois.');
   });
 
   it('en mode paie : les primes viennent avec le bulletin du mois', () => {
     expect(
-      messageAucuneSaisie(2026, 10, [regle("Prime d'assiduité", 2), regle('Panier', 1), regle('Panier de nuit', 3)], false),
+      messageAucuneSaisie(2026, 10, [regle("Prime d'assiduité", 2), regle('Panier', 1), regle('Panier de nuit', 3)], modePaie),
     ).toBe(
       'Aucune saisie enregistrée pour octobre 2026. '
         + "Les primes automatiques (Panier, Prime d'assiduité et Panier de nuit) s'écrivent quand vous lancez le bulletin du mois. "
@@ -159,14 +160,14 @@ describe('messageAucuneSaisie', () => {
       2026,
       3,
       [regle('Panier', 0), regle('Pause payée', 1), regle('Heures de nuit', 2), regle('Prime de nuit', 3)],
-      false,
+      modePaie,
     );
     expect(message).toContain('(Panier, Pause payée, Heures de nuit…)');
     expect(message).toContain('Lancez la paie de mars pour les voir ici.');
   });
 
   it('une seule règle : au singulier', () => {
-    expect(messageAucuneSaisie(2026, 8, [regle('Panier', 0), regle('Panier', 1)], false)).toBe(
+    expect(messageAucuneSaisie(2026, 8, [regle('Panier', 0), regle('Panier', 1)], modePaie)).toBe(
       'Aucune saisie enregistrée pour août 2026. '
         + "La prime automatique « Panier » s'écrit quand vous lancez le bulletin du mois. "
         + "Lancez la paie d'août pour la voir ici.",
@@ -174,8 +175,25 @@ describe('messageAucuneSaisie', () => {
   });
 
   it('hors mode paie, le bouton « Préparer variables du mois » est cité', () => {
-    expect(messageAucuneSaisie(2026, 10, [regle('Panier', 0), regle('Pause payée', 1)], true)).toContain(
-      "s'écrivent quand vous lancez le bulletin du mois, ou avec « Préparer variables du mois ».",
+    expect(
+      messageAucuneSaisie(2026, 10, [regle('Panier', 0), regle('Pause payée', 1)], { auBulletin: true, boutonPreparer: true }),
+    ).toContain("s'écrivent quand vous lancez le bulletin du mois, ou avec « Préparer variables du mois ».");
+  });
+
+  it('réglage « avant le bulletin » coupé, en mode paie : rien ne les écrit, la phrase d\'avant', () => {
+    expect(
+      messageAucuneSaisie(2026, 10, [regle('Panier', 0)], { auBulletin: false, boutonPreparer: false }),
+    ).toBe('Aucune saisie enregistrée pour ce mois.');
+  });
+
+  it('réglage coupé, hors mode paie : seulement le bouton, pas « Lancez la paie »', () => {
+    const message = messageAucuneSaisie(2026, 10, [regle('Panier', 0), regle('Pause payée', 1)], {
+      auBulletin: false,
+      boutonPreparer: true,
+    });
+    expect(message).toBe(
+      'Aucune saisie enregistrée pour octobre 2026. '
+        + "Les primes automatiques (Panier et Pause payée) s'écrivent avec « Préparer variables du mois ».",
     );
   });
 });
