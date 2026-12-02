@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { History, Loader2, PlayCircle } from 'lucide-react';
+import { History, Loader2, PlayCircle, Undo2 } from 'lucide-react';
 import {
   listDsnImportBatches,
   listDsnImportCompanies,
@@ -28,6 +28,13 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
+import {
+  lotAnnule,
+  phraseDeLAnnulationEnSuspens,
+  phraseDuLotAnnule,
+  proposerLAnnulation,
+} from '../lib/importRh';
+import { AnnulerDepotDialog } from './AnnulerDepotDialog';
 import { normalizeCommitErrors } from './DsnImportIssueList';
 
 const MONTHS_FR = [
@@ -63,7 +70,13 @@ const STATUS_LABELS: Record<string, string> = {
   committing: 'Import en cours',
   committed: 'Importé',
   failed: 'Échec',
+  annule: 'Annulé',
 };
+
+/** Le statut affiché : un dépôt annulé est « en échec » côté serveur, « Annulé » ici. */
+function statutAffiche(batch: DsnImportBatchSummary): string {
+  return lotAnnule(batch) ? 'annule' : batch.status;
+}
 
 const STATUS_TITLES: Record<string, string> = {
   previewed: 'Fichier analysé — aucune donnée n’a été créée dans Martine',
@@ -71,12 +84,14 @@ const STATUS_TITLES: Record<string, string> = {
   committing: 'Import en cours d’application',
   parsed: 'Parsing et validation en cours',
   failed: 'L’import a échoué',
+  annule: 'Dépôt annulé : ce qu’il avait créé a été retiré',
 };
 
 function statusVariant(
   status: string,
 ): 'secondary' | 'outline' | 'destructive' | 'success' | 'warning' {
   if (status === 'committed') return 'success';
+  if (status === 'annule') return 'secondary';
   if (status === 'failed') return 'destructive';
   if (status === 'committing' || status === 'parsed') return 'warning';
   return 'outline';
@@ -106,6 +121,7 @@ function importModeLabel(batch: DsnImportBatchSummary): string {
 const STATUS_ORDER: Record<string, number> = {
   committed: 0,
   failed: 1,
+  annule: 1,
   committing: 2,
   previewed: 3,
   parsed: 4,
@@ -121,8 +137,8 @@ function firstCommitError(batch: DsnImportBatchSummary): { message: string; hint
 
 function sortBatches(list: DsnImportBatchSummary[]): DsnImportBatchSummary[] {
   return [...list].sort((a, b) => {
-    const rankA = STATUS_ORDER[a.status] ?? 99;
-    const rankB = STATUS_ORDER[b.status] ?? 99;
+    const rankA = STATUS_ORDER[statutAffiche(a)] ?? 99;
+    const rankB = STATUS_ORDER[statutAffiche(b)] ?? 99;
     if (rankA !== rankB) return rankA - rankB;
     const dateA = a.created_at ? Date.parse(a.created_at) : 0;
     const dateB = b.created_at ? Date.parse(b.created_at) : 0;
@@ -138,6 +154,7 @@ export function DsnImportHistory({ onResume }: Props) {
   const [statusFilter, setStatusFilter] = useState<string>('committed');
   const [companyFilter, setCompanyFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [aAnnuler, setAAnnuler] = useState<string | null>(null);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['dsn-import-batches'],
@@ -160,7 +177,7 @@ export function DsnImportHistory({ onResume }: Props) {
   const batches = useMemo(() => {
     let list = sortBatches(data ?? []);
     if (statusFilter !== 'all') {
-      list = list.filter((b) => b.status === statusFilter);
+      list = list.filter((b) => statutAffiche(b) === statusFilter);
     }
     if (companyFilter !== 'all') {
       list = list.filter((b) => {
@@ -227,6 +244,7 @@ export function DsnImportHistory({ onResume }: Props) {
               <SelectItem value="committing">En cours</SelectItem>
               <SelectItem value="committed">Importé</SelectItem>
               <SelectItem value="failed">Échec</SelectItem>
+              <SelectItem value="annule">Annulé</SelectItem>
             </SelectContent>
           </Select>
           <Select value={companyFilter} onValueChange={setCompanyFilter}>
@@ -269,6 +287,7 @@ export function DsnImportHistory({ onResume }: Props) {
                   <TableHead>Mode</TableHead>
                   <TableHead>Salariés</TableHead>
                   <TableHead>Statut</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -280,7 +299,10 @@ export function DsnImportHistory({ onResume }: Props) {
                     (b.summary?.employee_count as number | undefined)
                     ?? stats?.created
                     ?? '—';
-                  const failure = b.status === 'failed' ? firstCommitError(b) : null;
+                  const statut = statutAffiche(b);
+                  const failure = statut === 'failed' ? firstCommitError(b) : null;
+                  const annule = statut === 'annule' ? phraseDuLotAnnule(b.summary) : null;
+                  const enSuspens = phraseDeLAnnulationEnSuspens(b.summary);
                   return (
                     <TableRow
                       key={b.id}
@@ -306,15 +328,21 @@ export function DsnImportHistory({ onResume }: Props) {
                       <TableCell>
                         <div className="space-y-1">
                           <Badge
-                            variant={statusVariant(b.status)}
-                            title={STATUS_TITLES[b.status] ?? undefined}
+                            variant={statusVariant(statut)}
+                            title={STATUS_TITLES[statut] ?? undefined}
                             className="gap-1"
                           >
                             {resumable && onResume ? (
                               <PlayCircle className="h-3 w-3" />
                             ) : null}
-                            {STATUS_LABELS[b.status] ?? b.status}
+                            {STATUS_LABELS[statut] ?? b.status}
                           </Badge>
+                          {annule && (
+                            <p className="max-w-[220px] text-xs text-muted-foreground">{annule}</p>
+                          )}
+                          {enSuspens && (
+                            <p className="max-w-[220px] text-xs text-destructive">{enSuspens}</p>
+                          )}
                           {failure && (
                             <p
                               className="max-w-[220px] text-xs text-destructive"
@@ -325,6 +353,23 @@ export function DsnImportHistory({ onResume }: Props) {
                           )}
                         </div>
                       </TableCell>
+                      <TableCell className="text-right">
+                        {proposerLAnnulation(b) && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="gap-1"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setAAnnuler(b.id);
+                            }}
+                          >
+                            <Undo2 className="h-3 w-3" />
+                            Annuler ce dépôt
+                          </Button>
+                        )}
+                      </TableCell>
                     </TableRow>
                   );
                 })}
@@ -333,6 +378,13 @@ export function DsnImportHistory({ onResume }: Props) {
           </div>
         )}
       </CardContent>
+      <AnnulerDepotDialog
+        batchId={aAnnuler}
+        open={aAnnuler !== null}
+        onOpenChange={(open) => {
+          if (!open) setAAnnuler(null);
+        }}
+      />
     </Card>
   );
 }
