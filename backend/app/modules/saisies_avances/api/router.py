@@ -20,11 +20,13 @@ from app.modules.saisies_avances.schemas import (
     AdvanceAvailableAmount,
     AcomptePrimeReconcile,
     SalaryAdvance,
+    SalaryAdvanceCancel,
     SalaryAdvanceCreate,
     SalaryAdvancePayment,
     SalaryAdvancePaymentCreate,
     SalaryAdvanceRepayment,
     SalaryAdvanceReject,
+    SalaryAdvanceUpdate,
     SalarySeizure,
     SalarySeizureCreate,
     SalarySeizureDeduction,
@@ -522,6 +524,54 @@ def reject_salary_advance(
         return commands.reject_salary_advance(
             advance_id,
             rejection_data.rejection_reason,
+        )
+    except SaisiesAvancesError as e:
+        _handle_error(e)
+    except Exception as e:
+        _handle_error(e)
+
+
+@router.patch("/salary-advances/{advance_id}", response_model=SalaryAdvance)
+def update_salary_advance(
+    advance_id: str,
+    update_data: SalaryAdvanceUpdate,
+    current_user: User = Depends(get_current_user),
+):
+    """Corrige le montant ou la date de versement d'une avance (RH).
+
+    Refusé si un bulletin validé l'a déjà retenue."""
+    try:
+        _require_rh_or_admin(current_user)
+        company_id = _active_company_id(current_user)
+        _require_advance_scope(
+            current_user, company_id, advance_id, _ADVANCES_MUTATE
+        )
+        return commands.update_salary_advance(advance_id, update_data)
+    except SaisiesAvancesError as e:
+        _handle_error(e)
+    except Exception as e:
+        _handle_error(e)
+
+
+@router.patch(
+    "/salary-advances/{advance_id}/cancel",
+    response_model=SalaryAdvance,
+)
+def cancel_salary_advance(
+    advance_id: str,
+    cancel_data: Optional[SalaryAdvanceCancel] = Body(default=None),
+    current_user: User = Depends(get_current_user),
+):
+    """Annule une avance, quel que soit son statut (RH), avec ses versements et
+    ses retenues de brouillon. Refusé si un bulletin validé l'a déjà retenue."""
+    try:
+        _require_rh_or_admin(current_user)
+        company_id = _active_company_id(current_user)
+        _require_advance_scope(
+            current_user, company_id, advance_id, _ADVANCES_MUTATE
+        )
+        return commands.cancel_salary_advance(
+            advance_id, cancel_data.motif if cancel_data else None
         )
     except SaisiesAvancesError as e:
         _handle_error(e)

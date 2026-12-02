@@ -9,6 +9,7 @@ services.saisies_avances_integration pour les écritures et vérifications d'exi
 from typing import Any, Dict, Optional
 
 from app.core.database import supabase
+from app.modules.saisies_avances.domain.rules import CLE_RECALCUL_EN_ATTENTE
 
 
 def get_existing_deduction(
@@ -113,3 +114,37 @@ def insert_advance_repayment(
             "remaining_after": remaining_after,
         }
     ).execute()
+
+
+def brouillons_du_mois(employee_id: str, year: int, month: int) -> list[Dict[str, Any]]:
+    """Les bulletins encore en brouillon du salarié pour ce mois (un par contrat)."""
+    r = (
+        supabase.table("payslips")
+        .select("id, year, month, status")
+        .match({"employee_id": employee_id, "year": int(year), "month": int(month)})
+        .eq("status", "brouillon")
+        .execute()
+    )
+    return list((r.data if r else None) or [])
+
+
+def marquer_recalcul_en_attente(payslip_id: str, marque: Dict[str, Any]) -> bool:
+    """Pose la marque « recalcul en attente » sur un brouillon (la validation le
+    refuse jusqu'à sa régénération, qui réécrit le bulletin et l'efface).
+    Rend False si le bulletin n'est plus un brouillon : rien n'est écrit."""
+    r = (
+        supabase.table("payslips")
+        .select("id, status, payslip_data")
+        .eq("id", payslip_id)
+        .maybe_single()
+        .execute()
+    )
+    bulletin = r.data if r and r.data else None
+    if not bulletin or bulletin.get("status") != "brouillon":
+        return False
+    donnees = dict(bulletin.get("payslip_data") or {})
+    donnees[CLE_RECALCUL_EN_ATTENTE] = dict(marque)
+    supabase.table("payslips").update({"payslip_data": donnees}).eq("id", payslip_id).eq(
+        "status", "brouillon"
+    ).execute()
+    return True

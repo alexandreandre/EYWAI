@@ -115,6 +115,30 @@ export interface SalaryAdvance {
   approved_at?: string;
   plafond_net_override?: boolean;
   plafond_net_override_reason?: string;
+  /** Le jour qui fixe le premier bulletin qui retient l'avance (premier
+   * versement, sinon date de versement, sinon date demandée). */
+  date_de_versement?: string | null;
+  nb_versements?: number | null;
+  /** Retenues de l'avance sur des bulletins encore en brouillon. */
+  retenues_brouillon?: RetenueDeBrouillon[] | null;
+  /** Pourquoi « Modifier » / « Annuler l'avance » est impossible ; vide : possible. */
+  motif_non_modifiable?: string | null;
+  motif_non_annulable?: string | null;
+  /** Après une modification ou une annulation : les brouillons à régénérer. */
+  a_regenerer?: string | null;
+}
+
+export interface RetenueDeBrouillon {
+  year: number;
+  month: number;
+  montant: number;
+}
+
+/** Correction d'une avance : un champ absent ne change pas. */
+export interface SalaryAdvanceUpdate {
+  requested_amount?: number;
+  /** AAAA-MM-JJ */
+  date_de_versement?: string;
 }
 
 export interface SalaryAdvanceCreate {
@@ -245,6 +269,29 @@ export async function rejectSalaryAdvance(
   data: SalaryAdvanceReject
 ): Promise<SalaryAdvance> {
   const response = await apiClient.patch(`/api/saisies-avances/salary-advances/${id}/reject`, data);
+  return response.data;
+}
+
+/** Corrige le montant ou la date de versement d'une avance (RH). Refusé (400)
+ * si un bulletin validé l'a déjà retenue. */
+export async function updateSalaryAdvance(
+  id: string,
+  data: SalaryAdvanceUpdate
+): Promise<SalaryAdvance> {
+  const response = await apiClient.patch(`/api/saisies-avances/salary-advances/${id}`, data);
+  return response.data;
+}
+
+/** Annule une avance, quel que soit son statut, avec ses versements et ses
+ * retenues de brouillon (RH). Refusé (400) si un bulletin validé l'a retenue. */
+export async function cancelSalaryAdvance(
+  id: string,
+  motif?: string
+): Promise<SalaryAdvance> {
+  const response = await apiClient.patch(
+    `/api/saisies-avances/salary-advances/${id}/cancel`,
+    motif && motif.trim() ? { motif: motif.trim() } : {}
+  );
   return response.data;
 }
 

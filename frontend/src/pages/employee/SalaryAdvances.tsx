@@ -52,7 +52,7 @@ const STATUS_FILTER_LABELS: Record<SalaryAdvanceStatusFilter, string> = {
   pending: 'En attente',
   approved: 'À verser',
   paid: 'Versées',
-  rejected: 'Rejetées',
+  rejected: 'Annulées ou refusées',
 };
 
 function todayIsoDate(): string {
@@ -102,7 +102,7 @@ function AdvanceMobileCard({
             </p>
           )}
         </div>
-        <EmployeeSalaryAdvanceStatusBadge status={advance.status} />
+        <EmployeeSalaryAdvanceStatusBadge status={advance.status} advance={advance} />
       </div>
       <div className="mt-2 space-y-1 text-sm text-muted-foreground">
         <p>Versement souhaité : {formatAdvanceDate(advance.requested_date)}</p>
@@ -374,7 +374,7 @@ export default function SalaryAdvances() {
                             {formatAdvanceDate(advance.created_at)}
                           </TableCell>
                           <TableCell>
-                            <EmployeeSalaryAdvanceStatusBadge status={advance.status} />
+                            <EmployeeSalaryAdvanceStatusBadge status={advance.status} advance={advance} />
                           </TableCell>
                           {anyShowsRemainingColumn && (
                             <TableCell>

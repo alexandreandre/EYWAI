@@ -65,6 +65,9 @@ class IAdvancePaymentRepository(ABC):
     def get_total_paid_by_advance_id(self, advance_id: str) -> Decimal: ...
 
     @abstractmethod
+    def update(self, payment_id: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]: ...
+
+    @abstractmethod
     def delete(self, payment_id: str) -> None: ...
 
 

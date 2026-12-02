@@ -108,8 +108,9 @@ export interface PayslipBulletinData {
   pied_de_page?: Record<string, unknown>;
   /** Heures sup déclarées depuis le bulletin, et celles que donnait le planning. */
   heures_sup_declarees?: { hs25: number; hs50: number; planning: number } | null;
-  /** Le recalcul a échoué après la dernière correction : à régénérer avant validation. */
-  recalcul_en_attente?: { depuis: string; erreur: string } | null;
+  /** À régénérer avant validation : le recalcul a échoué après la dernière
+   * correction, ou une avance a changé depuis le calcul (`motif` le dit). */
+  recalcul_en_attente?: { depuis: string; erreur: string; motif?: string | null } | null;
   [key: string]: unknown;
 }
 

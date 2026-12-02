@@ -352,6 +352,7 @@ class TestRejectSalaryAdvance:
     def test_reject_salary_advance_returns_updated(self):
         updated = {"id": "adv-1", "status": "rejected", "rejection_reason": "Budget"}
         with patch(f"{SERVICE_MODULE}.advance_repository") as repo:
+            repo.get_by_id.return_value = {"id": "adv-1", "status": "pending"}
             repo.update.return_value = updated
             result = commands.reject_salary_advance("adv-1", "Budget")
         assert result == updated
@@ -361,12 +362,23 @@ class TestRejectSalaryAdvance:
 
     def test_reject_salary_advance_not_found_raises(self):
         with patch(f"{SERVICE_MODULE}.advance_repository") as repo:
-            repo.update.return_value = None
+            repo.get_by_id.return_value = None
             with pytest.raises(Exception) as exc_info:
                 commands.reject_salary_advance("adv-inexistant", "Raison")
             assert "Avance" in str(exc_info.value) or "non trouvée" in str(
                 exc_info.value
             )
+
+    @pytest.mark.parametrize("statut", ["approved", "paid", "rejected"])
+    def test_reject_refuse_une_avance_qui_n_est_plus_en_attente(self, statut):
+        """Rejeter une avance accordée ne retirait ni ses versements ni ses
+        retenues, et le recalcul la faisait revivre : c'est « Annuler l'avance »."""
+        with patch(f"{SERVICE_MODULE}.advance_repository") as repo:
+            repo.get_by_id.return_value = {"id": "adv-1", "status": statut}
+            with pytest.raises(Exception) as exc_info:
+                commands.reject_salary_advance("adv-1", "Raison")
+        assert "Annuler l'avance" in str(exc_info.value)
+        repo.update.assert_not_called()
 
 
 class TestGetPaymentUploadUrl:

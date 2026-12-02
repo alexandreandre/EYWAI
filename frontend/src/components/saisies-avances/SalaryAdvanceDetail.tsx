@@ -23,6 +23,7 @@ import {
   getAdvanceTypeLabel,
   showRemainingRepayment,
 } from '@/lib/employeeSalaryAdvancesUtils';
+import { libelleStatutAvance } from './correctionAvance';
 
 interface SalaryAdvanceDetailProps {
   advance: SalaryAdvance;
@@ -137,7 +138,9 @@ export function SalaryAdvanceDetail({ advance, onClose, onUpdate }: SalaryAdvanc
             {advance.status === 'rejected' && advance.rejection_reason && (
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Demande rejetée</AlertTitle>
+                <AlertTitle>
+                  {libelleStatutAvance(advance) === 'Annulée' ? 'Avance annulée' : 'Demande refusée'}
+                </AlertTitle>
                 <AlertDescription>{advance.rejection_reason}</AlertDescription>
               </Alert>
             )}
@@ -175,7 +178,7 @@ export function SalaryAdvanceDetail({ advance, onClose, onUpdate }: SalaryAdvanc
               <div>
                 <p className="text-sm font-medium text-muted-foreground">Statut</p>
                 <div className="mt-1">
-                  <EmployeeSalaryAdvanceStatusBadge status={advance.status} />
+                  <EmployeeSalaryAdvanceStatusBadge status={advance.status} advance={advance} />
                 </div>
               </div>
               <div>

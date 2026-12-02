@@ -38,9 +38,35 @@ export function formatAccountingAccount(account?: string): string | null {
 export const STATUS_LABELS: Record<SalaryAdvanceStatus, string> = {
   pending: 'En attente',
   approved: 'À verser',
-  rejected: 'Rejetée',
+  // Sans l'avance sous les yeux, on ne sait pas laquelle des deux : voir
+  // `libelleStatutAvance`.
+  rejected: 'Annulée ou refusée',
   paid: 'Versée',
 };
+
+/** Début du motif de toute avance annulée par la RH (« Annuler l'avance »). */
+export const PREFIXE_MOTIF_ANNULATION = 'Annulée par la RH';
+
+/** « rejected » couvre deux gestes : la RH annule une avance (motif qui commence
+ * par « Annulée par la RH », ou avance déjà accordée), ou refuse une demande. */
+export function estAnnuleeParLaRh(
+  advance: Pick<SalaryAdvance, 'status' | 'approved_at' | 'approved_amount' | 'rejection_reason'>
+): boolean {
+  if (advance.status !== 'rejected') return false;
+  return Boolean(
+    advance.approved_at ||
+      advance.approved_amount != null ||
+      (advance.rejection_reason ?? '').startsWith(PREFIXE_MOTIF_ANNULATION)
+  );
+}
+
+/** Le libellé du statut d'une avance : « Annulée » ou « Refusée » pour « rejected ». */
+export function libelleStatutAvance(
+  advance: Pick<SalaryAdvance, 'status' | 'approved_at' | 'approved_amount' | 'rejection_reason'>
+): string {
+  if (advance.status === 'rejected') return estAnnuleeParLaRh(advance) ? 'Annulée' : 'Refusée';
+  return STATUS_LABELS[advance.status] ?? advance.status;
+}
 
 export type SalaryAdvanceStatusFilter = SalaryAdvanceStatus | 'all';
 
@@ -84,7 +110,10 @@ export type StatusBadgeConfig = {
   label: string;
 };
 
-export function getStatusBadgeConfig(status: SalaryAdvanceStatus): StatusBadgeConfig {
+export function getStatusBadgeConfig(
+  status: SalaryAdvanceStatus,
+  advance?: Pick<SalaryAdvance, 'status' | 'approved_at' | 'approved_amount' | 'rejection_reason'>
+): StatusBadgeConfig {
   switch (status) {
     case 'paid':
       return { variant: 'success', icon: CheckCircle, label: STATUS_LABELS.paid };
@@ -93,7 +122,11 @@ export function getStatusBadgeConfig(status: SalaryAdvanceStatus): StatusBadgeCo
     case 'approved':
       return { variant: 'warning', icon: CreditCard, label: STATUS_LABELS.approved };
     case 'rejected':
-      return { variant: 'destructive', icon: CircleX, label: STATUS_LABELS.rejected };
+      return {
+        variant: 'destructive',
+        icon: CircleX,
+        label: advance ? libelleStatutAvance(advance) : STATUS_LABELS.rejected,
+      };
     default:
       return { variant: 'default', icon: Clock, label: status };
   }

@@ -136,6 +136,15 @@ class AdvancePaymentRepository(IAdvancePaymentRepository):
         )
         return sum(Decimal(str(p.get("payment_amount", 0))) for p in (r.data or []))
 
+    def update(self, payment_id: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        r = (
+            supabase.table("salary_advance_payments")
+            .update(data)
+            .eq("id", payment_id)
+            .execute()
+        )
+        return r.data[0] if r.data else None
+
     def delete(self, payment_id: str) -> None:
         supabase.table("salary_advance_payments").delete().eq(
             "id", payment_id

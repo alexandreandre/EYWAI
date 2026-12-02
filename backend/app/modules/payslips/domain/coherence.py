@@ -52,7 +52,10 @@ def raisons_de_ne_pas_valider(
     vérification au bac à sable en cours."""
     raisons: list[str] = []
     if isinstance(payslip_data, dict) and payslip_data.get("recalcul_en_attente"):
-        raisons.append(MESSAGE_RECALCUL_EN_ATTENTE)
+        marque = payslip_data["recalcul_en_attente"]
+        # Posée par un changement d'avance (lot AV1) : elle dit lequel.
+        motif = marque.get("motif") if isinstance(marque, dict) else None
+        raisons.append(motif if isinstance(motif, str) and motif else MESSAGE_RECALCUL_EN_ATTENTE)
     if isinstance(payslip_data, dict) and payslip_data.get(CLE_CORRECTIONS_EN_ATTENTE):
         raisons.append(MESSAGE_CORRECTION_EN_ATTENTE)
     if raison_a_recalculer:

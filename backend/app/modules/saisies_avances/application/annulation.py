@@ -13,6 +13,7 @@ import logging
 from decimal import Decimal
 from typing import Any
 
+from app.modules.saisies_avances.domain.rules import avance_annulee
 from app.modules.saisies_avances.infrastructure.enrichment import (
     remboursements_d_avance_du_bulletin,
     supprimer_remboursement_d_avance,
@@ -36,7 +37,9 @@ def defaire_remboursements_du_bulletin(payslip_id: str) -> int:
     for ligne in lignes:
         advance_id = str(ligne["advance_id"])
         avance = advance_repository.get_by_id(advance_id)
-        if avance:
+        # Une avance annulée le reste : la ligne part, rien n'est rendu (le
+        # rejet d'avant le 02/12/2026 rendait le reste dû et la faisait revivre).
+        if avance and not avance_annulee(avance):
             reste = _centimes(avance.get("remaining_amount")) + _centimes(ligne.get("repayment_amount"))
             maj: dict[str, Any] = {"remaining_amount": float(reste)}
             # Même règle que l'enregistrement d'un versement : versée si les
