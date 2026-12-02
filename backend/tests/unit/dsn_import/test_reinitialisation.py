@@ -525,7 +525,7 @@ def test_route_une_societe_d_un_autre_client_est_refusee(base, comptes, client):
     assert http.get(f"/api/dsn-import/societes/{VRAIE}/reinitialisation").status_code == 403
 
 
-# --- Décisions du 02/12 au soir : nom d'avant, accès des salariés ---------------------------
+# --- Décisions du 02/12 au soir : nom d'avant, accès des salariés, colonne absente ----------
 
 NOM_DE_LA_DSN = "SCI FICTIVE"
 
@@ -603,3 +603,22 @@ def test_l_identite_vide_ne_touche_jamais_la_marque():
     assert "societe_de_test" not in identite and "societe_de_test_creee_par" not in identite
     assert identite["company_name"] == "Nom rendu" and identite["siret"] is None
 
+
+def test_sans_la_colonne_de_la_marque_la_societe_est_refusee_sans_erreur(base, comptes, client):
+    """Code déployé avant la migration : la colonne n'existe pas, la société n'est
+    pas de test (refus clair), jamais une erreur 500."""
+    for societe in base.tables["companies"]:
+        societe.pop("societe_de_test", None)
+        societe.pop("societe_de_test_creee_par", None)
+    avant = _etat(base)
+    http = client(_compte())
+    marque = http.get(f"/api/dsn-import/societes/{TEST}/societe-de-test")
+    assert marque.status_code == 200 and marque.json()["societe_de_test"] is False
+    apercu = http.get(f"/api/dsn-import/societes/{TEST}/reinitialisation")
+    assert apercu.status_code == 200 and apercu.json()["possible"] is False
+    assert apercu.json()["refus"].startswith("Réservé aux sociétés de test")
+    reponse = http.post(f"/api/dsn-import/societes/{TEST}/reinitialiser", json={"confirmation": NOM})
+    assert reponse.status_code == 409 and reponse.json()["detail"].startswith("Réservé aux sociétés de test")
+    assert _etat(base) == avant
+    # « Annuler ce dépôt » ne propose pas non plus de réinitialiser.
+    assert annulation_depot.est_une_societe_de_test(base.ligne("companies", id=TEST)) is False
