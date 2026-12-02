@@ -106,8 +106,9 @@ export function AnnulerDepotDialog({ batchId, open, onOpenChange }: Props) {
             Annuler ce dépôt
           </DialogTitle>
           <DialogDescription>
-            La société est remise telle qu&apos;avant le dépôt, pour recommencer. Une paie faite dans
-            Martine n&apos;est jamais défaite.
+            La société est remise telle qu&apos;avant le dépôt, pour recommencer. Les bulletins en
+            brouillon de ses salariés partent avec eux ; un bulletin validé ou une DSN faite dans
+            Martine n&apos;est jamais défait.
           </DialogDescription>
         </DialogHeader>
 

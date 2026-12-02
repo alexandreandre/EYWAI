@@ -297,6 +297,15 @@ export function phrasesDeLApercu(apercu: DsnImportAnnulationApercu): string[] {
     `${pluriel(apercu.salaries, 'salarié retiré', 'salariés retirés')}, avec ${apercu.salaries > 1 ? 'leurs' : 'ses'} absences, sorties, cumuls et soldes d'ouverture.`,
     `${pluriel(apercu.comptes, 'compte salarié supprimé', 'comptes salariés supprimés')} : ceux des salariés de ce dépôt, à l'adresse technique de l'import.`,
   ];
+  const brouillons = apercu.brouillons ?? 0;
+  if (brouillons > 0) {
+    // Décision du 02/12 au soir : un brouillon ne bloque plus, il part avec son salarié.
+    phrases.push(
+      brouillons > 1
+        ? `${brouillons} bulletins en brouillon seront supprimés (ceux des salariés de ce dépôt).`
+        : "1 bulletin en brouillon sera supprimé (celui d'un salarié de ce dépôt).",
+    );
+  }
   if (apercu.bascule) {
     phrases.push(`La reprise de la paie posée à fin ${moisEnClair(apercu.bascule)} est retirée.`);
   }

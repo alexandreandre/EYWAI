@@ -360,11 +360,13 @@ def annuler_le_depot(
     ctx: PerimetreImport = Depends(verify_dsn_importer),
     current_user=Depends(get_current_user),
 ) -> DsnImportAnnulationResponse:
-    """Annule un dépôt qui a rempli une société vierge et la remet telle qu'avant.
+    """Annule un dépôt qui a rempli une société vierge et la remet telle qu'avant ;
+    les bulletins en brouillon de ses salariés partent avec eux.
 
-    Refus (409, rien n'est écrit) : bulletin même en brouillon, DSN envoyée, saisie
+    Refus (409, rien n'est écrit) : bulletin validé ou remis, DSN envoyée, saisie
     du mois, avance, saisie sur salaire, prêt, compte réel, autre dépôt, société
-    qui n'était pas vierge, nom mal tapé."""
+    qui n'était pas vierge, nom mal tapé. Dans une société de test, le refus
+    propose « Réinitialiser cette société de test »."""
     try:
         company_id = annulation_depot.societe_du_lot(batch_id, perimetre=ctx)
         if company_id:

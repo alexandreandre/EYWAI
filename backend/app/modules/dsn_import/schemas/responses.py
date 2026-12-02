@@ -235,6 +235,10 @@ class DsnImportAnnulationApercu(BaseModel):
     nom_actuel: Optional[str] = None
     nom_avant: Optional[str] = None
     salaries: int = 0
+    #: Bulletins en brouillon des salariés du dépôt : supprimés avec eux.
+    brouillons: int = 0
+    #: Refus dans une société de test : l'écran propose « Réinitialiser ».
+    reinitialisable: bool = False
     comptes: int = 0
     acces_gardes: int = 0
     bascule: Optional[str] = None
@@ -265,6 +269,7 @@ class DsnImportAnnulationResponse(BaseModel):
     nom_avant_annulation: Optional[str] = None
     nom_apres_annulation: Optional[str] = None
     salaries_retires: int = 0
+    brouillons_retires: int = 0
     comptes_retires: int = 0
     comptes_gardes_ailleurs: int = 0
     comptes_gardes_adresse_reelle: int = 0
@@ -279,3 +284,4 @@ class DsnImportAnnulationResponse(BaseModel):
     reglages_gardes: int = 0
     vierge: bool = False
     message: str
+

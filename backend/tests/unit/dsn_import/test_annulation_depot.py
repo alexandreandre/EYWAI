@@ -337,7 +337,7 @@ def test_le_nom_mal_tape_ne_retire_rien(base, comptes, monkeypatch):
 @pytest.mark.parametrize(
     ("table", "ligne", "attendu"),
     [
-        ("payslips", {"id": "b1", "employee_id": "x", "statut": "brouillon"}, "bulletin(s) de paie"),
+        ("payslips", {"id": "b1", "employee_id": "x", "status": "valide"}, "bulletin(s) de paie validé(s) ou remis"),
         ("dsn_transmissions", {"id": "d1", "period": "2026-02"}, "DSN a été préparée ou envoyée"),
         ("salary_advances", {"id": "a1"}, "avances ou acomptes"),
         ("salary_seizures", {"id": "s1"}, "saisies sur salaire"),
@@ -1230,3 +1230,124 @@ def test_un_echec_boeth_ne_fait_pas_sortir_la_fiche_du_lot(base, comptes, monkey
     assert apercu["possible"] is True and apercu["salaries"] == 2
     rapport = base.ligne("dsn_import_batches", id=lot)["summary"]["commit_report"]
     assert any(w.get("type") == "boeth_conflict" for w in rapport["warnings"])
+
+
+# --- Brouillons et sociétés de test (02/12 au soir) ------------------------------------
+
+
+def _brouillons(base: BaseEnMemoire, n: int = 3) -> list[str]:
+    salaries = [s["id"] for s in base.lignes("employees", company_id=SOCIETE_A)]
+    ids = [f"brouillon-{i}" for i in range(n)]
+    base.tables.setdefault("payslips", []).extend(
+        {"id": b, "company_id": SOCIETE_A, "employee_id": salaries[i % len(salaries)], "status": "brouillon",
+         "year": 2026, "month": 2}
+        for i, b in enumerate(ids)
+    )
+    return ids
+
+
+def test_annuler_un_depot_avec_des_brouillons_les_supprime_et_les_annonce(base, comptes, monkeypatch):
+    lot = _deposer(base, comptes, monkeypatch)
+    _brouillons(base, 3)
+    apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
+    assert apercu["possible"] is True and apercu["refus"] is None
+    assert apercu["brouillons"] == 3 and apercu["reinitialisable"] is False
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    resultat = annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    assert base.lignes("payslips", company_id=SOCIETE_A) == []
+    assert base.lignes("employees", company_id=SOCIETE_A) == []
+    assert resultat["brouillons_retires"] == 3 and resultat["vierge"] is True
+    assert "3 bulletin(s) en brouillon" in resultat["message"]
+    assert base.ligne("companies", id=SOCIETE_A)["company_name"] == NOM_VIERGE
+
+
+def test_refus_maintenu_pour_un_bulletin_valide_dans_une_societe_non_marquee(base, comptes, monkeypatch):
+    lot = _deposer(base, comptes, monkeypatch)
+    _brouillons(base, 2)
+    salarie = base.lignes("employees", company_id=SOCIETE_A)[0]["id"]
+    base.tables["payslips"].append(
+        {"id": "valide-1", "company_id": SOCIETE_A, "employee_id": salarie, "status": "valide"}
+    )
+    avant = _etat(base)
+    apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
+    assert apercu["possible"] is False and apercu["reinitialisable"] is False
+    assert "1 bulletin(s) de paie validé(s) ou remis" in apercu["refus"]
+    assert "on ne défait jamais une paie" in apercu["refus"] and "Réinitialiser" not in apercu["refus"]
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    with pytest.raises(AnnulationRefusee) as refus:
+        annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    assert "validé(s) ou remis" in refus.value.message
+    assert _etat(base) == avant  # ni les brouillons, ni le bulletin validé, ni le lot
+
+
+def test_dans_une_societe_de_test_le_refus_propose_de_reinitialiser(base, comptes, monkeypatch):
+    lot = _deposer(base, comptes, monkeypatch)
+    base.ligne("companies", id=SOCIETE_A)["societe_de_test"] = True
+    base.tables.setdefault("dsn_transmissions", []).append({"id": "dsn-1", "company_id": SOCIETE_A})
+    apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
+    assert apercu["possible"] is False and apercu["reinitialisable"] is True
+    assert "DSN a été préparée ou envoyée" in apercu["refus"]
+    assert apercu["refus"].endswith(annulation_depot.PROPOSE_DE_REINITIALISER)
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    with pytest.raises(AnnulationRefusee) as refus:
+        annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    assert "Réinitialiser cette société de test" in refus.value.message
+
+
+def test_un_brouillon_valide_pendant_l_annulation_reste_et_arrete_tout(base, comptes, monkeypatch):
+    """Juste avant les fiches : un brouillon validé entre l'aperçu et son retrait
+    n'est pas retiré, et la garde des fiches refuse (un bulletin validé est un
+    document du salarié)."""
+    from app.modules.dsn_import.infrastructure import repository
+
+    lot = _deposer(base, comptes, monkeypatch)
+    ids = _brouillons(base, 3)
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    original = repository.retirer_les_brouillons
+
+    def validation_juste_avant(company_id, a_retirer):
+        base.ligne("payslips", id=ids[0])["status"] = "valide"
+        return original(company_id, a_retirer)
+
+    monkeypatch.setattr(repository, "retirer_les_brouillons", validation_juste_avant)
+    with pytest.raises(AnnulationRefusee) as refus:
+        annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    message = refus.value.message
+    assert "validé(s) ou remis" in message and "déjà retiré les bulletins en brouillon" in message
+    assert [b["id"] for b in base.lignes("payslips", company_id=SOCIETE_A)] == [ids[0]]
+    assert len(base.lignes("employees", company_id=SOCIETE_A)) == 2  # les fiches n'ont pas bougé
+    assert base.ligne("dsn_import_batches", id=lot)["summary"]["annulation"]["etat"] == "interrompue"
+
+
+def test_un_brouillon_calcule_pendant_l_annulation_refuse(base, comptes, monkeypatch):
+    """Un brouillon que l'aperçu n'a pas compté (calculé entre-temps) : refus, rien
+    n'est retiré ; relancer le compte."""
+    from app.modules.dsn_import.infrastructure import repository
+
+    lot = _deposer(base, comptes, monkeypatch)
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    original = annulation_depot.examiner
+
+    def calcule_apres_l_examen(*a, **k):
+        examen = original(*a, **k)
+        _brouillons(base, 1)
+        return examen
+
+    monkeypatch.setattr(annulation_depot, "examiner", calcule_apres_l_examen)
+    with pytest.raises(AnnulationRefusee) as refus:
+        annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    assert "calculé(s) pendant l'annulation" in refus.value.message
+    assert "Rien n'a été retiré" in refus.value.message
+    assert len(base.lignes("employees", company_id=SOCIETE_A)) == 2
+    assert repository.bulletins_de_la_societe(SOCIETE_A)
+
+
+def test_un_brouillon_en_cours_de_calcul_refuse_l_annulation(base, comptes, monkeypatch):
+    lot = _deposer(base, comptes, monkeypatch)
+    _brouillons(base, 1)
+    salarie = base.lignes("employees", company_id=SOCIETE_A)[0]["id"]
+    base.tables.setdefault("payslip_generation_locks", []).append(
+        {"employee_id": salarie, "locked_until": (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat()}
+    )
+    apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
+    assert apercu["possible"] is False and "en cours de génération" in apercu["refus"]

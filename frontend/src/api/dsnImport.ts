@@ -472,6 +472,10 @@ export type DsnImportAnnulationApercu = {
   /** Le nom qu'elle reprend. */
   nom_avant?: string | null;
   salaries: number;
+  /** Bulletins en brouillon des salariés du dépôt : supprimés avec eux. */
+  brouillons?: number;
+  /** Refus dans une société de test : l'écran propose « Réinitialiser cette société de test ». */
+  reinitialisable?: boolean;
   comptes: number;
   /** Les autres comptes (RH, expert-comptable) dont l'accès reste. */
   acces_gardes: number;
@@ -507,6 +511,7 @@ export type DsnImportAnnulationResultat = {
   nom_avant_annulation?: string | null;
   nom_apres_annulation?: string | null;
   salaries_retires: number;
+  brouillons_retires?: number;
   comptes_retires: number;
   comptes_gardes_ailleurs: number;
   comptes_gardes_adresse_reelle: number;
@@ -569,3 +574,4 @@ export const DSN_IMPORT_ITEM_TYPE_LABELS: Record<string, string> = {
   cumul: 'Cumuls',
   collective_agreement: 'Convention collective',
 };
+

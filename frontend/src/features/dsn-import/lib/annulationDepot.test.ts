@@ -82,6 +82,16 @@ describe('« Annuler ce dépôt »', () => {
   });
 
 
+  it('les bulletins en brouillon du dépôt sont annoncés avant de confirmer', () => {
+    expect(phrasesDeLApercu(apercu({ brouillons: 3 }))).toContain(
+      '3 bulletins en brouillon seront supprimés (ceux des salariés de ce dépôt).',
+    );
+    expect(phrasesDeLApercu(apercu({ brouillons: 1 }))).toContain(
+      "1 bulletin en brouillon sera supprimé (celui d'un salarié de ce dépôt).",
+    );
+    expect(phrasesDeLApercu(apercu()).some((p) => p.includes('brouillon'))).toBe(false);
+  });
+
   it('journaux, réglages gardés et comptes gardés ailleurs sont dits à part', () => {
     const phrases = phrasesDeLApercu(apercu({ journaux: 4, reglages_gardes: 1, comptes_gardes_ailleurs: 2 }));
     expect(phrases).toContain('4 lignes de journaux (historiques, rappels) sont retirées aussi.');

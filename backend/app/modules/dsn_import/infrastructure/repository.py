@@ -922,6 +922,52 @@ def lignes_de_paie(company_id: str) -> Dict[str, int]:
     return {table: nombre_de_lignes(table, company_id) for table in TABLES_DE_PAIE}
 
 
+#: Le statut d'un bulletin pas encore validé (`payslips.status`).
+BULLETIN_BROUILLON = "brouillon"
+
+
+def bulletins_de_la_societe(company_id: str) -> List[Dict[str, Any]]:
+    """Les bulletins de la société : identifiant, salarié, statut. Lève en cas
+    d'erreur (une lecture ratée ne doit jamais faire passer un bulletin validé
+    pour un brouillon)."""
+    client = get_supabase_admin_client()
+    lignes: List[Dict[str, Any]] = []
+    debut = 0
+    while True:
+        page = (
+            client.table("payslips")
+            .select("id, employee_id, status")
+            .eq("company_id", company_id)
+            .order("id")
+            .range(debut, debut + _PAGE_IDS - 1)
+            .execute()
+            .data
+            or []
+        )
+        lignes.extend(page)
+        if len(page) < _PAGE_IDS:
+            return lignes
+        debut += _PAGE_IDS
+
+
+def retirer_les_brouillons(company_id: str, ids: List[str]) -> int:
+    """Retire ces bulletins s'ils sont encore en brouillon : un bulletin validé
+    entre-temps reste (la garde suivante le voit et refuse)."""
+    client = get_supabase_admin_client()
+    retires = 0
+    for i in range(0, len(ids), _PAQUET_IDS):
+        resp = (
+            client.table("payslips")
+            .delete()
+            .eq("company_id", company_id)
+            .eq("status", BULLETIN_BROUILLON)
+            .in_("id", ids[i : i + _PAQUET_IDS])
+            .execute()
+        )
+        retires += len(resp.data or [])
+    return retires
+
+
 def salaries_de_la_societe(company_id: str) -> List[Dict[str, Any]]:
     """Les fiches de la société : identifiant, nom, compte, dossier sur le disque."""
     client = get_supabase_admin_client()
