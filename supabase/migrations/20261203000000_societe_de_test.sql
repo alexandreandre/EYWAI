@@ -10,11 +10,16 @@
 --    et la base refuse d'y poser la marque. « Envoyée » : statut sent, acknowledged
 --    (accusé de réception ou dépôt manuel confirmé) ou rejected (envoyée puis rejetée),
 --    ou une date d'envoi renseignée (backend/app/modules/net_entreprises).
--- 3. La marque posée sur les trois sociétés de test créées à la main sur la base de test,
+-- 3. La garde inverse : aucune DSN d'une société de test n'est notée envoyée
+--    (dsn_transmissions au statut sent, acknowledged ou rejected, ou datée d'envoi). Le
+--    serveur refuse déjà ces gestes (backend/app/modules/net_entreprises) ; la base tient
+--    les deux sens.
+-- 4. La marque posée sur les trois sociétés de test créées à la main sur la base de test,
 --    par leur identifiant. Sur une base où elles n'existent pas, la mise à jour ne touche
 --    rien.
 --
--- Idempotente : se rejoue sans effet. Ne touche à aucune autre table ni donnée.
+-- Idempotente : se rejoue sans effet. Ne modifie aucune donnée hors de ces trois sociétés ;
+-- seuls companies (colonnes, déclencheur) et dsn_transmissions (déclencheur) sont touchées.
 
 alter table public.companies
     add column if not exists societe_de_test boolean not null default false;
@@ -77,6 +82,37 @@ drop trigger if exists companies_garde_societe_de_test on public.companies;
 create trigger companies_garde_societe_de_test
     before insert or update of societe_de_test on public.companies
     for each row execute function public.garde_societe_de_test();
+
+-- Garde inverse : jamais une DSN notée envoyée pour une société de test.
+create or replace function public.garde_dsn_envoyee_societe_de_test()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+    if (
+           new.status in ('sent', 'acknowledged', 'rejected')
+           or new.submitted_at is not null
+       )
+       and exists (
+           select 1
+           from public.companies c
+           where c.id = new.company_id
+             and c.societe_de_test
+       )
+    then
+        raise exception
+            'Société de test % : aucune DSN n''est déposée sur net-entreprises en son nom.', new.company_id
+            using errcode = 'check_violation';
+    end if;
+    return new;
+end;
+$$;
+
+drop trigger if exists dsn_transmissions_garde_societe_de_test on public.dsn_transmissions;
+create trigger dsn_transmissions_garde_societe_de_test
+    before insert or update of status, submitted_at on public.dsn_transmissions
+    for each row execute function public.garde_dsn_envoyee_societe_de_test();
 
 -- Les trois sociétés de test créées à la main (scripts du 24/11, du 27/11 et du 01/12).
 update public.companies
