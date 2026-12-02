@@ -161,16 +161,18 @@ describe('jours déjà pris en récupération : jamais décomptés deux fois', (
 });
 
 describe('jours du mois pris en récupération', () => {
-  it('journées entières validées du mois seulement', () => {
+  it('journées entières en attente ou validées du mois seulement (même règle que le serveur)', () => {
     const absences = [
       demande({ selected_days: ['2026-11-03', '2026-11-04', '2026-12-01'] }),
       // En heures : la journée reste travaillée.
       demande({ selected_days: ['2026-11-10'], heures_par_jour: { '2026-11-10': 3.5 } }),
+      // En attente : le serveur la compte, le calendrier aussi.
       demande({ selected_days: ['2026-11-12'], status: 'pending' }),
+      demande({ selected_days: ['2026-11-16'], status: 'cancelled' }),
       demande({ selected_days: ['2026-11-13'], type: 'conge_paye' }),
       demande({ selected_days: ['2026-11-20T00:00:00'] }),
     ];
-    expect(joursDeRecuperationDuMois(absences, 2026, 11)).toEqual([3, 4, 20]);
+    expect(joursDeRecuperationDuMois(absences, 2026, 11)).toEqual([3, 4, 12, 20]);
     expect(joursDeRecuperationDuMois(absences, 2026, 12)).toEqual([1]);
     expect(joursDeRecuperationDuMois(undefined, 2026, 11)).toEqual([]);
   });

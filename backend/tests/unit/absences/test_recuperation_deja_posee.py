@@ -60,3 +60,19 @@ def test_la_seconde_recuperation_est_refusee_avant_toute_ecriture():
             commands.create_absence_request(demande)
     assert "déjà posée le 05/11/2026" in str(refus.value)
     repo.create.assert_not_called()
+
+
+def test_une_recuperation_en_heures_laisse_la_journee():
+    en_heures = {**RECUP_DU_5, "heures_par_jour": {"2026-11-05": 3}}
+    assert commands._refus_recuperation_deja_posee(["2026-11-05"], [en_heures]) is None
+
+
+def test_une_demande_en_attente_dit_de_la_valider_ou_la_refuser():
+    attente = {**RECUP_DU_5, "status": "pending"}
+    refus = commands._refus_recuperation_deja_posee(["2026-11-05"], [attente])
+    assert refus is not None and "validez ou refusez" in refus
+
+
+def test_une_recuperation_validee_dit_de_la_modifier():
+    refus = commands._refus_recuperation_deja_posee(["2026-11-05"], [RECUP_DU_5])
+    assert refus is not None and "modifiez la récupération existante" in refus

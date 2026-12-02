@@ -803,7 +803,7 @@ export function AbsenceRequestModal({
     employees.find((e) => e.id === selectedEmployeeId)?.first_name ?? "le salarié";
   const salarieChoisi = employees.find((e) => e.id === selectedEmployeeId);
   const nomCompletSalarie = salarieChoisi
-    ? `${salarieChoisi.first_name} ${salarieChoisi.last_name}`
+    ? displayNamePrenomNom(salarieChoisi)
     : "Salarié non trouvé dans la liste";
   const natureArret = [
     (RH_ARRET_TYPE_LABELS as Record<string, string>)[absenceType] ?? "",

@@ -539,29 +539,35 @@ def update_absence_request_status(
 
 
 def _refus_recuperation_deja_posee(jours: list, existantes: list) -> str | None:
-    """Une récupération ne se pose pas deux fois sur le même jour (rejeu du
-    02/12) : le compteur d'heures serait débité deux fois. Les calendriers
-    retirent déjà ces jours ; « Congés & Absences » passait par ici sans
-    contrôle. Une modification annule l'ancienne demande avant de recréer la
-    nouvelle : elle n'est pas comptée ici."""
+    """Une récupération ne se pose pas sur un jour déjà pris en récupération à
+    la journée (rejeu du 02/12) : le compteur d'heures serait débité deux fois.
+    Même règle que les calendriers (`joursDeRecuperationDuMois`) : demande en
+    attente ou validée ; un jour en heures (`heures_par_jour`) laisse le reste
+    de la journée, il ne compte pas. Une modification annule l'ancienne demande
+    avant de recréer la nouvelle : elle n'est pas comptée ici."""
     demandes = {str(j)[:10] for j in jours}
-    pris = set()
+    pris: dict[str, str] = {}
     for row in existantes:
         if row.get("type") != "recuperation_modulation":
             continue
-        if row.get("status") not in ("pending", "validated"):
+        statut = row.get("status")
+        if statut not in ("pending", "validated"):
             continue
-        pris |= demandes & {str(j)[:10] for j in row.get("selected_days") or []}
+        en_heures = {str(k)[:10] for k in (row.get("heures_par_jour") or {})}
+        for j in {str(d)[:10] for d in row.get("selected_days") or []} - en_heures:
+            if j in demandes:
+                pris[j] = "pending" if statut == "pending" or pris.get(j) == "pending" else statut
     if not pris:
         return None
     dates = ", ".join(date.fromisoformat(j).strftime("%d/%m/%Y") for j in sorted(pris))
-    return (
-        f"Récupération déjà posée le {dates} : retirez ce jour, ou modifiez la "
-        "récupération existante."
-        if len(pris) == 1
-        else f"Récupération déjà posée les {dates} : retirez ces jours, ou modifiez "
-        "les récupérations existantes."
+    geste = (
+        "validez ou refusez la demande en attente, ou retirez"
+        if "pending" in pris.values()
+        else "modifiez la récupération existante, ou retirez"
     )
+    if len(pris) == 1:
+        return f"Récupération déjà posée le {dates} : {geste} ce jour."
+    return f"Récupération déjà posée les {dates} : {geste} ces jours."
 
 
 def _refus_chevauchement_conge_parental(

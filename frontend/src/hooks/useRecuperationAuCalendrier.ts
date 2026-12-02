@@ -58,8 +58,9 @@ export function aUnCompteurDeRecuperation(soldes: readonly AbsenceBalance[] | un
 }
 
 /**
- * Jours du mois pris en récupération pour une journée entière (demande
- * validée) : une récupération en heures laisse la journée travaillée.
+ * Jours du mois pris en récupération pour une journée entière (demande en
+ * attente ou validée) : un jour en heures laisse le reste de la journée.
+ * Même règle que le serveur (`_refus_recuperation_deja_posee`).
  */
 export function joursDeRecuperationDuMois(
   absences: readonly AbsenceRequest[] | undefined,
@@ -71,11 +72,14 @@ export function joursDeRecuperationDuMois(
     .filter(
       (a) =>
         a.type === 'recuperation_modulation' &&
-        a.status === 'validated' &&
-        !(a.heures_par_jour && Object.keys(a.heures_par_jour).length > 0),
+        (a.status === 'validated' || a.status === 'pending'),
     )
-    .flatMap((a) => a.selected_days ?? [])
-    .map((d) => String(d).slice(0, 10))
+    .flatMap((a) => {
+      const enHeures = new Set(Object.keys(a.heures_par_jour ?? {}).map((k) => String(k).slice(0, 10)));
+      return (a.selected_days ?? [])
+        .map((d) => String(d).slice(0, 10))
+        .filter((iso) => !enHeures.has(iso));
+    })
     .filter((iso) => iso.startsWith(prefixe))
     .map((iso) => Number(iso.slice(8, 10)));
 }
