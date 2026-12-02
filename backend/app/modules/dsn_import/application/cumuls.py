@@ -471,6 +471,11 @@ def plan_cumul_items(parsed: ParsedDsnSet) -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
 
     for dsn_file in files_sorted:
+        # Un signalement (fin de contrat, arrêt) gardé faute de DSN mensuelle du mois
+        # ne porte qu'un salarié : il donne la sortie, pas les cumuls du mois (02/12).
+        nature = (dsn_file.declaration.nature or "").strip()
+        if nature and nature.zfill(2) != "01":
+            continue
         period = ParsedDsnSet._period_from_file(dsn_file)
         month = _month_from_period(period)
         if not month:

@@ -93,7 +93,7 @@ def test_la_meme_dsn_deposee_deux_fois_est_lue_une_fois_sans_arreter_le_depot():
     assert len(_fiches(items)) == 1
     assert len(cumuls) == 1
     assert [a["severity"] for a in anomalies] == ["warning"]
-    assert "déposée 2 fois" in anomalies[0]["message"]
+    assert "déposée plusieurs fois" in anomalies[0]["message"]
 
 
 def test_deux_dsn_normales_differentes_du_meme_mois_arretent_le_depot():
@@ -170,3 +170,37 @@ def test_deux_etablissements_sur_deux_mois_restent_separes():
         ("12345678900029", "2026-08"),
         ("12345678900029", "2026-09"),
     ]
+
+
+def test_une_fin_de_contrat_d_un_mois_sans_dsn_mensuelle_donne_la_sortie_sans_cumuls():
+    """Relecture du 02/12 : une fin de contrat d'octobre déposée avec les DSN d'août et
+    de septembre était écartée ; le salarié restait actif et serait payé en octobre."""
+    fctu = _avec(
+        _dsn("102026", salaire_010="2100.00", pas="3.0")
+        + "S21.G00.62.001,'15102026'\nS21.G00.62.002,'059'\n",
+        nature="07",
+    )
+    parsed, anomalies, items, cumuls = _depot(("aout.dsn", AOUT), ("sept.dsn", SEPTEMBRE), ("fctu.dsn", fctu))
+    assert len(parsed.files) == 3
+    sorties = [it["mapped_payload"] for it in items if it["item_type"] == "exit"]
+    assert [s["last_working_day"] for s in sorties] == ["2026-10-15"]
+    assert sorted(c["mapped_payload"]["period"][:7] for c in cumuls) == ["2026-08", "2026-09"]
+    assert "n'est pas déposée" in anomalies[0]["message"]
+    assert all(a["severity"] != "blocking" for a in anomalies)
+
+
+def test_la_meme_annule_et_remplace_deposee_deux_fois_n_arrete_pas_le_depot():
+    parsed, anomalies, items, _ = _depot(("s.dsn", SEPTEMBRE), ("ar1.dsn", SEPTEMBRE_CORRIGEE), ("ar2.dsn", SEPTEMBRE_CORRIGEE))
+    assert [f.file_name for f in parsed.files] == ["ar1.dsn"]
+    assert all(a["severity"] != "blocking" for a in anomalies)
+    (fiche,) = _fiches(items)
+    assert fiche["salaire_de_base"]["valeur"] == 2150.0
+
+
+def test_la_meme_dsn_reexportee_un_autre_jour_est_lue_une_fois():
+    """Seule la date de constitution du fichier (S20.G00.05.007) diffère."""
+    a = SEPTEMBRE.replace("S20.G00.05.005,", "S20.G00.05.007,'01102026'\nS20.G00.05.005,", 1)
+    b = SEPTEMBRE.replace("S20.G00.05.005,", "S20.G00.05.007,'05102026'\nS20.G00.05.005,", 1)
+    parsed, anomalies, _, cumuls = _depot(("a.dsn", a), ("b.dsn", b))
+    assert len(parsed.files) == 1 and len(cumuls) == 1
+    assert all(x["severity"] != "blocking" for x in anomalies)

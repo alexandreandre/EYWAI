@@ -758,3 +758,19 @@ def test_une_autre_cible_que_la_societe_vierge_ne_la_remplit_pas(base, sans_effe
     rapport = commit.commit_batch(resultat["batch_id"], perimetre=PerimetreImport(user_id=RH, super_admin=True))
     assert rapport.get("societe_remplie") is None
     assert base.ligne("companies", id=SOCIETE_A)["siret"] is None
+
+
+def test_deux_dsn_differentes_du_meme_mois_le_serveur_refuse_la_validation(base, sans_effets_annexes):
+    """Relecture du 02/12 : l'écran peut passer outre `can_commit` (réconciliation des
+    effectifs) ; le serveur ne valide pas deux DSN du même mois qu'il ne sait pas départager."""
+    _societe_a_vierge(base)
+    resultat = service.parse_and_stage(
+        [_fichier(SIREN_C, "00011"), _fichier(SIREN_C, "00011", nir13="2900175000002")],
+        uploaded_by=RH,
+        perimetre=_perimetre_rh(),
+    )
+    assert resultat["can_commit"] is False
+    with pytest.raises(ValueError) as refus:
+        service.begin_commit(resultat["batch_id"], perimetre=_perimetre_rh())
+    assert "ne devine pas" in str(refus.value)
+    assert base.ligne("dsn_import_batches", id=resultat["batch_id"])["status"] != "committing"

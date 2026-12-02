@@ -42,7 +42,10 @@ from app.modules.dsn_import.application.import_checks import (
     strip_enrichment_warnings,
     strip_import_context_warnings,
 )
-from app.modules.dsn_import.domain.declarations import retenir_les_declarations
+from app.modules.dsn_import.domain.declarations import (
+    CODE_DECLARATIONS_DU_MEME_MOIS,
+    retenir_les_declarations,
+)
 from app.modules.dsn_import.domain.parser import parse_dsn_files
 from app.modules.dsn_import.domain.user_messages import (
     IDCC_SANS_CONVENTION,
@@ -854,6 +857,15 @@ def begin_commit(
         raise ValueError("Ce batch a déjà été validé")
     if status == "committing":
         return False
+
+    # Plusieurs DSN du même mois que Martine ne sait pas départager : l'écran peut
+    # passer outre `can_commit` (réconciliation des effectifs), le serveur non (02/12).
+    conflits = [
+        a for a in ((batch.get("preview") or {}).get("anomalies") or [])
+        if a.get("code") == CODE_DECLARATIONS_DU_MEME_MOIS
+    ]
+    if conflits:
+        raise ValueError(str(conflits[0].get("message") or "Plusieurs DSN du même mois : déposez à nouveau."))
 
     summary = batch.get("summary") or {}
     mode = import_mode or summary.get("import_mode") or "onboarding"

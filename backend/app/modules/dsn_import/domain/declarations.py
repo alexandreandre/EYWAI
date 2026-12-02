@@ -33,6 +33,10 @@ TYPE_ANNULE = "04"
 #: 03 annule et remplace intégral, 05 annule et remplace sans individu.
 TYPES_ANNULE_ET_REMPLACE = frozenset({"03", "05"})
 RUBRIQUE_FRACTION = "S20.G00.05.003"
+#: Anomalie bloquante : le serveur refuse aussi la validation (service.begin_commit).
+CODE_DECLARATIONS_DU_MEME_MOIS = "declarations_du_meme_mois"
+#: Date de constitution du fichier : deux exports d'une même déclaration ne diffèrent que par elle.
+RUBRIQUE_DATE_DE_CONSTITUTION = "S20.G00.05.007"
 
 _NATURES = {
     "04": "un signalement d'arrêt de travail",
@@ -51,7 +55,7 @@ def _code(valeur: str) -> str:
 
 def _anomalie(message: str, *, bloquante: bool = False) -> dict[str, Any]:
     if bloquante:
-        return build_anomaly("declarations_du_meme_mois", message, severity="blocking")
+        return build_anomaly(CODE_DECLARATIONS_DU_MEME_MOIS, message, severity="blocking")
     return build_anomaly("declaration_ecartee", message, severity="warning")
 
 
@@ -77,7 +81,7 @@ def _contenu(dsn_file: DsnFile) -> tuple[tuple[str, str], ...]:
     return tuple(
         (r.rubrique, r.valeur)
         for r in dsn_file.raw_rubriques
-        if not str(r.rubrique).startswith("S10.")
+        if not str(r.rubrique).startswith("S10.") and r.rubrique != RUBRIQUE_DATE_DE_CONSTITUTION
     )
 
 
@@ -86,19 +90,11 @@ def retenir_les_declarations(parsed: ParsedDsnSet) -> list[dict[str, Any]]:
     et rend les anomalies qui disent chaque fichier écarté."""
     anomalies: list[dict[str, Any]] = []
     mensuelles: list[DsnFile] = []
+    signalements: list[DsnFile] = []
     for f in parsed.files:
         nature = _code(f.declaration.nature)
         type_decl = _code(f.declaration.type_declaration)
-        if nature and nature != NATURE_MENSUELLE:
-            quoi = _NATURES.get(nature, f"une déclaration de nature {nature}")
-            anomalies.append(
-                _anomalie(
-                    f"{f.file_name} : {quoi}, pas une DSN mensuelle. Il n'est pas lu : la DSN "
-                    f"mensuelle de {_mois(f)} reprend ses informations."
-                )
-            )
-            continue
-        if type_decl == TYPE_ANNULE:
+        if type_decl == TYPE_ANNULE and (not nature or nature == NATURE_MENSUELLE):
             anomalies.append(
                 _anomalie(
                     f"{f.file_name} : déclaration « annule » ({_mois(f)}). Une DSN mensuelle ne "
@@ -106,26 +102,68 @@ def retenir_les_declarations(parsed: ParsedDsnSet) -> list[dict[str, Any]]:
                 )
             )
             continue
-        mensuelles.append(f)
+        (signalements if nature and nature != NATURE_MENSUELLE else mensuelles).append(f)
+
+    # Un signalement n'est lu que si la DSN mensuelle de son mois n'est pas déposée :
+    # elle reprend alors ses informations. Sinon (fin de contrat d'octobre déposée avec
+    # les DSN de janvier à septembre), il donne la sortie ou l'arrêt, sans cumuls
+    # (relecture du 02/12 : écarté, le salarié restait actif et payé).
+    mois_deposes = {_cle(f)[:2] for f in mensuelles}
+    annules = {(_cle(f)[:2], _code(f.declaration.nature)) for f in signalements
+               if _code(f.declaration.type_declaration) == TYPE_ANNULE}
+    gardes: list[DsnFile] = []
+    for f in signalements:
+        nature = _code(f.declaration.nature)
+        quoi = _NATURES.get(nature, f"une déclaration de nature {nature}")
+        if _code(f.declaration.type_declaration) == TYPE_ANNULE or (_cle(f)[:2], nature) in annules:
+            anomalies.append(_anomalie(f"{f.file_name} : {quoi}, annulé(e) dans le dépôt : pas lu."))
+        elif _cle(f)[:2] in mois_deposes:
+            anomalies.append(
+                _anomalie(
+                    f"{f.file_name} : {quoi}, pas une DSN mensuelle. Il n'est pas lu : la DSN "
+                    f"mensuelle de {_mois(f)} reprend ses informations."
+                )
+            )
+        else:
+            anomalies.append(
+                _anomalie(
+                    f"{f.file_name} : {quoi}. La DSN mensuelle de {_mois(f)} n'est pas déposée : "
+                    "il est lu pour la sortie ou l'absence qu'il déclare, sans cumuls."
+                )
+            )
+            gardes.append(f)
 
     groupes: dict[tuple[str, str, str], list[DsnFile]] = {}
     for f in mensuelles:
         groupes.setdefault(_cle(f), []).append(f)
 
-    gardees: list[DsnFile] = []
+    gardees: list[DsnFile] = list(gardes)
     for fichiers in groupes.values():
-        if len(fichiers) == 1:
-            gardees.append(fichiers[0])
-            continue
+        # Copies identiques (même fichier déposé deux fois, ou réexporté un autre jour) :
+        # une seule est lue, quel que soit son type.
+        uniques: list[DsnFile] = []
+        vus: set = set()
+        for f in fichiers:
+            if _contenu(f) not in vus:
+                vus.add(_contenu(f))
+                uniques.append(f)
         mois = _mois(fichiers[0])
+        if len(uniques) < len(fichiers):
+            anomalies.append(
+                _anomalie(
+                    f"DSN de {mois} déposée plusieurs fois à l'identique "
+                    f"({', '.join(f.file_name for f in fichiers)}) : lue une seule fois."
+                )
+            )
+        if len(uniques) == 1:
+            gardees.append(uniques[0])
+            continue
         remplacantes = [
-            f
-            for f in fichiers
-            if _code(f.declaration.type_declaration) in TYPES_ANNULE_ET_REMPLACE
+            f for f in uniques if _code(f.declaration.type_declaration) in TYPES_ANNULE_ET_REMPLACE
         ]
         if len(remplacantes) == 1:
             retenue = remplacantes[0]
-            autres = ", ".join(f.file_name for f in fichiers if f is not retenue)
+            autres = ", ".join(f.file_name for f in uniques if f is not retenue)
             anomalies.append(
                 _anomalie(
                     f"DSN de {mois} : la version « annule et remplace » ({retenue.file_name}) est "
@@ -134,15 +172,7 @@ def retenir_les_declarations(parsed: ParsedDsnSet) -> list[dict[str, Any]]:
             )
             gardees.append(retenue)
             continue
-        if not remplacantes and len({_contenu(f) for f in fichiers}) == 1:
-            anomalies.append(
-                _anomalie(
-                    f"DSN de {mois} déposée {len(fichiers)} fois ({', '.join(f.file_name for f in fichiers)}) : "
-                    "lue une seule fois."
-                )
-            )
-            gardees.append(fichiers[0])
-            continue
+        fichiers = uniques
         quoi = (
             "plusieurs versions « annule et remplace »"
             if remplacantes
