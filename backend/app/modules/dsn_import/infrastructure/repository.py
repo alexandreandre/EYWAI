@@ -996,10 +996,23 @@ def supprimer_le_compte_de_connexion(user_id: str) -> None:
             raise
 
 
-def retirer_le_compte_importe(user_id: str, company_id: str) -> bool:
+#: Ce que `retirer_le_compte_importe` a fait du compte.
+COMPTE_SUPPRIME = "supprime"
+COMPTE_GARDE_ACCES_AILLEURS = "acces_ailleurs"
+COMPTE_GARDE_ADRESSE_REELLE = "adresse_reelle"
+
+
+def retirer_le_compte_importe(user_id: str, company_id: str) -> str:
     """Retire l'accès et les droits d'un compte créé par l'import ; s'il n'a plus
-    d'accès ailleurs, son profil et son compte de connexion aussi. Rend vrai si le
-    compte est supprimé."""
+    d'accès ailleurs, son profil et son compte de connexion aussi.
+
+    L'adresse est relue juste avant : un compte activé entre-temps à une vraie
+    adresse n'est pas touché (`COMPTE_GARDE_ADRESSE_REELLE`)."""
+    from app.modules.employees.domain.rules import DSN_IMPORT_AUTH_EMAIL_DOMAIN
+
+    email = email_du_compte(user_id)
+    if email is not None and not str(email).strip().lower().endswith(f"@{DSN_IMPORT_AUTH_EMAIL_DOMAIN}"):
+        return COMPTE_GARDE_ADRESSE_REELLE
     client = get_supabase_admin_client()
     client.table("user_permissions").delete().eq("user_id", user_id).eq("company_id", company_id).execute()
     client.table("user_company_accesses").delete().eq("user_id", user_id).eq("company_id", company_id).execute()
@@ -1008,10 +1021,10 @@ def retirer_le_compte_importe(user_id: str, company_id: str) -> bool:
         or []
     )
     if ailleurs:
-        return False
+        return COMPTE_GARDE_ACCES_AILLEURS
     client.table("profiles").delete().eq("id", user_id).execute()
     supprimer_le_compte_de_connexion(user_id)
-    return True
+    return COMPTE_SUPPRIME
 
 
 def chemins_des_documents(table: str, colonne: str, company_id: str, ids: List[str]) -> List[str]:
@@ -1082,7 +1095,8 @@ def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
             "remplie:summary->commit_report->societe_remplie->>company_id, "
             "creees:summary->commit_report->companies, "
             "annulation:summary->annulation, "
-            "photo:summary->photo_avant_depot->>company_id"
+            "photo:summary->photo_avant_depot->>company_id, "
+            "valide_le:summary->>valide_le"
         )
         .eq("status", "committed")
         .order("created_at", desc=True)
@@ -1098,6 +1112,7 @@ def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
             "summary": {
                 "target_company_id": l.get("cible"),
                 "annulation": l.get("annulation"),
+                "valide_le": l.get("valide_le"),
                 # Seulement la société de la photo : de quoi savoir s'il s'annule.
                 **({"photo_avant_depot": {"company_id": l.get("photo")}} if l.get("photo") else {}),
                 "commit_report": {
@@ -1164,3 +1179,48 @@ def equipes_avec_des_droits(company_id: str, team_ids: List[str], sauf_comptes: 
             if titulaires.get(str(p.get("user_permission_id")), "") not in exclus
         }
     )
+
+
+def elements_du_lot(batch_id: str) -> List[Dict[str, Any]]:
+    """Les éléments du lot, page par page, comme `list_items`, mais une lecture
+    ratée lève : elle ne doit jamais faire passer les salariés du dépôt pour des
+    salariés créés à la main."""
+    client = get_supabase_admin_client()
+    lignes: List[Dict[str, Any]] = []
+    debut = 0
+    while True:
+        page = (
+            client.table(ITEMS_TABLE)
+            .select("id, item_type, target_id, status")
+            .eq("batch_id", batch_id)
+            .order("id")
+            .range(debut, debut + _PAGE_ITEMS - 1)
+            .execute()
+            .data
+            or []
+        )
+        lignes.extend(page)
+        if len(page) < _PAGE_ITEMS:
+            return lignes
+        debut += _PAGE_ITEMS
+
+
+def verrous_de_generation_actifs(employee_ids: List[str]) -> int:
+    """Le nombre de générations de bulletin en cours (verrous non expirés) pour ces
+    salariés. Lève si la base ne répond pas."""
+    if not employee_ids:
+        return 0
+    client = get_supabase_admin_client()
+    maintenant = _now_iso()
+    actifs = 0
+    for i in range(0, len(employee_ids), _PAQUET_IDS):
+        actifs += len(
+            client.table("payslip_generation_locks")
+            .select("employee_id")
+            .in_("employee_id", employee_ids[i : i + _PAQUET_IDS])
+            .gt("locked_until", maintenant)
+            .execute()
+            .data
+            or []
+        )
+    return actifs

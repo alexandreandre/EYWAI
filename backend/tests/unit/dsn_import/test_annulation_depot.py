@@ -375,13 +375,14 @@ def test_un_depot_suivi_d_un_mensuel_dit_l_ordre_dans_lequel_defaire(base, compt
     base.tables["dsn_import_batches"].append(
         {"id": "lot-mensuel", "status": "committed", "uploaded_by": RH, "created_at": "2026-12-02T10:00:00+00:00",
          "summary": {"espace": "societe", "import_mode": "monthly", "sirets_resolus": {SIRET_C: SOCIETE_A},
+                     "valide_le": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
                      "target_company_id": SOCIETE_A,
                      "commit_report": {"target_company_id": SOCIETE_A, "companies": {SIRET_C: SOCIETE_A}}}}
     )
     apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
     assert apercu["possible"] is False
     assert "seul le dernier dépôt s'annule" in apercu["refus"]
-    assert "ne s'annule pas depuis l'écran" in apercu["refus"] and "Alexandre" in apercu["refus"]
+    assert "ne s'annule pas depuis l'écran" in apercu["refus"] and "Alexandre" not in apercu["refus"]
     # L'historique le dit aussi, lot par lot, calculé par le serveur.
     with patch.object(service, "list_batches", return_value=[dict(l) for l in base.tables["dsn_import_batches"]]):
         lots = {b["id"]: b for b in client(_compte()).get("/api/dsn-import/batches").json()["batches"]}
@@ -424,7 +425,7 @@ def test_lot_sans_photo_refuse_avec_la_raison(base, comptes, monkeypatch):
     avant = _etat(base)
     apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
     assert apercu["possible"] is False
-    assert "validé avant le 02/12" in apercu["refus"] and "Demandez à Alexandre" in apercu["refus"]
+    assert "validé avant le 02/12" in apercu["refus"] and "Contactez l'équipe Martine" in apercu["refus"]
     nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
     with pytest.raises(AnnulationRefusee):
         annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
@@ -704,8 +705,8 @@ def test_un_lot_illisible_n_efface_jamais_son_resume(base, comptes, monkeypatch)
     assert "n'a pas pu lire ce dépôt" in refus.value.message
 
 
-def test_un_bulletin_apparu_pendant_l_annulation_arrete_avant_les_fiches(base, comptes, monkeypatch):
-    """Point 4 : la garde de paie est refaite juste avant de retirer les fiches."""
+def test_un_bulletin_apparu_juste_avant_les_fiches_ne_retire_rien(base, comptes, monkeypatch):
+    """Point 4 : les fiches passent en premier, la garde juste avant ; rien ne part."""
     from app.modules.dsn_import.infrastructure import repository
 
     lot = _deposer(base, comptes, monkeypatch)
@@ -721,12 +722,52 @@ def test_un_bulletin_apparu_pendant_l_annulation_arrete_avant_les_fiches(base, c
         return lignes
 
     monkeypatch.setattr(repository, "lignes_de_paie", bulletin_au_troisieme_appel)
+    avant = {k: v for k, v in _etat(base).items() if k != "dsn_import_batches"}
     with pytest.raises(AnnulationRefusee) as refus:
         annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
-    assert "bulletin" in refus.value.message and "avant de retirer les salariés" in refus.value.message
-    assert len(base.lignes("employees", company_id=SOCIETE_A)) == 2  # les fiches (et leurs bulletins) restent
+    assert "bulletin" in refus.value.message and "Rien n'a été retiré" in refus.value.message
+    assert {k: v for k, v in _etat(base).items() if k != "dsn_import_batches"} == avant
+    assert "annulation" not in base.ligne("dsn_import_batches", id=lot)["summary"]
+
+
+def test_un_arret_en_route_dit_ce_qui_est_retire_et_que_relancer_finit(base, comptes, monkeypatch):
+    """Points 3 et 7 : une fiche bloquée au premier tour, d'autres lignes parties, puis
+    un bulletin : jamais « rien n'a été retiré » ; ce qui l'a été, et « Relancez »."""
+    from app.modules.dsn_import.infrastructure import repository
+
+    lot = _deposer(base, comptes, monkeypatch)
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    retirer, paie = repository.retirer_les_lignes, repository.lignes_de_paie
+    essais = {"fiches": 0, "paie": 0}
+
+    def fiches_bloquees_une_fois(table, company_id, ids):
+        if table == "employees" and not essais["fiches"]:
+            essais["fiches"] += 1
+            raise RuntimeError("violates foreign key constraint")
+        return retirer(table, company_id, ids)
+
+    def bulletin_au_quatrieme_appel(company_id):
+        essais["paie"] += 1
+        lignes = paie(company_id)
+        if essais["paie"] >= 4:  # examen, garde, fiches (1er tour), fiches (2e tour)
+            lignes["payslips"] = 1
+        return lignes
+
+    monkeypatch.setattr(repository, "retirer_les_lignes", fiches_bloquees_une_fois)
+    monkeypatch.setattr(repository, "lignes_de_paie", bulletin_au_quatrieme_appel)
+    with pytest.raises(AnnulationRefusee) as refus:
+        annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    message = refus.value.message
+    assert "Rien n'a été retiré" not in message and "rien n'a été retiré" not in message
+    assert "déjà retiré des données de la société" in message and "Relancez" in message
     marque = base.ligne("dsn_import_batches", id=lot)["summary"]["annulation"]
-    assert marque["etat"] == "interrompue" and "avant de retirer les salariés" in marque["message"]
+    assert marque["etat"] == "interrompue" and marque["message"] == message
+    assert len(base.lignes("employees", company_id=SOCIETE_A)) == 2
+    # L'aperçu le redit, et le refus de paie ne prétend pas que rien n'est parti.
+    apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
+    assert apercu["annulation_en_suspens"] == message
+    assert apercu["possible"] is False and "Rien n'a été retiré" not in apercu["refus"]
+    assert "Cette annulation a déjà retiré" in apercu["refus"] and "relancez" in apercu["refus"]
 
 
 def test_un_refus_a_la_premiere_garde_laisse_le_lot_comme_avant(base, comptes, monkeypatch):
@@ -809,15 +850,16 @@ def test_les_acces_gardes_ne_comptent_que_les_vrais_comptes(base, comptes, monke
     [
         ({"status": "committed", "summary": {annulation_depot.CLE_PHOTO: {"company_id": SOCIETE_A}}}, True, None),
         ({"status": "previewed", "summary": {}}, False, None),
+        # Un ancien dépôt sans photo : aucune raison affichée aux clients (point 7).
         ({"status": "committed", "summary": {"commit_report": {"societe_remplie": {"company_id": SOCIETE_A}}}},
-         False, "validé avant le 02/12"),
+         False, None),
         ({"status": "committed", "summary": {"commit_report": {"companies": {SIRET_C: SOCIETE_A}}}},
          False, "n'a pas rempli une société vide"),
         ({"status": "committing", "updated_at": "MAINTENANT",
           "summary": {annulation_depot.CLE_PHOTO: {"company_id": SOCIETE_A}}}, False, "validation de ce dépôt est en cours"),
         ({"status": "committing", "updated_at": "IL_Y_A_UNE_HEURE",
           "summary": {annulation_depot.CLE_PHOTO: {"company_id": SOCIETE_A}}}, True, None),
-        ({"status": "committing", "updated_at": "IL_Y_A_UNE_HEURE", "summary": {}}, False, "n'a pas l'état d'avant"),
+        ({"status": "committing", "updated_at": "IL_Y_A_UNE_HEURE", "summary": {}}, False, None),
         ({"status": "failed", "summary": {annulation_depot.CLE_PHOTO: {"company_id": SOCIETE_A}}}, True, None),
         ({"status": "failed", "summary": {"annulation": {"etat": "faite"},
                                           annulation_depot.CLE_PHOTO: {"company_id": SOCIETE_A}}}, False, None),
@@ -834,3 +876,172 @@ def test_le_serveur_dit_si_un_lot_s_annule(lot, annulable, raison):
     resultat = annulation_depot.annulabilite(lot, [lot])
     assert resultat[0] is annulable
     assert (resultat[1] is None) if raison is None else (raison in resultat[1])
+
+
+# --- Seconde relecture du 02/12 ------------------------------------------------------
+
+
+def test_l_apercu_annonce_en_clair_ce_qui_a_ete_cree_apres_le_depot(base, comptes, monkeypatch):
+    """Point 1 (décision d'Alexandre) : les réglages créés après le dépôt partent
+    aussi ; l'aperçu le dit en clair, sans nom de table, avec un repli lisible."""
+    lot = _deposer(base, comptes, monkeypatch)
+    ajouts = {
+        "company_services": 2,
+        "document_templates": 1,
+        "company_net_entreprises_config": 1,
+        "company_cet_settings": 1,  # sans libellé : repli
+        "legal_obligation_overrides": 2,  # sans libellé : repli
+    }
+    for table, n in ajouts.items():
+        base.tables.setdefault(table, []).extend(
+            {"id": f"{table}-{i}", "company_id": SOCIETE_A} for i in range(n)
+        )
+    apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
+    assert apercu["crees_apres"] == [
+        "2 services", "les réglages Net-Entreprises", "1 modèle de document", "3 autres réglages",
+    ]
+    assert "la convention collective" in apercu["donnees_dsn"]
+    assert "les totaux DSN d'un mois" in apercu["donnees_dsn"]
+    texte = " ".join(apercu["crees_apres"] + apercu["donnees_dsn"])
+    assert "_" not in texte  # aucun nom de table
+    # Et l'annulation les retire bien.
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    for table in ajouts:
+        assert base.lignes(table, company_id=SOCIETE_A) == [], table
+
+
+def test_ordre_les_fiches_d_abord_puis_la_reprise_puis_les_fichiers(base, comptes, monkeypatch):
+    """Point 2 : chemins des fichiers lus avant toute écriture ; fiches, puis reprise de
+    la paie, puis fichiers."""
+    from app.modules.dsn_import.infrastructure import repository
+
+    lot = _deposer(base, comptes, monkeypatch)
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    journal: list[str] = []
+    for nom_fn in ("fichiers_du_dossier", "retirer_les_lignes", "retirer_les_fichiers"):
+        original = getattr(repository, nom_fn)
+
+        def espion(*a, _f=original, _n=nom_fn, **k):
+            journal.append(f"{_n}:{a[0]}" if _n == "retirer_les_lignes" else _n)
+            return _f(*a, **k)
+
+        monkeypatch.setattr(repository, nom_fn, espion)
+    annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    ecritures = [e for e in journal if not e.startswith("fichiers_du_dossier")]
+    assert ecritures[0] == "retirer_les_lignes:employees"
+    assert journal.index("retirer_les_lignes:employees") > max(
+        i for i, e in enumerate(journal) if e == "fichiers_du_dossier"
+    )
+    assert journal.index("retirer_les_lignes:company_payroll_takeover") > journal.index("retirer_les_lignes:employees")
+    assert journal.index("retirer_les_fichiers") > journal.index("retirer_les_lignes:company_payroll_takeover")
+
+
+def test_un_bulletin_en_cours_de_generation_refuse_l_annulation(base, comptes, monkeypatch):
+    """Point 2 : verrou de génération actif pour un salarié du lot ; expiré, il ne compte pas."""
+    lot = _deposer(base, comptes, monkeypatch)
+    salarie = base.lignes("employees", company_id=SOCIETE_A)[0]["id"]
+    expire = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    base.tables.setdefault("payslip_generation_locks", []).append(
+        {"employee_id": salarie, "year": 2026, "month": 11, "locked_until": expire}
+    )
+    assert annulation_depot.apercu(lot, perimetre=_perimetre_rh())["possible"] is True
+    base.tables["payslip_generation_locks"][0]["locked_until"] = (
+        datetime.now(timezone.utc) + timedelta(minutes=1)
+    ).isoformat()
+    apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
+    assert apercu["possible"] is False and "en cours de génération" in apercu["refus"]
+
+
+def test_une_lecture_ratee_des_elements_ne_fait_pas_passer_le_depot_pour_des_saisies(
+    base, comptes, monkeypatch
+):
+    """Point 4 : les éléments du lot se lisent strictement."""
+    from app.modules.dsn_import.infrastructure import repository
+
+    lot = _deposer(base, comptes, monkeypatch)
+    monkeypatch.setattr(repository, "elements_du_lot", lambda _b: (_ for _ in ()).throw(RuntimeError("délai")))
+    apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
+    assert apercu["possible"] is False
+    assert "n'a pas pu lire les salariés de la société ou ceux du dépôt" in apercu["refus"]
+    assert "ne viennent pas de ce dépôt" not in apercu["refus"]
+
+
+def test_l_echec_d_une_validation_n_ecrase_jamais_le_resume(base, monkeypatch):
+    """Mineur 6 : `run_commit` n'écrit que `commit_report`, sur une relecture stricte."""
+    from app.modules.dsn_import.infrastructure import repository
+
+    base.tables["dsn_import_batches"].append(
+        {"id": "lot-x", "status": "committing", "uploaded_by": RH,
+         "summary": {annulation_depot.CLE_PHOTO: {"company_id": SOCIETE_A}, "import_mode": "onboarding"}}
+    )
+    monkeypatch.setattr(service, "commit_batch", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("panne")))
+    service.run_commit("lot-x")
+    ligne = base.ligne("dsn_import_batches", id="lot-x")
+    assert ligne["status"] == "failed"
+    assert ligne["summary"][annulation_depot.CLE_PHOTO] == {"company_id": SOCIETE_A}
+    assert ligne["summary"]["commit_report"]["errors"]
+    # Lot illisible après l'échec : seul le statut s'écrit, le résumé reste.
+    ligne["status"] = "committing"
+    monkeypatch.setattr(repository, "lire_le_lot", lambda _b: (_ for _ in ()).throw(RuntimeError("base")))
+    service.run_commit("lot-x")
+    ligne = base.ligne("dsn_import_batches", id="lot-x")
+    assert ligne["status"] == "failed" and ligne["summary"][annulation_depot.CLE_PHOTO] == {"company_id": SOCIETE_A}
+
+
+def test_un_compte_active_pendant_l_annulation_est_garde(base, comptes, monkeypatch):
+    """Mineur 9 : l'adresse est relue juste avant de supprimer le compte."""
+    lot = _deposer(base, comptes, monkeypatch)
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    un = base.lignes("employees", company_id=SOCIETE_A)[0]["user_id"]
+    original = annulation_depot.examiner
+
+    def activation_entre_temps(batch, perimetre=None, **k):
+        examen = original(batch, perimetre, **k)
+        comptes.emails[un] = "salarie@exemple-fictif.fr"
+        return examen
+
+    monkeypatch.setattr(annulation_depot, "examiner", activation_entre_temps)
+    resultat = annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    assert resultat["comptes_retires"] == 1 and resultat["comptes_gardes_adresse_reelle"] == 1
+    assert un in comptes.emails and base.lignes("profiles", id=un)
+    assert "activé(s) à une vraie adresse" in resultat["message"]
+
+
+def test_l_ordre_se_juge_sur_la_date_de_validation():
+    """Mineur 5 : déposé avant, validé après, c'est lui le plus récent."""
+    a = {"id": "a", "status": "committed", "created_at": "2026-12-02T08:00:00+00:00",
+         "summary": {annulation_depot.CLE_PHOTO: {"company_id": SOCIETE_A}, "valide_le": "2026-12-02T12:00:00+00:00"}}
+    b = {"id": "b", "status": "committed", "created_at": "2026-12-02T09:00:00+00:00",
+         "summary": {annulation_depot.CLE_PHOTO: {"company_id": SOCIETE_A}, "valide_le": "2026-12-02T10:00:00+00:00"}}
+    assert annulation_depot.annulabilite(a, [a, b]) == (True, None)
+    assert annulation_depot.annulabilite(b, [a, b])[0] is False
+
+
+def test_un_lot_dont_l_annulation_a_rendu_l_identite_ne_bloque_plus(base, comptes, monkeypatch):
+    """Mineur 5 : il ne compte plus parmi les dépôts plus anciens."""
+    lot = _deposer(base, comptes, monkeypatch)
+    ancien = {"id": "lot-ancien", "status": "committed", "uploaded_by": RH, "created_at": "2026-12-01T08:00:00+00:00",
+              "summary": {"target_company_id": SOCIETE_A, "valide_le": "2026-12-01T08:05:00+00:00",
+                          "annulation": {"etat": "interrompue", "identite_rendue": False}}}
+    base.tables["dsn_import_batches"].append(ancien)
+    apercu = annulation_depot.apercu(lot, perimetre=_perimetre_rh())
+    assert apercu["possible"] is False and "Un dépôt plus ancien" in apercu["refus"]
+    ancien["summary"]["annulation"]["identite_rendue"] = True
+    assert annulation_depot.apercu(lot, perimetre=_perimetre_rh())["possible"] is True
+
+
+def test_un_nouveau_depot_efface_les_vieux_cumuls_du_disque(base, comptes, disque, monkeypatch):
+    """Mineur 8 : un dépôt annulé sur une autre instance a pu laisser des cumuls ;
+    le dépôt suivant dans une société vierge les efface avant d'écrire (sauf
+    dossier d'un homonyme d'une autre société)."""
+    for dossier in ("FICTIF_Anne", "EXEMPLE_Paul"):
+        (disque / dossier / "cumuls").mkdir(parents=True)
+        (disque / dossier / "cumuls" / "12.json").write_text("{}")
+    base.tables["employees"].append({"id": "homonyme", "company_id": SOCIETE_B, "employee_folder_name": "EXEMPLE_Paul"})
+    lot = _deposer(base, comptes, monkeypatch)
+    assert not (disque / "FICTIF_Anne" / "cumuls" / "12.json").exists()
+    assert (disque / "EXEMPLE_Paul" / "cumuls" / "12.json").exists()
+    nom = base.ligne("companies", id=SOCIETE_A)["company_name"]
+    resultat = annulation_depot.annuler(lot, confirmation=nom, perimetre=_perimetre_rh(), user_id=RH)
+    assert "Un nouveau dépôt peut être fait tout de suite." in resultat["message"]

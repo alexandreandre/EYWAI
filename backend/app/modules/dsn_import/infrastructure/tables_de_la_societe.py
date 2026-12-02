@@ -81,3 +81,89 @@ TABLES_SANS_ID: frozenset[str] = frozenset(
         "relecture_ia_regles",
     }
 )
+
+
+# --- Ce que l'écran dit des lignes retirées (décision d'Alexandre du 02/12) ---------
+# L'annulation rend la société telle qu'avant le dépôt, réglages créés après compris :
+# l'aperçu l'annonce en clair, sans nom de table.
+
+#: Ce que le dépôt écrit lui-même au niveau des salariés : l'aperçu le résume par
+#: « N salariés retirés, avec leurs absences, sorties, cumuls et soldes d'ouverture ».
+TABLES_DES_SALARIES_DU_DEPOT: frozenset[str] = frozenset(
+    {
+        "employees",
+        "employee_schedules",
+        "absence_requests",
+        "employee_exits",
+        "exit_checklist_items",
+        "exit_documents",
+        "exit_notifications",
+        "exit_document_publications",
+        "employee_pas_rates",
+        "employee_boeth_profiles",
+        "employee_boeth_status_history",
+        "employee_contract_periods",
+        "employee_activation_tokens",
+        "salary_history",
+        "trial_periods",
+        "medical_follow_up_obligations",
+        "notifications",
+    }
+)
+
+#: Ce que le dépôt écrit au niveau de la société : (singulier, pluriel) ou phrase.
+DONNEES_DE_LA_DSN: dict[str, tuple[str, str]] = {
+    "company_collective_agreements": ("la convention collective", "les conventions collectives"),
+    "company_dsn_payroll_totals": ("les totaux DSN d'un mois", "les totaux DSN de {n} mois"),
+    "company_leave_settings": ("les réglages des congés", "les réglages des congés"),
+    "company_oeth_annual_reviews": ("le bilan OETH", "les bilans OETH"),
+    "company_mutuelle_types": ("une formule de mutuelle", "{n} formules de mutuelle"),
+    "company_prevoyance_formules": ("une formule de prévoyance", "{n} formules de prévoyance"),
+    "company_psc_settings": ("les réglages de protection sociale", "les réglages de protection sociale"),
+    "dsn_import_period_revocations": ("une révocation de mois DSN", "{n} révocations de mois DSN"),
+}
+
+#: Ce qui ne vient pas du dépôt, créé après lui : (singulier, pluriel avec {n}).
+LIBELLES_CREES_APRES: dict[str, tuple[str, str]] = {
+    "company_services": ("1 service", "{n} services"),
+    "teams": ("1 équipe", "{n} équipes"),
+    "document_templates": ("1 modèle de document", "{n} modèles de document"),
+    "generated_documents": ("1 document généré", "{n} documents générés"),
+    "employee_documents": ("1 document de salarié", "{n} documents de salariés"),
+    "company_net_entreprises_config": ("les réglages Net-Entreprises", "les réglages Net-Entreprises"),
+    "company_dsn_settings": ("les réglages DSN", "les réglages DSN"),
+    "payroll_config": ("les réglages de paie", "les réglages de paie"),
+    "company_planning_settings": ("les réglages du planning", "les réglages du planning"),
+    "company_leave_notification_settings": ("les réglages des alertes de congés", "les réglages des alertes de congés"),
+    "company_accounting_config": ("les réglages comptables", "les réglages comptables"),
+    "accounting_mappings": ("1 correspondance comptable", "{n} correspondances comptables"),
+    "company_bonus_types": ("1 type de prime", "{n} types de prime"),
+    "company_payroll_variable_rules": ("1 règle de variable de paie", "{n} règles de variables de paie"),
+    "company_variable_periods": ("1 période de variables", "{n} périodes de variables"),
+    "company_payroll_special_days": ("1 jour particulier de paie", "{n} jours particuliers de paie"),
+    "company_schedule_plans": ("1 plan horaire", "{n} plans horaires"),
+    "company_week_schedule_templates": ("1 modèle de semaine", "{n} modèles de semaine"),
+    "company_work_time_periods": ("1 période de travail", "{n} périodes de travail"),
+    "shift_types": ("1 type de créneau", "{n} types de créneau"),
+    "shifts": ("1 créneau de planning", "{n} créneaux de planning"),
+    "planning_week_status": ("1 semaine de planning", "{n} semaines de planning"),
+    "planning_day_status": ("1 journée de planning", "{n} journées de planning"),
+    "employee_time_entries": ("1 pointage", "{n} pointages"),
+    "monthly_inputs": ("1 saisie du mois", "{n} saisies du mois"),
+    "expense_reports": ("1 note de frais", "{n} notes de frais"),
+    "annual_reviews": ("1 entretien", "{n} entretiens"),
+    "interview_templates": ("1 modèle d'entretien", "{n} modèles d'entretien"),
+    "recruitment_jobs": ("1 offre d'emploi", "{n} offres d'emploi"),
+    "recruitment_candidates": ("1 candidat", "{n} candidats"),
+    "training_catalog": ("1 formation au catalogue", "{n} formations au catalogue"),
+    "training_enrollments": ("1 inscription à une formation", "{n} inscriptions à des formations"),
+    "onboarding_checklists": ("1 parcours d'arrivée", "{n} parcours d'arrivée"),
+    "onboarding_tasks": ("1 tâche d'arrivée", "{n} tâches d'arrivée"),
+    "employee_leave_adjustments": ("1 ajustement de congés", "{n} ajustements de congés"),
+    "promotions": ("1 promotion", "{n} promotions"),
+    "badgeuse_terminal_devices": ("1 badgeuse", "{n} badgeuses"),
+    "cse_elected_members": ("1 élu du CSE", "{n} élus du CSE"),
+    "cse_meetings": ("1 réunion du CSE", "{n} réunions du CSE"),
+    "webhook_configs": ("1 webhook", "{n} webhooks"),
+    "scheduled_exports": ("1 export programmé", "{n} exports programmés"),
+}

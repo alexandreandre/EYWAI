@@ -239,10 +239,15 @@ class DsnImportAnnulationApercu(BaseModel):
     periode_min: Optional[str] = None
     periode_max: Optional[str] = None
     avec_photo: bool = False
-    #: Ce que l'annulation retirera, table par table (lignes).
+    #: Ce que l'annulation retirera, table par table (lignes) : pour l'équipe Martine.
     lignes_a_retirer: Dict[str, int] = Field(default_factory=dict)
+    #: En clair pour l'écran : données de la DSN, et ce qui a été créé après le dépôt.
+    donnees_dsn: List[str] = Field(default_factory=list)
+    crees_apres: List[str] = Field(default_factory=list)
     equipes_gardees: int = 0
-    tables_laissees: List[str] = Field(default_factory=list)
+    laissees: List[str] = Field(default_factory=list)
+    #: Une annulation arrêtée en route : ce qu'elle a dit (déjà retiré, relancer).
+    annulation_en_suspens: Optional[str] = None
 
 
 class DsnImportAnnulationResponse(BaseModel):
@@ -255,6 +260,7 @@ class DsnImportAnnulationResponse(BaseModel):
     salaries_retires: int = 0
     comptes_retires: int = 0
     comptes_gardes_ailleurs: int = 0
+    comptes_gardes_adresse_reelle: int = 0
     acces_gardes: int = 0
     fichiers_retires: int = 0
     cumuls_effaces: int = 0

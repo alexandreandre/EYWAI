@@ -978,27 +978,36 @@ def run_commit(
         )
     except Exception as exc:
         logger.exception("Commit arrière-plan batch %s échoué", batch_id)
-        batch = repo.get_batch(batch_id) or {}
         issue = humanize_commit_error(exc)
         legacy = issue_to_legacy_string(issue)
-        repo.update_batch(
-            batch_id,
-            {
-                "status": "failed",
-                "error_message": legacy,
-                "summary": {
-                    **(batch.get("summary") or {}),
-                    "commit_report": {
-                        "stats": {"created": 0, "updated": 0, "skipped": 0, "failed": 0},
-                        "errors": [issue],
-                        "error_messages": [legacy],
-                        "group_id": None,
-                        "companies": {},
-                        "imported_employees": [],
-                    },
-                },
+        noter_l_echec_de_la_validation(batch_id, issue, legacy)
+
+
+def noter_l_echec_de_la_validation(batch_id: str, issue: Dict[str, Any], legacy: str) -> None:
+    """L'échec d'une validation : le statut, et la seule clé `commit_report` du
+    résumé, sur une relecture stricte du lot. Une lecture ratée n'écrit que le
+    statut : le résumé (photo d'avant le dépôt comprise) n'est jamais écrasé."""
+    from app.core.logging import get_logger
+
+    champs: Dict[str, Any] = {"status": "failed", "error_message": legacy}
+    try:
+        lot = repo.lire_le_lot(batch_id)
+    except Exception:  # noqa: BLE001
+        get_logger("modules.dsn_import.run_commit").exception("Lot %s illisible après l'échec", batch_id)
+        lot = None
+    if lot is not None:
+        champs["summary"] = {
+            **(lot.get("summary") or {}),
+            "commit_report": {
+                "stats": {"created": 0, "updated": 0, "skipped": 0, "failed": 0},
+                "errors": [issue],
+                "error_messages": [legacy],
+                "group_id": None,
+                "companies": {},
+                "imported_employees": [],
             },
-        )
+        }
+    repo.update_batch(batch_id, champs)
 
 
 def save_workforce_resolutions(

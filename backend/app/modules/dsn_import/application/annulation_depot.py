@@ -23,17 +23,23 @@ comptes des salariés du lot (adresse technique @dsn-import.eywai.fr) sont
 supprimés ; les accès et droits des autres comptes restent, et une équipe qui
 porte leurs droits aussi.
 
-Ordre (celui de la remise à vide faite à la main le 02/12) : bascule ; fichiers
-(stockage, cumuls écrits sur le disque du conteneur) ; lignes de la société (les
-fiches d'abord, les clés étrangères par essais successifs) ; accès, profils et
-comptes du lot ; identité de la société. Le lot passe « en cours » par une
-écriture conditionnelle (une seconde annulation simultanée est refusée) et
-« annulé » en tout dernier : une annulation interrompue se relance, et un lot
+Ordre : tout est lu avant d'écrire (lignes à retirer, chemins des fichiers) ;
+puis les fiches, la garde de paie et des verrous de génération juste avant ; le
+reste des lignes de la société (clés étrangères par essais successifs) ; la
+reprise de la paie ; les fichiers (stockage, cumuls écrits sur le disque du
+conteneur) ; accès, profils et comptes du lot ; l'identité de la société. Le lot
+passe « en cours » par une écriture conditionnelle (une seconde annulation
+simultanée est refusée) et « annulé » en tout dernier. Une annulation arrêtée en
+route dit ce qu'elle a déjà retiré, et « Relancer » finit le travail ; un lot
 annulé ne se valide plus (`refuser_un_lot_annule`).
+
+Décision d'Alexandre (02/12) : la société revient à son état d'avant le dépôt,
+réglages créés après compris ; l'aperçu l'annonce en clair, sans nom de table.
 """
 
 from __future__ import annotations
 
+import re
 import unicodedata
 import uuid
 from collections.abc import Iterable, Mapping
@@ -49,7 +55,10 @@ from app.modules.dsn_import.application.perimetre import PerimetreImport, lot_vi
 from app.modules.dsn_import.application.societe_vierge import CHAMPS_D_IDENTITE
 from app.modules.dsn_import.infrastructure import repository as repo
 from app.modules.dsn_import.infrastructure.tables_de_la_societe import (
+    DONNEES_DE_LA_DSN,
+    LIBELLES_CREES_APRES,
     TABLES_DE_LA_SOCIETE,
+    TABLES_DES_SALARIES_DU_DEPOT,
     TABLES_SANS_ID,
 )
 from app.modules.employees.domain.rules import DSN_IMPORT_AUTH_EMAIL_DOMAIN
@@ -128,11 +137,11 @@ MESSAGES_DE_PAIE = {
 
 RAISON_SANS_PHOTO = (
     "Ce dépôt a été validé avant le 02/12, sans l'état d'avant de la société : Martine ne "
-    "sait pas l'annuler depuis l'écran. Demandez à Alexandre."
+    "sait pas l'annuler depuis l'écran. Contactez l'équipe Martine."
 )
 RAISON_SANS_ETAT_D_AVANT = (
     "Martine n'a pas l'état d'avant de la société pour ce dépôt (arrêté avant de le prendre) : "
-    "il ne s'annule pas depuis l'écran. Demandez à Alexandre."
+    "il ne s'annule pas depuis l'écran. Contactez l'équipe Martine."
 )
 RAISON_PAS_VIERGE = (
     "Ce dépôt n'a pas rempli une société vide : Martine ne sait l'annuler que dans ce cas. "
@@ -279,21 +288,35 @@ def _raison_du_lot(batch: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
+def _date_de_validation(batch: Mapping[str, Any]) -> Optional[datetime]:
+    """Quand le lot a été validé (`valide_le`, posé à la fin de la validation) ;
+    à défaut, son dépôt."""
+    summary = batch.get("summary") or {}
+    return _instant(summary.get("valide_le")) or _instant(batch.get("created_at"))
+
+
+def _ne_compte_plus(batch: Mapping[str, Any]) -> bool:
+    """Un lot annulé, ou dont l'annulation a déjà rendu l'identité de la société, ne
+    compte plus dans l'ordre des dépôts."""
+    annulation = annulation_du_lot(batch)
+    return annulation.get("etat") == FAITE or bool(annulation.get("identite_rendue"))
+
+
 def _plus_recents(batch: Mapping[str, Any], lots: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
-    """Les lots validés (non annulés) qui ont écrit après celui-ci dans sa société."""
+    """Les lots validés après celui-ci (date de validation) dans sa société."""
     societe = societe_du_depot(batch)
-    debut = _instant(batch.get("created_at"))
+    valide = _date_de_validation(batch)
     return sorted(
         (
             l
             for l in lots
             if str(l.get("id")) != str(batch.get("id"))
             and l.get("status") == "committed"
-            and not lot_annule(l)
+            and not _ne_compte_plus(l)
             and societe in societes_ecrites(l)
-            and (debut is None or (_instant(l.get("created_at")) or debut) > debut)
+            and (valide is None or (_date_de_validation(l) or valide) > valide)
         ),
-        key=lambda l: str(l.get("created_at") or ""),
+        key=lambda l: _date_de_validation(l) or datetime.min.replace(tzinfo=timezone.utc),
         reverse=True,
     )
 
@@ -304,7 +327,8 @@ def _raison_d_ordre(batch: Mapping[str, Any], lots: List[Mapping[str, Any]]) -> 
     if not recents:
         return None
     dernier = recents[0]
-    quand = _date_en_clair(dernier.get("created_at")) or "plus récent"
+    validation = _date_de_validation(dernier)
+    quand = _date_en_clair(validation.isoformat() if validation else None) or "plus récent"
     raison_du_dernier = _raison_du_lot(dernier) or _raison_d_ordre(dernier, lots)
     debut = (
         f"Un dépôt plus récent (le {quand}) a écrit dans cette société : seul le dernier "
@@ -312,8 +336,8 @@ def _raison_d_ordre(batch: Mapping[str, Any], lots: List[Mapping[str, Any]]) -> 
     )
     if raison_du_dernier:
         return (
-            f"{debut} Celui du {quand} ne s'annule pas depuis l'écran ({raison_du_dernier.rstrip('.')}) : "
-            "demandez à Alexandre."
+            f"{debut} Celui du {quand} ne s'annule pas depuis l'écran "
+            f"({raison_du_dernier.rstrip('.')})."
         )
     return f"{debut} Annulez d'abord celui du {quand}, puis celui-ci."
 
@@ -330,7 +354,10 @@ def annulabilite(
         or (batch.get("status") == "failed" and photo_du_lot(batch) is None)
     ):
         return False, None  # l'historique dit déjà « Annulé », « Non importé » ou « Échec »
-    raison = _raison_du_lot(batch) or _raison_d_ordre(batch, list(lots))
+    raison = _raison_du_lot(batch)
+    if raison in (RAISON_SANS_PHOTO, RAISON_SANS_ETAT_D_AVANT):
+        return False, None  # un ancien dépôt : rien à dire aux clients dans l'historique
+    raison = raison or _raison_d_ordre(batch, list(lots))
     return raison is None, raison
 
 
@@ -447,6 +474,7 @@ class Examen:
     societe: Dict[str, Any] = field(default_factory=dict)
     photo: Optional[Dict[str, Any]] = None
     salaries: List[Dict[str, Any]] = field(default_factory=list)
+    ids_de_la_societe: List[str] = field(default_factory=list)
     comptes: List[str] = field(default_factory=list)
     acces_gardes: int = 0
     nom_avant: Optional[str] = None
@@ -454,10 +482,32 @@ class Examen:
     decompte: Dict[str, int] = field(default_factory=dict)
     laissees: List[str] = field(default_factory=list)
     equipes_gardees: List[str] = field(default_factory=list)
+    #: Ce qu'une annulation arrêtée en route a déjà retiré (marque « interrompue »).
+    deja_retire: List[str] = field(default_factory=list)
 
     def refuser(self, message: str) -> "Examen":
-        self.refus = message
+        self.refus = suite_d_une_annulation_arretee(message, self.deja_retire)
         return self
+
+
+def liste_en_clair(elements: List[str]) -> str:
+    elements = [e for e in elements if e]
+    if len(elements) <= 1:
+        return "".join(elements)
+    return ", ".join(elements[:-1]) + " et " + elements[-1]
+
+
+def suite_d_une_annulation_arretee(message: str, deja_retire: List[str]) -> str:
+    """Un lot dont l'annulation s'est arrêtée en route : jamais « rien n'a été
+    retiré » ; on dit ce qui l'a été, et que « Relancer » finit le travail."""
+    if not deja_retire:
+        return message
+    message = re.sub(r"\s*:\s*rien n'a été retiré\.", ".", message)
+    message = re.sub(r"\s*Rien n'a été retiré\.", "", message).strip()
+    return (
+        f"{message} Cette annulation a déjà retiré {liste_en_clair(deja_retire)} : relancez "
+        "« Annuler ce dépôt » pour finir le travail."
+    )
 
 
 def _rien_n_est_retire(phrase: str) -> str:
@@ -465,10 +515,11 @@ def _rien_n_est_retire(phrase: str) -> str:
 
 
 def _salaries_du_lot(batch_id: str) -> set[str]:
-    """Les fiches que le lot a créées ou reconnues, d'après ses éléments validés."""
+    """Les fiches que le lot a créées ou reconnues, d'après ses éléments validés.
+    Lecture stricte : une lecture ratée lève (jamais « tous créés à la main »)."""
     return {
         str(i.get("target_id"))
-        for i in repo.list_items(batch_id)
+        for i in repo.elements_du_lot(batch_id)
         if i.get("item_type") == "employee" and i.get("target_id") and i.get("status") == "committed"
     }
 
@@ -491,6 +542,9 @@ def examiner(
     """Ce que l'annulation de ce lot retirerait, ou pourquoi elle est refusée.
     Lecture seule."""
     examen = Examen(batch=batch)
+    annulation = annulation_du_lot(batch)
+    if annulation.get("etat") == INTERROMPUE:
+        examen.deja_retire = list(annulation.get("deja_retire") or [])
     raison = _raison_du_lot(batch)
     if raison:
         return examen.refuser(raison)
@@ -529,14 +583,16 @@ def examiner(
     if ordre:
         return examen.refuser(ordre + " Rien n'a été retiré.")
     plus_anciens = [
-        l for l in valides
-        if str(l.get("id")) != lot_id and not lot_annule(l) and company_id in societes_ecrites(l)
+        l
+        for l in valides
+        if str(l.get("id")) != lot_id and not _ne_compte_plus(l) and company_id in societes_ecrites(l)
     ]
     if plus_anciens:
-        quand = _date_en_clair(plus_anciens[0].get("created_at"))
+        validation = _date_de_validation(plus_anciens[0])
+        quand = _date_en_clair(validation.isoformat() if validation else None)
         return examen.refuser(
-            f"Un dépôt plus ancien{f' (le {quand})' if quand else ''} a aussi écrit dans cette "
-            "société : Martine ne sait pas séparer ce que chacun a créé. Rien n'a été retiré."
+            f"Un dépôt plus ancien{f' (validé le {quand})' if quand else ''} a aussi écrit dans "
+            "cette société : Martine ne sait pas séparer ce que chacun a créé. Rien n'a été retiré."
         )
 
     examen.nom_avant = str((photo.get("identite") or {}).get("company_name") or "") or None
@@ -550,11 +606,12 @@ def examiner(
         acces = repo.acces_de_la_societe(company_id)
         du_lot = _salaries_du_lot(lot_id)
     except Exception:  # noqa: BLE001
-        logger.exception("Salariés de %s illisibles", company_id)
+        logger.exception("Salariés ou éléments du lot de %s illisibles", company_id)
         return examen.refuser(
-            "Martine n'a pas pu lire les salariés de la société : rien n'a été retiré. "
-            "Recommencez dans quelques minutes."
+            "Martine n'a pas pu lire les salariés de la société ou ceux du dépôt : rien n'a été "
+            "retiré. Recommencez dans quelques minutes."
         )
+    examen.ids_de_la_societe = [str(s["id"]) for s in salaries if s.get("id")]
     deja_la = set((photo.get("lignes") or {}).get(FICHES) or [])
     nouveaux = [s for s in salaries if str(s.get("id")) not in deja_la]
     # Seuls les salariés du lot partent. Un salarié créé à la main a lui aussi une
@@ -575,12 +632,14 @@ def examiner(
     # Une annulation interrompue a pu retirer les fiches avant leurs comptes : la
     # relance reprend ce que la première avait noté.
     deja_notes = [
-        dict(s)
-        for s in ((annulation_du_lot(batch).get("a_retirer") or {}).get("salaries") or [])
-        if isinstance(s, Mapping)
+        dict(s) for s in ((annulation.get("a_retirer") or {}).get("salaries") or []) if isinstance(s, Mapping)
     ]
     presents = {str(s.get("id")) for s in examen.salaries}
     examen.salaries += [s for s in deja_notes if str(s.get("id")) not in presents]
+
+    verrous = _garde_des_verrous(examen)
+    if verrous:
+        return examen.refuser(verrous)
 
     comptes = sorted({str(s["user_id"]) for s in examen.salaries if s.get("user_id")})
     autres = sorted({str(a.get("user_id")) for a in acces if a.get("user_id")} - set(comptes))
@@ -613,9 +672,8 @@ def examiner(
             _inventaire(examen)
         except PhotoIncomplete as illisibles:
             return examen.refuser(
-                f"Martine n'a pas pu lire {len(illisibles.tables)} table(s) de la société "
-                f"({', '.join(illisibles.tables[:5])}) : rien n'a été retiré. Recommencez dans "
-                "quelques minutes."
+                f"Martine n'a pas pu lire {len(illisibles.tables)} table(s) de la société : rien "
+                "n'a été retiré. Recommencez dans quelques minutes."
             )
         except Exception:  # noqa: BLE001
             logger.exception("Inventaire de %s illisible", company_id)
@@ -640,6 +698,30 @@ def _garde_de_paie(company_id: str) -> Optional[str]:
         if n:
             return _rien_n_est_retire(MESSAGES_DE_PAIE[table].format(n=n))
     return None
+
+
+def _garde_des_verrous(examen: Examen) -> Optional[str]:
+    """Un bulletin en cours de génération (verrou non expiré) pour un salarié du lot
+    ou de la société : refus. Une lecture impossible refuse aussi."""
+    ids = sorted({*examen.ids_de_la_societe, *(str(s["id"]) for s in examen.salaries if s.get("id"))})
+    try:
+        actifs = repo.verrous_de_generation_actifs(ids)
+    except Exception:  # noqa: BLE001
+        logger.exception("Verrous de génération illisibles pour %s", examen.company_id)
+        return (
+            "Martine n'a pas pu vérifier qu'aucun bulletin n'est en cours de génération : rien "
+            "n'a été retiré. Recommencez dans quelques minutes."
+        )
+    if actifs:
+        return _rien_n_est_retire(
+            "Un bulletin est en cours de génération pour un salarié de la société (attendez "
+            "une minute, puis recommencez)"
+        )
+    return None
+
+
+def _garde(examen: Examen) -> Optional[str]:
+    return _garde_de_paie(str(examen.company_id)) or _garde_des_verrous(examen)
 
 
 def _inventaire(examen: Examen) -> None:
@@ -682,10 +764,47 @@ def _inventaire(examen: Examen) -> None:
             examen.decompte.pop(EQUIPES, None)
 
 
+
+
+def _accorder(n: int, singulier: str, pluriel: str) -> str:
+    return singulier.format(n=n) if n == 1 else pluriel.format(n=n)
+
+
+def ce_qui_sera_retire(decompte: Mapping[str, int]) -> Dict[str, List[str]]:
+    """Le décompte par table, en clair et sans nom de table : les données de la DSN
+    au niveau de la société, et ce qui a été créé après le dépôt (repli « N autres
+    réglages » pour une table sans libellé). Les lignes des salariés du dépôt sont
+    dites par la phrase des salariés."""
+    donnees_dsn: List[str] = []
+    crees_apres: List[str] = []
+    autres = 0
+    for table, n in sorted(decompte.items(), key=lambda t: (-t[1], t[0])):
+        if not n or table in TABLES_DES_SALARIES_DU_DEPOT:
+            continue
+        if table in DONNEES_DE_LA_DSN:
+            donnees_dsn.append(_accorder(n, *DONNEES_DE_LA_DSN[table]))
+        elif table in LIBELLES_CREES_APRES:
+            crees_apres.append(_accorder(n, *LIBELLES_CREES_APRES[table]))
+        else:
+            autres += n
+    if autres:
+        crees_apres.append(_accorder(autres, "1 autre réglage", "{n} autres réglages"))
+    return {"donnees_dsn": donnees_dsn, "crees_apres": crees_apres}
+
+
+def _laissees_en_clair(tables: List[str]) -> List[str]:
+    return [
+        (DONNEES_DE_LA_DSN.get(t) or LIBELLES_CREES_APRES.get(t) or ("un réglage", ""))[0].replace("1 ", "un ")
+        for t in tables
+    ]
+
+
 def apercu(batch_id: str, perimetre: Optional[PerimetreImport] = None) -> Dict[str, Any]:
     """Ce que l'écran annonce avant de confirmer. Lecture seule."""
     batch = _lot(batch_id, perimetre)
     examen = examiner(batch, perimetre)
+    annulation = annulation_du_lot(batch)
+    en_clair = ce_qui_sera_retire(examen.decompte)
     return {
         "batch_id": str(batch_id),
         "possible": examen.refus is None,
@@ -701,8 +820,11 @@ def apercu(batch_id: str, perimetre: Optional[PerimetreImport] = None) -> Dict[s
         "periode_max": batch.get("period_max"),
         "avec_photo": examen.photo is not None,
         "lignes_a_retirer": dict(sorted(examen.decompte.items(), key=lambda t: (-t[1], t[0]))),
+        "donnees_dsn": en_clair["donnees_dsn"],
+        "crees_apres": en_clair["crees_apres"],
         "equipes_gardees": len(examen.equipes_gardees),
-        "tables_laissees": list(examen.laissees),
+        "laissees": _laissees_en_clair(examen.laissees),
+        "annulation_en_suspens": annulation.get("message") if annulation.get("etat") == INTERROMPUE else None,
     }
 
 
@@ -738,81 +860,101 @@ def _retirer_la_bascule(examen: Examen) -> int:
     return repo.retirer_les_lignes(BASCULE, cid, ids) if ids else 0
 
 
-def _retirer_les_fichiers(examen: Examen) -> Dict[str, int]:
-    """Le PDF d'identifiants de chaque salarié retiré, les documents des lignes
-    retirées, et les cumuls que le dépôt a écrits sur le disque."""
+def _lire_les_fichiers(examen: Examen) -> Dict[str, Any]:
+    """Avant toute écriture : les fichiers à retirer (PDF d'identifiants de chaque
+    salarié retiré, documents des lignes retirées) et les dossiers de cumuls du
+    disque à vider. Une fiche retirée emporte les lignes qui nomment ses documents."""
     cid = str(examen.company_id)
-    retires = {"fichiers": 0, "cumuls": 0, "dossiers_partages": 0}
-    chemins: set[str] = set()
+    fichiers: Dict[str, set[str]] = {}
     for s in examen.salaries:
         for cle in {s.get("id"), s.get("user_id"), s.get("employee_folder_name")}:
             if cle:
-                chemins.update(repo.fichiers_du_dossier(BUCKET_IDENTIFIANTS, f"{cid}/{cle}"))
-    if chemins:
-        retires["fichiers"] += repo.retirer_les_fichiers(BUCKET_IDENTIFIANTS, sorted(chemins))
+                fichiers.setdefault(BUCKET_IDENTIFIANTS, set()).update(
+                    repo.fichiers_du_dossier(BUCKET_IDENTIFIANTS, f"{cid}/{cle}")
+                )
     for table, colonne, bucket in DOCUMENTS_PAR_LIGNE:
         ids = examen.lignes.get(table)
-        documents = repo.chemins_des_documents(table, colonne, cid, ids) if ids else []
-        if documents:
-            retires["fichiers"] += repo.retirer_les_fichiers(bucket, documents)
-
+        if ids:
+            fichiers.setdefault(bucket, set()).update(repo.chemins_des_documents(table, colonne, cid, ids))
     # Cumuls sur le disque (`data/employes/NOM_Prenom/cumuls/MM.json`) : un redépôt
     # enchaîne sur le mois d'avant qu'il y trouve. Un dossier qu'un homonyme d'une
     # autre société partage reste (ses cumuls y sont aussi).
     retires_ids = {str(s.get("id")) for s in examen.salaries}
+    dossiers, partages = [], 0
     for dossier in sorted({str(s["employee_folder_name"]) for s in examen.salaries if s.get("employee_folder_name")}):
         if set(repo.salaries_du_dossier(dossier)) - retires_ids:
-            retires["dossiers_partages"] += 1
-            continue
+            partages += 1
+        else:
+            dossiers.append(dossier)
+    return {
+        "fichiers": {b: sorted(c) for b, c in fichiers.items() if c},
+        "dossiers": dossiers,
+        "dossiers_partages": partages,
+    }
+
+
+def _retirer_les_fichiers(plan: Mapping[str, Any]) -> Dict[str, int]:
+    retires = {"fichiers": 0, "cumuls": 0, "dossiers_partages": int(plan.get("dossiers_partages") or 0)}
+    for bucket, chemins in (plan.get("fichiers") or {}).items():
+        retires["fichiers"] += repo.retirer_les_fichiers(bucket, list(chemins))
+    for dossier in plan.get("dossiers") or []:
         retires["cumuls"] += sum(1 for mois in range(1, 13) if delete_cumuls_file(dossier, mois))
     return retires
 
 
 class PaieApparue(AnnulationRefusee):
-    """La garde refaite juste avant de retirer les fiches a trouvé une paie."""
+    """La garde refaite juste avant de retirer les fiches a trouvé une paie, ou un
+    bulletin en cours de génération."""
 
 
-def _retirer_les_lignes(examen: Examen) -> Dict[str, int]:
+DEJA_LES_SALARIES = "les salariés du dépôt et leurs données"
+DEJA_DES_DONNEES = "des données de la société créées par le dépôt ou après lui"
+
+
+def _retirer_les_lignes(examen: Examen, retire_ici: List[str]) -> Dict[str, int]:
+    """Les fiches d'abord, la garde refaite juste avant chaque essai (un bulletin
+    part avec sa fiche : clé en cascade) ; puis le reste, clés étrangères par essais
+    successifs. `retire_ici` note ce qui est parti, pour le dire si ça s'arrête."""
     cid = str(examen.company_id)
     a_retirer = examen.lignes
-    salaries = [str(s["id"]) for s in examen.salaries if s.get("id")]
-    for table in TABLES_PAR_SALARIE:
-        try:
-            repo.retirer_par_salarie(table, salaries)
-        except Exception:  # noqa: BLE001 - la fiche les emporte (clé en cascade)
-            logger.warning("Annulation : %s non retirée par salarié", table)
-    # Les fiches d'abord, juste après la garde : elles emportent la plupart de leurs
-    # lignes avec elles, et le moins de temps possible sépare la garde du retrait.
     restantes = sorted(a_retirer, key=lambda t: t != FICHES)
     retirees: Dict[str, int] = {}
     for _ in range(ESSAIS):
         erreurs: Dict[str, str] = {}
         for table in restantes:
             if table == FICHES:
-                # Un bulletin part avec sa fiche (clé en cascade) : la garde est
-                # refaite juste avant chaque essai.
-                refus = _garde_de_paie(cid)
+                refus = _garde(examen)
                 if refus:
                     raise PaieApparue(refus)
             try:
                 n = repo.retirer_les_lignes(table, cid, a_retirer[table])
-                ids = a_retirer[table]
-                retirees[table] = len(ids) if ids is not None else n
             except Exception as exc:  # noqa: BLE001 - clé étrangère : au tour suivant
                 erreurs[table] = str(exc)[:200]
+                continue
+            ids = a_retirer[table]
+            retirees[table] = len(ids) if ids is not None else n
+            note = DEJA_LES_SALARIES if table == FICHES else DEJA_DES_DONNEES
+            if note not in retire_ici:
+                retire_ici.append(note)
         restantes = list(erreurs)
         if not restantes:
             break
     if restantes:
         raise RuntimeError("lignes non retirées dans " + ", ".join(sorted(restantes)))
+    salaries = [str(s["id"]) for s in examen.salaries if s.get("id")]
+    for table in TABLES_PAR_SALARIE:  # filet : la fiche les emporte déjà (clé en cascade)
+        try:
+            repo.retirer_par_salarie(table, salaries)
+        except Exception:  # noqa: BLE001
+            logger.warning("Annulation : %s non retirée par salarié", table)
     return retirees
 
 
 ETAPES = {
     "gardes": "vérification",
+    "lignes": "salariés et données de la société",
     "bascule": "reprise de la paie",
     "fichiers": "fichiers",
-    "lignes": "données de la société",
     "comptes": "comptes des salariés",
     "identite": "identité de la société",
     "lot": "historique",
@@ -835,10 +977,26 @@ def annuler(
     nom_actuel = str(examen.societe.get("company_name") or "")
     if not confirmation_valide(confirmation, nom_actuel):
         raise AnnulationRefusee(
-            f"Le nom tapé ne correspond pas à « {nom_actuel} » : rien n'a été retiré."
+            suite_d_une_annulation_arretee(
+                f"Le nom tapé ne correspond pas à « {nom_actuel} » : rien n'a été retiré.",
+                examen.deja_retire,
+            )
         )
     cid = str(examen.company_id)
+    try:
+        plan = _lire_les_fichiers(examen)
+    except Exception:  # noqa: BLE001
+        logger.exception("Fichiers du lot %s illisibles", batch_id)
+        raise AnnulationRefusee(
+            suite_d_une_annulation_arretee(
+                "Martine n'a pas pu lire les fichiers du dépôt : rien n'a été retiré. Recommencez "
+                "dans quelques minutes.",
+                examen.deja_retire,
+            )
+        ) from None
     precedente = annulation_du_lot(batch) or None
+    deja_avant = list(examen.deja_retire)
+    retire_ici: List[str] = []
     debut = _maintenant().isoformat()
     notes = {
         "salaries": [
@@ -847,29 +1005,41 @@ def annuler(
     }
     _commencer(
         batch,
-        {"etat": EN_COURS, "debut": debut, "par": user_id, "jeton": uuid.uuid4().hex, "a_retirer": notes},
+        {"etat": EN_COURS, "debut": debut, "par": user_id, "jeton": uuid.uuid4().hex,
+         "a_retirer": notes, "deja_retire": deja_avant},
     )
+
+    def arret(etape: str, message: str, detail: Optional[str] = None) -> None:
+        _marquer(
+            batch_id,
+            {"etat": INTERROMPUE, "etape": etape, "message": message, "detail": detail,
+             "le": _maintenant().isoformat(), "a_retirer": notes,
+             "deja_retire": [*deja_avant, *(r for r in retire_ici if r not in deja_avant)],
+             "identite_rendue": "l'identité de la société" in retire_ici},
+        )
 
     etape = "gardes"
     bilan: Dict[str, Any] = {}
     try:
-        # Garde refaite avant la première écriture ; puis avant chaque essai sur les fiches.
-        refus = _garde_de_paie(cid)
+        refus = _garde(examen)
         if refus:
             raise AnnulationRefusee(refus)
+        etape = "lignes"
+        bilan["lignes"] = _retirer_les_lignes(examen, retire_ici)
         etape = "bascule"
         bilan["bascule"] = _retirer_la_bascule(examen)
+        if bilan["bascule"]:
+            retire_ici.append("la reprise de la paie")
         etape = "fichiers"
-        bilan.update(_retirer_les_fichiers(examen))
-        etape = "lignes"
-        bilan["lignes"] = _retirer_les_lignes(examen)
+        bilan.update(_retirer_les_fichiers(plan))
+        retire_ici.append("les fichiers du dépôt")
         etape = "comptes"
-        supprimes = sum(1 for uid in examen.comptes if repo.retirer_le_compte_importe(uid, cid))
-        bilan["comptes"] = supprimes
-        bilan["comptes_gardes_ailleurs"] = len(examen.comptes) - supprimes
+        statuts = [repo.retirer_le_compte_importe(uid, cid) for uid in examen.comptes]
+        retire_ici.append("les comptes salariés du dépôt")
         etape = "identite"
         identite = dict((examen.photo or {}).get("identite") or {})
         repo.restaurer_l_identite(cid, identite)
+        retire_ici.append("l'identité de la société")
         etape = "lot"
         le = _maintenant().isoformat()
         resultat = {
@@ -878,15 +1048,16 @@ def annuler(
             "nom_avant_annulation": nom_actuel,
             "nom_apres_annulation": identite.get("company_name") or examen.nom_avant,
             "salaries_retires": len(examen.salaries),
-            "comptes_retires": bilan["comptes"],
-            "comptes_gardes_ailleurs": bilan["comptes_gardes_ailleurs"],
+            "comptes_retires": statuts.count(repo.COMPTE_SUPPRIME),
+            "comptes_gardes_ailleurs": statuts.count(repo.COMPTE_GARDE_ACCES_AILLEURS),
+            "comptes_gardes_adresse_reelle": statuts.count(repo.COMPTE_GARDE_ADRESSE_REELLE),
             "acces_gardes": examen.acces_gardes,
             "fichiers_retires": bilan.get("fichiers", 0),
             "cumuls_effaces": bilan.get("cumuls", 0),
             "dossiers_partages": bilan.get("dossiers_partages", 0),
             "lignes_retirees": bilan["lignes"],
             "bascule_retiree": bool(bilan["bascule"]),
-            "tables_laissees": list(examen.laissees),
+            "tables_laissees": _laissees_en_clair(examen.laissees),
             "equipes_gardees": len(examen.equipes_gardees),
         }
         resultat["vierge"] = repo.societe_est_vierge(cid)
@@ -899,39 +1070,38 @@ def annuler(
         )
         return resultat
     except AnnulationRefusee as refus_tardif:
-        if etape == "gardes":
-            # Rien n'a été retiré : le lot redevient tel qu'avant ce clic.
+        if not retire_ici:
+            # Rien n'a été retiré par ce clic : le lot redevient tel qu'avant lui.
             _marquer(batch_id, precedente)
-            raise
-        cause = refus_tardif.message.replace(" Rien n'a été retiré.", "")
+            raise AnnulationRefusee(suite_d_une_annulation_arretee(refus_tardif.message, deja_avant)) from None
+        cause = re.sub(r"\s*Rien n'a été retiré\.", "", refus_tardif.message).strip()
         message = (
-            f"{cause} L'annulation s'est arrêtée avant de retirer les salariés : une partie de ce "
-            "que le dépôt avait créé (reprise de la paie, fichiers) est déjà retirée, la société "
-            "garde son nom de la DSN. Le dépôt ne s'annule plus depuis l'écran : demandez à Alexandre."
+            f"{cause} L'annulation s'est arrêtée en route : elle a déjà retiré "
+            f"{liste_en_clair([*deja_avant, *retire_ici])}, la société garde son nom de la DSN. "
+            "Relancez « Annuler ce dépôt » pour finir le travail une fois ce point réglé."
         )
-        _marquer(
-            batch_id,
-            {"etat": INTERROMPUE, "etape": etape, "message": message, "le": _maintenant().isoformat(),
-             "a_retirer": notes},
-        )
+        arret(etape, message)
         raise AnnulationRefusee(message) from refus_tardif
     except Exception as exc:  # noqa: BLE001
         logger.exception("Annulation du lot %s interrompue à l'étape %s", batch_id, etape)
+        if not retire_ici and not deja_avant:
+            try:
+                _marquer(batch_id, precedente)
+            except Exception:  # noqa: BLE001
+                logger.exception("Lot %s : la marque n'a pas pu être retirée", batch_id)
+            raise AnnulationInterrompue(
+                f"L'annulation n'a pas pu commencer (étape « {ETAPES[etape]} ») : rien n'a été "
+                "retiré. Recommencez dans quelques minutes."
+            ) from exc
+        deja = [*deja_avant, *(r for r in retire_ici if r not in deja_avant)]
         message = (
-            f"L'annulation s'est arrêtée à l'étape « {ETAPES[etape]} ». "
-            + (
-                "La société n'a pas encore repris son identité d'avant. "
-                if etape != "lot"
-                else ""
-            )
-            + "Relancez « Annuler ce dépôt » : ce qui est déjà retiré n'est pas recompté."
+            f"L'annulation s'est arrêtée à l'étape « {ETAPES[etape]} ». Elle a déjà retiré "
+            f"{liste_en_clair(deja)}"
+            + (", la société garde son nom de la DSN" if "l'identité de la société" not in deja else "")
+            + ". Relancez « Annuler ce dépôt » pour finir le travail."
         )
         try:
-            _marquer(
-                batch_id,
-                {"etat": INTERROMPUE, "etape": etape, "message": message, "detail": str(exc)[:500],
-                 "le": _maintenant().isoformat(), "a_retirer": notes},
-            )
+            arret(etape, message, str(exc)[:500])
         except Exception:  # noqa: BLE001
             logger.exception("Lot %s : l'interruption n'a pas pu être notée", batch_id)
         raise AnnulationInterrompue(message) from exc
@@ -959,6 +1129,11 @@ def phrase_du_resultat(r: Mapping[str, Any]) -> str:
         morceaux.append(
             f"{r['comptes_gardes_ailleurs']} compte(s) du dépôt gardé(s) : ils ont un accès à une autre société."
         )
+    if r.get("comptes_gardes_adresse_reelle"):
+        morceaux.append(
+            f"{r['comptes_gardes_adresse_reelle']} compte(s) du dépôt gardé(s) : activé(s) à une vraie "
+            "adresse pendant l'annulation."
+        )
     if r.get("dossiers_partages"):
         morceaux.append(
             f"{r['dossiers_partages']} dossier(s) de cumuls sur le disque laissé(s) : un homonyme d'une "
@@ -966,10 +1141,10 @@ def phrase_du_resultat(r: Mapping[str, Any]) -> str:
         )
     if r.get("tables_laissees"):
         morceaux.append(
-            "Données d'avant le dépôt laissées telles quelles, à signaler à l'équipe Martine : "
-            + ", ".join(r["tables_laissees"])
-            + "."
+            "Gardé tel qu'avant le dépôt : " + liste_en_clair(list(r["tables_laissees"])) + "."
         )
-    if not r.get("vierge"):
+    if r.get("vierge"):
+        morceaux.append("Un nouveau dépôt peut être fait tout de suite.")
+    else:
         morceaux.append("Attention : Martine ne voit pas encore la société comme vide.")
     return " ".join(morceaux)
