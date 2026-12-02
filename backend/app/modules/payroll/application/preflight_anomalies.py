@@ -21,6 +21,7 @@ from app.modules.payroll.domain.primes_habituelles import (
     deja_saisie,
     message_prime,
     primes_habituelles,
+    synonymes_surs,
 )
 from app.modules.payroll.domain.smh_metallurgie import (
     classe_controlable,
@@ -304,6 +305,14 @@ def _anomalies_primes_a_saisir(
             .data
             or []
         )
+        regles = (
+            supabase.table("company_payroll_variable_rules")
+            .select("label")
+            .eq("company_id", company_id)
+            .execute()
+            .data
+            or []
+        )
     except Exception:  # noqa: BLE001 - un rappel ne doit pas faire tomber la revue
         logger.warning("Primes reprises illisibles pour la société %s", company_id, exc_info=True)
         return []
@@ -322,13 +331,25 @@ def _anomalies_primes_a_saisir(
     saisies: Dict[str, List[str]] = {}
     for ligne in saisies_du_mois:
         saisies.setdefault(str(ligne["employee_id"]), []).append(str(ligne.get("name") or ""))
+    # Présence ↔ assiduité, sauf si la société a les deux primes (vu par toute la
+    # société : un salarié sans l'une ne dit pas qu'elle n'existe pas).
+    synonymes = synonymes_surs(
+        (
+            str(l.get("libelle") or "")
+            for b in bulletins
+            for l in (b.get("calcul_du_brut") or [])
+            if isinstance(l, dict)
+        ),
+        [str(r.get("label") or "") for r in regles]
+        + [str(l.get("name") or "") for l in saisies_du_mois],
+    )
     anomalies: List[PreflightAnomaly] = []
     for emp in employees:
         eid = str(emp["id"])
         a_saisir = [
             p
             for p in primes_habituelles(dernier.get(eid), avant.get(eid))
-            if not deja_saisie(p.libelle, saisies.get(eid, []))
+            if not deja_saisie(p.libelle, saisies.get(eid, []), synonymes)
         ]
         if not a_saisir:
             continue

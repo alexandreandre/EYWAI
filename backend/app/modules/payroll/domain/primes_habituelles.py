@@ -17,6 +17,11 @@ _PRIME = re.compile(r"\bprime\b|\bgratification\b|\bbonus\b|\bastreinte\b", re.I
 _CALCULEE_PAR_MARTINE = re.compile(r"anciennet", re.IGNORECASE)
 _MOTS_VIDES = frozenset({"prime", "primes", "de", "du", "des", "la", "le", "les", "d", "l", "soumises"})
 
+#: Une même prime, deux noms d'un logiciel à l'autre. Courte et explicite : chaque paire
+#: vient d'un cas vu en base. LEWIS : « Prime de présence » dans l'ancien logiciel,
+#: « Prime d'assiduité » dans Martine (26 rappels à tort en octobre 2026).
+SYNONYMES: tuple[tuple[str, str], ...] = (("presence", "assiduite"),)
+
 
 @dataclass(frozen=True)
 class PrimeHabituelle:
@@ -61,9 +66,37 @@ def primes_habituelles(
     return [prime for mots, prime in _primes(dernier).items() if mots in d_avant]
 
 
-def deja_saisie(libelle: str, saisies: Iterable[str]) -> bool:
-    """Une variable du mois porte déjà cette prime (mêmes mots, sans « prime de »)."""
+def synonymes_surs(
+    noms_anciens: Iterable[str], noms_martine: Iterable[str]
+) -> dict[str, frozenset[str]]:
+    """Les synonymes qui valent pour une société : mot de l'ancien logiciel -> mots de Martine.
+
+    Jamais quand la société a les deux primes. Mont Blanc verse une prime de présence ET
+    une prime d'assiduité, dans l'ancien logiciel comme dans Martine : saisir l'une ne dit
+    rien de l'autre. Un synonyme ne vaut donc que si l'ancien logiciel n'emploie pas déjà
+    le mot de Martine, ni Martine celui de l'ancien logiciel. Dans les deux sens.
+    """
+    anciens = frozenset().union(*map(_mots, noms_anciens))
+    martine = frozenset().union(*map(_mots, noms_martine))
+    surs: dict[str, frozenset[str]] = {}
+    for a, b in SYNONYMES:
+        for ancien, nouveau in ((a, b), (b, a)):
+            if nouveau not in anciens and ancien not in martine:
+                surs[ancien] = surs.get(ancien, frozenset()) | {nouveau}
+    return surs
+
+
+def deja_saisie(
+    libelle: str,
+    saisies: Iterable[str],
+    synonymes: Mapping[str, frozenset[str]] | None = None,
+) -> bool:
+    """Une variable du mois porte déjà cette prime (mêmes mots, sans « prime de »).
+
+    `synonymes` : ceux de `synonymes_surs` pour la société ; sans eux, mots communs seuls.
+    """
     mots = _mots(libelle)
+    mots = mots.union(*((synonymes or {}).get(m, frozenset()) for m in mots))
     return any(mots & _mots(nom) for nom in saisies)
 
 
