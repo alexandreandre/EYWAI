@@ -1143,7 +1143,8 @@ def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
             "annulation:summary->annulation, "
             "photo:summary->photo_avant_depot->>company_id, "
             "valide_le:summary->>valide_le, "
-            "mode:summary->>import_mode"
+            "mode:summary->>import_mode, "
+            "reinitialisees:summary->societes_reinitialisees"
         )
         .eq("status", "committed")
         .order("created_at", desc=True)
@@ -1161,6 +1162,7 @@ def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
                 "annulation": l.get("annulation"),
                 "valide_le": l.get("valide_le"),
                 "import_mode": l.get("mode"),
+                "societes_reinitialisees": l.get("reinitialisees") or [],
                 # Seulement la société de la photo : de quoi savoir s'il s'annule.
                 **({"photo_avant_depot": {"company_id": l.get("photo")}} if l.get("photo") else {}),
                 "commit_report": {
@@ -1272,6 +1274,104 @@ def verrous_de_generation_actifs(employee_ids: List[str]) -> int:
             or []
         )
     return actifs
+
+
+# --- Réinitialiser une société de test (02/12/2026) ------------------------------
+
+
+def lire_la_societe(company_id: str) -> Optional[Dict[str, Any]]:
+    """La société, ou None si elle n'existe pas. Lève si la base ne répond pas
+    (`find_company_by_id` rend None : une marque écrite sur une société mal lue
+    effacerait ses réglages)."""
+    resp = get_supabase_admin_client().table("companies").select("*").eq("id", company_id).limit(1).execute()
+    return resp.data[0] if resp.data else None
+
+
+def maj_de_la_societe_si_inchangee(company_id: str, champs: Dict[str, Any], maj_le: Optional[str]) -> bool:
+    """Écrit ces colonnes de `companies` seulement si la société n'a pas changé
+    depuis sa lecture (`updated_at` lu) ; rend faux sinon."""
+    requete = (
+        get_supabase_admin_client()
+        .table("companies")
+        .update({**champs, "updated_at": _now_iso()})
+        .eq("id", company_id)
+    )
+    requete = requete.eq("updated_at", maj_le) if maj_le else requete.is_("updated_at", "null")
+    return bool(requete.execute().data)
+
+
+def lots_et_leurs_societes(limit: int = 2000) -> List[Dict[str, Any]]:
+    """Tous les lots (tout statut), réduits à ce qui dit où ils ont écrit ou
+    voulaient écrire. Lève en cas d'erreur."""
+    lignes = (
+        get_supabase_admin_client()
+        .table(BATCHES_TABLE)
+        .select(
+            "id, status, created_at, updated_at, cible:summary->>target_company_id, "
+            "rapport_cible:summary->commit_report->>target_company_id, "
+            "remplie:summary->commit_report->societe_remplie->>company_id, "
+            "creees:summary->commit_report->companies, "
+            "a_remplir:summary->remplit_la_societe_active->>company_id, "
+            "resolus:summary->sirets_resolus, "
+            "photo:summary->photo_avant_depot->>company_id, "
+            "reinitialisees:summary->societes_reinitialisees"
+        )
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+        .data
+        or []
+    )
+    return [
+        {
+            "id": l.get("id"),
+            "status": l.get("status"),
+            "created_at": l.get("created_at"),
+            "updated_at": l.get("updated_at"),
+            "summary": {
+                "target_company_id": l.get("cible"),
+                "societes_reinitialisees": l.get("reinitialisees") or [],
+                "remplit_la_societe_active": {"company_id": l.get("a_remplir")},
+                "sirets_resolus": l.get("resolus") if isinstance(l.get("resolus"), dict) else {},
+                **({"photo_avant_depot": {"company_id": l.get("photo")}} if l.get("photo") else {}),
+                "commit_report": {
+                    "target_company_id": l.get("rapport_cible"),
+                    "societe_remplie": {"company_id": l.get("remplie")},
+                    "companies": l.get("creees") if isinstance(l.get("creees"), dict) else {},
+                },
+            },
+        }
+        for l in lignes
+    ]
+
+
+def retirer_les_lots(batch_ids: List[str]) -> int:
+    """Retire ces lots de l'historique (leurs éléments partent avec eux)."""
+    client = get_supabase_admin_client()
+    retires = 0
+    for i in range(0, len(batch_ids), _PAQUET_IDS):
+        paquet = batch_ids[i : i + _PAQUET_IDS]
+        client.table(ITEMS_TABLE).delete().in_("batch_id", paquet).execute()
+        resp = client.table(BATCHES_TABLE).delete().in_("id", paquet).execute()
+        retires += len(resp.data or [])
+    return retires
+
+
+def noter_la_societe_reinitialisee(batch_id: str, company_id: str) -> None:
+    """Un lot qui a aussi écrit ailleurs reste dans l'historique : il ne compte
+    plus pour cette société (`summary.societes_reinitialisees`)."""
+    for _ in range(3):
+        lot = lire_le_lot(batch_id)
+        if not lot:
+            return
+        summary = dict(lot.get("summary") or {})
+        deja = [str(c) for c in summary.get("societes_reinitialisees") or []]
+        if company_id in deja:
+            return
+        summary["societes_reinitialisees"] = [*deja, company_id]
+        if maj_du_lot_si_inchange(batch_id, {"summary": summary}, lot.get("updated_at")):
+            return
+    raise RuntimeError("le dépôt change sans cesse : société réinitialisée non notée")
 
 
 def a_un_acces_ailleurs(user_id: str, company_id: str) -> bool:

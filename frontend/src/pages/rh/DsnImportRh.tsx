@@ -6,6 +6,8 @@
 // partagée avec les personnes qui ont accès à sa société active ; une société
 // suivie par un autre compte est refusée. Les options de l'équipe Martine
 // (rattachement manuel, remplacement forcé, matrice de couverture) n'y sont pas.
+// Une société de test peut s'y remettre à vide (« Réinitialiser cette société
+// de test », 02/12/2026) : c'est ici qu'on recommence les essais de dépôt.
 
 import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -19,6 +21,7 @@ import { useCompany } from '@/contexts/CompanyContext';
 import type { DsnImportLaunchConfig, DsnImportMode } from '@/api/dsnImport';
 import { DsnImportHistory } from '@/features/dsn-import/components/DsnImportHistory';
 import { DsnImportSheet } from '@/features/dsn-import/components/DsnImportSheet';
+import { ReinitialiserSocieteCard } from '@/features/dsn-import/components/ReinitialiserSocieteCard';
 import { useDsnImportCommitWatcher } from '@/features/dsn-import/hooks/useDsnImportCommitWatcher';
 import { peutImporterDesDsn } from '@/features/dsn-import/lib/importRh';
 import { isPlatformAdmin } from '@/lib/platformAdmin';
@@ -109,6 +112,13 @@ export default function DsnImportRh() {
       </Card>
 
       {autorise && <DsnImportHistory onResume={reprendre} />}
+
+      {autorise && (
+        <ReinitialiserSocieteCard
+          companyId={activeCompany?.company_id}
+          companyName={activeCompany?.company_name}
+        />
+      )}
 
       <DsnImportSheet
         open={sheetOpen}
