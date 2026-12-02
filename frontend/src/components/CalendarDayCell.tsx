@@ -80,6 +80,8 @@ interface CalendarDayCellProps {
   joursRecup?: number[];
   /** Choix « Récupération (compteur) » : ouvre la pose de la récupération. */
   onPoserRecup?: (dayNumber: number) => void;
+  /** Raison pour laquelle la récupération ne peut pas se poser tout de suite (calendrier non enregistré) : grisée, jamais cachée. */
+  poserRecupIndisponible?: string | null;
   /** « Signaler un arrêt à partir de ce jour » : ouvre la saisie d'Arrêts & IJ. */
   onSignalerArret?: (dayNumber: number) => void;
   /** Raison pour laquelle l'arrêt ne peut pas s'ouvrir tout de suite (changements non enregistrés). */
@@ -260,6 +262,7 @@ export function CalendarDayCell({
   premierJourJuge = null,
   joursRecup,
   onPoserRecup,
+  poserRecupIndisponible = null,
   onSignalerArret,
   signalerArretIndisponible = null,
 }: CalendarDayCellProps) {
@@ -607,8 +610,9 @@ export function CalendarDayCell({
               <button
                 type="button"
                 data-testid="choisir-recuperation"
-                className="w-full text-left text-xs px-2 py-1.5 rounded hover:bg-muted"
-                title="Retire les heures du compteur de récupération ; le salaire du jour est maintenu."
+                className="w-full text-left text-xs px-2 py-1.5 rounded hover:bg-muted disabled:opacity-50"
+                disabled={Boolean(poserRecupIndisponible)}
+                title={poserRecupIndisponible ?? 'Retire les heures du compteur de récupération ; le salaire du jour est maintenu.'}
                 onClick={() => {
                   setTypePopoverOpen(false);
                   onPoserRecup(dayNumber);
@@ -616,6 +620,11 @@ export function CalendarDayCell({
               >
                 Récupération (compteur)…
               </button>
+            )}
+            {onPoserRecup && !joursRecup?.includes(dayNumber) && poserRecupIndisponible && (
+              <p className="px-2 pb-1 text-[10px] text-muted-foreground" data-testid="recuperation-indisponible">
+                {poserRecupIndisponible}
+              </p>
             )}
           </PopoverContent>
         </Popover>

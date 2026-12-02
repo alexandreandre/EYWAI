@@ -6,8 +6,10 @@ export function CalendarEntryHelp() {
       <div className="mt-2 space-y-2 text-xs text-muted-foreground">
         <p>
           <strong>Récupération des heures du compteur Martine :</strong> dans la case du jour,
-          {' '}« Récupération (compteur)… », ou le bouton « Poser une récupération ». Les heures
-          sortent du compteur et le salaire du jour est maintenu.
+          {' '}« Récupération (compteur)… », ou le bouton « Poser une récupération » ; dans la vue
+          {' '}Planning, « Récup. (compteur) » à la saisie du jour. Les heures sortent du compteur
+          et le salaire du jour est maintenu. Ces choix n’existent que si la société tient un
+          compteur de récupération, et restent grisés tant que le calendrier n’est pas enregistré.
         </p>
         <p>
           <strong>Heures de récupération suivies dans l’ancien logiciel :</strong> saisissez leur solde

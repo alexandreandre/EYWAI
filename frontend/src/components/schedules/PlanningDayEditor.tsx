@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Loader2, ExternalLink, Eraser, Siren, Briefcase, TreePalm, Sparkles, Stethoscope, Coffee, Leaf, Ban, Moon, GraduationCap, PauseCircle, type LucideIcon } from 'lucide-react';
+import { Loader2, ExternalLink, Eraser, Siren, Briefcase, TreePalm, Sparkles, Stethoscope, Coffee, Leaf, Ban, Moon, GraduationCap, PauseCircle, Hourglass, type LucideIcon } from 'lucide-react';
 import { useActivitePartielleActive } from '@/hooks/useActivitePartielleActive';
 import { editableTypeOptionsFor, reelApresChangementDeType } from '@/lib/calendarTypes';
 import { estAbsentATyper } from '@/lib/absentATyper';
@@ -48,6 +48,11 @@ interface PlanningDayEditorProps {
   onVider?: (patch: DayPatch) => Promise<boolean>;
   /** Ouvre la saisie d'un arrêt qui commence ce jour-là (Arrêts & IJ). */
   onSignalerArret?: () => void;
+  /**
+   * « Récup. (compteur) » dans la grille Type (équipe RH, 02/12) : absent sans
+   * compteur ou au forfait jours ; `indisponible` le grise avec sa raison.
+   */
+  recuperation?: { indisponible: string | null; onPoser: () => void };
 }
 
 export function PlanningDayEditor({
@@ -64,6 +69,7 @@ export function PlanningDayEditor({
   onOpenFullCalendar,
   onVider,
   onSignalerArret,
+  recuperation,
 }: PlanningDayEditorProps) {
   const activitePartielle = useActivitePartielleActive();
   const [type, setType] = useState<string>(planned?.type ?? 'travail');
@@ -255,7 +261,28 @@ export function PlanningDayEditor({
               </button>
             );
           })}
+          {recuperation && (
+            <button
+              type="button"
+              data-testid="choisir-recuperation-jour"
+              disabled={Boolean(recuperation.indisponible) || isSaving}
+              title={
+                recuperation.indisponible ??
+                'Pose une récupération ce jour : les heures sortent du compteur, le salaire du jour est maintenu.'
+              }
+              onClick={recuperation.onPoser}
+              className="flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-md border text-[11px] font-medium transition bg-background text-muted-foreground border-input hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-background"
+            >
+              <Hourglass className="h-3.5 w-3.5" />
+              <span>Récup. (compteur)</span>
+            </button>
+          )}
         </div>
+        {recuperation?.indisponible && (
+          <p className="mt-1 text-[11px] text-muted-foreground" data-testid="recuperation-indisponible">
+            {recuperation.indisponible}
+          </p>
+        )}
       </div>
 
       {congeAvecDemiJournee && (

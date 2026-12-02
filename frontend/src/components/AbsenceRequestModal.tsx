@@ -55,6 +55,7 @@ import {
 } from "@/lib/employeeAbsencesUtils";
 import { formatPeriodeArret, periodeArretEnToutesLettres } from "@/lib/arretPeriode";
 import { accord } from '@/lib/pluriel';
+import { avertissementJoursIsoles } from "@/lib/joursChoisisIsoles";
 import { useQuery } from "@tanstack/react-query";
 import { getMaintenanceSettings } from "@/api/maintenanceSettings";
 import { useActiveCompanyId } from "@/hooks/queries/useCompanyId";
@@ -170,6 +171,11 @@ interface AbsenceRequestModalProps {
   typeInitial?: absencesApi.AbsenceCreationPayload['type'];
   joursInitiaux?: Date[];
   /**
+   * Ce qui a été fait des jours sélectionnés avant l'ouverture (« 1 jour déjà
+   * en récupération retiré de la sélection (05/11). »), dit sous les jours.
+   */
+  remarqueJoursInitiaux?: string | null;
+  /**
    * « Signaler un arrêt à partir de ce jour » depuis le calendrier (retour
    * d'Elsa) : premier jour de l'arrêt déjà choisi ; reste la date de fin.
    */
@@ -215,6 +221,7 @@ export function AbsenceRequestModal({
   salarieInitial,
   typeInitial,
   joursInitiaux,
+  remarqueJoursInitiaux = null,
   debutArretInitial,
 }: AbsenceRequestModalProps) {
   const effectiveMode = resolveModalMode(mode, showEmployeeSelector);
@@ -416,6 +423,9 @@ export function AbsenceRequestModal({
   }, [isOpen, absenceType, isRhMode, selectedEmployeeId, enModification]);
 
   const selectedDaysCount = selectedDays?.length ?? 0;
+  // Jours cochés un par un, loin les uns des autres (02/12) : la fenêtre dit
+  // que la période entre eux n'est pas prise. N'empêche pas l'envoi.
+  const avertissementJoursEloignes = avertissementJoursIsoles(selectedDays);
 
   // Quotité demandée en jours : une demi-journée pèse 0,5. Les demi-journées
   // ne concernent que les congés payés, les RTT, les JTC et les congés sans solde.
@@ -1210,6 +1220,24 @@ export function AbsenceRequestModal({
                 )}
               </PopoverContent>
             </Popover>
+            {!isSaisiePeriode && avertissementJoursEloignes && (
+              <p
+                role="status"
+                data-testid="avertissement-jours-isoles"
+                className="text-xs font-medium text-amber-700 dark:text-amber-400"
+              >
+                {avertissementJoursEloignes}
+              </p>
+            )}
+            {!isSaisiePeriode && remarqueJoursInitiaux && (
+              <p
+                role="status"
+                data-testid="jours-deja-pris-retires"
+                className="text-xs font-medium text-amber-700 dark:text-amber-400"
+              >
+                {remarqueJoursInitiaux}
+              </p>
+            )}
             {priseEnHeures(absenceType) && (selectedDays?.length ?? 0) > 0 && (
               <div className="space-y-1 rounded-md border p-2">
                 <p className="text-xs text-muted-foreground">
