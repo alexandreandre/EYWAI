@@ -19,6 +19,7 @@ import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { Menu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CompanySwitcher, CompanySwitcherCompact } from '@/components/CompanySwitcher';
+import { BandeauSocieteDeTest } from '@/components/societes-de-test/BandeauSocieteDeTest';
 import { ErrorBoundaryClass } from '@/components/ErrorBoundary';
 import { EmployeeSidebar } from '@/components/ui/employee-sidebar';
 import { RouteSkeleton } from '@/components/skeletons/RouteSkeleton';
@@ -78,6 +79,7 @@ function EmployeeLayout() {
       <div className="grid min-h-screen w-full md:grid-cols-[auto_1fr]">
         <EmployeeSidebar />
         <div className="flex min-w-0 flex-col flex-1">
+          <BandeauSocieteDeTest />
           <header className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b bg-background px-4 md:hidden">
             <SidebarTrigger>
               <Button variant="ghost" size="icon" className="md:hidden">
@@ -166,6 +168,7 @@ function ProtectedRoutes() {
       <div className="min-h-screen flex w-full bg-muted/40">
         <AppSidebar />
         <div className="flex min-w-0 flex-1 flex-col">
+          <BandeauSocieteDeTest />
           {showCompanySwitcher && (
             <header className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b bg-background px-4 md:hidden">
               <SidebarTrigger>

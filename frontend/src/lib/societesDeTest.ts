@@ -11,6 +11,7 @@ export const LONGUEUR_MIN_NOM = 2;
 export const LONGUEUR_MAX_NOM = 80;
 
 export const LIBELLE_SOCIETE_DE_TEST = 'Société de test';
+export const TEXTE_BANDEAU_SOCIETE_DE_TEST = "Société de test : rien n'est déclaré ni envoyé";
 export const DETAIL_SOCIETE_DE_TEST =
   "Société fictive pour essayer Martine : elle n'est visible que de son créateur " +
   "et n'est mêlée à aucune vraie société.";
