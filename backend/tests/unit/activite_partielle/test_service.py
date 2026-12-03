@@ -672,6 +672,19 @@ def test_un_mois_chome_sauf_un_jour_sans_solde_ne_retient_pas_plus_que_le_salair
     assert "ramenée au salaire du mois" in retenue["description"]
 
 
+def test_une_heure_faite_et_un_ferie_ne_sont_jamais_retenus(base):
+    """Relecture du 02/12 : 35 h, 2 275,05 €, décembre 2026 (161 h prévues)
+    chômé, le 25 férié, 1 h faite le 01. 153 h chômées, mais la retenue laisse
+    les 8 h payées : 120 € gardés (0 € quand la retenue valait le salaire)."""
+    employe = {**base.tables["employees"][0], "salaire_de_base": {"valeur": 2275.05}}
+    prevu = _mois_chome(2026, 12, autres={date(2026, 12, 25): ("ferie", 0.0)})
+    reel = [{"annee": 2026, "mois": 12, "jour": 1, "heures_faites": 1.0}]
+    saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 12, prevu, reel, [])
+    retenue, _ = _deux(saisies)
+    assert retenue["payroll_quantity"] == 153.0
+    assert 2275.05 + retenue["amount"] == pytest.approx(120.0, abs=0.01)
+
+
 def test_au_forfait_un_samedi_travaille_ne_rattrape_pas_un_jour_chome(base):
     """LEWIS, octobre 2026 (G. D. B.) : 4 jours chômés, 18 travaillés, le samedi
     31 en repos mais travaillé. Au forfait, l'activité partielle se compte en
@@ -705,8 +718,22 @@ def test_temps_partiel_un_ferie_non_travaille_ne_compte_pas(base):
     prevu = [{**j, "type": "ferie", "heures_prevues": None} if j["jour"] == 25 else j for j in prevu]
     saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 12, prevu, [], [])
     retenue, _ = _deux(saisies)
-    assert retenue["payroll_quantity"] == 104.0
+    # Un férié sans heures, à temps partiel, ne dit pas que le mois était tout
+    # chômé : jour par jour, 14 jours de 8 h ; la retenue s'arrête au salaire.
+    assert retenue["payroll_quantity"] == 112.0
     assert retenue["amount"] == -1300.0
+
+
+def test_temps_partiel_un_ferie_un_jour_travaille_reste_paye(base):
+    """Relecture du 02/12 : le planning pose un férié à 0 h. 24 h (4,8 h du
+    lundi au vendredi), novembre 2026 chômé, le mercredi 11 férié : 20 jours de
+    4,8 h ; le férié garde ses 100 € (pas le mois entier, 104 h, à 0 € gardé)."""
+    employe = {**base.tables["employees"][0], "duree_hebdomadaire": "24", "salaire_de_base": {"valeur": 1300.0}}
+    prevu = _mois_chome(h=4.8, autres={date(2026, 11, 11): ("ferie", 0.0)})
+    saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 11, prevu, [], [])
+    retenue, _ = _deux(saisies)
+    assert retenue["payroll_quantity"] == 96.0
+    assert retenue["amount"] == -1200.0
 
 
 def test_forfait_un_jour_de_travail_prevu_en_heures_compte(base):
@@ -752,9 +779,10 @@ def test_mois_chome_avec_un_ferie_retient_le_mois_moins_le_ferie(base):
     )
     saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 11, prevu, [], [])
     retenue, indemnite = _deux(saisies)
-    # 151,67 h − 7 h fériées, pas les 20 jours chômés (140 h).
+    # 151,67 h − 7 h fériées, pas les 20 jours chômés (140 h). Le férié garde
+    # ses 7 h de salaire (5 centimes de moins avant : 151,67 h arrondies).
     assert retenue["payroll_quantity"] == 144.67 and indemnite["payroll_quantity"] == 144.67
-    assert retenue["amount"] == pytest.approx(-144.67 * TAUX_2166, abs=0.01)
+    assert retenue["amount"] == pytest.approx(-(2166.67 - 7 * TAUX_2166), abs=0.01)
     jours = svc.jours_chomes_des_bulletins("co", 2026, 11, [employe], {"e1": (prevu, [])})["e1"]
     assert round(sum(h for _, h in jours), 2) == 144.67
 

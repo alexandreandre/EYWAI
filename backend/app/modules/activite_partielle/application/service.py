@@ -248,9 +248,9 @@ def _heures_jour_par_jour(
     reel: list,
     year: int,
     month: int,
-) -> list[tuple[float, float, float]]:
+) -> list[tuple[float, float]]:
     """Pour chaque jour du planning de la période : (heures prévues, heures
-    non chômées, heures d'absence retenues).
+    non chômées).
 
     - Heures prévues : celles du planning, jours chômés compris ; au forfait
       jours, une journée (ou la part prévue d'une journée) vaut 7 h. Repli
@@ -263,8 +263,6 @@ def _heures_jour_par_jour(
       heures d'un congé, d'un férié ou d'une absence. Un jour sans heures
       prévues ne vaut une journée qu'à temps plein : à temps partiel, rien ne
       dit qu'il était travaillé.
-    - Heures d'absence retenues : celles d'une absence que le bulletin retient
-      sur le salaire (sans solde, arrêt…), ni un congé ni un férié.
     """
     from app.modules.payroll.application.planning_apres_sortie import date_de_sortie
 
@@ -275,7 +273,7 @@ def _heures_jour_par_jour(
     forfait = bool(e.get("is_forfait_jour"))
     temps_plein = forfait or _nombre(e.get("duree_hebdomadaire") or 35) >= 35
     par_jour = _heures_par_jour(e, reglage)
-    resultat: list[tuple[float, float, float]] = []
+    resultat: list[tuple[float, float]] = []
     for j in prevu:
         if not j.get("jour"):
             continue
@@ -294,14 +292,13 @@ def _heures_jour_par_jour(
         # ouvré × les heures par jour du contrat, à temps plein.
         repli = par_jour if ouvre and temps_plein else 0.0
         if type_ == TYPE_JOUR:
-            resultat.append((prevues or par_jour, min(fait, par_jour), 0.0))
+            resultat.append((prevues or par_jour, min(fait, par_jour)))
         elif type_ in _TYPES_SANS_HEURES_DUES:
-            resultat.append((0.0, min(fait, par_jour), 0.0))
+            resultat.append((0.0, min(fait, par_jour)))
         elif type_ == "travail":
-            resultat.append((prevues or repli, prevues or min(fait, par_jour), 0.0))
+            resultat.append((prevues or repli, prevues or min(fait, par_jour)))
         else:
-            absence = 0.0 if type_ in _TYPES_PAYES_NON_CHOMES else prevues or repli
-            resultat.append((prevues or repli, prevues or repli, absence))
+            resultat.append((prevues or repli, prevues or repli))
     return resultat
 
 
@@ -314,7 +311,7 @@ def _heures_hors_chomage(
     month: int,
 ) -> float:
     """Heures de la période qui ne sont pas chômées (`_heures_jour_par_jour`)."""
-    return round(sum(n for _, n, _ in _heures_jour_par_jour(e, reglage, prevu, reel, year, month)), 2)
+    return round(sum(n for _, n in _heures_jour_par_jour(e, reglage, prevu, reel, year, month)), 2)
 
 
 def _duree_prevue_et_heures_non_chomees(
@@ -324,14 +321,13 @@ def _duree_prevue_et_heures_non_chomees(
     reel: list,
     year: int,
     month: int,
-) -> tuple[float, float, float]:
-    """La durée prévue de la période, ses heures non chômées et ses heures
-    d'absence retenues, qui bornent un mois en partie chômé (décision du
-    02/12/2026, d'après l'ancien logiciel et la fiche du ministère : « dans la
-    limite de 35 h par semaine ») : un jour chômé se paie aux heures que le
-    planning prévoit, et les heures chômées ne dépassent pas la durée prévue
-    moins les heures non chômées. Octobre 2026 plein (22 jours ouvrés, 154 h) avec un jour chômé :
-    154 − 147 = 7 h ; décembre 2026 (23 jours ouvrés, 161 h, le 25 férié) :
+) -> tuple[float, float]:
+    """La durée prévue de la période et ses heures non chômées, qui bornent un
+    mois en partie chômé (décision du 02/12/2026, d'après l'ancien logiciel et
+    la fiche du ministère : « dans la limite de 35 h par semaine ») : un jour
+    chômé se paie aux heures que le planning prévoit, et les heures chômées ne
+    dépassent pas la durée prévue moins les heures non chômées. Octobre 2026
+    plein (22 jours ouvrés, 154 h) avec un jour chômé : 154 − 147 = 7 h ; décembre 2026 (23 jours ouvrés, 161 h, le 25 férié) :
     161 − 154 = 7 h. Plus 151,67 h, qui ôtait 2,33 h en octobre et tout en
     décembre.
 
@@ -343,10 +339,9 @@ def _duree_prevue_et_heures_non_chomees(
     (R5122-19)."""
     jours = _heures_jour_par_jour(e, reglage, prevu, reel, year, month)
     forfait = bool(e.get("is_forfait_jour"))
-    duree = sum(d for d, _, _ in jours)
-    non_chomees = sum(n for d, n, _ in jours if d > 0 or not forfait)
-    absences = sum(a for _, _, a in jours)
-    return round(duree, 2), round(non_chomees, 2), round(absences, 2)
+    duree = sum(d for d, _ in jours)
+    non_chomees = sum(n for d, n in jours if d > 0 or not forfait)
+    return round(duree, 2), round(non_chomees, 2)
 
 
 def _sous_contrat_toute_la_periode(
@@ -383,10 +378,7 @@ def _rien_de_travaille(
     """Aucune heure faite, et chaque jour du lundi au vendredi de la période
     est au calendrier : en activité partielle, sans heures dues, ou payé sans
     être chômé (congé, férié) avec ses heures connues. Un jour absent du
-    calendrier ne dit pas qu'il était chômé. À temps partiel, un férié sans
-    heures prévues est un jour sans heures dues (`_heures_jour_par_jour` ne
-    lui en donne pas) : Noël un vendredi non travaillé ne fait pas d'un mois
-    entièrement chômé un mois en partie chômé."""
+    calendrier ne dit pas qu'il était chômé."""
     if any(_nombre(j.get("heures_faites")) > 0 for j in reel if j.get("jour")):
         return False
     temps_plein = bool(e.get("is_forfait_jour")) or _nombre(e.get("duree_hebdomadaire") or 35) >= 35
@@ -405,7 +397,7 @@ def _rien_de_travaille(
             j = jours.get(jour)
             type_ = None if j is None else str(j.get("type") or "")
             if type_ in _TYPES_PAYES_NON_CHOMES:
-                if not (_nombre(j.get("heures_prevues")) > 0 or temps_plein or type_ == "ferie"):
+                if not (_nombre(j.get("heures_prevues")) > 0 or temps_plein):
                     return False
             elif type_ is None or (type_ != TYPE_JOUR and type_ not in _TYPES_SANS_HEURES_DUES):
                 return False
@@ -432,7 +424,9 @@ def _plafond_de_la_periode(
     - Mois civil entier en partie chômé : les jours chômés se paient aux
       heures que le planning prévoit, au plus la durée prévue du mois moins
       les heures non chômées (`_duree_prevue_et_heures_non_chomees`) : 7 h
-      pour un jour chômé d'octobre ou de décembre 2026.
+      pour un jour chômé d'octobre ou de décembre 2026. La retenue laisse
+      au salaire les heures non chômées (faites, fériés, congés, absences
+      retenues à part).
     - Mois civil entier sans rien de travaillé : la durée mensuelle du contrat
       (`_plafond_du_mois`, 151,67 h en février comme en octobre) moins les
       jours payés (fériés, congés).
@@ -452,19 +446,19 @@ def _plafond_de_la_periode(
     }
     dernier = date(year, month, calendar.monthrange(year, month)[1])
     if reference and (debut, fin) == (date(year, month, 1), dernier):
-        duree, non_chomees, absences = _duree_prevue_et_heures_non_chomees(
+        duree, non_chomees = _duree_prevue_et_heures_non_chomees(
             e, reglage, prevu, reel, year, month
         )
         bornes["heures_max"] = max(0.0, round(duree - non_chomees, 2))
-        taux = _taux_horaire(e)
-        if salaire and taux and absences > 0:
-            # La retenue et les absences retenues du mois ne dépassent pas le
-            # salaire : un mois de plus de 151,67 h, tout chômé sauf un jour
-            # sans solde (154 h en octobre 2026), ne rend pas le brut négatif.
-            # Les absences y comptent au salaire horaire de l'activité
-            # partielle (sur 151,67 h) : au moins celui d'une absence aux
-            # heures réelles, un mois où la borne peut jouer.
-            bornes["salaire"] = max(0.0, round(salaire - absences * taux, 2))
+        if salaire:
+            # La retenue n'avale jamais le salaire des heures non chômées
+            # (faites, férié payé, congés, absences retenues à part) : au plus
+            # le salaire moins ces heures au salaire horaire (salaire ÷ durée
+            # mensuelle). Les heures chômées d'un mois de plus de 151,67 h
+            # (octobre 154 h, décembre 161 h) peuvent la dépasser : décembre
+            # tout chômé avec le 25 férié et 1 h faite ne garde plus 0 € mais
+            # 8 h de salaire ; le brut n'est jamais négatif.
+            bornes["salaire"] = max(0.0, salaire * (reference - non_chomees) / reference)
         # Rien de travaillé : la durée du mois moins les jours payés (fériés,
         # congés), quel que soit le nombre de jours ouvrés du mois.
         bornes["heures_si_tout_chome"] = max(0.0, round(reference - autres, 2))
