@@ -12,7 +12,9 @@ import { ETAT_AUTH } from './env';
  *    (helpers/societeDeTest.ts). Toute requête d'écriture (POST, PUT, PATCH,
  *    DELETE) vers l'API que le test n'a ni simulée (`page.route` +
  *    `route.fulfill`) ni envoyée dans sa société de test est BLOQUÉE avant de
- *    partir, puis fait échouer le test.
+ *    partir, puis fait échouer le test. Dans la société de test, seules partent
+ *    les écritures que le fichier déclare jouer (e2e/ecritures.json), avec
+ *    l'en-tête de cette société et aucun autre `company_id` dans le corps.
  *
  * 2. Une écriture simulée n'a jamais touché la base. Le 03/12, « Modifier
  *    l'avance » a cassé au premier clic d'Elsa : le test de bout en bout
@@ -22,7 +24,8 @@ import { ETAT_AUTH } from './env';
  *    Une écriture simulée sans jumelle fait échouer le test, sauf la dette
  *    connue du 03/12 (« simulees_sans_jumelle_connues », par fichier), qui ne
  *    doit que diminuer. Un fichier qui déclare des écritures jouées pour de vrai
- *    doit les jouer toutes (un fichier d'écritures réelles = un test).
+ *    doit les jouer toutes, avec une réponse sans erreur du serveur (un fichier
+ *    d'écritures réelles = un test).
  *
  * Les routes d'un test sont évaluées avant la garde (la dernière enregistrée
  * passe en premier) : une simulation qui répond n'atteint jamais la garde ; une
@@ -37,32 +40,70 @@ export function ecritureTolerable(chemin: string): boolean {
   return chemin.startsWith('/api/auth/') || chemin.startsWith('/api/client-errors');
 }
 
-/** « PATCH /api/saisies-avances/salary-advances/{id} » : identifiants effacés, sans requête. */
+/** « PATCH /api/saisies-avances/salary-advances/{id} » : identifiants et dates effacés, sans requête. */
 export function ecritureNormalisee(methode: string, url: string): string {
   const { pathname } = new URL(url, 'https://x');
   const chemin = pathname
     .replace(/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi, '/{id}')
-    .replace(/\/\d+(?=\/|$)/g, '/{n}');
+    .replace(/\/\d{4}-\d{2}-\d{2}(?=\/|$)/g, '/{date}')
+    .replace(/\/\d{4}-\d{2}(?=\/|$)/g, '/{mois}')
+    .replace(/\/\d+(?=\/|$)/g, '/{n}')
+    .replace(/\/+$/, '');
   return `${methode.toUpperCase()} ${chemin}`;
 }
 
 type Registre = {
-  jouees_pour_de_vrai: Record<string, string>;
+  /** Écriture normalisée -> fichier(s) qui la jouent pour de vrai. */
+  jouees_pour_de_vrai: Record<string, string | string[]>;
   simulees_sans_jumelle_connues: Record<string, string[]>;
 };
 
-const REGISTRE_CHEMIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'ecritures.json');
+const fichiersDe = (valeur: string | string[]): string[] => (Array.isArray(valeur) ? valeur : [valeur]);
 
+const ICI = path.dirname(fileURLToPath(import.meta.url));
+const REGISTRE_CHEMIN = path.resolve(ICI, '..', 'ecritures.json');
+const DOSSIER_SPECS = path.resolve(ICI, '..', 'connecte');
+
+/** Le registre, et chaque fichier qu'il cite comme jumelle existe (sinon la jumelle serait un fantôme). */
 export function lireRegistre(): Registre {
-  return JSON.parse(fs.readFileSync(REGISTRE_CHEMIN, 'utf8')) as Registre;
+  const registre = JSON.parse(fs.readFileSync(REGISTRE_CHEMIN, 'utf8')) as Registre;
+  const fantomes = [...new Set(Object.values(registre.jouees_pour_de_vrai).flatMap(fichiersDe))].filter(
+    (f) => !fs.existsSync(path.join(DOSSIER_SPECS, f)),
+  );
+  if (fantomes.length) {
+    throw new Error(`e2e/ecritures.json cite des jumelles introuvables dans e2e/connecte : ${fantomes.join(', ')}`);
+  }
+  return registre;
+}
+
+/** Les écritures que ce fichier déclare jouer pour de vrai. */
+function declareesPar(fichier: string): Set<string> {
+  return new Set(
+    Object.entries(lireRegistre().jouees_pour_de_vrai)
+      .filter(([, f]) => fichiersDe(f).includes(fichier))
+      .map(([e]) => e),
+  );
+}
+
+/** Tous les `company_id` / `companyId` d'un corps JSON, à toute profondeur. */
+function societesDuCorps(valeur: unknown, trouvees: string[] = []): string[] {
+  if (Array.isArray(valeur)) valeur.forEach((v) => societesDuCorps(v, trouvees));
+  else if (valeur && typeof valeur === 'object') {
+    for (const [cle, v] of Object.entries(valeur)) {
+      if ((cle === 'company_id' || cle === 'companyId') && typeof v === 'string') trouvees.push(v);
+      else societesDuCorps(v, trouvees);
+    }
+  }
+  return trouvees;
 }
 
 /** Ce que la garde sait des écritures d'une page, pendant un test. */
 type Etat = {
+  fichier: string;
   vues: Request[];
   bloquees: Set<Request>;
   reelles: Set<Request>;
-  /** Écritures réelles envoyées hors de la page (API du test, helpers/societeDeTest.ts). */
+  /** Écritures réelles réussies envoyées hors de la page (API du test, helpers/societeDeTest.ts). */
   reellesParApi: string[];
   /** Société de test vérifiée où les écritures de la page peuvent partir. */
   societe: string | null;
@@ -76,9 +117,26 @@ function etatDe(page: Page): Etat {
 }
 
 /**
+ * Refuse une écriture réelle que le fichier ne déclare pas, ou qui vise une
+ * autre société que la société de test. À appeler avant chaque envoi.
+ */
+export function exigerEcritureDeclaree(page: Page, methode: string, url: string, corps?: unknown): void {
+  const etat = etatDe(page);
+  const ecriture = ecritureNormalisee(methode, url);
+  if (!declareesPar(etat.fichier).has(ecriture)) {
+    throw new Error(`Écriture réelle non déclarée par ${etat.fichier} dans e2e/ecritures.json : ${ecriture}`);
+  }
+  const etrangeres = societesDuCorps(corps).filter((s) => s !== etat.societe);
+  if (etrangeres.length) {
+    throw new Error(`Écriture réelle ${ecriture} : company_id d'une autre société dans le corps (${etrangeres.join(', ')})`);
+  }
+}
+
+/**
  * Laisse partir les écritures de la page qui visent la société de test
- * vérifiée (en-tête X-Active-Company), et elles seules. À n'appeler que par
- * helpers/societeDeTest.ts, après la vérification de la société.
+ * vérifiée (en-tête X-Active-Company), déclarées par le fichier, sans autre
+ * société dans le corps ; toutes les autres retombent sur la garde (bloquées).
+ * À n'appeler que par helpers/societeDeTest.ts, après la vérification.
  */
 export async function laisserEcrireDans(page: Page, companyId: string): Promise<void> {
   const etat = etatDe(page);
@@ -86,14 +144,26 @@ export async function laisserEcrireDans(page: Page, companyId: string): Promise<
   await page.route(/\/api\//, async (route) => {
     const requete = route.request();
     if (
-      !LECTURES.has(requete.method()) &&
-      etat.societe &&
-      (await requete.headerValue('x-active-company')) === etat.societe
+      LECTURES.has(requete.method()) ||
+      !etat.societe ||
+      (await requete.headerValue('x-active-company')) !== etat.societe
     ) {
-      etat.reelles.add(requete);
-      return route.continue();
+      return route.fallback();
     }
-    return route.fallback();
+    let corps: unknown;
+    try {
+      corps = requete.postDataJSON();
+    } catch {
+      corps = undefined; // multipart ou texte : pas de JSON à lire
+    }
+    try {
+      exigerEcritureDeclaree(page, requete.method(), requete.url(), corps);
+    } catch (refus) {
+      console.log(`[garde] ${(refus as Error).message}`);
+      return route.fallback();
+    }
+    etat.reelles.add(requete);
+    return route.continue();
   });
 }
 
@@ -102,22 +172,35 @@ export function plusDEcritureDans(page: Page): void {
   etatDe(page).societe = null;
 }
 
-/** Note une écriture réelle envoyée par l'API du test dans la société de test. */
+/** Note une écriture réelle réussie, envoyée par l'API du test dans la société de test. */
 export function noterEcritureReelle(page: Page, methode: string, url: string): void {
   etatDe(page).reellesParApi.push(ecritureNormalisee(methode, url));
 }
 
-/** Les écritures jouées pour de vrai jusqu'ici, normalisées et sans doublon. */
-export function ecrituresReelles(page: Page): string[] {
+/** Les écritures jouées pour de vrai avec succès jusqu'ici, normalisées et sans doublon. */
+export async function ecrituresReelles(page: Page): Promise<string[]> {
   const etat = etatDe(page);
-  const toutes = [...etat.reellesParApi, ...[...etat.reelles].map((r) => ecritureNormalisee(r.method(), r.url()))];
-  return [...new Set(toutes)].sort();
+  const depuisLEcran: string[] = [];
+  for (const requete of etat.reelles) {
+    const reponse = await requete.response().catch(() => null);
+    if (reponse && reponse.status() < 400) depuisLEcran.push(ecritureNormalisee(requete.method(), requete.url()));
+  }
+  return [...new Set([...etat.reellesParApi, ...depuisLEcran])].sort();
 }
 
 export const test = base.extend<{ gardeEcritures: string[] }>({
   gardeEcritures: [
     async ({ page }, use, testInfo) => {
-      const etat: Etat = { vues: [], bloquees: new Set(), reelles: new Set(), reellesParApi: [], societe: null };
+      const fichier = path.basename(testInfo.file);
+      const registre = lireRegistre();
+      const etat: Etat = {
+        fichier,
+        vues: [],
+        bloquees: new Set(),
+        reelles: new Set(),
+        reellesParApi: [],
+        societe: null,
+      };
       ETATS.set(page, etat);
       const bloquees: string[] = [];
       page.on('request', (requete) => {
@@ -140,8 +223,6 @@ export const test = base.extend<{ gardeEcritures: string[] }>({
       expect(bloquees, 'écritures non simulées, bloquées par la garde').toEqual([]);
 
       // Écritures simulées : vues, ni bloquées, ni parties dans la société de test.
-      const registre = lireRegistre();
-      const fichier = path.basename(testInfo.file);
       const dette = new Set(registre.simulees_sans_jumelle_connues[fichier] ?? []);
       const simulees = [
         ...new Set(
@@ -153,26 +234,25 @@ export const test = base.extend<{ gardeEcritures: string[] }>({
       const sansJumelle = simulees.filter((e) => !(e in registre.jouees_pour_de_vrai) && !dette.has(e));
       // Inventaire (E2E_INVENTAIRE_ECRITURES=<fichier>) : toutes les écritures
       // simulées sont notées, une ligne JSON par test, pour dresser la dette.
+      // La règle des jumelles est alors suspendue, et le test le dit.
       const inventaire = process.env.E2E_INVENTAIRE_ECRITURES;
       if (inventaire) {
+        console.warn('[garde] inventaire des écritures : règle des jumelles suspendue pour ce run');
         fs.appendFileSync(inventaire, JSON.stringify({ fichier, test: testInfo.title, simulees }) + '\n');
-      }
-      if (!inventaire) expect(
-        sansJumelle,
-        'écritures simulées sans jumelle jouée pour de vrai : les jouer dans une société de test ' +
-          '(helpers/societeDeTest.ts) et les inscrire dans e2e/ecritures.json',
-      ).toEqual([]);
-
-      // Un fichier qui déclare des écritures jouées pour de vrai les joue toutes.
-      if (testInfo.status === 'passed') {
-        const declarees = Object.entries(registre.jouees_pour_de_vrai)
-          .filter(([, f]) => f === fichier)
-          .map(([e]) => e)
-          .sort();
-        const jouees = new Set(ecrituresReelles(page));
+      } else {
         expect(
-          declarees.filter((e) => !jouees.has(e)),
-          `écritures déclarées jouées pour de vrai par ${fichier} dans e2e/ecritures.json, mais pas jouées`,
+          sansJumelle,
+          'écritures simulées sans jumelle jouée pour de vrai : les jouer dans une société de test ' +
+            '(helpers/societeDeTest.ts) et les inscrire dans e2e/ecritures.json',
+        ).toEqual([]);
+      }
+
+      // Un fichier qui déclare des écritures jouées pour de vrai les joue toutes, avec succès.
+      if (testInfo.status === 'passed') {
+        const jouees = new Set(await ecrituresReelles(page));
+        expect(
+          [...declareesPar(fichier)].filter((e) => !jouees.has(e)).sort(),
+          `écritures déclarées jouées pour de vrai par ${fichier} dans e2e/ecritures.json, mais pas jouées avec succès`,
         ).toEqual([]);
       }
       ETATS.delete(page);

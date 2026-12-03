@@ -1,19 +1,93 @@
 {
   "_lisez_moi": [
     "Registre des écritures des tests de bout en bout (helpers/garde.ts le lit à chaque test).",
-    "jouees_pour_de_vrai : écriture normalisée -> fichier qui la joue pour de vrai dans une société de test (helpers/societeDeTest.ts). Ce fichier doit la jouer, sinon il échoue.",
+    "jouees_pour_de_vrai : écriture normalisée -> fichier, ou liste de fichiers, qui la jouent pour de vrai dans une société de test (helpers/societeDeTest.ts). Chacun doit la jouer avec succès, sinon il échoue ; une écriture réelle non déclarée par son fichier est bloquée. La création, la réinitialisation et la suppression de la société de test se déclarent aussi.",
     "simulees_sans_jumelle_connues : la dette du 03/12, par fichier. Une écriture simulée qui n'est ni jouée pour de vrai ailleurs ni dans cette dette fait échouer le test. Cette liste ne fait que diminuer : on n'y ajoute rien.",
     "Pourquoi : le 03/12, « Modifier l'avance » a cassé au premier clic réel ; le test simulait l'enregistrement."
   ],
   "jouees_pour_de_vrai": {
-    "POST /api/company/societes-de-test": "46-ecritures-reelles-avances.spec.ts",
-    "POST /api/employees": "46-ecritures-reelles-avances.spec.ts",
+    "POST /api/company/societes-de-test": [
+      "46-ecritures-reelles-avances.spec.ts"
+    ],
+    "POST /api/employees": [
+      "46-ecritures-reelles-avances.spec.ts"
+    ],
     "POST /api/saisies-avances/salary-advances": "46-ecritures-reelles-avances.spec.ts",
     "POST /api/saisies-avances/advance-payments": "46-ecritures-reelles-avances.spec.ts",
     "PATCH /api/saisies-avances/salary-advances/{id}": "46-ecritures-reelles-avances.spec.ts",
     "PATCH /api/saisies-avances/salary-advances/{id}/cancel": "46-ecritures-reelles-avances.spec.ts",
-    "POST /api/dsn-import/societes/{id}/reinitialiser": "46-ecritures-reelles-avances.spec.ts",
-    "DELETE /api/company/societes-de-test/{id}": "46-ecritures-reelles-avances.spec.ts"
+    "POST /api/dsn-import/societes/{id}/reinitialiser": [
+      "46-ecritures-reelles-avances.spec.ts"
+    ],
+    "DELETE /api/company/societes-de-test/{id}": [
+      "46-ecritures-reelles-avances.spec.ts"
+    ]
   },
-  "simulees_sans_jumelle_connues": {}
+  "simulees_sans_jumelle_connues": {
+    "06-edition-bulletin.spec.ts": [
+      "POST /api/actions/generate-payslip",
+      "POST /api/payslips/{id}/edit",
+      "POST /api/payslips/{id}/preview"
+    ],
+    "08-bulletin-a-recalculer.spec.ts": [
+      "POST /api/actions/generate-payslip"
+    ],
+    "08-mode-paie.spec.ts": [
+      "PUT /api/employees/{id}"
+    ],
+    "11-attestations.spec.ts": [
+      "POST /api/documents/generate"
+    ],
+    "11-dispense-mutuelle.spec.ts": [
+      "PUT /api/employees/{id}"
+    ],
+    "12-code-pcs.spec.ts": [
+      "PUT /api/employees/{id}"
+    ],
+    "12-recuperation.spec.ts": [
+      "PATCH /api/modulation/settings",
+      "POST /api/actions/generate-payslip",
+      "POST /api/payslips/{id}/preview",
+      "PUT /api/modulation/recuperation/{id}/mois"
+    ],
+    "14-pieces-societe.spec.ts": [
+      "POST /api/company/pieces"
+    ],
+    "15-corriger-sur-le-bulletin.spec.ts": [
+      "POST /api/payslips/{id}/edit",
+      "POST /api/payslips/{id}/preview",
+      "POST /api/payslips/{id}/restore"
+    ],
+    "16-medailles-et-maintien.spec.ts": [
+      "PUT /api/work-medal-settings"
+    ],
+    "18-preparation-lyon.spec.ts": [
+      "POST /api/monthly-inputs"
+    ],
+    "21-primes-de-pointage.spec.ts": [
+      "POST /api/payroll-variables/rules"
+    ],
+    "25-activite-partielle-en-masse.spec.ts": [
+      "POST /api/schedules/activite-partielle-en-masse/apercu"
+    ],
+    "27-conge-parental.spec.ts": [
+      "POST /api/absences/requests"
+    ],
+    "31-vider-le-calendrier.spec.ts": [
+      "POST /api/employees/{id}/calendar/vider-mois"
+    ],
+    "37-releve-a-relire-lisible.spec.ts": [
+      "POST /api/schedules/assisted-fill/extract-timesheet/start"
+    ],
+    "38-arrivee-saisie-a-la-main.spec.ts": [
+      "POST /api/employees/{id}/calendar-save"
+    ],
+    "40-arret-maladie-professionnelle.spec.ts": [
+      "POST /api/absences/requests"
+    ],
+    "45-lots-02-12.spec.ts": [
+      "POST /api/absences/requests",
+      "POST /api/payslips/{id}/preview"
+    ]
+  }
 }

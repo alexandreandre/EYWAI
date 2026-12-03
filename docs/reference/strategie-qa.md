@@ -52,17 +52,31 @@ gardes depuis :
    de `deploy-test-env.yml`, après la migration. Il lit chaque fonction de
    déclencheur (NEW.x / OLD.x contre les colonnes de la table) et exécute
    chaque déclencheur de modification sur une ligne de sa table, essai annulé :
-   rien n'est écrit. Le contrôle lui-même est essayé en CI sur un Postgres
-   jetable (`essai_controle_declencheurs.sh`, job « Contrôle du schéma »).
-2. **Écritures réelles dans une société de test** — `helpers/societeDeTest.ts` :
-   le test crée une société de test « QA e2e », vérifie que le serveur la prend
-   pour société active, y écrit pour de vrai (API et écran), puis la réinitialise
-   et la supprime. La garde (`helpers/garde.ts`) ne laisse partir que les
-   écritures de cette société ; toutes les autres restent bloquées. Premier
-   parcours : `46-ecritures-reelles-avances.spec.ts`.
+   rien n'est écrit. Il est aussi joué dans la transaction de chaque migration :
+   un déclencheur fautif l'annule en entier. Le contrôle lui-même est essayé en
+   CI sur un Postgres jetable (`essai_controle_declencheurs.sh`, job « Contrôle
+   du schéma »).
+1 bis. **Colonnes réelles dans les tests unitaires** — la base en mémoire
+   (`backend/tests/unit/base_en_memoire.py`) refuse toute écriture d'une colonne
+   absente de `backend/tests/fixtures/schema_colonnes.json` (rafraîchi par
+   `backend/scripts/rafraichir_schema_colonnes.py`) ; le déploiement refuse un
+   fichier qui annonce une colonne absente de la base
+   (`supabase/controles/controle_colonnes.sql`).
+2. **Écritures réelles dans une société de test** — fixture `societeDeTest`
+   de `helpers/societeDeTest.ts` : le test reçoit une société de test « QA e2e »
+   créée et vérifiée (marquée de test, société active pour le serveur), y écrit
+   pour de vrai (API et écran), et la fixture la réinitialise puis la supprime
+   après le test, même en cas d'échec. La garde (`helpers/garde.ts`) ne laisse
+   partir que les écritures déclarées par le fichier, avec l'en-tête de cette
+   société et sans autre `company_id` dans le corps ; toutes les autres restent
+   bloquées. Une écriture ne compte jouée que si le serveur l'a acceptée.
+   Premier parcours : `46-ecritures-reelles-avances.spec.ts`.
 3. **Pas de simulation sans jumelle réelle** — `frontend/e2e/ecritures.json`.
    Chaque écriture simulée par un test doit être jouée pour de vrai par un autre
-   (`jouees_pour_de_vrai`), sinon le test échoue. La dette du 03/12
+   (`jouees_pour_de_vrai` : écriture → fichier(s), qui doivent exister), sinon
+   le test échoue. Dette dressée le 03/12 par un passage complet en mode
+   inventaire (`E2E_INVENTAIRE_ECRITURES=<fichier>`) : 27 écritures dans 18
+   fichiers. La dette du 03/12
    (`simulees_sans_jumelle_connues`, par fichier) ne fait que diminuer : on n'y
    ajoute rien. Un fichier qui déclare des écritures réelles doit les jouer toutes.
 

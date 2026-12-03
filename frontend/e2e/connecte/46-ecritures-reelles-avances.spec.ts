@@ -1,12 +1,5 @@
-import { test, expect } from '../helpers/garde';
 import { surveiller, verifierPageSaine } from '../helpers/erreurs';
-import {
-  ecrireDans,
-  fermerLaSocieteDeTest,
-  lireDans,
-  ouvrirUneSocieteDeTest,
-  type SocieteDeTest,
-} from '../helpers/societeDeTest';
+import { ecrireDans, expect, lireDans, test } from '../helpers/societeDeTest';
 
 /*
  * Écritures jouées pour de vrai, dans une société de test : avances et acomptes.
@@ -16,7 +9,8 @@ import {
  * montant, et le déclencheur de la table des versements écrivait une colonne
  * absente. Le test du 02/12 (45-lots-02-12) simulait l'enregistrement. Ici, le
  * même parcours part au vrai serveur et à la vraie base, dans une société de
- * test créée, puis réinitialisée et supprimée (helpers/societeDeTest.ts).
+ * test créée, puis réinitialisée et supprimée par la fixture `societeDeTest`
+ * (helpers/societeDeTest.ts), même si le test échoue.
  *
  * Les écritures jouées sont déclarées dans e2e/ecritures.json : la garde
  * vérifie qu'elles le sont toutes, et c'est la jumelle réelle des simulations
@@ -34,11 +28,9 @@ type Avance = {
 };
 type Versement = { id: string; payment_amount: number; payment_date: string };
 
-test('avances : verser, « Modifier », « Annuler l’avance », pour de vrai dans une société de test', async ({ page }) => {
+test('avances : verser, « Modifier », « Annuler l’avance », pour de vrai dans une société de test', async ({ page, societeDeTest: societe }) => {
   test.setTimeout(300_000);
-  let societe: SocieteDeTest | undefined;
-  try {
-    societe = await ouvrirUneSocieteDeTest(page);
+  {
 
     // Un salarié, créé comme par l'écran « Nouveau salarié », sans e-mail.
     const salarie = await ecrireDans<{ id: string }>(page, societe, 'POST', '/api/employees', {
@@ -62,7 +54,7 @@ test('avances : verser, « Modifier », « Annuler l’avance », pour de vrai d
     });
 
     // L'acompte du 03/12 : 1 027,44 € saisi au lieu de 300 €, versé le 14/10.
-    let avance = await ecrireDans<Avance>(page, societe, 'POST', '/api/saisies-avances/salary-advances', {
+    const avance = await ecrireDans<Avance>(page, societe, 'POST', '/api/saisies-avances/salary-advances', {
       json: {
         employee_id: salarie.id,
         requested_amount: 1027.44,
@@ -70,13 +62,12 @@ test('avances : verser, « Modifier », « Annuler l’avance », pour de vrai d
         advance_type: 'acompte_salaire',
       },
     });
-    if (avance.status === 'pending') {
-      avance = await ecrireDans<Avance>(page, societe, 'PATCH', `/api/saisies-avances/salary-advances/${avance.id}/approve`);
-    }
+    // Saisie par la RH : accordée d'emblée (initial_advance_status).
+    expect(avance.status).toBe('approved');
     await ecrireDans(page, societe, 'POST', '/api/saisies-avances/advance-payments', {
       json: { advance_id: avance.id, payment_amount: 1027.44, payment_date: '2026-10-14', payment_method: 'virement' },
     });
-    const versements = () => lireDans<Versement[]>(page, societe!, `/api/saisies-avances/advances/${avance.id}/payments`);
+    const versements = () => lireDans<Versement[]>(page, societe, `/api/saisies-avances/advances/${avance.id}/payments`);
     expect((await versements()).map((v) => Number(v.payment_amount))).toEqual([1027.44]);
 
     // --- « Modifier » à l'écran : 300 €. Le versement suit (c'est lui qui cassait).
@@ -119,7 +110,5 @@ test('avances : verser, « Modifier », « Annuler l’avance », pour de vrai d
     expect(await versements()).toEqual([]);
 
     await verifierPageSaine(page, s);
-  } finally {
-    if (societe) await fermerLaSocieteDeTest(page, societe);
   }
 });

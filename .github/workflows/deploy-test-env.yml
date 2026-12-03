@@ -187,12 +187,16 @@ jobs:
           NOM="${MIGRATION#*_}"; NOM="${NOM%.sql}"
           printf "insert into supabase_migrations.schema_migrations (version, name, created_by) values ('%s', '%s', 'deploy-test-env') on conflict (version) do nothing;\n" \
             "$VERSION" "$NOM" > /tmp/registre.sql
+          # Le contrôle des déclencheurs est joué dans la même transaction : un
+          # déclencheur fautif apporté par la migration l'annule en entier, au
+          # lieu de rester sur la vraie paie (03/12). Ses essais sont annulés.
           psql "$TEST_DB_URL" \
             --set ON_ERROR_STOP=1 \
             --single-transaction \
             -f "supabase/migrations/$MIGRATION" \
-            -f /tmp/registre.sql
-          echo "Migration appliquée et inscrite au registre ($VERSION, $NOM)."
+            -f /tmp/registre.sql \
+            -f supabase/controles/controle_declencheurs_bloc.sql
+          echo "Migration appliquée et inscrite au registre ($VERSION, $NOM), contrôle des déclencheurs passé."
 
   # ---------------------------------------------------------------------------
   # 0 bis) Contrôle du schéma — bloquant, à chaque déploiement.
@@ -211,7 +215,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [garde, migrate]
-    if: always() && needs.garde.result == 'success' && needs.migrate.result != 'failure'
+    # Migration réussie ou non demandée ; jamais après une annulation.
+    if: ${{ !cancelled() && needs.garde.result == 'success' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') }}
     environment: paie-reelle
     steps:
       - uses: actions/checkout@v4
@@ -236,10 +241,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: [garde, migrate, controle-schema]
-    # `always()` : le job migrate est sauté quand aucune migration n'est
-    # demandée, et un `needs` sauté ferait sauter le déploiement avec lui.
-    # La garde et le contrôle du schéma, eux, doivent avoir réussi.
-    if: always() && needs.garde.result == 'success' && needs.migrate.result != 'failure' && needs.controle-schema.result == 'success'
+    # `!cancelled()` plutôt que `always()` : le job migrate est sauté quand
+    # aucune migration n'est demandée (un `needs` sauté ferait sauter le
+    # déploiement), mais une annulation arrête tout : jamais de code déployé
+    # sans sa migration. La garde et le contrôle du schéma doivent avoir réussi.
+    if: ${{ !cancelled() && needs.garde.result == 'success' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') && needs.controle-schema.result == 'success' }}
     environment: paie-reelle
     permissions:
       contents: write   # poser l'étiquette de version

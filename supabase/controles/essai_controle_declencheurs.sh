@@ -95,7 +95,11 @@ attendu_passage "garde métier : avis seulement" "Avis : bulletins : modificatio
 # Une ligne verrouillée par un utilisateur : sautée après 2 s, dite, pas bloquante.
 psql "$URL" -X -q -c "begin; select * from public.salary_advances for update; select pg_sleep(8); commit;" >/dev/null 2>&1 &
 verrou=$!
-sleep 1
+# Attendre que la ligne soit tenue (la session dort après l'avoir verrouillée).
+for _ in $(seq 1 100); do
+  [ "$(p -At -c "select count(*) from pg_stat_activity where wait_event = 'PgSleep'")" -ge 1 ] && break
+  sleep 0.1
+done
 attendu_passage "ligne verrouillée" "ligne verrouillée par un utilisateur"
 wait "$verrou" || true
 
@@ -109,6 +113,68 @@ if [ -n "$avant" ] && [ "$avant" = "$apres" ] && [ "${avant:0:10}" = "2026-01-01
 else
   echo "ÉCHEC — le contrôle a écrit : avant $avant, après $apres."; echecs=$((echecs + 1))
 fi
+
+# Un déclencheur « UPDATE OF » fautif : posé par l'essai, refusé.
+p <<'SQL'
+create table public.statuts(id serial primary key, statut text default 'brouillon', note text);
+create function public.tracer_statut() returns trigger language plpgsql as $$
+begin update public.journal set statut_disparu = new.statut; return new; end $$;
+create trigger tracer_statut before update of statut on public.statuts
+  for each row execute function public.tracer_statut();
+insert into public.statuts default values;
+SQL
+attendu_refus "déclencheur UPDATE OF fautif, vu à l'exécution" "statuts : modifier une ligne échoue (42703)"
+p -c "drop table public.statuts; drop function public.tracer_statut();"
+
+# Un déclencheur désactivé, et une colonne citée seulement en commentaire ou en chaîne : rien à redire.
+p <<'SQL'
+create function public.ancien_horodatage() returns trigger language plpgsql as $$
+begin
+  -- autrefois : new.date_disparue = now();
+  raise notice 'new.autre_disparue = %', 'texte';
+  return new;
+end $$;
+create trigger commentaire_seul before update on public.salary_advances
+  for each row execute function public.ancien_horodatage();
+create function public.desactive() returns trigger language plpgsql as $$
+begin new.colonne_disparue = now(); return new; end $$;
+create trigger desactive before update on public.salary_advances
+  for each row execute function public.desactive();
+alter table public.salary_advances disable trigger desactive;
+SQL
+attendu_passage "déclencheur désactivé, colonne en commentaire ou en chaîne" "aucun défaut de déclencheur"
+p -c "drop trigger commentaire_seul on public.salary_advances; drop trigger desactive on public.salary_advances;"
+
+# Le contrôle joué dans la transaction d'une migration : un défaut l'annule.
+MIGRATION_FAUTIVE="$(mktemp)"
+cat > "$MIGRATION_FAUTIVE" <<'SQL'
+create function public.horodater_payslips() returns trigger language plpgsql as $$
+begin new.colonne_absente = now(); return new; end $$;
+create trigger horodater_payslips before update on public.salary_advances
+  for each row execute function public.horodater_payslips();
+SQL
+if psql "$URL" -X -q --set ON_ERROR_STOP=1 --single-transaction -f "$MIGRATION_FAUTIVE" -f "$ICI/controle_declencheurs_bloc.sql" >/dev/null 2>&1; then
+  echo "ÉCHEC — migration fautive acceptée."; echecs=$((echecs + 1))
+elif [ "$(p -At -c "select count(*) from pg_trigger where tgname = 'horodater_payslips'")" = "0" ]; then
+  echo "ok — migration fautive annulée avec son déclencheur."
+else
+  echo "ÉCHEC — le déclencheur fautif est resté après le refus."; echecs=$((echecs + 1))
+fi
+rm -f "$MIGRATION_FAUTIVE"
+# Une bonne migration passe avec le contrôle, et reste.
+if psql "$URL" -X -q --set ON_ERROR_STOP=1 --single-transaction \
+     -c "alter table public.salary_advances add column if not exists note text;" \
+     -f "$ICI/controle_declencheurs_bloc.sql" >/dev/null 2>&1 \
+   && [ "$(p -At -c "select count(*) from information_schema.columns where table_name = 'salary_advances' and column_name = 'note'")" = "1" ]; then
+  echo "ok — bonne migration validée avec le contrôle."
+else
+  echo "ÉCHEC — bonne migration refusée ou perdue."; echecs=$((echecs + 1))
+fi
+
+# Couverture : si aucune table n'a pu être essayée, le contrôle ne prouve rien et refuse.
+p -c "alter table public.salary_advances disable trigger update_salary_advances_updated_at; alter table public.salary_advance_payments disable trigger update_salary_advance_payments_updated_at;"
+attendu_refus "aucune table essayée" "aucun déclencheur n'a pu être essayé"
+p -c "alter table public.salary_advances enable trigger update_salary_advances_updated_at; alter table public.salary_advance_payments enable trigger update_salary_advance_payments_updated_at;"
 
 # Contrôle des colonnes (controle_colonnes.sql) : le fichier des tests unitaires
 # ne doit annoncer aucune colonne absente de la base.
