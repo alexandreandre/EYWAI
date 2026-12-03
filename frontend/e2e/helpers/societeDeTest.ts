@@ -209,10 +209,11 @@ async function fermerLaSocieteDeTest(page: Page, societe: SocieteDeTest): Promis
  * page encore ouverte), avant le bilan de la garde des écritures.
  */
 export const test = testGarde.extend<{ societeDeTest: SocieteDeTest }>({
-  societeDeTest: async ({ page }, use) => {
+  // `fournir` plutôt que `use` : la règle des hooks React le prendrait pour un hook.
+  societeDeTest: async ({ page }, fournir) => {
     const societe = await ouvrirUneSocieteDeTest(page);
     try {
-      await use(societe);
+      await fournir(societe);
     } finally {
       await fermerLaSocieteDeTest(page, societe);
     }
