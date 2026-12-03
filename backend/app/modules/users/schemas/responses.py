@@ -35,6 +35,10 @@ class CompanyAccess(BaseModel):
     group_name: Optional[str] = None
     group_logo_url: Optional[str] = None
     group_logo_scale: Optional[float] = 1.0
+    # Société fictive d'essai (companies.societe_de_test), et le compte qui l'a
+    # créée en libre-service (vide pour celles créées par nos scripts).
+    societe_de_test: bool = False
+    societe_de_test_creee_par: Optional[str] = None
 
     class Config:
         json_schema_extra = {

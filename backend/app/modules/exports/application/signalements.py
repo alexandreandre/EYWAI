@@ -29,6 +29,7 @@ from app.modules.dsn_export.domain.usages_signalement import NATURE_FCTU
 from app.modules.dsn_export.infrastructure import settings_repository
 from app.modules.exports.application import commands
 from app.modules.exports.infrastructure.export_dsn import generate_dsn_file, get_company_data
+from app.shared.infrastructure import societe_de_test as marque
 from app.modules.exports.infrastructure.storage import create_signed_url, upload_export_file
 from app.shared.domain.effectif_seuils import effectif_retenu
 
@@ -328,6 +329,15 @@ def _construire_fin(
     )
 
 
+def _essai(company_id: str, essai: bool) -> bool:
+    """Société de test : toujours un fichier d'essai, quel que soit le choix demandé.
+
+    Le fichier lui-même est encore forcé par le générateur, qui lit la société ;
+    ici, c'est ce qui est inscrit à l'historique et dit à l'écran.
+    """
+    return bool(essai) or marque.est_societe_de_test(company_id)
+
+
 def generer(
     company_id: str,
     user_id: str,
@@ -340,6 +350,7 @@ def generer(
 ) -> Dict[str, Any]:
     """Génère, range et historise le fichier d'un signalement encore à faire."""
     jour = aujourd_hui or date.today()
+    essai = _essai(company_id, essai)
     if not essai and not etat_conformite.SIGNALEMENTS_DEPOSABLES:
         raise ValueError(etat_conformite.RAISON_SIGNALEMENTS)
     texte, a_deposer_avant, parametres = _construire(
@@ -370,6 +381,7 @@ def apercu(
     l'historique ni compté : le signalement reste à faire.
     """
     jour = aujourd_hui or date.today()
+    essai = _essai(company_id, essai)
     texte, a_deposer_avant, _ = _construire(
         company_id, employee_id=employee_id, nature=nature, debut=debut, essai=essai, jour=jour
     )

@@ -10,17 +10,30 @@ from typing import List, Optional
 from app.core.database import supabase
 
 
+_COLONNES_SOCIETES_ACTIVES = (
+    "id, company_name, siret, logo_url, logo_scale, group_id, "
+    "company_groups(group_name, logo_url, logo_scale)"
+)
+
+
 def fetch_active_companies_with_groups() -> List[dict]:
-    """Companies actives + company_groups (pour get_my_companies super_admin)."""
-    r = (
-        supabase.table("companies")
-        .select(
-            "id, company_name, siret, logo_url, logo_scale, group_id, company_groups(group_name, logo_url, logo_scale)"
+    """Companies actives + company_groups (pour get_my_companies super_admin).
+
+    Avec la marque des sociétés de test (migration 20261203000000) ; sans elle si
+    la migration n'est pas encore appliquée, pour ne pas fermer la liste.
+    """
+    def lire(colonnes: str) -> List[dict]:
+        r = supabase.table("companies").select(colonnes).eq("is_active", True).execute()
+        return r.data or []
+
+    try:
+        return lire(
+            _COLONNES_SOCIETES_ACTIVES + ", societe_de_test, societe_de_test_creee_par"
         )
-        .eq("is_active", True)
-        .execute()
-    )
-    return r.data or []
+    except Exception as exc:
+        if "societe_de_test" not in str(exc):
+            raise
+        return lire(_COLONNES_SOCIETES_ACTIVES)
 
 
 def fetch_user_accesses_with_companies(user_id: str) -> List[dict]:

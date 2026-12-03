@@ -49,6 +49,7 @@ def _map_activation_error(exc: commands.ActivationError) -> HTTPException:
             commands.InvalidPasswordError,
             commands.DirectDeliveryBlockedError,
             commands.EmailConflictError,
+            commands.SocieteDeTestError,
         ),
     ):
         return HTTPException(

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { libelleFichierDsn } from "@/lib/societesDeTest";
 import { libelleSignalement } from "./signalementsArret";
 import {
   detailErreurApercu,
@@ -81,6 +82,7 @@ export function ApercuCorps({
   onReessayer,
   onValider,
   onglet = "clair",
+  societeDeTest = false,
 }: {
   apercu: SignalementApercu | undefined;
   chargement: boolean;
@@ -88,6 +90,7 @@ export function ApercuCorps({
   onReessayer: () => void;
   onValider: () => void;
   onglet?: OngletApercu;
+  societeDeTest?: boolean;
 }) {
   return (
     <>
@@ -118,7 +121,7 @@ export function ApercuCorps({
           </TabsList>
           <TabsContent value="clair" className="mt-3 max-h-[60vh] overflow-auto pr-1">
             <p className="mb-3 text-sm text-muted-foreground">
-              {apercu.libelle_nature} ({apercu.essai ? "fichier d'essai" : "fichier réel"}).
+              {apercu.libelle_nature} ({libelleFichierDsn(apercu.essai, societeDeTest)}).
             </p>
             <EnClair apercu={apercu} />
           </TabsContent>
@@ -180,6 +183,7 @@ export function SignalementApercuDialog({
           erreur={error}
           onReessayer={() => refetch()}
           onValider={onClose}
+          societeDeTest={Boolean(activeCompany?.societe_de_test)}
         />
       </DialogContent>
     </Dialog>

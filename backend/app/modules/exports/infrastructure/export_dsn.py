@@ -38,6 +38,11 @@ from app.modules.dsn_export.domain.rectification import (
     refus_annule_remplace,
 )
 from app.modules.dsn_export.domain.settings import DsnSettings, identifiant_urssaf
+from app.modules.dsn_export.domain.societe_de_test import (
+    AVERTISSEMENT_SOCIETE_DE_TEST,
+    essai_impose,
+    est_societe_de_test,
+)
 from app.modules.dsn_export.domain.versements_complementaires import (
     cotisations_par_contrat,
     est_fin_de_trimestre,
@@ -590,6 +595,9 @@ def check_dsn_data(
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
     anomalies = []
     warnings = []
+    # Société de test : toujours un fichier d'essai, qui passe le verrou du dépôt réel.
+    societe_de_test = est_societe_de_test(company_data)
+    essai = essai_impose(company_data, essai)
 
     siret = company_data.get("siret")
     siret_valid, siret_error = validate_siret(siret)
@@ -650,7 +658,9 @@ def check_dsn_data(
                 "Adresse établissement incomplète (rue, ville ou code postal manquant)"
             )
 
-    if essai:
+    if societe_de_test:
+        warnings.append(AVERTISSEMENT_SOCIETE_DE_TEST)
+    elif essai:
         warnings.append(AVERTISSEMENT_ESSAI)
     elif not DEPOSABLE:
         anomalies.append(anomalie_non_deposable())
@@ -1062,6 +1072,8 @@ def generate_dsn_file(
         if refus_mois_repris:
             raise ValueError(refus_mois_repris)
     company_data = get_company_data(company_id)
+    # Société de test : fichier d'essai, quel que soit le choix de l'appelant.
+    essai = essai_impose(company_data, essai)
     if remplace is not None:
         refus = refus_annule_remplace(
             period, _effectif_du_mois(company_data, period), _aujourd_hui_a_paris()

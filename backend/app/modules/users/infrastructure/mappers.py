@@ -28,6 +28,7 @@ def row_to_company_access(
         group_name=company.get("group_name"),
         group_logo_url=company.get("group_logo_url"),
         group_logo_scale=company.get("group_logo_scale", 1.0),
+        societe_de_test=bool(company.get("societe_de_test")),
     )
 
 
@@ -46,6 +47,10 @@ def row_to_company_access_super_admin(c: dict) -> CompanyAccess:
         group_name=groups.get("group_name"),
         group_logo_url=groups.get("logo_url"),
         group_logo_scale=groups.get("logo_scale", 1.0),
+        societe_de_test=bool(c.get("societe_de_test")),
+        societe_de_test_creee_par=(
+            str(c["societe_de_test_creee_par"]) if c.get("societe_de_test_creee_par") else None
+        ),
     )
 
 

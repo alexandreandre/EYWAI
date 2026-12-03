@@ -17,6 +17,7 @@ from fastapi import status
 from app.core.security import get_current_user
 from app.modules.exports.api.dependencies import get_active_company_id
 from app.modules.net_entreprises.application import service
+from app.modules.net_entreprises.domain.interfaces import DepotRefuseSocieteDeTest
 from app.modules.net_entreprises.schemas import (
     AdminDSNTransmissionsResponse,
     ConnectionTestResponse,
@@ -140,6 +141,8 @@ def mark_transmission_transmitted(
         )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except DepotRefuseSocieteDeTest as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
         logger.exception("Échec de mark_transmission_transmitted")
         raise HTTPException(status_code=500, detail=str(e))

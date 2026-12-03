@@ -59,3 +59,23 @@ class CompanyOverviewResponse(BaseModel):
         None,
         description="Couverture import DSN (mois couverts, statut, timeline)",
     )
+
+
+# ----- Sociétés de test -----
+
+
+class SocieteDeTestCreee(BaseModel):
+    """Réponse POST /societes-de-test."""
+
+    company_id: str
+    company_name: str
+    societe_de_test: bool = True
+    restantes: int = Field(..., description="Sociétés de test que ce compte peut encore créer")
+
+
+class SocieteDeTestSupprimee(BaseModel):
+    """Réponse DELETE /societes-de-test/{company_id}."""
+
+    company_id: str
+    company_name: str
+    supprimee: bool = True

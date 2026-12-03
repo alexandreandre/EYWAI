@@ -12,6 +12,7 @@ ou seront migrées plus tard dans les modules. Ne pas les déplacer ici.
 
 from __future__ import annotations
 
+import time
 from typing import Annotated, Optional
 
 from fastapi import Depends, HTTPException, Header, Request, status
@@ -35,6 +36,32 @@ logger = get_logger("core.security")
 
 # Schéma OAuth2 pour l'endpoint de login
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+# Marque des sociétés de test, lue avec chaque accès (migration
+# supabase/migrations/20261203000000_societe_de_test.sql). Tant que la migration
+# n'est pas appliquée, la lecture se fait sans elle : une colonne absente ne doit
+# pas fermer la connexion. Le constat est gardé une minute, pour ne pas échouer à
+# chaque requête, puis la colonne est relue : une migration appliquée entre-temps
+# est vue sans redémarrage.
+_COLONNES_MARQUE_DE_TEST = ", societe_de_test, societe_de_test_creee_par"
+_DUREE_DU_CONSTAT = 60.0
+_marque_absente_depuis: Optional[float] = None
+
+
+def _marque_de_test_absente() -> bool:
+    return (
+        _marque_absente_depuis is not None
+        and time.monotonic() - _marque_absente_depuis < _DUREE_DU_CONSTAT
+    )
+
+
+def _colonnes_des_acces() -> str:
+    marque = "" if _marque_de_test_absente() else _COLONNES_MARQUE_DE_TEST
+    return (
+        "company_id, role, is_primary, lecture_seule, companies(id, company_name, siret, "
+        f"logo_url, logo_scale, group_id{marque}, company_groups(group_name, logo_url, logo_scale))"
+    )
+
 
 def _resoudre_acces_rh_custom(
     user_id: str, accesses: list[CompanyAccess]
@@ -100,6 +127,7 @@ def get_current_user(
     Returns:
         User object with all company accesses and active company context
     """
+    global _marque_absente_depuis
     debug = is_app_debug_enabled()
     try:
         if debug:
@@ -166,17 +194,32 @@ def get_current_user(
         # DEFAULT true, index idx_uca_user_active). Sans ce filtre, un accès révoqué
         # par le provisioning resterait effectif.
         # Fallback si la migration n'est pas encore appliquée (évite un 500 login).
-        _accesses_select = (
-            "company_id, role, is_primary, lecture_seule, companies(id, company_name, siret, logo_url, logo_scale, group_id, company_groups(group_name, logo_url, logo_scale))"
-        )
+        _accesses_select = _colonnes_des_acces()
         try:
-            accesses_response = execute_with_retry(
-                lambda: data_client.table("user_company_accesses")
-                .select(_accesses_select)
-                .eq("user_id", user.id)
-                .eq("is_active", True)
-                .execute()
-            )
+            try:
+                accesses_response = execute_with_retry(
+                    lambda: data_client.table("user_company_accesses")
+                    .select(_accesses_select)
+                    .eq("user_id", user.id)
+                    .eq("is_active", True)
+                    .execute()
+                )
+            except Exception as marque_exc:
+                if _marque_de_test_absente() or "societe_de_test" not in str(marque_exc):
+                    raise
+                logger.warning(
+                    "Colonne companies.societe_de_test absente — "
+                    "appliquer la migration 20261203000000_societe_de_test"
+                )
+                _marque_absente_depuis = time.monotonic()
+                _accesses_select = _colonnes_des_acces()
+                accesses_response = execute_with_retry(
+                    lambda: data_client.table("user_company_accesses")
+                    .select(_accesses_select)
+                    .eq("user_id", user.id)
+                    .eq("is_active", True)
+                    .execute()
+                )
         except Exception as accesses_exc:
             if "is_active" not in str(accesses_exc):
                 raise
@@ -219,6 +262,12 @@ def get_current_user(
                         group_name=group_name,
                         group_logo_url=group_logo_url,
                         group_logo_scale=group_logo_scale,
+                        societe_de_test=bool(company_data.get("societe_de_test")),
+                        societe_de_test_creee_par=(
+                            str(company_data["societe_de_test_creee_par"])
+                            if company_data.get("societe_de_test_creee_par")
+                            else None
+                        ),
                     )
                 )
 

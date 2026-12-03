@@ -214,6 +214,9 @@ export function ExportCommonModel({
   // Fichier d'essai (S10.G00.00.005 = 01) : déposé en mode test, il ne vaut
   // pas déclaration et passe le verrou du dépôt réel.
   const [fichierEssai, setFichierEssai] = useState(false);
+  // Société de test : le serveur ne produit que des fichiers d'essai.
+  const societeDeTest = Boolean(activeCompany?.societe_de_test);
+  const essaiRetenu = fichierEssai || societeDeTest;
 
   // Paramètres spécifiques au virement des acomptes
   const [acompteMode, setAcompteMode] = useState<AcompteMode>("a_verser");
@@ -269,7 +272,7 @@ export function ExportCommonModel({
       if (acceptWarnings) {
         filters.accept_warnings = true;
       }
-      if (fichierEssai) {
+      if (essaiRetenu) {
         filters.essai = true;
       }
     }
@@ -412,7 +415,7 @@ export function ExportCommonModel({
       bankFileFormat,
       dsnType,
       acceptWarnings,
-      fichierEssai,
+      essaiRetenu,
       acompteMode,
       acompteLimiterAuMois,
       acompteDateDebut,
@@ -615,11 +618,14 @@ export function ExportCommonModel({
                 <div className="flex items-center gap-2">
                   <Checkbox
                     id="fichier-essai"
-                    checked={fichierEssai}
+                    checked={essaiRetenu}
+                    disabled={societeDeTest}
                     onCheckedChange={(c) => setFichierEssai(c === true)}
                   />
                   <Label htmlFor="fichier-essai" className="font-normal">
-                    Fichier d'essai : à déposer en mode test sur net-entreprises, il ne vaut pas déclaration
+                    {societeDeTest
+                      ? "Fichier d'essai (société de test) : une société de test ne produit que des fichiers d'essai, à déposer en mode test sur net-entreprises"
+                      : "Fichier d'essai : à déposer en mode test sur net-entreprises, il ne vaut pas déclaration"}
                   </Label>
                 </div>
               </>

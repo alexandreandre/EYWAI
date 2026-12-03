@@ -63,6 +63,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { prefetchRoute } from "@/lib/prefetchByRole";
 import { SidebarAccountMenu } from "@/components/ui/sidebar-account-menu";
 import { CompanySwitcher } from "@/components/CompanySwitcher";
+import { useSocietesDeTest } from "@/hooks/useSocietesDeTest";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 
@@ -791,7 +792,8 @@ export function AppSidebar() {
   const handleNavPrefetch = (url: string) => () => {
     prefetchRoute(queryClient, url, activeCompany?.company_id);
   };
-  const accessibleCompanies: CompanyAccess[] = companyContext?.accessibleCompanies ?? [];
+  // Sélecteur : plusieurs sociétés, ou une société de test à créer.
+  const { afficherSelecteur } = useSocietesDeTest();
   const accessibleGroups =
     companyContext != null
       ? computeAccessibleGroups(companyContext.accessibleCompanies)
@@ -967,7 +969,7 @@ export function AppSidebar() {
         <div className="flex items-center justify-start mb-2 -ml-2">
           <SidebarTrigger className="h-8 w-8 p-0 hover:bg-primary/10 flex-shrink-0" />
         </div>
-        {!collapsed && accessibleCompanies.length > 1 && (
+        {!collapsed && afficherSelecteur && (
           <div className="mb-3 w-full">
             <CompanySwitcher variant="sidebar" />
           </div>

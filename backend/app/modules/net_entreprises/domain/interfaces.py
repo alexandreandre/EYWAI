@@ -23,6 +23,23 @@ class NetEntreprisesNotConfigured(NetEntreprisesError):
     """La connexion API n'est pas configurée / pas encore branchée."""
 
 
+MESSAGE_SOCIETE_DE_TEST = (
+    "Société de test : ses DSN sont des fichiers d'essai, aucune n'est déposée sur "
+    "net-entreprises en son nom. Rien n'est marqué comme déposé."
+)
+
+
+class DepotRefuseSocieteDeTest(ValueError):
+    """Aucune DSN d'une société de test n'est déposée ni marquée déposée.
+
+    Pendant de la garde de la migration 20261203000000, qui refuse la marque
+    « société de test » à une société dont une DSN est partie.
+    """
+
+    def __init__(self, message: str = MESSAGE_SOCIETE_DE_TEST) -> None:
+        super().__init__(message)
+
+
 @runtime_checkable
 class AbstractNetEntreprisesConnector(Protocol):
     """Contrat d'un connecteur Net-entreprises.

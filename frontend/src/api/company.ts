@@ -58,6 +58,8 @@ export interface CompanyDetails {
   urssaf_number: string | null;
   collective_agreement: string | null;
   idcc: string | null;
+  /** Société fictive d'essai (companies.societe_de_test). */
+  societe_de_test?: boolean;
   effectif: number | null;
   paie_jour_de_fin: number | null;
   paie_occurrence: number | null;

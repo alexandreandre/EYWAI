@@ -23,6 +23,8 @@ const MOTIFS_ACCIDENT = new Set(["04", "05", "06"]);
 export function SignalementsArretCard() {
   const { activeCompany } = useCompany();
   const companyId = activeCompany?.company_id ?? null;
+  // Société de test : le serveur ne produit que des fichiers d'essai.
+  const societeDeTest = Boolean(activeCompany?.societe_de_test);
   const { toast } = useToast();
   const qc = useQueryClient();
   const cle = ["dsn-signalements", companyId];
@@ -150,15 +152,17 @@ export function SignalementsArretCard() {
                   disabled={generation.isPending || enAttente}
                   onClick={() => generation.mutate({ ligne, essai: true })}
                 >
-                  Fichier d'essai
+                  {societeDeTest ? "Fichier d'essai (société de test)" : "Fichier d'essai"}
                 </Button>
-                <Button
-                  size="sm"
-                  disabled={generation.isPending || enAttente}
-                  onClick={() => generation.mutate({ ligne, essai: false })}
-                >
-                  Fichier réel
-                </Button>
+                {!societeDeTest && (
+                  <Button
+                    size="sm"
+                    disabled={generation.isPending || enAttente}
+                    onClick={() => generation.mutate({ ligne, essai: false })}
+                  >
+                    Fichier réel
+                  </Button>
+                )}
               </div>
             </div>
           );

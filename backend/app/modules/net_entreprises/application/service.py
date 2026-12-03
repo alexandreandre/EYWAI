@@ -18,7 +18,9 @@ from typing import Any, Dict, List, Optional
 from app.core import settings
 from app.core.logging import get_logger
 from app.modules.net_entreprises.domain.interfaces import (
+    MESSAGE_SOCIETE_DE_TEST,
     AbstractNetEntreprisesConnector,
+    DepotRefuseSocieteDeTest,
     NetEntreprisesError,
 )
 from app.modules.net_entreprises.domain.value_objects import (
@@ -34,6 +36,7 @@ from app.modules.net_entreprises.infrastructure.api_connector import (
 from app.modules.net_entreprises.infrastructure.manual_connector import (
     ManualNetEntreprisesConnector,
 )
+from app.shared.infrastructure import societe_de_test as marque
 from app.modules.net_entreprises.schemas.responses import (
     AdminDSNTransmissionEntry,
     AdminDSNTransmissionsResponse,
@@ -205,7 +208,12 @@ def _transmission_to_entry(row: Dict[str, Any]) -> DSNTransmissionEntry:
 def mark_transmitted(
     company_id: str, transmission_id: str, net_entreprises_ref: Optional[str]
 ) -> DSNTransmissionEntry:
-    """Mode manuel : marque une transmission comme déposée (accusé)."""
+    """Mode manuel : marque une transmission comme déposée (accusé).
+
+    Refusé pour une société de test : rien n'est déposé en son nom.
+    """
+    if marque.est_societe_de_test(company_id):
+        raise DepotRefuseSocieteDeTest()
     existing = repository.get_transmission(company_id, transmission_id)
     if not existing:
         raise LookupError("Transmission non trouvée")
@@ -265,9 +273,29 @@ def record_and_transmit_dsn(
 
     Ne lève jamais : en cas d'erreur ou d'API non branchée, retombe sur le mode
     manuel. Retourne un dict {transmission_id, status, mode, message}.
+
+    Société de test : ni suivi de dépôt, ni envoi automatique. Sa DSN est un
+    fichier d'essai (le module exports l'impose déjà) ; cette garde tient même si
+    un appelant l'oublie. Une marque illisible ferme l'envoi automatique : le
+    suivi est créé en mode manuel.
     """
+    marque_lue = True
+    try:
+        societe_de_test = marque.est_societe_de_test(company_id)
+    except Exception:
+        logger.exception(
+            "Marque société de test illisible (company=%s) : pas d'envoi automatique", company_id
+        )
+        societe_de_test, marque_lue = False, False
+    if societe_de_test:
+        return {
+            "transmission_id": None,
+            "status": TransmissionStatus.MANUAL.value,
+            "mode": TransmissionMode.MANUAL.value,
+            "message": MESSAGE_SOCIETE_DE_TEST,
+        }
     config = repository.get_config(company_id)
-    connector = resolve_connector(config)
+    connector = resolve_connector(config) if marque_lue else _MANUAL
     mode = getattr(connector, "mode", TransmissionMode.MANUAL.value)
 
     record: Dict[str, Any] = {

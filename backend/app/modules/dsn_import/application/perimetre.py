@@ -77,6 +77,11 @@ class PerimetreImport:
     `societes` : celles où il est RH ou administrateur. `creees` : celles que
     l'import en cours vient de créer (elles reçoivent ses accès). Pour le super
     admin, tout est couvert.
+
+    `societe_de_test` : la société active, quand c'est une société de test. Le
+    dépôt va alors dans elle seule, super admin compris : aucune autre société
+    (une vraie qui aurait le même SIRET, un salarié du même NIR ailleurs) n'est
+    lue ni écrite.
     """
 
     user_id: str
@@ -84,12 +89,27 @@ class PerimetreImport:
     societes: frozenset[str] = frozenset()
     societe_active: str | None = None
     creees: set[str] = field(default_factory=set)
+    societe_de_test: str | None = None
 
     def couvre(self, company_id: Any) -> bool:
+        cid = str(company_id or "")
+        if self.societe_de_test:
+            return cid == self.societe_de_test
         if self.super_admin:
             return True
-        cid = str(company_id or "")
         return bool(cid) and (cid in self.societes or cid in self.creees)
+
+    @property
+    def restreint(self) -> bool:
+        """L'import est-il limité ? Toujours pour un RH ; pour le super admin,
+        seulement dans une société de test."""
+        return not self.super_admin or bool(self.societe_de_test)
+
+    def societes_visibles(self) -> frozenset[str]:
+        """Les sociétés où les lectures du dépôt peuvent chercher."""
+        if self.societe_de_test:
+            return frozenset({self.societe_de_test})
+        return frozenset(self.societes | self.creees)
 
     def vers_dict(self) -> dict[str, Any]:
         """Ce que le lot garde de son auteur : ni la liste de ses sociétés (un
@@ -98,6 +118,7 @@ class PerimetreImport:
             "user_id": self.user_id,
             "super_admin": self.super_admin,
             "societe_active": self.societe_active,
+            "societe_de_test": self.societe_de_test,
         }
 
 
@@ -131,9 +152,9 @@ _COURANT: ContextVar[PerimetreImport | None] = ContextVar(
 def perimetre_actif(perimetre: PerimetreImport | None) -> Iterator[None]:
     """Restreint les lectures du dépôt au périmètre, le temps du bloc.
 
-    Sans périmètre, ou pour le super admin, rien n'est restreint : comportement
-    d'avant."""
-    if perimetre is None or perimetre.super_admin:
+    Sans périmètre, ou pour le super admin hors société de test, rien n'est
+    restreint : comportement d'avant."""
+    if perimetre is None or not perimetre.restreint:
         yield
         return
     jeton = _COURANT.set(perimetre)
@@ -144,7 +165,8 @@ def perimetre_actif(perimetre: PerimetreImport | None) -> Iterator[None]:
 
 
 def perimetre_courant() -> PerimetreImport | None:
-    """Le périmètre restreint en cours, ou None (super admin, hors import)."""
+    """Le périmètre restreint en cours, ou None (super admin hors société de test,
+    hors import)."""
     return _COURANT.get()
 
 

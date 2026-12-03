@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from app.modules.dsn_export.domain.norme import norme_de_la_periode
 from app.modules.dsn_export.domain.rectification import lire_numero_ordre
+from app.modules.dsn_export.domain.societe_de_test import essai_impose, est_societe_de_test
 from app.modules.exports.application import commands
 from app.modules.exports.application import queries
 from app.modules.exports.application.dto import ExportRecordForInsert
@@ -1135,8 +1136,12 @@ def _generate_dsn(
         request.filters.get("establishment_id") if request.filters else None
     )
     # Fichier d'essai : il passe le verrou du dépôt réel, ne compte pas comme
-    # la DSN du mois et ne crée pas de suivi de dépôt.
-    essai = bool(request.filters.get("essai")) if request.filters else False
+    # la DSN du mois et ne crée pas de suivi de dépôt. Une société de test ne
+    # produit que des fichiers d'essai, quel que soit le choix de l'appelant.
+    company_data = providers.get_company_data(company_id)
+    essai = essai_impose(
+        company_data, bool(request.filters.get("essai")) if request.filters else False
+    )
     # Annule et remplace : seulement si l'appel désigne la DSN à remplacer (R-174).
     a_remplacer = request.filters.get("annule_remplace") if request.filters else None
     remplace = lire_numero_ordre(a_remplacer) if a_remplacer is not None else None
@@ -1175,7 +1180,6 @@ def _generate_dsn(
     )
     signed_url = create_signed_url(final_storage_path, 3600)
 
-    company_data = providers.get_company_data(company_id)
     _, totals = providers.get_dsn_employees_data(
         company_id, request.period, request.employee_ids
     )
@@ -1235,8 +1239,8 @@ def _generate_dsn(
             "status": "manual",
             "mode": "manual",
             "message": (
-                "Fichier d'essai : déposez-le en mode test sur net-entreprises.fr. "
-                "Il ne vaut pas déclaration."
+                ("Société de test : fichier d'essai. " if est_societe_de_test(company_data) else "Fichier d'essai : ")
+                + "déposez-le en mode test sur net-entreprises.fr. Il ne vaut pas déclaration."
             ),
         }
     else:

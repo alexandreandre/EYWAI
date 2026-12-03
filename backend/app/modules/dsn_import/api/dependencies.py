@@ -15,6 +15,7 @@ from app.modules.dsn_import.application.perimetre import (
     perimetre_de_l_utilisateur,
 )
 from app.modules.dsn_import.infrastructure import repository as repo
+from app.shared.infrastructure import societe_de_test as marque
 
 
 async def verify_super_admin(current_user=Depends(get_current_user)) -> dict:
@@ -80,6 +81,10 @@ async def verify_dsn_importer(current_user=Depends(get_current_user)) -> Perimet
     perimetre = perimetre_de_l_utilisateur(current_user)
     if perimetre is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=MESSAGE_SANS_DROIT)
+    # Société active de test : le dépôt va dans elle seule, super admin compris.
+    active = str(current_user.active_company_id or "")
+    if active and marque.est_societe_de_test(active):
+        perimetre.societe_de_test = active
     return perimetre
 
 

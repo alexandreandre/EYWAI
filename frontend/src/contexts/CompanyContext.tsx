@@ -33,6 +33,12 @@ export interface CompanyAccess {
   group_name?: string;
   group_logo_url?: string | null;
   group_logo_scale?: number;
+  /** Accès en consultation : le compte voit tout, ne modifie rien. */
+  lecture_seule?: boolean;
+  /** Société fictive d'essai (companies.societe_de_test). */
+  societe_de_test?: boolean;
+  /** Compte qui l'a créée en libre-service ; vide pour celles créées par nos scripts. */
+  societe_de_test_creee_par?: string | null;
 }
 
 export interface CompanyContextType {
