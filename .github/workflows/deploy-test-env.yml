@@ -221,6 +221,16 @@ jobs:
           TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
         run: psql "$TEST_DB_URL" -X --set ON_ERROR_STOP=1 -f supabase/controles/controle_declencheurs.sql
 
+      # Les tests unitaires refusent toute colonne absente de ce fichier ; le
+      # déploiement refuse un fichier qui annonce une colonne absente de la base.
+      - name: Les colonnes connues des tests unitaires existent dans la base (lecture seule)
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: |
+          psql "$TEST_DB_URL" -X --set ON_ERROR_STOP=1 \
+            -v colonnes="$(cat backend/tests/fixtures/schema_colonnes.json)" \
+            -f supabase/controles/controle_colonnes.sql
+
   deploy:
     name: Build & deploy test env
     runs-on: ubuntu-latest

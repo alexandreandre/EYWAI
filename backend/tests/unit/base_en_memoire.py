@@ -7,16 +7,48 @@ code de paie utilise : select (avec alias de chemin JSON), eq, in_, gt/gte/lt/lt
 limit, maybe_single, not_, insert, update, delete.
 
 Usage : `base.brancher(monkeypatch)`.
+
+Chaque écriture (insert, upsert, update) d'une table de la vraie base ne peut
+viser que ses colonnes réelles (tests/fixtures/schema_colonnes.json, rafraîchi
+par scripts/rafraichir_schema_colonnes.py) : le 03/12, une écriture jamais jouée
+contre une vraie base a cassé au premier clic d'Elsa. Une table inconnue du
+fichier (table de test) n'est pas vérifiée.
 """
 
 from __future__ import annotations
 
 import copy
+import functools
+import json
 import re
 import uuid
+from pathlib import Path
 from typing import Any
 
 _CHEMINS_JSON = re.compile(r"(\w+)\s*:\s*(\w+)((?:\s*->>?\s*\w+)+)")
+
+
+_SCHEMA = Path(__file__).resolve().parent.parent / "fixtures" / "schema_colonnes.json"
+
+
+@functools.lru_cache(maxsize=1)
+def _colonnes_reelles() -> dict[str, frozenset[str]]:
+    return {table: frozenset(colonnes) for table, colonnes in json.loads(_SCHEMA.read_text()).items()}
+
+
+def verifier_colonnes(table: str, valeur: Any) -> None:
+    """Refuse l'écriture d'une colonne que la vraie table n'a pas."""
+    connues = _colonnes_reelles().get(table)
+    if connues is None:
+        return
+    lignes = valeur if isinstance(valeur, list) else [valeur]
+    absentes = sorted({cle for ligne in lignes if isinstance(ligne, dict) for cle in ligne} - connues)
+    if absentes:
+        raise AssertionError(
+            f"Écriture dans {table} : colonne(s) absente(s) de la vraie base : {', '.join(absentes)}. "
+            "Le serveur refuserait cette écriture. Si une migration de ce lot l'ajoute, "
+            "l'ajouter aussi à tests/fixtures/schema_colonnes.json."
+        )
 
 
 class _Reponse:
@@ -225,6 +257,8 @@ class _Requete:
         return lignes
 
     def execute(self) -> _Reponse:
+        if self.op in ("insert", "upsert", "update"):
+            verifier_colonnes(self.nom, self.valeur)
         table = self.base.tables.setdefault(self.nom, [])
         if self.op == "insert":
             nouvelles = self.valeur if isinstance(self.valeur, list) else [self.valeur]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Essai du contrôle des déclencheurs (controle_declencheurs.sql) sur une base
+# Essai des contrôles du schéma (controle_declencheurs.sql, controle_colonnes.sql) sur une base
 # jetable : il doit refuser chaque défaut connu, laisser passer un schéma sain
 # et n'écrire rien.
 #
@@ -110,6 +110,24 @@ else
   echo "ÉCHEC — le contrôle a écrit : avant $avant, après $apres."; echecs=$((echecs + 1))
 fi
 
+# Contrôle des colonnes (controle_colonnes.sql) : le fichier des tests unitaires
+# ne doit annoncer aucune colonne absente de la base.
+COLONNES="$ICI/controle_colonnes.sql"
+p -c "drop schema public cascade; create schema public; create table public.salary_advance_payments(id int, payment_amount numeric, updated_at timestamptz);"
+if sortie=$(psql "$URL" -X -q --set ON_ERROR_STOP=1 -v colonnes='{"salary_advance_payments":["id","payment_amount","updated_at"]}' -f "$COLONNES" 2>&1) \
+   && grep -q "les 3 colonnes annoncées" <<<"$sortie"; then
+  echo "ok — colonnes conformes : passé."
+else
+  echo "ÉCHEC — colonnes conformes refusées."; echo "$sortie"; echecs=$((echecs + 1))
+fi
+if sortie=$(psql "$URL" -X -q --set ON_ERROR_STOP=1 -v colonnes='{"salary_advance_payments":["id","colonne_sans_migration"]}' -f "$COLONNES" 2>&1); then
+  echo "ÉCHEC — colonne annoncée sans migration : passée."; echecs=$((echecs + 1))
+elif grep -q "salary_advance_payments.colonne_sans_migration" <<<"$sortie"; then
+  echo "ok — colonne annoncée sans migration : refusée."
+else
+  echo "ÉCHEC — refus sans le nom de la colonne."; echo "$sortie"; echecs=$((echecs + 1))
+fi
+
 p -c "drop schema public cascade; create schema public;"
 if [ "$echecs" -gt 0 ]; then echo "$echecs échec(s)."; exit 1; fi
-echo "Contrôle des déclencheurs : tous les essais passent."
+echo "Contrôles du schéma : tous les essais passent."
