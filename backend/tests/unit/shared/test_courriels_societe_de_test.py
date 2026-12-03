@@ -9,7 +9,6 @@ refusée en amont, avec un message clair.
 
 from __future__ import annotations
 
-import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -61,16 +60,20 @@ def _marque(monkeypatch, valeur):
 
 
 def test_un_salarie_d_une_societe_de_test_ne_recoit_rien_et_c_est_journalise(
-    monkeypatch, envois, caplog
+    monkeypatch, envois
 ):
     _marque(monkeypatch, True)
-    with caplog.at_level(logging.INFO):
-        resultat = mod.SmtpMailSender().send_multipart_email(
-            SALARIE, "Votre bulletin", "t", "<p>h</p>", company_id=SOCIETE
-        )
+    # Le journal de l'application ne remonte pas toujours jusqu'à caplog (CI) :
+    # on lit l'appel au journal lui-même.
+    journal = MagicMock()
+    monkeypatch.setattr(mod, "logger", journal)
+    resultat = mod.SmtpMailSender().send_multipart_email(
+        SALARIE, "Votre bulletin", "t", "<p>h</p>", company_id=SOCIETE
+    )
     assert resultat == (True, None)
     assert envois == []
-    assert "non envoyé à 1 salarié" in caplog.text
+    gabarit, *valeurs = journal.info.call_args.args
+    assert "non envoyé à %d salarié" in gabarit and valeurs[-1] == 1
 
 
 def test_un_envoi_exige_dit_pourquoi_rien_n_est_parti(monkeypatch, envois):
