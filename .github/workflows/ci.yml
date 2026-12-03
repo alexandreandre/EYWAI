@@ -251,6 +251,28 @@ jobs:
         run: python -m pytest tests/integration -v --tb=short -p no:cacheprovider
 
   # ----------------------------------------------------------------------------
+  # 3 bis) Contrôle du schéma — bloquant : le contrôle des déclencheurs, joué
+  # au déploiement contre la base de test, est essayé ici sur un Postgres
+  # jetable (défaut du 03/12 refusé, schéma sain accepté, rien d'écrit).
+  # ----------------------------------------------------------------------------
+  controle-schema:
+    name: Contrôle du schéma (essai sur Postgres jetable)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: essai
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Essai du contrôle des déclencheurs
+        run: supabase/controles/essai_controle_declencheurs.sh postgresql://postgres:essai@localhost:5432/postgres
+
+  # ----------------------------------------------------------------------------
   # 4) Frontend — bloquant : lint + types + tests + build
   # ----------------------------------------------------------------------------
   frontend:

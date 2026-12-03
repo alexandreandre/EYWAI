@@ -194,15 +194,42 @@ jobs:
             -f /tmp/registre.sql
           echo "Migration appliquée et inscrite au registre ($VERSION, $NOM)."
 
+  # ---------------------------------------------------------------------------
+  # 0 bis) Contrôle du schéma — bloquant, à chaque déploiement.
+  #
+  # Le 03/12, « Modifier l'avance » a échoué au premier clic réel : la table des
+  # versements portait un déclencheur qui écrit une colonne absente. Ni les tests
+  # unitaires (fausse base) ni les tests de bout en bout (aucune écriture dans la
+  # vraie paie) n'avaient exécuté ce déclencheur. Ce contrôle lit chaque fonction
+  # de déclencheur et exécute chaque déclencheur de modification sur une ligne de
+  # sa table, essai annulé : rien n'est écrit (voir le fichier SQL).
+  # Il passe après la migration : un défaut se corrige par une migration envoyée
+  # avec le déploiement.
+  # ---------------------------------------------------------------------------
+  controle-schema:
+    name: Contrôle du schéma (déclencheurs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [garde, migrate]
+    if: always() && needs.garde.result == 'success' && needs.migrate.result != 'failure'
+    environment: paie-reelle
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Chaque déclencheur s'exécute sur sa table (essais annulés)
+        env:
+          TEST_DB_URL: ${{ secrets.SUPABASE_TEST_DB_URL }}
+        run: psql "$TEST_DB_URL" -X --set ON_ERROR_STOP=1 -f supabase/controles/controle_declencheurs.sql
+
   deploy:
     name: Build & deploy test env
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: [garde, migrate]
+    needs: [garde, migrate, controle-schema]
     # `always()` : le job migrate est sauté quand aucune migration n'est
     # demandée, et un `needs` sauté ferait sauter le déploiement avec lui.
-    # La garde, elle, doit avoir réussi.
-    if: always() && needs.garde.result == 'success' && needs.migrate.result != 'failure'
+    # La garde et le contrôle du schéma, eux, doivent avoir réussi.
+    if: always() && needs.garde.result == 'success' && needs.migrate.result != 'failure' && needs.controle-schema.result == 'success'
     environment: paie-reelle
     permissions:
       contents: write   # poser l'étiquette de version
