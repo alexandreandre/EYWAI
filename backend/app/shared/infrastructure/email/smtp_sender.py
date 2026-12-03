@@ -1,6 +1,10 @@
 """
 Transport SMTP partagé (reset mot de passe, support, tests admin).
 Lit la configuration effective via platform_settings (DB active ou repli env).
+
+Point de passage de tous les e-mails de Martine. Une société de test est fictive :
+quand l'envoi part d'elle (`company_id`), seuls ses comptes côté RH reçoivent ;
+aucun salarié ne reçoit rien, l'envoi retenu est journalisé.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from app.shared.domain.email_delivery import (
     is_direct_delivery_allowed,
     parse_email_allowlist,
 )
+from app.shared.infrastructure import societe_de_test as marque
 from app.shared.infrastructure.email.destinataires_rh import adresses_rh
 from app.modules.platform_settings.application.email_config import (
     get_resolved_email_config,
@@ -26,6 +31,10 @@ from app.modules.platform_settings.application.email_config import (
 from app.modules.platform_settings.domain.value_objects import ResolvedEmailConfig
 
 logger = get_logger("shared.email.smtp")
+
+MESSAGE_SOCIETE_DE_TEST = (
+    "Société de test : aucun e-mail n'est envoyé à ses salariés."
+)
 
 
 class SmtpMailSender:
@@ -60,6 +69,40 @@ class SmtpMailSender:
         msg = "SMTP non configuré — impossible d'envoyer l'e-mail."
         logger.warning("%s (%s)", msg, context)
         return False, msg
+
+    def _sans_les_salaries_d_une_societe_de_test(
+        self,
+        recipients: Sequence[str],
+        subject: str,
+        company_id: Optional[str],
+    ) -> list[str]:
+        """Société de test : seuls ses comptes côté RH reçoivent ; le reste est journalisé.
+
+        Sans société connue, rien ne change. Une marque illisible laisse passer :
+        l'invitation d'un salarié, seul envoi qui ouvre un compte, est refusée en
+        amont pour une société de test (activation.invite_employee).
+        """
+        destinataires = list(recipients)
+        if not company_id or not destinataires:
+            return destinataires
+        try:
+            de_test = marque.est_societe_de_test(company_id)
+        except Exception as exc:  # noqa: BLE001 - l'e-mail suit son cours habituel
+            logger.warning("Marque société de test illisible (%s) : %s", company_id, exc)
+            return destinataires
+        if not de_test:
+            return destinataires
+        rh = adresses_rh(destinataires, company_id=company_id)
+        gardes = [r for r in destinataires if r.strip().lower() in rh]
+        retenus = len(destinataires) - len(gardes)
+        if retenus:
+            logger.info(
+                "Société de test %s : e-mail « %s » non envoyé à %d salarié(s)",
+                company_id,
+                subject,
+                retenus,
+            )
+        return gardes
 
     def _apply_forced_redirect(
         self,
@@ -122,6 +165,9 @@ class SmtpMailSender:
         Retourne (succès global, message_erreur).
         """
         recipients = [e.strip() for e in to_emails if e and e.strip()]
+        recipients = self._sans_les_salaries_d_une_societe_de_test(
+            recipients, subject, company_id
+        )
         if not recipients:
             return True, None
         recipients, subject = self._apply_forced_redirect(
@@ -189,6 +235,11 @@ class SmtpMailSender:
         La levée ciblée du redirect global (allowlist d'envoi direct) est
         appliquée par _apply_forced_redirect — jamais par l'appelant.
         """
+        if not self._sans_les_salaries_d_une_societe_de_test(
+            [to_email], subject, company_id
+        ):
+            # Journalisé : rien ne part. Un envoi exigé (invitation) le dit.
+            return (False, MESSAGE_SOCIETE_DE_TEST) if require_delivery else (True, None)
         recipients, subject = self._apply_forced_redirect(
             [to_email], subject, company_id=company_id
         )

@@ -33,6 +33,7 @@ from app.modules.activation.domain.rules import (
 from app.modules.activation.infrastructure import email as activation_email
 from app.modules.activation.infrastructure import providers
 from app.modules.employees.domain.rules import is_dsn_import_placeholder_email
+from app.shared.infrastructure import societe_de_test as marque
 from app.shared.infrastructure.email.destinataires_rh import adresses_rh
 from app.modules.activation.infrastructure.providers import (
     EmailAlreadyRegisteredError,
@@ -100,6 +101,16 @@ class EmailConflictError(ActivationError):
     code = "email_deja_utilise"
 
 
+class SocieteDeTestError(ActivationError):
+    code = "societe_de_test"
+
+
+MESSAGE_INVITATION_SOCIETE_DE_TEST = (
+    "Société de test : ses salariés ne reçoivent aucun e-mail, l'invitation n'est pas "
+    "envoyée. Pour essayer l'espace salarié, donnez les identifiants par le PDF."
+)
+
+
 # ----- Commande RH -----
 
 
@@ -116,6 +127,10 @@ def invite_employee(
     if not employee or str(employee.get("company_id")) != str(company_id):
         # 404 sans distinction : pas de fuite d'existence hors périmètre.
         raise EmployeeNotFoundError("Salarié introuvable.")
+
+    # Société de test : aucun e-mail à ses salariés (le transport le retient aussi).
+    if marque.est_societe_de_test(str(company_id)):
+        raise SocieteDeTestError(MESSAGE_INVITATION_SOCIETE_DE_TEST)
 
     if not is_activable_employment_status(employee.get("employment_status")):
         raise EmployeeInactiveError(
@@ -184,6 +199,7 @@ def invite_employee(
         prenom=employee.get("first_name") or "",
         societe=societe,
         raw_token=token.raw_token,
+        company_id=str(company_id),
     )
     if not sent:
         raise EmailSendError(

@@ -78,6 +78,7 @@ def send_activation_email(
     prenom: str,
     societe: str,
     raw_token: str,
+    company_id: str | None = None,
 ) -> bool:
     link = build_activation_link(raw_token)
     subject, text, html = _build_contents(prenom, societe, link)
@@ -88,6 +89,7 @@ def send_activation_email(
         text_content=text,
         html_content=html,
         require_delivery=True,
+        company_id=company_id,
     )
     if not ok:
         logger.warning("Invitation activation : envoi échoué (%s)", error)
