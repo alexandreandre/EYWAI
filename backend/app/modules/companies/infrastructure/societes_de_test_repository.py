@@ -4,9 +4,28 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.core.database import supabase
+from postgrest.exceptions import APIError
 
-COLONNES = "id, company_name, is_active, group_id, societe_de_test, societe_de_test_creee_par"
+from app.core.database import supabase
+from app.core.logging import get_logger
+
+logger = get_logger("modules.companies.infrastructure.societes_de_test")
+
+COLONNES = (
+    "id, company_name, is_active, group_id, logo_url, societe_de_test, societe_de_test_creee_par"
+)
+
+#: Refus attendus de `supprimer_societe_de_test` (migration 20261203000000) : pas une
+#: société de test, DSN envoyée, salariés ou bulletins, ligne rattachée sans cascade,
+#: fonction absente (migration non appliquée). Toute autre erreur (réseau…) remonte.
+CODES_ATTENDUS = frozenset({"MTS01", "MTS02", "MTS03", "23503", "PGRST202", "42883"})
+
+
+class RefusDeLaBase(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
 
 
 def compter_creees_par(user_id: str) -> int:
@@ -51,13 +70,28 @@ def a_des_lignes(table: str, company_id: str) -> bool:
     return bool(reponse.data)
 
 
-def supprimer_societe_de_test(company_id: str) -> bool:
-    """Une seule instruction DELETE, donc atomique.
+def supprimer_societe_de_test(company_id: str) -> str:
+    """La fonction SQL `supprimer_societe_de_test`, en une transaction : elle vérifie la
+    marque, refuse une DSN envoyée, des salariés ou des bulletins, détache les profils,
+    retire tickets, tables sans clé étrangère et lots de dépôt qui ne visent qu'elle.
 
-    Les tables rattachées en cascade (accès, réglages, journaux d'import…) partent
-    avec la société. Une ligne rattachée sans cascade (salarié, bulletin, ticket de
-    support, profil) fait échouer l'instruction entière : rien n'est supprimé.
-    Le filtre sur la marque interdit, ici aussi, de supprimer une vraie société.
+    Lève `RefusDeLaBase` pour un refus attendu ; toute autre erreur remonte telle quelle."""
+    try:
+        reponse = supabase.rpc(
+            "supprimer_societe_de_test", {"p_company_id": str(company_id)}
+        ).execute()
+    except APIError as exc:
+        code = str(getattr(exc, "code", "") or "")
+        if code in CODES_ATTENDUS:
+            raise RefusDeLaBase(code, str(getattr(exc, "message", "") or exc)) from exc
+        raise
+    return str(reponse.data or "")
+
+
+def retirer_la_societe_creee(company_id: str) -> bool:
+    """Retire une société de test qui vient d'être créée (accès du créateur en échec).
+
+    Une seule instruction DELETE, filtrée sur la marque : jamais une vraie société.
     """
     reponse = (
         supabase.table("companies")

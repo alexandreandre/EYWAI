@@ -50,19 +50,26 @@ def creer(nom_saisi: str, current_user: Any) -> dict[str, Any]:
         )
     nom = regles.nom_de_societe_de_test(nom_saisi)
     user_id = str(current_user.id)
-    deja = depot.compter_creees_par(user_id)
-    if regles.limite_atteinte(deja):
-        raise regles.LimiteAtteinte(regles.message_limite())
-
-    societe = depot.inserer_societe(
-        {
-            "company_name": nom,
-            "raison_sociale": nom,
-            "is_active": True,
-            "societe_de_test": True,
-            "societe_de_test_creee_par": user_id,
-        }
-    )
+    try:
+        deja = depot.compter_creees_par(user_id)
+        if regles.limite_atteinte(deja):
+            raise regles.LimiteAtteinte(regles.message_limite())
+        societe = depot.inserer_societe(
+            {
+                "company_name": nom,
+                "raison_sociale": nom,
+                "is_active": True,
+                "societe_de_test": True,
+                "societe_de_test_creee_par": user_id,
+            }
+        )
+    except regles.SocieteDeTestRefusee:
+        raise
+    except Exception as exc:
+        # Migration 20261203000000 pas encore appliquée : colonne absente.
+        if "societe_de_test" in str(exc):
+            raise regles.FonctionnaliteIndisponible(regles.MESSAGE_INDISPONIBLE) from exc
+        raise
     company_id = str(societe["id"])
     try:
         depot.inserer_acces(
@@ -79,7 +86,7 @@ def creer(nom_saisi: str, current_user: Any) -> dict[str, Any]:
     except Exception:
         # Sans accès, la société serait invisible de tous : on la retire.
         logger.exception("Accès du créateur non créé : société de test %s retirée", company_id)
-        depot.supprimer_societe_de_test(company_id)
+        depot.retirer_la_societe_creee(company_id)
         raise
 
     audit_repository.log(
@@ -99,14 +106,35 @@ def creer(nom_saisi: str, current_user: Any) -> dict[str, Any]:
     }
 
 
+def _retirer_les_fichiers(company_id: str, logo_url: Any) -> None:
+    """Le logo et les pièces de la société, au mieux : la société est déjà supprimée."""
+    try:
+        from app.modules.companies.domain.pieces_societe import TYPES_DE_PIECES, dossier_du_type
+        from app.modules.companies.infrastructure import pieces_repository
+        from app.modules.uploads.infrastructure import providers as logos
+        from app.modules.uploads.infrastructure.mappers import storage_path_from_logo_url
+
+        chemin = storage_path_from_logo_url(logo_url)
+        if chemin:
+            logos.remove_logo_files([chemin])
+        for type_piece in TYPES_DE_PIECES:
+            dossier = dossier_du_type(company_id, type_piece)
+            for ligne in pieces_repository.lister_dossier(dossier):
+                if ligne.get("name"):
+                    pieces_repository.supprimer(f"{dossier}/{ligne['name']}")
+    except Exception:
+        logger.exception("Fichiers de la société de test %s non retirés", company_id)
+
+
 def supprimer(company_id: str, confirmation: str, current_user: Any) -> dict[str, Any]:
     """Supprime une société de test vide (ni salarié, ni bulletin).
 
     `super_admin.infrastructure.commands.delete_company_permanent` n'est pas
     réutilisée : elle supprime salariés et bulletins sans rien demander, et retire
     les accès avant la société, en plusieurs instructions ; un échec en cours de
-    route laisserait une société sans accès. Ici, une seule instruction DELETE,
-    filtrée sur la marque : tout part, ou rien.
+    route laisserait une société sans accès. Ici, la fonction SQL
+    `supprimer_societe_de_test` : une transaction, tout part ou rien. Puis ses
+    fichiers (logo, pièces) sont retirés du stockage.
     """
     societe = depot.lire_societe(company_id)
     est_admin_plateforme = bool(getattr(current_user, "is_platform_admin", False))
@@ -138,16 +166,17 @@ def supprimer(company_id: str, confirmation: str, current_user: Any) -> dict[str
         raise regles.SocieteNonVide(regles.MESSAGE_REINITIALISER)
 
     try:
-        supprimee = depot.supprimer_societe_de_test(company_id)
-    except Exception as exc:
-        # Une ligne rattachée sans cascade : l'instruction a échoué entière.
-        logger.warning("Suppression de la société de test %s refusée : %s", company_id, exc)
-        raise regles.SocieteNonVide(
-            "Des données sont encore rattachées à cette société de test. Videz-la "
-            "d'abord avec « Réinitialiser », puis supprimez-la."
-        ) from exc
-    if not supprimee:
-        raise regles.SocieteIntrouvable("Société introuvable.")
+        depot.supprimer_societe_de_test(company_id)
+    except depot.RefusDeLaBase as refus:
+        logger.warning("Suppression de la société de test %s refusée : %s", company_id, refus)
+        if refus.code == "MTS01":
+            raise regles.PasUneSocieteDeTest(refus.message) from refus
+        if refus.code in ("PGRST202", "42883"):
+            raise regles.FonctionnaliteIndisponible(regles.MESSAGE_INDISPONIBLE) from refus
+        if refus.code == "MTS02":
+            raise regles.SocieteNonVide(refus.message) from refus
+        raise regles.SocieteNonVide(regles.MESSAGE_REINITIALISER) from refus
+    _retirer_les_fichiers(company_id, societe.get("logo_url"))
 
     audit_repository.log(
         company_id,

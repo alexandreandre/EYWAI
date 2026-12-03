@@ -64,6 +64,16 @@ def _base(*societes: dict) -> BaseEnMemoire:
     )
 
 
+@pytest.fixture(autouse=True)
+def _suppression_en_memoire(monkeypatch):
+    """La fonction SQL `supprimer_societe_de_test` (rejouée sur un Postgres jetable) est
+    jouée ici par un DELETE filtré sur la marque, sur la base en mémoire."""
+    from app.modules.companies.infrastructure import societes_de_test_repository as depot
+
+    monkeypatch.setattr(depot, "supprimer_societe_de_test", depot.retirer_la_societe_creee)
+    monkeypatch.setattr(service, "_retirer_les_fichiers", lambda *_a: None)
+
+
 def _societe_de_test(company_id: str, createur: str, nom: str = "Test — Essai") -> dict:
     return {"id": company_id, "company_name": nom, "is_active": True,
             "societe_de_test": True, "societe_de_test_creee_par": createur}
@@ -325,11 +335,32 @@ def test_un_refus_de_la_base_dit_de_reinitialiser(monkeypatch):
     )
 
     def refus(_company_id):
-        raise RuntimeError("violates foreign key constraint")
+        raise depot.RefusDeLaBase("MTS03", "salariés ou bulletins")
 
     monkeypatch.setattr(depot, "supprimer_societe_de_test", refus)
     with pytest.raises(regles.SocieteNonVide, match="Réinitialiser"):
         service.supprimer(SOCIETE_A_SUPPRIMER, "Test — Essai", _createur_de_la_societe())
+
+    # Une coupure réseau n'est pas présentée comme des « données rattachées ».
+    def coupure(_company_id):
+        raise ConnectionError("réseau coupé")
+
+    monkeypatch.setattr(depot, "supprimer_societe_de_test", coupure)
+    with pytest.raises(ConnectionError):
+        service.supprimer(SOCIETE_A_SUPPRIMER, "Test — Essai", _createur_de_la_societe())
+
+
+def test_sans_la_migration_la_creation_dit_503(monkeypatch, client_de):
+    from app.modules.companies.infrastructure import societes_de_test_repository as depot
+
+    def colonne_absente(_user_id):
+        raise RuntimeError("column companies.societe_de_test_creee_par does not exist")
+
+    monkeypatch.setattr(depot, "compter_creees_par", colonne_absente)
+    client = client_de(_compte(CREATEUR, _acces(SOCIETE_REELLE, "rh")))
+    reponse = client.post("/api/company/societes-de-test", json={"nom": "Plasturgie"})
+    assert reponse.status_code == 503
+    assert reponse.json()["detail"] == regles.MESSAGE_INDISPONIBLE
 
 
 # ----- Routes -----
@@ -436,29 +467,21 @@ def _sql() -> str:
     return " ".join(re.sub(r"--[^\n]*", "", MIGRATION.read_text(encoding="utf-8")).split())
 
 
-def test_la_migration_se_rejoue_et_marque_les_trois_societes_par_leur_identifiant():
+def test_la_migration_pose_les_gardes():
+    """Rejouée deux fois sur un Postgres jetable (02/12) : idempotente ; marque par
+    UPDATE refusée, SIRET réel partagé par une société de test, suppression complète."""
     sql = _sql()
-    assert "add column if not exists societe_de_test boolean not null default false" in sql
-    assert "add column if not exists societe_de_test_creee_par uuid" in sql
-    assert "drop trigger if exists companies_garde_societe_de_test" in sql
-    assert "create or replace function public.garde_societe_de_test()" in sql
-    marque = sql[sql.index("update public.companies set societe_de_test = true"):]
+    assert "alter table public.companies drop constraint if exists companies_siret_key" in sql
+    assert "on public.companies (siret) where not societe_de_test" in sql
+    assert "current_setting('martine.marquer_societes_de_test', true)" in sql
+    assert "perform set_config('martine.marquer_societes_de_test', 'on', true)" in sql
+    assert "t.status in ('sent', 'acknowledged', 'rejected')" in sql
+    assert "create or replace function public.supprimer_societe_de_test(p_company_id uuid)" in sql
+    assert "security definer" in sql
+    assert "grant execute on function public.supprimer_societe_de_test(uuid) to service_role" in sql
     for identifiant in (
         "ff624b95-108a-4b2c-98af-9381f772f383",
         "30cbc5a2-76c5-4ebf-ab8c-a6ca244defcb",
         "497432a3-b74e-4709-bfb6-bcf41ab0d4bb",
     ):
-        assert identifiant in marque
-    assert marque.rstrip(" ;").endswith("and not societe_de_test")
-
-
-def test_la_garde_lit_les_dsn_reellement_envoyees():
-    sql = _sql()
-    garde = sql[sql.index("create or replace function public.garde_societe_de_test()"):]
-    assert "from public.dsn_transmissions t" in garde
-    assert "t.status in ('sent', 'acknowledged', 'rejected')" in garde
-    assert "t.submitted_at is not null" in garde
-    assert "before insert or update of societe_de_test on public.companies" in sql
-    # Seule companies est modifiée.
-    tables = set(re.findall(r"(?:alter table|update|insert into|delete from) public\.(\w+)", sql))
-    assert tables == {"companies"}
+        assert identifiant in sql
