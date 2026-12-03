@@ -21,7 +21,13 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any, Optional
 
-from app.modules.dsn_import.application.perimetre import PerimetreImport
+from app.modules.companies.domain.societes_de_test import avec_prefixe_de_test
+from app.modules.dsn_import.application.perimetre import (
+    ImportRefuse,
+    PerimetreImport,
+    siret_lisible,
+    verifier_les_sirets,
+)
 
 #: Clé du résumé du lot : {"company_id", "company_name"} de la société remplie.
 CLE = "remplit_la_societe_active"
@@ -72,6 +78,88 @@ def societe_a_remplir(
     return active if est_vierge(active) else None
 
 
+# --- Société active de test ---------------------------------------------------
+#
+# Quand la société active est une société de test, le dépôt la remplit elle, et
+# elle seule (super admin compris) : jamais une vraie société qui aurait le même
+# SIRET, jamais une société créée à côté.
+
+MESSAGE_CIBLE_HORS_SOCIETE_DE_TEST = (
+    "Vous êtes dans une société de test : le dépôt va dans cette société, et nulle part "
+    "ailleurs. Changez de société active pour importer ailleurs. Rien n'a été importé."
+)
+
+
+def message_plusieurs_etablissements(nom: str, nombre: int) -> str:
+    return (
+        f"La société de test {nom} reçoit les DSN d'un seul établissement ; ce dépôt en "
+        f"porte {nombre}. Déposez les fichiers d'un seul établissement. Rien n'a été importé."
+    )
+
+
+def message_autre_siret(nom: str, siret_societe: str, siret_fichier: str) -> str:
+    actuel = siret_lisible(siret_societe) if siret_societe else "aucun SIRET"
+    return (
+        f"La société de test {nom} n'est plus vide et porte {actuel} ; ce dépôt porte "
+        f"{siret_lisible(siret_fichier)}. Réinitialisez-la, ou créez une autre société de "
+        "test. Rien n'a été importé."
+    )
+
+
+def cible_de_la_societe_de_test(
+    perimetre: Optional[PerimetreImport], target_company_id: Optional[str]
+) -> Optional[str]:
+    """La société que vise le dépôt : la société de test active, s'il y en a une."""
+    if perimetre is None or not perimetre.societe_de_test:
+        return target_company_id
+    if target_company_id and str(target_company_id) != perimetre.societe_de_test:
+        raise ImportRefuse(MESSAGE_CIBLE_HORS_SOCIETE_DE_TEST)
+    return perimetre.societe_de_test
+
+
+def sirets_dans_la_societe_de_test(
+    societe: Mapping[str, Any], sirets: list[str], vierge: bool
+) -> dict[str, Optional[str]]:
+    """Chaque SIRET du fichier va dans la société de test ; ou refus clair.
+
+    Vierge : elle prend l'identité de la DSN. Déjà remplie : seulement le même SIRET."""
+    cid = str(societe["id"])
+    nom = str(societe.get("company_name") or "")
+    if len(sirets) > 1:
+        raise ImportRefuse(message_plusieurs_etablissements(nom, len(sirets)))
+    if not vierge:
+        actuel = "".join(ch for ch in str(societe.get("siret") or "") if ch.isdigit())
+        if sirets and sirets[0] != actuel:
+            raise ImportRefuse(message_autre_siret(nom, actuel, sirets[0]))
+    return {siret: cid for siret in sirets}
+
+
+def resoudre_les_sirets(
+    sirets: list[str],
+    perimetre: Optional[PerimetreImport],
+    target_company_id: Optional[str],
+    *,
+    trouver_societe: Callable[[str], Optional[Mapping[str, Any]]],
+    lire_societe: Callable[[str], Optional[Mapping[str, Any]]],
+    est_vierge: Callable[[str], bool],
+) -> tuple[dict[str, Optional[str]], Optional[str], Optional[str]]:
+    """(SIRET résolus, société cible, société vierge à remplir) d'un dépôt.
+
+    Société active de test : tout va dans elle, ou refus (`ImportRefuse`) ; aucune
+    autre société n'est cherchée par SIRET. Sinon, contrôle habituel des SIRET
+    (`verifier_les_sirets`), la cible inchangée."""
+    if perimetre is not None and perimetre.societe_de_test:
+        cible = str(cible_de_la_societe_de_test(perimetre, target_company_id))
+        societe = lire_societe(cible) or {"id": cible}
+        vierge = est_vierge(cible)
+        resolus = sirets_dans_la_societe_de_test(societe, sirets, vierge)
+        return resolus, cible, (cible if vierge else None)
+    resolus = verifier_les_sirets(
+        sirets, perimetre, trouver_societe, target_company_id=target_company_id
+    )
+    return resolus, target_company_id, None
+
+
 def societe_remplie_du_lot(summary: Mapping[str, Any] | None) -> Optional[str]:
     """La société que l'aperçu a choisi de remplir, ou None."""
     cible = (summary or {}).get(CLE) or {}
@@ -80,14 +168,22 @@ def societe_remplie_du_lot(summary: Mapping[str, Any] | None) -> Optional[str]:
 
 
 def identite_de_la_dsn(
-    payload: Mapping[str, Any], settings_actuels: Mapping[str, Any] | None
+    payload: Mapping[str, Any],
+    settings_actuels: Mapping[str, Any] | None,
+    *,
+    societe_de_test: bool = False,
 ) -> dict[str, Any]:
-    """Les colonnes `companies` que la DSN pose sur la société vierge."""
+    """Les colonnes `companies` que la DSN pose sur la société vierge.
+
+    Une société de test garde « Test — » devant le nom de la DSN ; sa raison
+    sociale reste celle de la déclaration (ses fichiers d'essai la portent)."""
     donnees: dict[str, Any] = {
         k: payload[k] for k in CHAMPS_D_IDENTITE if payload.get(k) is not None
     }
     if not donnees.get("raison_sociale") and donnees.get("company_name"):
         donnees["raison_sociale"] = donnees["company_name"]
+    if societe_de_test and donnees.get("company_name"):
+        donnees["company_name"] = avec_prefixe_de_test(donnees["company_name"])
     patch: dict[str, Any] = {}
     if payload.get("dsn_organismes"):
         patch["organismes"] = payload["dsn_organismes"]

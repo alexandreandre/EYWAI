@@ -279,7 +279,10 @@ def find_group_by_siren(siren: str) -> Optional[Dict[str, Any]]:
 
 def find_company_by_siret_sans_perimetre(siret: str) -> Optional[Dict[str, Any]]:
     """La société d'un SIRET, où qu'elle soit : seul le contrôle des SIRET d'un
-    import (`perimetre.verifier_les_sirets`) a besoin de savoir qu'elle existe."""
+    import (`perimetre.verifier_les_sirets`) a besoin de savoir qu'elle existe.
+
+    Une société de test n'est jamais trouvée par son SIRET : elle a pu prendre
+    celui d'une vraie société par un dépôt (le SIRET n'y est pas unique)."""
     if not siret:
         return None
     try:
@@ -288,10 +291,10 @@ def find_company_by_siret_sans_perimetre(siret: str) -> Optional[Dict[str, Any]]
             client.table("companies")
             .select("*")
             .eq("siret", siret)
-            .limit(1)
+            .limit(50)
             .execute()
         )
-        return resp.data[0] if resp.data else None
+        return next((c for c in resp.data or [] if not c.get("societe_de_test")), None)
     except Exception:
         logger.exception("Recherche entreprise SIRET %s échouée", siret)
         return None
@@ -358,15 +361,19 @@ def list_companies_for_attribution() -> List[Dict[str, Any]]:
     """
     Liste les entreprises existantes (avec leur groupe) pour proposer le
     rattachement manuel d'un import DSN. Lecture seule, super-admin.
+
+    Sans les sociétés de test : une DSN s'y dépose depuis la société elle-même.
     """
     try:
         client = get_supabase_admin_client()
-        companies = (
-            client.table("companies")
-            .select("id, company_name, siret, siren, group_id, is_active")
-            .order("company_name")
-            .execute()
-        ).data or []
+        companies = [
+            c
+            for c in (
+                client.table("companies").select("*").order("company_name").execute()
+            ).data
+            or []
+            if not c.get("societe_de_test")
+        ]
         groups = (
             client.table("company_groups").select("id, group_name").execute()
         ).data or []
@@ -447,9 +454,7 @@ def find_employee_by_nir_global(nir: str) -> Optional[Dict[str, Any]]:
     perimetre = perimetre_courant()
     # Import d'un RH : seulement dans ses sociétés (et celles que l'import crée).
     # Un salarié d'un autre client n'est ni montré, ni mis à jour.
-    societes = (
-        sorted(perimetre.societes | perimetre.creees) if perimetre is not None else None
-    )
+    societes = sorted(perimetre.societes_visibles()) if perimetre is not None else None
     if societes is not None and not societes:
         return None
     try:

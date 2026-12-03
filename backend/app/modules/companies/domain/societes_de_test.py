@@ -71,6 +71,16 @@ class SocieteNonVide(SocieteDeTestRefusee):
     statut = 409
 
 
+class FonctionnaliteIndisponible(SocieteDeTestRefusee):
+    statut = 503
+
+
+MESSAGE_INDISPONIBLE = (
+    "Les sociétés de test ne sont pas encore ouvertes : la base attend sa mise à jour. "
+    "Réessayez plus tard."
+)
+
+
 def nom_de_societe_de_test(saisi: str | None) -> str:
     """Le nom affiché : celui saisi, espaces resserrés, précédé de « Test — »."""
     nom = " ".join((saisi or "").split())
@@ -84,6 +94,15 @@ def nom_de_societe_de_test(saisi: str | None) -> str:
             f"Le nom de la société de test ne dépasse pas {LONGUEUR_MAX} caractères."
         )
     return f"{PREFIXE}{nom}"
+
+
+def avec_prefixe_de_test(nom: str | None) -> str:
+    """Le nom d'une société de test garde « Test — », même réécrit par une DSN.
+
+    Sans contrôle de longueur : le nom vient alors d'une déclaration, pas d'une saisie.
+    """
+    reste = _PREFIXE_TAPE.sub("", " ".join((nom or "").split())).strip()
+    return f"{PREFIXE}{reste}" if reste else PREFIXE.strip()
 
 
 def peut_creer(

@@ -22,8 +22,10 @@ from app.modules.dsn_import.application.annulation_depot import (
 from app.modules.dsn_import.application.mapping import normalize_employee_edits
 from app.modules.dsn_import.application.societe_vierge import (
     CHAMPS_D_IDENTITE,
+    cible_de_la_societe_de_test,
     identite_de_la_dsn,
     message_plus_vierge,
+    resoudre_les_sirets,
     societe_remplie_du_lot,
 )
 from app.modules.dsn_import.application.perimetre import (
@@ -31,7 +33,6 @@ from app.modules.dsn_import.application.perimetre import (
     corrections_permises,
     perimetre_actif,
     sirets_des_elements,
-    verifier_les_sirets,
 )
 from app.modules.dsn_import.domain.user_messages import (
     absence_alert_issue,
@@ -344,7 +345,7 @@ def commit_batch(
         import de suivi (la paie reste au cabinet) ne doit pas poser de bascule,
         qui fige la couverture DSN et les mois importés.
     """
-    restreint = perimetre if perimetre is not None and not perimetre.super_admin else None
+    restreint = perimetre if perimetre is not None and perimetre.restreint else None
     with perimetre_actif(restreint):
         return _commit_batch(
             batch_id,
@@ -386,6 +387,8 @@ def _commit_batch(
     # L'écran renvoie la société que l'aperçu lui a donnée pour cible : c'est la même.
     remplie: Optional[str] = None
     photo: Optional[Dict[str, Any]] = None
+    # Société active de test : le dépôt va dans elle, quoi que l'écran renvoie.
+    target_company_id = cible_de_la_societe_de_test(perimetre, target_company_id)
     if perimetre is not None:
         cible = societe_remplie_du_lot(batch.get("summary"))
         if cible and (not target_company_id or str(target_company_id) == cible):
@@ -404,11 +407,14 @@ def _commit_batch(
         payload_edits = corrections_permises(payload_edits)
         # Recontrôle juste avant d'écrire : l'aperçu a pu être corrigé, et une
         # société a pu apparaître depuis. Lève `ImportRefuse`, rien n'est écrit.
-        sirets_resolus = verifier_les_sirets(
+        sirets_resolus, _, _ = resoudre_les_sirets(
             sirets_des_elements(items, payload_edits),
             perimetre,
-            repo.find_company_by_siret_sans_perimetre,
-            target_company_id=target_company_id,
+            target_company_id,
+            trouver_societe=repo.find_company_by_siret_sans_perimetre,
+            lire_societe=repo.find_company_by_id,
+            # Déjà remplie par ce dépôt ? Elle l'est au moment où l'aperçu l'a vue.
+            est_vierge=lambda cid: bool(remplie) or repo.societe_est_vierge(cid),
         )
         # Une société payée dans Martine depuis l'aperçu : refus, rien n'est écrit.
         from app.modules.dsn_import.application.reprise_des_cumuls import (
@@ -564,7 +570,11 @@ def _commit_batch(
                         # La société vierge prend l'identité de la DSN (nom, SIRET,
                         # adresse, NAF, taux AT), comme une société créée par l'import.
                         get_supabase_admin_client().table("companies").update(
-                            identite_de_la_dsn(payload, target_company.get("settings"))
+                            identite_de_la_dsn(
+                                payload,
+                                target_company.get("settings"),
+                                societe_de_test=bool(target_company.get("societe_de_test")),
+                            )
                         ).eq("id", target_cid).execute()
                         societe_remplie = {
                             "company_id": target_cid,

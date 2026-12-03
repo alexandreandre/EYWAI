@@ -29,32 +29,30 @@ def _normalize_company_name(value: Optional[str]) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
+def _sans_societes_de_test(lignes: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Une société de test n'est jamais trouvée par son SIRET ni son SIREN : elle a
+    pu prendre ceux d'une vraie société par un dépôt DSN."""
+    return [c for c in lignes or [] if not c.get("societe_de_test")]
+
+
 def find_company_by_siret(siret: str) -> Optional[Dict[str, Any]]:
     clean = _normalize_siret(siret)
     if not clean:
         return None
     try:
         client = get_supabase_admin_client()
-        resp = (
-            client.table("companies")
-            .select("id, company_name, siret, siren")
-            .eq("siret", clean)
-            .limit(1)
-            .execute()
+        resp = _sans_societes_de_test(
+            client.table("companies").select("*").eq("siret", clean).limit(50).execute().data
         )
-        if resp.data:
-            return resp.data[0]
+        if resp:
+            return resp[0]
         if len(clean) >= 9:
             siren = clean[:9]
-            by_siren = (
-                client.table("companies")
-                .select("id, company_name, siret, siren")
-                .eq("siren", siren)
-                .limit(2)
-                .execute()
+            by_siren = _sans_societes_de_test(
+                client.table("companies").select("*").eq("siren", siren).limit(50).execute().data
             )
-            if len(by_siren.data or []) == 1:
-                return by_siren.data[0]
+            if len(by_siren) == 1:
+                return by_siren[0]
     except Exception:
         logger.exception("Recherche entreprise SIRET %s échouée", siret)
         return None

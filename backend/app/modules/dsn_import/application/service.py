@@ -24,7 +24,9 @@ from app.modules.dsn_import.application.workforce_reconciliation import (
 from app.modules.dsn_import.application.orphan_employees import attach_reimport_orphans
 from app.modules.dsn_import.application.societe_vierge import (
     CLE as CLE_SOCIETE_REMPLIE,
+    cible_de_la_societe_de_test,
     message_plus_vierge,
+    resoudre_les_sirets,
     societe_a_remplir,
     societe_remplie_du_lot,
 )
@@ -36,7 +38,6 @@ from app.modules.dsn_import.application.perimetre import (
     lot_visible,
     perimetre_actif,
     sirets_des_elements,
-    verifier_les_sirets,
 )
 from app.modules.dsn_import.application.import_checks import (
     attach_import_context_warnings,
@@ -61,8 +62,26 @@ from app.modules.dsn_import.infrastructure import repository as repo
 
 
 def _restreint(perimetre: Optional[PerimetreImport]) -> Optional[PerimetreImport]:
-    """Le périmètre s'il restreint l'import (RH), None pour le super admin."""
-    return perimetre if perimetre is not None and not perimetre.super_admin else None
+    """Le périmètre s'il restreint l'import (RH, ou super admin dans une société de
+    test), None pour le super admin ailleurs."""
+    return perimetre if perimetre is not None and perimetre.restreint else None
+
+
+def _sirets_resolus(
+    sirets: List[str],
+    perimetre: Optional[PerimetreImport],
+    target_company_id: Optional[str],
+) -> Tuple[Dict[str, Optional[str]], Optional[str], Optional[str]]:
+    """(SIRET résolus, société cible, société vierge à remplir) : `resoudre_les_sirets`
+    sur la base."""
+    return resoudre_les_sirets(
+        sirets,
+        perimetre,
+        target_company_id,
+        trouver_societe=repo.find_company_by_siret_sans_perimetre,
+        lire_societe=repo.find_company_by_id,
+        est_vierge=repo.societe_est_vierge,
+    )
 
 
 def parse_and_stage(
@@ -125,15 +144,12 @@ def _parse_and_stage(
             anomalies.append(convention_inconnue_anomaly(idcc))
 
     # Chaque SIRET du fichier : société du périmètre, société à créer, ou refus
-    # (rien n'est encore écrit). Le super admin passe sans contrôle.
-    sirets_resolus = verifier_les_sirets(
-        sirets_des_elements(all_items),
-        perimetre,
-        repo.find_company_by_siret_sans_perimetre,
-        target_company_id=target_company_id,
+    # (rien n'est encore écrit). Le super admin passe sans contrôle, sauf dans une
+    # société de test : le dépôt va dans elle seule.
+    sirets_resolus, target_company_id, remplie = _sirets_resolus(
+        sirets_des_elements(all_items), perimetre, target_company_id
     )
     partage: Optional[Dict[str, Any]] = None
-    remplie: Optional[str] = None
     vierge_non_remplie: Optional[Dict[str, Any]] = None
     if perimetre is not None and not target_company_id:
         # Société active vierge et un seul établissement inconnu : la DSN la remplit
@@ -638,6 +654,7 @@ def revalidate_preview(
     if lot is None:
         raise LookupError("Batch introuvable")
     refuser_un_lot_annule(lot)
+    target_company_id = cible_de_la_societe_de_test(restreint, target_company_id)
     if restreint is not None and target_company_id and not restreint.couvre(target_company_id):
         raise ImportRefuse(MESSAGE_SOCIETE_CIBLE_HORS_PERIMETRE)
     if restreint is not None:
@@ -875,6 +892,8 @@ def begin_commit(
     summary = batch.get("summary") or {}
     mode = import_mode or summary.get("import_mode") or "onboarding"
     resolutions_payload = [dict(r) for r in (workforce_resolutions or [])]
+    # Société active de test : le dépôt va dans elle, quoi que l'écran renvoie.
+    target_company_id = cible_de_la_societe_de_test(restreint, target_company_id)
     cible = societe_remplie_du_lot(summary) if restreint is not None else None
     if cible and (not target_company_id or str(target_company_id) == cible):
         # L'écran renvoie la cible de l'aperçu, ou rien : la société doit être encore vierge.
@@ -887,12 +906,11 @@ def begin_commit(
         payload_edits = corrections_permises(payload_edits)
         with perimetre_actif(restreint):
             _refuser_les_societes_deja_payees(
-                verifier_les_sirets(
+                _sirets_resolus(
                     sirets_des_elements(repo.list_items(batch_id), payload_edits),
                     restreint,
-                    repo.find_company_by_siret_sans_perimetre,
-                    target_company_id=target_company_id,
-                ),
+                    target_company_id,
+                )[0],
                 target_company_id,
             )
         resolutions_payload = aligner_les_resolutions_sur_les_ecarts(summary, resolutions_payload)
