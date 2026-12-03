@@ -75,7 +75,7 @@ gardes depuis :
    Chaque écriture simulée par un test doit être jouée pour de vrai par un autre
    (`jouees_pour_de_vrai` : écriture → fichier(s), qui doivent exister), sinon
    le test échoue. Dette dressée le 03/12 par un passage complet en mode
-   inventaire (`E2E_INVENTAIRE_ECRITURES=<fichier>`) : 27 écritures dans 18
+   inventaire (`E2E_INVENTAIRE_ECRITURES=<fichier>`) : 27 écritures dans 19
    fichiers. La dette du 03/12
    (`simulees_sans_jumelle_connues`, par fichier) ne fait que diminuer : on n'y
    ajoute rien. Un fichier qui déclare des écritures réelles doit les jouer toutes.
