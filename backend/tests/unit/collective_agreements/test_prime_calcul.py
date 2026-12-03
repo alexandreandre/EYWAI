@@ -32,7 +32,8 @@ class TestPrimeCalculMetallurgie:
         base, montant, libelle = result
         assert round(base, 2) == 7.25
         assert montant == 58.0
-        assert "métallurgie" in libelle.lower() or "metallurgie" in libelle.lower()
+        # E1 (03/12) : le taux de la classe en mots, à la virgule, jamais « 1.45 % » seul.
+        assert libelle == "Prime d'ancienneté (8 ans, classe 1 au taux de 1,45 %)"
 
     def test_classic_bareme_still_works(self):
         regles = {

@@ -12,6 +12,7 @@ from app.modules.collective_agreements.rules.prime_calcul import (
     cap_anciennete_annees,
     check_eligibilite_prime_anciennete,
     compute_anciennete_annees,
+    libelle_prime_metallurgie,
     resolve_prime_anciennete_config,
 )
 from app.modules.collective_agreements.rules.resolver import (
@@ -157,6 +158,34 @@ def _signaler_prime_sur_un_mois_sans_salaire(
             ),
         }
     )
+
+
+def _presentation(plein_mois: Any, montant_final: float, ratio: float) -> tuple[str, float, float]:
+    """Libellé, base et taux imprimés ; le montant ne change jamais.
+
+    Métallurgie (taux par classe, E1 du 03/12) : en base le nombre d'années, en taux
+    la valeur d'une année ce mois-ci (point × taux de la classe × 100, majoré au forfait
+    jours, au prorata du temps payé), pour que base × taux redonne le montant au centime
+    même lu à quatre décimales (écart au plus 15 × 0,00005 €). Le taux de la classe
+    passe dans le libellé, en mots. Les autres conventions gardent leur présentation
+    (salaire × taux du barème).
+    """
+    meta = plein_mois.meta or {}
+    annees = meta.get("annees")
+    classe = meta.get("classe")
+    taux_classe = meta.get("taux_classe")
+    if classe is not None and taux_classe is not None and annees:
+        annees_f = float(annees)
+        libelle = libelle_prime_metallurgie(
+            annees_f,
+            int(classe),
+            float(taux_classe),
+            majoration_forfait_jours=meta.get("majoration_forfait_jours"),
+            au_prorata=abs(ratio - 1.0) > 1e-9,
+        )
+        return libelle, round(annees_f, 2), montant_final / annees_f
+    taux = montant_final / plein_mois.base_plein_mois if plein_mois.base_plein_mois else ratio
+    return plein_mois.libelle, plein_mois.base_plein_mois, taux
 
 
 def calculer_ligne_prime_anciennete(
@@ -325,7 +354,6 @@ def calculer_ligne_prime_anciennete(
         plein_mois = replace(
             plein_mois,
             montant_plein_mois=round(plein_mois.montant_plein_mois * (1 + MAJORATION_FORFAIT_JOURS_METALLURGIE), 2),
-            libelle=f"{plein_mois.libelle}, majorée de 30 % (forfait jours)",
             meta={**(plein_mois.meta or {}), "majoration_forfait_jours": MAJORATION_FORFAIT_JOURS_METALLURGIE},
         )
 
@@ -394,15 +422,11 @@ def calculer_ligne_prime_anciennete(
         maladie_si_maintien=prorata_cfg["maladie_si_maintien"],
     )
 
-    taux_affichage = (
-        montant_final / plein_mois.base_plein_mois
-        if plein_mois.base_plein_mois
-        else ratio
-    )
+    libelle, quantite, taux_affichage = _presentation(plein_mois, montant_final, ratio)
 
     return {
-        "libelle": plein_mois.libelle,
-        "quantite": plein_mois.base_plein_mois,
+        "libelle": libelle,
+        "quantite": quantite,
         "taux": round(taux_affichage, 6),
         "gain": montant_final,
         "perte": None,
