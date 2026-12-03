@@ -674,8 +674,10 @@ def test_un_mois_chome_sauf_un_jour_sans_solde_ne_retient_pas_plus_que_le_salair
 
 def test_une_heure_faite_et_un_ferie_ne_sont_jamais_retenus(base):
     """Relecture du 02/12 : 35 h, 2 275,05 €, décembre 2026 (161 h prévues)
-    chômé, le 25 férié, 1 h faite le 01. 153 h chômées, mais la retenue laisse
-    les 8 h payées : 120 € gardés (0 € quand la retenue valait le salaire)."""
+    chômé, le 25 férié, 1 h faite le 01 (jour chômé). 153 h chômées, mais la
+    retenue laisse au salaire l'heure faite et le férié : 120 € gardés (0 €
+    quand la retenue valait le salaire). Un jour de travail prévu, lui, n'y
+    entre pas : la retenue reste de 7 h × taux par jour chômé."""
     employe = {**base.tables["employees"][0], "salaire_de_base": {"valeur": 2275.05}}
     prevu = _mois_chome(2026, 12, autres={date(2026, 12, 25): ("ferie", 0.0)})
     reel = [{"annee": 2026, "mois": 12, "jour": 1, "heures_faites": 1.0}]
@@ -726,8 +728,9 @@ def test_temps_partiel_un_ferie_non_travaille_ne_compte_pas(base):
 
 def test_temps_partiel_un_ferie_un_jour_travaille_reste_paye(base):
     """Relecture du 02/12 : le planning pose un férié à 0 h. 24 h (4,8 h du
-    lundi au vendredi), novembre 2026 chômé, le mercredi 11 férié : 20 jours de
-    4,8 h ; le férié garde ses 100 € (pas le mois entier, 104 h, à 0 € gardé)."""
+    lundi au vendredi), novembre 2026 chômé, le mercredi 11 férié à 0 h : 20
+    jours de 4,8 h ; le férié garde ses 100 € (pas le mois entier, 104 h, à
+    0 € gardé)."""
     employe = {**base.tables["employees"][0], "duree_hebdomadaire": "24", "salaire_de_base": {"valeur": 1300.0}}
     prevu = _mois_chome(h=4.8, autres={date(2026, 11, 11): ("ferie", 0.0)})
     saisies, _ = svc.lignes_du_calendrier("co", employe, 2026, 11, prevu, [], [])
