@@ -10,8 +10,8 @@ Les heures sup et les paniers gardent la fenêtre des variables.
 
 Le vrai chemin du bulletin tourne au bac à sable sur une base en mémoire
 (`profils_salaries`), un salarié en heures et un au forfait jours. Les heures
-chômées sont vérifiées en absolu : le plafond R5122-19 du mois civil (voir
-`PLAFOND_D_OCTOBRE`) se voit dans chaque cas.
+chômées sont vérifiées en absolu : les bornes R5122-19 du mois civil (voir
+`JOURS_CHOMES_D_OCTOBRE`) se voient dans chaque cas.
 """
 
 from __future__ import annotations
@@ -22,7 +22,11 @@ from datetime import date
 import pytest
 
 from app.modules.activite_partielle.domain.calcul import LIBELLE_RETENUE
-from tests.unit.payroll.profils_salaries import DEUX_GENERATEURS, banc  # noqa: F401
+from tests.unit.payroll.profils_salaries import (  # noqa: F401
+    DEUX_GENERATEURS,
+    alertes,
+    banc,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -104,18 +108,20 @@ def test_les_bornes_d_octobre_de_lewis_sont_le_mois_civil(lewis, profil):
     assert lewis.bornes == [OCTOBRE]
 
 
-#: Plafond R5122-19 sur un mois civil entier sous contrat (`_plafond_de_la_periode`),
-#: règle tenue telle quelle le 02/12/2026 (fiche du ministère : 151,67 h sur le
-#: mois) : heures chômées au plus = durée de référence du mois − heures non
-#: chômées du mois ; mois entièrement chômé = la durée de référence.
-#: - Aux heures, la référence est la durée mensuelle du contrat, 35 × 52 / 12 =
-#:   151,67 h. Octobre 2026 compte 22 jours ouvrés de 7 h (154 h) : chaque mois
-#:   partiellement chômé perd 2,33 h sur « 7 h par jour » (l'ancien logiciel paie
-#:   7 h par jour, sans ce plafond).
-#: - Au forfait jours, la référence est 22 jours × (jours du forfait / 218) × 7 h :
-#:   151,17 h au forfait de 214 jours (défaut de la société), 154 h à 218 jours
-#:   (LEWIS), où rien n'est retiré sur un mois de 22 jours ouvrés.
-#: - Au mois de sortie (ou d'entrée), pas de plafond : 7 h par jour chômé.
+#: Bornes R5122-19 d'un mois civil entier sous contrat (`_plafond_de_la_periode`),
+#: décision du 02/12/2026 (l'ancien logiciel, et la fiche du ministère : « dans
+#: la limite de 35 h par semaine ») :
+#: - Mois en partie chômé : jour par jour, les heures que le planning prévoit,
+#:   au plus la durée prévue du mois (jours chômés compris) moins les heures non
+#:   chômées. Octobre 2026 compte 22 jours ouvrés de 7 h (154 h) : un jour
+#:   chômé vaut 7 h (154 − 147), aux heures comme au forfait jours. Du 17/11 au
+#:   02/12, la borne était la durée mensuelle du contrat, 151,67 h : un jour
+#:   chômé ne valait que 4,67 h (151,67 − 147), 4,17 h au forfait de 214 jours.
+#: - Mois entièrement chômé : la durée mensuelle du contrat, 35 × 52 / 12 =
+#:   151,67 h aux heures (pas 22 × 7 = 154 h) ; au forfait jours, 22 jours ×
+#:   (jours du forfait / 218) × 7 h : 151,17 h au forfait de 214 jours (défaut
+#:   de la société), 154 h à 218 jours (LEWIS).
+#: - Au mois de sortie (ou d'entrée), pas de borne : 7 h par jour chômé.
 #: Si la règle change, ces nombres doivent changer avec elle.
 FORFAIT_218_JOURS = {
     "specificites_paie": {
@@ -123,18 +129,16 @@ FORFAIT_218_JOURS = {
         "forfait_annual_days": 218,
     }
 }
-PLAFOND_D_OCTOBRE = [
-    # 151,67 − 21 jours travaillés × 7 h = 151,67 − 147.
-    pytest.param("heures", 1, None, 4.67, id="heures-1-jour"),
-    # 151,67 − 11 × 7 = 151,67 − 77.
-    pytest.param("heures", 11, None, 74.67, id="heures-11-jours"),
+JOURS_CHOMES_D_OCTOBRE = [
+    pytest.param("heures", 1, None, 7.0, id="heures-1-jour"),
+    pytest.param("heures", 11, None, 77.0, id="heures-11-jours"),
+    # Un seul jour travaillé : le mois est en partie chômé, 21 × 7 h.
+    pytest.param("heures", 21, None, 147.0, id="heures-21-jours"),
     # Mois entièrement chômé : la durée mensuelle, pas 22 × 7 = 154 h.
     pytest.param("heures", 22, None, 151.67, id="heures-mois-entier"),
-    # Forfait de 214 jours : 151,17 − 147.
-    pytest.param("forfait_jours", 1, None, 4.17, id="forfait-214-1-jour"),
-    pytest.param("forfait_jours", 11, None, 74.17, id="forfait-214-11-jours"),
+    pytest.param("forfait_jours", 1, None, 7.0, id="forfait-214-1-jour"),
+    pytest.param("forfait_jours", 11, None, 77.0, id="forfait-214-11-jours"),
     pytest.param("forfait_jours", 22, None, 151.17, id="forfait-214-mois-entier"),
-    # Forfait de 218 jours (LEWIS) : 154 − 147 = 7 h, rien n'est retiré.
     pytest.param("forfait_jours", 1, FORFAIT_218_JOURS, 7.0, id="forfait-218-1-jour"),
     pytest.param(
         "forfait_jours", 22, FORFAIT_218_JOURS, 154.0, id="forfait-218-mois-entier"
@@ -142,10 +146,66 @@ PLAFOND_D_OCTOBRE = [
 ]
 
 
-@pytest.mark.parametrize(("profil", "nb_jours", "fiche", "heures"), PLAFOND_D_OCTOBRE)
-def test_le_plafond_r5122_19_du_mois_civil(lewis, profil, nb_jours, fiche, heures):
+@pytest.mark.parametrize(("profil", "nb_jours", "fiche", "heures"), JOURS_CHOMES_D_OCTOBRE)
+def test_les_jours_chomes_d_octobre(lewis, profil, nb_jours, fiche, heures):
     jours = {j: AP for j in OUVRES_D_OCTOBRE[:nb_jours]}
     donnees = lewis.generer(profil, jours=jours, fiche_en_plus=fiche)
+
+    assert _heures_chomees(donnees) == pytest.approx(heures, abs=0.001)
+
+
+#: Le férié du vendredi 25/12/2026 : avec ses heures au planning, ou sans
+#: (0 h, comme le planning de LEWIS) ; il vaut alors une journée du contrat.
+FERIE_DE_NOEL = [
+    pytest.param("ferie", id="ferie-7-h"),
+    pytest.param({"type": "ferie", "heures_prevues": 0.0}, id="ferie-sans-heures"),
+]
+
+
+@pytest.mark.parametrize("ferie", FERIE_DE_NOEL)
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_un_jour_chome_de_decembre_vaut_7_h(lewis, profil, ferie):
+    """Décembre 2026 : 23 jours ouvrés (161 h), le 25 férié. Un jour chômé :
+    161 h prévues − 154 h non chômées (21 jours travaillés et le férié) = 7 h.
+    Avec la durée mensuelle, 151,67 − 154 : rien n'était payé
+    (`activite_partielle_sans_heure`)."""
+    donnees = lewis.generer(profil, mois=12, jours={1: AP, 25: ferie})
+
+    assert _heures_chomees(donnees) == pytest.approx(7.0, abs=0.001)
+    assert "activite_partielle_sans_heure" not in alertes(donnees)
+
+
+@pytest.mark.parametrize(
+    ("profil", "heures"),
+    [
+        # 20 jours ouvrés (140 h), tous chômés : la durée mensuelle (mensualisation).
+        pytest.param("heures", 151.67, id="heures"),
+        pytest.param("forfait_jours", 151.17, id="forfait-214"),
+    ],
+)
+def test_fevrier_entierement_chome_vaut_le_mois(lewis, profil, heures):
+    ouvres = [j for j in range(1, 29) if date(2026, 2, j).weekday() < 5]
+    donnees = lewis.generer(profil, mois=2, jours={j: AP for j in ouvres})
+
+    assert len(ouvres) == 20
+    assert _heures_chomees(donnees) == pytest.approx(heures, abs=0.001)
+
+
+@pytest.mark.parametrize(
+    ("profil", "heures"),
+    [
+        # Au forfait, l'activité partielle se compte en jours chômés de 7 h : le
+        # samedi travaillé, sans jour prévu, n'en rattrape pas un (LEWIS, octobre
+        # 2026 : 21 h au lieu de 28 h jusqu'au 02/12).
+        pytest.param("forfait_jours", 28.0, id="forfait_jours"),
+        # Aux heures, ses 7 h restent des heures travaillées du mois (R5122-19) :
+        # 154 h prévues − (18 × 7 h + 7 h) = 21 h.
+        pytest.param("heures", 21.0, id="heures"),
+    ],
+)
+def test_un_samedi_travaille_et_quatre_jours_chomes(lewis, profil, heures):
+    jours = {2: AP, 9: AP, 23: AP, 30: AP, 31: "travail"}
+    donnees = lewis.generer(profil, jours=jours, fiche_en_plus=FORFAIT_218_JOURS)
 
     assert _heures_chomees(donnees) == pytest.approx(heures, abs=0.001)
 
@@ -161,8 +221,7 @@ def test_le_plafond_r5122_19_du_mois_civil(lewis, profil, nb_jours, fiche, heure
 )
 def test_au_mois_de_sortie_pas_de_plafond(lewis, profil, nb_jours, heures):
     """Sortie le vendredi 30/10, dernier jour ouvré : le salaire du bulletin est
-    proratisé, le plafond ne joue pas ; chaque jour chômé vaut 7 h (4,67 h et
-    74,67 h pour le même calendrier sans sortie, aux heures)."""
+    proratisé, aucune borne ne joue ; chaque jour chômé vaut 7 h."""
     jours = {j: AP for j in OUVRES_D_OCTOBRE[:nb_jours]}
     donnees = lewis.generer(profil, jours=jours, fiche_en_plus=SORTIE_LE_30)
 
@@ -173,10 +232,9 @@ def test_au_mois_de_sortie_pas_de_plafond(lewis, profil, nb_jours, heures):
 @pytest.mark.parametrize(
     ("profil", "heures"),
     [
-        # 151,67 − 20 × 7 = 11,67 h : le 30/10 compte, plafond compris.
-        pytest.param("heures", 11.67, id="heures"),
-        # Forfait de 214 jours : 151,17 − 140.
-        pytest.param("forfait_jours", 11.17, id="forfait_jours"),
+        # Le 1er et le 30/10 : 2 × 7 h (154 h prévues − 140 h travaillées).
+        pytest.param("heures", 14.0, id="heures"),
+        pytest.param("forfait_jours", 14.0, id="forfait_jours"),
     ],
 )
 def test_le_30_10_est_paye_en_octobre(lewis, profil, heures):
@@ -231,7 +289,7 @@ def test_premier_mois_apres_la_reprise(lewis, profil, monkeypatch):
     avec_octobre = lewis.generer(profil, jours={30: AP}, jours_des_mois_voisins=voisins)
 
     assert _heures_chomees(seul_septembre) == 0.0
-    # Le 30/10 seul, plafond compris : 4,67 h aux heures, 4,17 h au forfait de 214 jours.
-    attendu = 4.67 if profil == "heures" else 4.17
-    assert _heures_chomees(avec_octobre) == pytest.approx(attendu, abs=0.001)
+    # Le 30/10 seul : 7 h (4,67 h aux heures et 4,17 h au forfait de 214 jours
+    # jusqu'au 02/12, sous la durée mensuelle).
+    assert _heures_chomees(avec_octobre) == pytest.approx(7.0, abs=0.001)
     assert lewis.bornes == [OCTOBRE, OCTOBRE]

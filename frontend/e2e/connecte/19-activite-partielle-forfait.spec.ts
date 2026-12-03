@@ -41,8 +41,8 @@ async function recapitulatifDOctobre(page: Page) {
   await page.getByRole('option', { name: /^octobre$/i }).click();
 
   // Un forfait jours avec ses jours chômés au calendrier : des heures comptées,
-  // 7 h par jour au plus (moins au plafond R5122-19 du mois civil, depuis le
-  // 02/12 : un samedi travaillé les réduit). Valeur lue, pas écrite en dur.
+  // 7 h par jour au plus (moins pour une demi-journée ; un samedi travaillé ne
+  // les réduit pas). Valeur lue, pas écrite en dur.
   const forfait = page.getByRole('row').filter({ hasText: 'forfait jours, 7 h par jour' }).filter({ hasText: /\d+ j · [\d,]+ h/ });
   await expect(forfait.first()).toBeVisible({ timeout: 30_000 });
   const recap = (await forfait.first().getByTestId('ap-calendrier').innerText()).match(/(\d+) j · ([\d,]+) h/);
