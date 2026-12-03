@@ -57,6 +57,8 @@ import {
   saisieNonEnregistree,
   prelevementPourEnvoi,
   texteDuBoutonCreation,
+  dureeHebdoPourEnvoi,
+  DUREE_HEBDO_TECHNIQUE_FORFAIT,
 } from "@/features/employees/utils/creationSalarie";
 import {
   AlertDialog,
@@ -401,6 +403,15 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
       form.setValue("is_forfait_jour", true, { shouldDirty: true, shouldValidate: true });
     }
   }, [employeeStatut, form]);
+
+  // FJ-CREA : au forfait jours, pas d'heures à saisir ; la durée technique est
+  // posée pour que le champ masqué reste valide, et envoyée telle quelle.
+  const estForfaitJour = Boolean(form.watch("is_forfait_jour"));
+  useEffect(() => {
+    if (estForfaitJour && Number(form.getValues("duree_hebdomadaire")) !== DUREE_HEBDO_TECHNIQUE_FORFAIT) {
+      form.setValue("duree_hebdomadaire", DUREE_HEBDO_TECHNIQUE_FORFAIT, { shouldValidate: true });
+    }
+  }, [estForfaitJour, form]);
 
   const queryClient = useQueryClient();
 
@@ -753,6 +764,8 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
     // « Non précisé », classe 0.
     classification_conventionnelle: classificationAvecPcs(values.classification_conventionnelle, codePcs),
     team_id: values.team_id?.trim() ? values.team_id.trim() : null,
+    // Au forfait jours, la durée technique, jamais une saisie restée d'avant la case.
+    duree_hebdomadaire: dureeHebdoPourEnvoi(Boolean(values.is_forfait_jour), values.duree_hebdomadaire),
     // La période d'essai est créée côté serveur, à partir du barème société
     // que cette saisie surcharge éventuellement.
     has_periode_essai: values.has_periode_essai,
@@ -1401,7 +1414,13 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                           )}
                         </div>
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
-                          <FormField control={form.control} name="duree_hebdomadaire" render={({ field }) => (<FormItem><FormLabel>Durée hebdo. (heures)</FormLabel><FormControl><Input type="number" step="any" min={0} {...field} /></FormControl><FormMessage /></FormItem>)} />
+                          {estForfaitJour ? (
+                            <p className="text-sm text-muted-foreground" data-testid="duree-forfait-jours">
+                              Forfait jours : la durée se compte en jours, aucune heure à saisir.
+                            </p>
+                          ) : (
+                            <FormField control={form.control} name="duree_hebdomadaire" render={({ field }) => (<FormItem><FormLabel>Durée hebdo. (heures)</FormLabel><FormControl><Input type="number" step="any" min={0} {...field} /></FormControl><FormMessage /></FormItem>)} />
+                          )}
                           <FormField
                             control={form.control}
                             name="is_temps_partiel"
@@ -1435,7 +1454,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                             </FormItem>
                           )}
                         />
-                        {Number(form.watch("duree_hebdomadaire")) > 35 && (
+                        {!estForfaitJour && Number(form.watch("duree_hebdomadaire")) > 35 && (
                           <FormField
                             control={form.control}
                             name="specificites_paie.salaire_hors_hs_structurelles"
