@@ -72,7 +72,7 @@ def _session(lignes, *, refuser_la_marque=False):
 
 @pytest.fixture(autouse=True)
 def _marque_presente(monkeypatch):
-    monkeypatch.setattr(security, "_marque_de_test_absente", False)
+    monkeypatch.setattr(security, "_marque_absente_depuis", None)
 
 
 def test_chaque_acces_porte_la_marque_et_son_createur():
@@ -97,6 +97,11 @@ def test_sans_la_migration_la_session_se_charge_sans_la_marque():
     assert [a.company_name for a in utilisateur.accessible_companies] == ["Société réelle"]
     assert utilisateur.accessible_companies[0].societe_de_test is False
     assert "societe_de_test" not in selections[-1]
-    # Le constat est gardé : la requête suivante ne retente pas la colonne.
+    # Le constat est gardé une minute : la requête suivante ne retente pas la colonne.
     _, suivantes = _session([_acces("co-reelle", "Société réelle")], refuser_la_marque=True)
     assert len(suivantes) == 1 and "societe_de_test" not in suivantes[0]
+    # Passé la minute, la colonne est relue : la migration appliquée entre-temps est vue.
+    security._marque_absente_depuis -= security._DUREE_DU_CONSTAT + 1
+    utilisateur, apres = _session([_acces("co-reelle", "Société réelle", societe_de_test=True)])
+    assert "societe_de_test" in apres[0]
+    assert utilisateur.accessible_companies[0].societe_de_test is True
