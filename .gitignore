@@ -325,6 +325,8 @@ $RECYCLE.BIN/
 !supabase/seed.sql
 # Scripts de l'environnement de test, exécutés par le workflow de resynchro
 !scripts/test_env/*.sql
+# Contrôles du schéma, joués à chaque déploiement du test (deploy-test-env.yml)
+!supabase/controles/*.sql
 
 # ===================================
 # Logs and temporary files
