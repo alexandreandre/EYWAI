@@ -7,7 +7,9 @@
  */
 
 import { estBulletinImporte } from './bulletinImporte';
-import { estARevoir, type LigneDuMois } from './revueDuMois';
+import { estPerime, messageARecalculer, MESSAGE_A_RECALCULER } from './bulletinARecalculer';
+import { type LigneDuMois } from './revueDuMois';
+import { enVerification } from './validesEnVerification';
 
 export type ResultatValidationGroupee = {
   valides: string[];
@@ -18,12 +20,80 @@ export type RefusNomme = { payslipId: string; nom: string; raison: string };
 
 export const NOM_BULLETIN_INCONNU = 'Bulletin inconnu';
 
-/** Généré, calculé par MARTINE, pas encore validé, et rien à revoir. */
-export function estPretAValider(ligne: LigneDuMois): boolean {
+/** Un bulletin écarté de « Valider les bulletins prêts », nommé avec sa raison. */
+export type BulletinEcarte = { payslipId: string; nom: string; raison: string };
+
+export const RAISON_VERIFICATION_EN_COURS =
+  'Martine vérifie encore ce bulletin (le planning a changé) : réessayez dans quelques secondes.';
+
+export const RAISON_CORRECTION_EN_ATTENTE =
+  'Une correction faite à la main ne trouve plus sa ligne : retirez-la ou reportez-la (onglet « Corriger »).';
+
+export const RAISON_NET_NEGATIF = 'Net à payer négatif.';
+
+/** Généré par Martine et pas encore validé : la validation groupée le regarde. */
+function aValiderUnJour(ligne: LigneDuMois): boolean {
   const bulletin = ligne.bulletin;
   if (ligne.statut !== 'success' || !bulletin) return false;
-  if (estBulletinImporte(bulletin) || bulletin.status === 'valide') return false;
-  return !estARevoir(ligne);
+  return !estBulletinImporte(bulletin) && bulletin.status !== 'valide';
+}
+
+/**
+ * Pourquoi « Valider les bulletins prêts » écarte ce bulletin ; null s'il est prêt.
+ *
+ * VALID-PRETS (retour d'Elsa du 03/12, M1) : un simple avertissement (mutuelle
+ * absente, heures sup élevées…) n'écarte plus un bulletin ; il reste « à revoir »
+ * dans la liste, mais il se valide avec les autres. Une alerte critique l'écarte
+ * toujours, comme un bulletin à recalculer, en vérification, à net négatif ou
+ * dont le net a un écart fort avec le mois d'avant (R03, critique au serveur).
+ */
+export function raisonEcarte(ligne: LigneDuMois): string | null {
+  const bulletin = ligne.bulletin;
+  if (!aValiderUnJour(ligne) || !bulletin) return null;
+  if (estPerime(bulletin)) return messageARecalculer(bulletin) ?? MESSAGE_A_RECALCULER;
+  if (enVerification(bulletin)) return RAISON_VERIFICATION_EN_COURS;
+  if ((bulletin.corrections_en_attente ?? 0) > 0) return RAISON_CORRECTION_EN_ATTENTE;
+  const critiques = (bulletin.alertes_critiques ?? []).filter((m) => m.trim());
+  if (critiques.length > 0) return `Alerte critique : ${critiques.join(' ')}`;
+  const net = bulletin.net_a_payer;
+  if (typeof net === 'number' && Number.isFinite(net) && net < 0) return RAISON_NET_NEGATIF;
+  const ecart = ligne.ecart;
+  // Sans le détail, un écart fort compte comme celui du net : on écarte plutôt que valider.
+  const netFort = ecart ? (ecart.netFort ?? ecart.fort) : false;
+  if (netFort) {
+    const quoi = ecart?.raisonNet ?? 'Écart fort avec le mois précédent';
+    return `${quoi} : ouvrez le bulletin et acquittez l’écart s’il est juste.`;
+  }
+  return null;
+}
+
+/** Généré, calculé par MARTINE, pas encore validé, et rien qui l'écarte (un avertissement ne l'écarte pas). */
+export function estPretAValider(ligne: LigneDuMois): boolean {
+  return aValiderUnJour(ligne) && raisonEcarte(ligne) === null;
+}
+
+/** Prêt, mais avec un simple avertissement : validé avec les autres, à relire si besoin. */
+export function estPretAvecAvertissement(ligne: LigneDuMois): boolean {
+  if (!estPretAValider(ligne)) return false;
+  const alertes = ligne.alertes ?? ligne.bulletin?.warnings ?? [];
+  return alertes.length > 0 || Boolean(ligne.ecart?.fort);
+}
+
+/** Les bulletins écartés du mois, chacun nommé avec sa raison, dans l'ordre de la liste. */
+export function bulletinsEcartes(
+  lignes: ReadonlyArray<LigneDuMois & { payslipId?: string | null; nom: string }>
+): BulletinEcarte[] {
+  const ecartes: BulletinEcarte[] = [];
+  for (const ligne of lignes) {
+    const raison = raisonEcarte(ligne);
+    if (raison === null || !ligne.payslipId) continue;
+    ecartes.push({ payslipId: ligne.payslipId, nom: ligne.nom, raison });
+  }
+  return ecartes;
+}
+
+export function libelleEcartes(n: number): string {
+  return n > 1 ? `${n} bulletins écartés : voir pourquoi` : '1 bulletin écarté : voir pourquoi';
 }
 
 export function libelleBoutonValider(n: number): string {
@@ -63,7 +133,7 @@ export function resumeValidationGroupee(
 export function raisonRienAValider(lignes: ReadonlyArray<LigneDuMois>, enChargement: boolean): string {
   if (enChargement) return 'Chargement des bulletins du mois…';
   let attendus = 0;
-  let aRevoir = 0;
+  let ecartes = 0;
   let aGenerer = 0;
   for (const ligne of lignes) {
     if (ligne.statut === 'unavailable') continue;
@@ -73,12 +143,11 @@ export function raisonRienAValider(lignes: ReadonlyArray<LigneDuMois>, enChargem
       aGenerer += 1;
       continue;
     }
-    if (estBulletinImporte(bulletin) || bulletin.status === 'valide') continue;
-    if (estARevoir(ligne)) aRevoir += 1;
+    if (raisonEcarte(ligne) !== null) ecartes += 1;
   }
   if (attendus === 0) return 'Aucun bulletin attendu ce mois-ci.';
   const morceaux = [
-    aRevoir > 0 ? `${aRevoir} à revoir` : null,
+    ecartes > 0 ? `${ecartes} ${ecartes > 1 ? 'écartés' : 'écarté'}` : null,
     aGenerer > 0 ? `${aGenerer} à générer` : null,
   ].filter((m): m is string => m !== null);
   if (morceaux.length === 0) return 'Tous les bulletins du mois sont validés.';

@@ -228,7 +228,7 @@ describe('mois d’avant incomplet (entrée en cours de mois)', () => {
     const precedent = bulletin({ month: 9, net_a_payer: 257.74 });
     expect(ecartAvecMoisPrecedent(courant, precedent).fort).toBe(true);
     const ecart = ecartAvecMoisPrecedent(courant, precedent, { precedentIncomplet: true });
-    expect(ecart).toEqual({ netPct: null, fort: false, raison: null });
+    expect(ecart).toEqual({ netPct: null, fort: false, netFort: false, raisonNet: null, raison: null });
   });
 
   it('les heures sup restent signalées', () => {

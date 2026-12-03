@@ -29,6 +29,9 @@ class PayslipInfo(BaseModel):
     preview_url: str = ""
     net_a_payer: float | None = None
     warnings: list[str] = []
+    #: Parmi `warnings`, les alertes que le moteur dit critiques (bulletin qu'il sait
+    #: faux) : elles écartent le bulletin de « Valider les bulletins prêts ».
+    alertes_critiques: list[str] = []
     #: Points à arbitrer par la RH (plafond transport…) : pas des alertes.
     points_a_arbitrer: list[str] = []
     #: Règles de comparaison (R03…) acquittées ou ignorées par la RH sur ce bulletin.
