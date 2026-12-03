@@ -235,6 +235,10 @@ class DsnImportAnnulationApercu(BaseModel):
     nom_actuel: Optional[str] = None
     nom_avant: Optional[str] = None
     salaries: int = 0
+    #: Bulletins en brouillon des salariés du dépôt : supprimés avec eux.
+    brouillons: int = 0
+    #: Refus dans une société de test : l'écran propose « Réinitialiser ».
+    reinitialisable: bool = False
     comptes: int = 0
     acces_gardes: int = 0
     bascule: Optional[str] = None
@@ -265,6 +269,7 @@ class DsnImportAnnulationResponse(BaseModel):
     nom_avant_annulation: Optional[str] = None
     nom_apres_annulation: Optional[str] = None
     salaries_retires: int = 0
+    brouillons_retires: int = 0
     comptes_retires: int = 0
     comptes_gardes_ailleurs: int = 0
     comptes_gardes_adresse_reelle: int = 0
@@ -277,5 +282,79 @@ class DsnImportAnnulationResponse(BaseModel):
     tables_laissees: List[str] = Field(default_factory=list)
     equipes_gardees: int = 0
     reglages_gardes: int = 0
+    vierge: bool = False
+    message: str
+
+
+class SocieteDeTestResponse(BaseModel):
+    """L'action « Réinitialiser cette société de test » s'affiche-t-elle ?"""
+
+    company_id: str
+    societe_de_test: bool = False
+
+
+class ReinitialisationApercu(BaseModel):
+    """Ce que « Réinitialiser cette société de test » retirerait, ou le refus (02/12)."""
+
+    company_id: str
+    possible: bool
+    refus: Optional[str] = None
+    #: Le nom d'aujourd'hui : à taper pour confirmer.
+    nom: Optional[str] = None
+    #: Le nom que la société reprend (celui d'avant son premier dépôt, sinon le même).
+    nom_rendu: Optional[str] = None
+    societe_de_test: bool = False
+    salaries: int = 0
+    bulletins: int = 0
+    bulletins_valides: int = 0
+    bulletins_brouillons: int = 0
+    dsn: int = 0
+    saisies: int = 0
+    absences: int = 0
+    avances: int = 0
+    prets: int = 0
+    saisies_sur_salaire: int = 0
+    documents: int = 0
+    fichiers: int = 0
+    cumuls: int = 0
+    bascule: bool = False
+    lots: int = 0
+    lots_gardes: int = 0
+    comptes: int = 0
+    comptes_gardes_ailleurs: int = 0
+    acces_retires: int = 0
+    acces_gardes: int = 0
+    equipes_gardees: int = 0
+    autres_lignes: int = 0
+    #: Table par table : pour l'équipe Martine.
+    lignes_a_retirer: Dict[str, int] = Field(default_factory=dict)
+    #: En clair pour l'écran, une phrase par point.
+    retire: List[str] = Field(default_factory=list)
+    garde: List[str] = Field(default_factory=list)
+    #: Une réinitialisation arrêtée en route : ce qu'elle a dit (déjà retiré, relancer).
+    reinitialisation_en_suspens: Optional[str] = None
+
+
+class ReinitialisationResponse(BaseModel):
+    """Ce que la réinitialisation a retiré, et la phrase à montrer."""
+
+    company_id: str
+    nom: Optional[str] = None
+    nom_rendu: Optional[str] = None
+    salaries: int = 0
+    bulletins: int = 0
+    dsn: int = 0
+    fichiers_retires: int = 0
+    cumuls_effaces: int = 0
+    dossiers_partages: int = 0
+    lots_retires: int = 0
+    comptes_retires: int = 0
+    comptes_gardes_ailleurs: int = 0
+    comptes_gardes_adresse_reelle: int = 0
+    acces_retires: int = 0
+    acces_gardes: int = 0
+    lignes_retirees: Dict[str, int] = Field(default_factory=dict)
+    retire: List[str] = Field(default_factory=list)
+    garde: List[str] = Field(default_factory=list)
     vierge: bool = False
     message: str

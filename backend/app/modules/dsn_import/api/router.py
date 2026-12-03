@@ -3,8 +3,9 @@
 Super admin : tout, comme avant. RH ou administrateur de société (E4,
 30/11/2026) : import vers ses seules sociétés, ses seuls lots ; la révocation
 d'une période, la matrice de couverture et le suivi des retards restent à
-l'équipe Martine (`verify_super_admin`). « Annuler ce dépôt » (V2, 02/12) : les
-mêmes droits que pour valider.
+l'équipe Martine (`verify_super_admin`). « Annuler ce dépôt » (V2, 02/12) et
+« Réinitialiser cette société de test » (02/12 au soir) : les mêmes droits que
+pour valider (RH ou administrateur de la société, hors consultation).
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from app.modules.dsn_import.api.dependencies import (
     verify_super_admin,
     verify_super_admin_or_company_access,
 )
-from app.modules.dsn_import.application import annulation_depot, service
+from app.modules.dsn_import.application import annulation_depot, reinitialisation, service
 from app.modules.dsn_import.application.perimetre import ImportRefuse, PerimetreImport
 from app.modules.dsn_import.schemas.requests import (
     ActivateImportedEmployeeBody,
@@ -28,6 +29,7 @@ from app.modules.dsn_import.schemas.requests import (
     DsnImportRevalidateBody,
     DsnImportRevokePeriodBody,
     DsnImportWorkforceResolutionsBody,
+    ReinitialiserSocieteBody,
 )
 from app.modules.dsn_import.schemas.responses import (
     ActivateImportedEmployeeResponse,
@@ -47,6 +49,9 @@ from app.modules.dsn_import.schemas.responses import (
     DsnImportParseResponse,
     DsnImportRevalidateResponse,
     DsnImportRevokePeriodResponse,
+    ReinitialisationApercu,
+    ReinitialisationResponse,
+    SocieteDeTestResponse,
 )
 
 router = APIRouter(prefix="/api/dsn-import", tags=["Import DSN"])
@@ -360,11 +365,13 @@ def annuler_le_depot(
     ctx: PerimetreImport = Depends(verify_dsn_importer),
     current_user=Depends(get_current_user),
 ) -> DsnImportAnnulationResponse:
-    """Annule un dépôt qui a rempli une société vierge et la remet telle qu'avant.
+    """Annule un dépôt qui a rempli une société vierge et la remet telle qu'avant ;
+    les bulletins en brouillon de ses salariés partent avec eux.
 
-    Refus (409, rien n'est écrit) : bulletin même en brouillon, DSN envoyée, saisie
+    Refus (409, rien n'est écrit) : bulletin validé ou remis, DSN envoyée, saisie
     du mois, avance, saisie sur salaire, prêt, compte réel, autre dépôt, société
-    qui n'était pas vierge, nom mal tapé."""
+    qui n'était pas vierge, nom mal tapé. Dans une société de test, le refus
+    propose « Réinitialiser cette société de test »."""
     try:
         company_id = annulation_depot.societe_du_lot(batch_id, perimetre=ctx)
         if company_id:
@@ -379,6 +386,63 @@ def annuler_le_depot(
     except annulation_depot.AnnulationInterrompue as e:
         raise HTTPException(status_code=500, detail=e.message) from e
     return DsnImportAnnulationResponse(**resultat)
+
+
+@router.get("/societes/{company_id}/societe-de-test", response_model=SocieteDeTestResponse)
+def societe_de_test(
+    company_id: str,
+    ctx: PerimetreImport = Depends(verify_dsn_importer),
+    current_user=Depends(get_current_user),
+) -> SocieteDeTestResponse:
+    """L'action « Réinitialiser cette société de test » s'affiche-t-elle ? Lecture seule."""
+    verifier_l_acces_import(current_user, company_id)
+    return SocieteDeTestResponse(
+        company_id=company_id, societe_de_test=reinitialisation.est_de_test(company_id, perimetre=ctx)
+    )
+
+
+@router.get("/societes/{company_id}/reinitialisation", response_model=ReinitialisationApercu)
+def apercu_de_la_reinitialisation(
+    company_id: str,
+    ctx: PerimetreImport = Depends(verify_dsn_importer),
+    current_user=Depends(get_current_user),
+) -> ReinitialisationApercu:
+    """Ce que « Réinitialiser cette société de test » retirerait, compté, ou le refus
+    (« Réservé aux sociétés de test »). Lecture seule."""
+    verifier_l_acces_import(current_user, company_id)
+    try:
+        apercu = reinitialisation.apercu(company_id, perimetre=ctx)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Société introuvable : rien à réinitialiser.") from None
+    return ReinitialisationApercu(**apercu)
+
+
+@router.post("/societes/{company_id}/reinitialiser", response_model=ReinitialisationResponse)
+def reinitialiser_la_societe(
+    company_id: str,
+    body: ReinitialiserSocieteBody,
+    ctx: PerimetreImport = Depends(verify_dsn_importer),
+    current_user=Depends(get_current_user),
+) -> ReinitialisationResponse:
+    """Remet une société de test entièrement à vide (salariés, bulletins validés
+    compris, DSN de test, fichiers, dépôts, identité) ; le nom, la marque et les
+    accès des autres comptes restent.
+
+    Refus (409, rien n'est écrit) : société qui n'est pas de test, bulletin en
+    cours de calcul, dépôt en cours de validation, nom mal tapé. Arrêt en route
+    (500) : la phrase dit ce qui est déjà retiré, et qu'un nouveau clic finit."""
+    verifier_l_acces_import(current_user, company_id)
+    try:
+        resultat = reinitialisation.reinitialiser(
+            company_id, confirmation=body.confirmation, perimetre=ctx, user_id=ctx.user_id
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Société introuvable : rien à réinitialiser.") from None
+    except annulation_depot.AnnulationRefusee as e:
+        raise HTTPException(status_code=409, detail=e.message) from e
+    except annulation_depot.AnnulationInterrompue as e:
+        raise HTTPException(status_code=500, detail=e.message) from e
+    return ReinitialisationResponse(**resultat)
 
 
 @router.post("/employees/activate", response_model=ActivateImportedEmployeeResponse)

@@ -472,6 +472,10 @@ export type DsnImportAnnulationApercu = {
   /** Le nom qu'elle reprend. */
   nom_avant?: string | null;
   salaries: number;
+  /** Bulletins en brouillon des salariés du dépôt : supprimés avec eux. */
+  brouillons?: number;
+  /** Refus dans une société de test : l'écran propose « Réinitialiser cette société de test ». */
+  reinitialisable?: boolean;
   comptes: number;
   /** Les autres comptes (RH, expert-comptable) dont l'accès reste. */
   acces_gardes: number;
@@ -507,6 +511,7 @@ export type DsnImportAnnulationResultat = {
   nom_avant_annulation?: string | null;
   nom_apres_annulation?: string | null;
   salaries_retires: number;
+  brouillons_retires?: number;
   comptes_retires: number;
   comptes_gardes_ailleurs: number;
   comptes_gardes_adresse_reelle: number;
@@ -569,3 +574,72 @@ export const DSN_IMPORT_ITEM_TYPE_LABELS: Record<string, string> = {
   cumul: 'Cumuls',
   collective_agreement: 'Convention collective',
 };
+
+// --- « Réinitialiser cette société de test » (02/12/2026) ------------------------
+
+/** L'action s'affiche-t-elle pour cette société ? */
+export async function fetchSocieteDeTest(companyId: string): Promise<boolean> {
+  const { data } = await apiClient.get<{ company_id: string; societe_de_test: boolean }>(
+    `/api/dsn-import/societes/${companyId}/societe-de-test`,
+  );
+  return Boolean(data?.societe_de_test);
+}
+
+/** Ce que la réinitialisation retirerait, compté et en clair, ou le refus. */
+export type ReinitialisationApercu = {
+  company_id: string;
+  possible: boolean;
+  refus?: string | null;
+  /** Le nom d'aujourd'hui : il se tape pour confirmer. */
+  nom?: string | null;
+  /** Le nom que la société reprend : celui d'avant son premier dépôt, sinon le même. */
+  nom_rendu?: string | null;
+  societe_de_test: boolean;
+  salaries?: number;
+  bulletins?: number;
+  bulletins_valides?: number;
+  bulletins_brouillons?: number;
+  dsn?: number;
+  fichiers?: number;
+  lots?: number;
+  /** Ce qui sera retiré, une phrase par point. */
+  retire: string[];
+  /** Ce qui reste, une phrase par point. */
+  garde: string[];
+  /** Une réinitialisation arrêtée en route : ce qu'elle a déjà retiré, et « Relancez ». */
+  reinitialisation_en_suspens?: string | null;
+};
+
+/** Ce que la réinitialisation a retiré, et la phrase à montrer. */
+export type ReinitialisationResultat = {
+  company_id: string;
+  nom?: string | null;
+  nom_rendu?: string | null;
+  salaries: number;
+  bulletins: number;
+  retire: string[];
+  garde: string[];
+  vierge: boolean;
+  message: string;
+};
+
+export async function fetchReinitialisation(companyId: string): Promise<ReinitialisationApercu> {
+  const { data } = await apiClient.get<ReinitialisationApercu>(
+    `/api/dsn-import/societes/${companyId}/reinitialisation`,
+  );
+  return data;
+}
+
+/** Remet la société de test à vide ; `confirmation` : son nom, tapé. */
+export async function reinitialiserSociete(
+  companyId: string,
+  confirmation: string,
+): Promise<ReinitialisationResultat> {
+  const { data } = await apiClient.post<ReinitialisationResultat>(
+    `/api/dsn-import/societes/${companyId}/reinitialiser`,
+    { confirmation },
+    // Une société pleine : plusieurs centaines d'écritures et de fichiers.
+    { timeout: 900_000 },
+  );
+  return data;
+}

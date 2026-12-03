@@ -91,3 +91,9 @@ class DsnImportAnnulerBody(BaseModel):
     """Confirmation d'« Annuler ce dépôt » : le nom de la société, tapé."""
 
     confirmation: str = Field(min_length=1, description="Nom actuel de la société, tapé pour confirmer")
+
+
+class ReinitialiserSocieteBody(BaseModel):
+    """Confirmation de « Réinitialiser cette société de test » : son nom, tapé."""
+
+    confirmation: str = Field(min_length=1, description="Nom de la société, tapé pour confirmer")

@@ -15,10 +15,16 @@ refuse l'annulation, et le refus le nomme. Lot sans photo (validé avant le
 02/12), lot qui n'a pas rempli une société vierge, dépôt suivi d'un autre :
 refus, avec la raison et, s'il y a lieu, l'ordre dans lequel défaire.
 
-Jamais une vraie paie : refus si la société a un bulletin (même en brouillon),
-une DSN préparée ou envoyée, une saisie du mois, une avance ou un acompte, une
-saisie sur salaire ou un prêt. La garde est refaite juste avant chaque essai de
-retrait des fiches (un bulletin part avec sa fiche : clé en cascade). Seuls les
+Jamais une vraie paie : refus si la société a un bulletin validé ou remis (un
+bulletin remis est un document du salarié), une DSN préparée ou envoyée (une
+déclaration faite ne s'efface pas), une saisie du mois, une avance ou un
+acompte, une saisie sur salaire ou un prêt. Les bulletins en brouillon des
+salariés du dépôt, eux, partent avec eux (décision du 02/12 au soir) : l'aperçu
+les annonce. La garde, et celle des bulletins en cours de calcul, est refaite
+juste avant le retrait des brouillons et avant chaque essai de retrait des
+fiches (un bulletin part avec sa fiche : clé en cascade). Dans une société de
+test (`companies.societe_de_test`), un refus propose « Réinitialiser cette
+société de test » (`reinitialisation.py`). Seuls les
 comptes des salariés du lot (adresse technique @dsn-import.eywai.fr) sont
 supprimés ; les accès et droits des autres comptes restent, et une équipe qui
 porte leurs droits aussi.
@@ -42,7 +48,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -109,7 +115,7 @@ TABLES_PAR_SALARIE = ("employee_mutuelle_types", "participation_campaign_advance
 
 #: Les dossiers de stockage d'un salarié (`{société}/{salarié}`), comme à la
 #: suppression d'une fiche (`employees/application/deletion_cleanup.py`).
-BUCKETS_DU_SALARIE = ("creation_compte", "contracts", "piece_identite")
+BUCKETS_DU_SALARIE = ("creation_compte", "contracts", "piece_identite", "payslips")
 #: Documents rangés par ligne : (table, colonnes du chemin, bucket). Lus avant toute
 #: écriture : une fiche retirée emporte les lignes qui les nomment.
 DOCUMENTS_PAR_LIGNE = (
@@ -135,7 +141,7 @@ LECTURES_SIMULTANEES = 8
 _PARIS = ZoneInfo("Europe/Paris")
 
 MESSAGES_DE_PAIE = {
-    "payslips": "La société a déjà {n} bulletin(s) de paie dans Martine (même en brouillon)",
+    "payslips": "La société a déjà {n} bulletin(s) de paie validé(s) ou remis dans Martine",
     "dsn_transmissions": "Une DSN a été préparée ou envoyée depuis Martine pour cette société",
     "monthly_inputs": "Des saisies du mois ({n}) ont été faites pour cette société",
     "salary_advances": "Des avances ou acomptes ({n}) sont enregistrés pour cette société",
@@ -309,7 +315,9 @@ def societes_ecrites(batch: Mapping[str, Any]) -> set[str]:
     }
     if photo_du_lot(batch):
         ids.add(photo_du_lot(batch)["company_id"])
-    return {str(i) for i in ids if i}
+    # Une société de test réinitialisée depuis : ce lot n'y compte plus.
+    reinitialisees = {str(c) for c in summary.get("societes_reinitialisees") or []}
+    return {str(i) for i in ids if i} - reinitialisees
 
 
 def _validation_bloquee(batch: Mapping[str, Any]) -> bool:
@@ -549,6 +557,10 @@ class Examen:
     comptes_ailleurs: List[str] = field(default_factory=list)
     #: Ce qu'une annulation arrêtée en route a déjà retiré (marque « interrompue »).
     deja_retire: List[str] = field(default_factory=list)
+    #: Les bulletins en brouillon des salariés du dépôt : retirés avec eux.
+    brouillons: List[str] = field(default_factory=list)
+    #: Refus dans une société de test : « Réinitialiser » est proposé.
+    reinitialisable: bool = False
 
     def refuser(self, message: str) -> "Examen":
         self.refus = suite_d_une_annulation_arretee(message, self.deja_retire)
@@ -601,11 +613,36 @@ def _est_un_compte_de_l_import(email: Optional[str]) -> bool:
     return str(email or "").strip().lower().endswith(DOMAINE_IMPORT)
 
 
+#: Ajouté au refus d'une annulation dans une société de test.
+PROPOSE_DE_REINITIALISER = (
+    "C'est une société de test : « Réinitialiser cette société de test », sur la page "
+    "Importer des DSN, la remet entièrement à vide (bulletins et DSN de test compris)."
+)
+
+
+def est_une_societe_de_test(societe: Optional[Mapping[str, Any]]) -> bool:
+    """La marque des sociétés de test (`companies.societe_de_test`)."""
+    return bool((societe or {}).get("societe_de_test"))
+
+
 def examiner(
     batch: Dict[str, Any], perimetre: Optional[PerimetreImport] = None, *, inventaire: bool = True
 ) -> Examen:
-    """Ce que l'annulation de ce lot retirerait, ou pourquoi elle est refusée.
-    Lecture seule."""
+    """Ce que l'annulation de ce lot retirerait, ou pourquoi elle est refusée ;
+    dans une société de test, un refus propose « Réinitialiser ». Lecture seule."""
+    examen = _examiner(batch, perimetre, inventaire=inventaire)
+    if examen.refus:
+        cid = examen.company_id or societe_du_depot(batch)
+        societe = examen.societe or (repo.find_company_by_id(cid) if cid else None)
+        if est_une_societe_de_test(societe):
+            examen.reinitialisable = True
+            examen.refus = f"{examen.refus} {PROPOSE_DE_REINITIALISER}"
+    return examen
+
+
+def _examiner(
+    batch: Dict[str, Any], perimetre: Optional[PerimetreImport] = None, *, inventaire: bool = True
+) -> Examen:
     examen = Examen(batch=batch)
     annulation = annulation_du_lot(batch)
     examen.deja_retire = deja_retire_du_lot(annulation)
@@ -701,6 +738,10 @@ def examiner(
     presents = {str(s.get("id")) for s in examen.salaries}
     examen.salaries += [s for s in deja_notes if str(s.get("id")) not in presents]
 
+    refus_des_bulletins = _brouillons_du_depot(examen)
+    if refus_des_bulletins:
+        return examen.refuser(refus_des_bulletins)
+
     verrous = _garde_des_verrous(examen)
     if verrous:
         return examen.refuser(verrous)
@@ -752,19 +793,69 @@ def examiner(
     return examen
 
 
-def _garde_de_paie(company_id: str) -> Optional[str]:
+def _est_un_brouillon(bulletin: Mapping[str, Any]) -> bool:
+    return str(bulletin.get("status") or "") == repo.BULLETIN_BROUILLON
+
+
+def _garde_de_paie(company_id: str, brouillons_permis: Optional[Iterable[str]] = None) -> Optional[str]:
+    """La paie qui refuse l'annulation. Les bulletins en brouillon ne refusent pas :
+    tous à l'examen (`brouillons_permis` None), puis seulement ceux que l'aperçu a
+    comptés (un brouillon calculé pendant l'annulation refuse ; relancer le compte)."""
     try:
         lignes = repo.lignes_de_paie(company_id)
+        n = lignes.get("payslips") or 0
+        bulletins = repo.bulletins_de_la_societe(company_id) if n else []
     except Exception:  # noqa: BLE001 - une garde illisible ferme
         logger.exception("Gardes de paie illisibles pour %s", company_id)
         return (
             "Martine n'a pas pu vérifier que la société n'a pas de paie : rien n'a été retiré. "
             "Recommencez dans quelques minutes."
         )
+    permis = None if brouillons_permis is None else {str(b) for b in brouillons_permis}
+    brouillons = [b for b in bulletins if _est_un_brouillon(b)]
+    acceptes = [b for b in brouillons if permis is None or str(b.get("id")) in permis]
+    # Un nombre plus grand que la liste lue (bulletin apparu entre les deux
+    # lectures) compte comme validé : jamais un bulletin inconnu pris pour un brouillon.
+    valides = max(n - len(brouillons), sum(1 for b in bulletins if not _est_un_brouillon(b)))
+    if valides:
+        return _rien_n_est_retire(MESSAGES_DE_PAIE["payslips"].format(n=valides))
+    nouveaux = len(brouillons) - len(acceptes)
+    if nouveaux:
+        return (
+            f"{nouveaux} bulletin(s) en brouillon calculé(s) pendant l'annulation : relancez, "
+            "l'aperçu les comptera. Rien n'a été retiré."
+        )
     for table in repo.TABLES_DE_PAIE:
+        if table == "payslips":
+            continue
         n = lignes.get(table) or 0
         if n:
             return _rien_n_est_retire(MESSAGES_DE_PAIE[table].format(n=n))
+    return None
+
+
+def _brouillons_du_depot(examen: Examen) -> Optional[str]:
+    """Les bulletins en brouillon de la société, notés pour partir avec les salariés
+    du dépôt ; un brouillon d'un autre salarié refuse. Une lecture ratée refuse."""
+    try:
+        bulletins = repo.bulletins_de_la_societe(str(examen.company_id))
+    except Exception:  # noqa: BLE001
+        logger.exception("Bulletins de %s illisibles", examen.company_id)
+        return (
+            "Martine n'a pas pu lire les bulletins de la société : rien n'a été retiré. "
+            "Recommencez dans quelques minutes."
+        )
+    du_depot = {str(s["id"]) for s in examen.salaries if s.get("id")}
+    valides = [b for b in bulletins if not _est_un_brouillon(b)]
+    if valides:
+        return _rien_n_est_retire(MESSAGES_DE_PAIE["payslips"].format(n=len(valides)))
+    autres = [b for b in bulletins if str(b.get("employee_id")) not in du_depot]
+    if autres:
+        return (
+            f"{len(autres)} bulletin(s) en brouillon de la société ne sont pas ceux des salariés "
+            "de ce dépôt : l'annulation ne les retire pas. Rien n'a été retiré."
+        )
+    examen.brouillons = sorted(str(b["id"]) for b in bulletins if b.get("id"))
     return None
 
 
@@ -789,7 +880,7 @@ def _garde_des_verrous(examen: Examen) -> Optional[str]:
 
 
 def _garde(examen: Examen) -> Optional[str]:
-    return _garde_de_paie(str(examen.company_id)) or _garde_des_verrous(examen)
+    return _garde_de_paie(str(examen.company_id), examen.brouillons) or _garde_des_verrous(examen)
 
 
 def _inventaire(examen: Examen) -> None:
@@ -938,6 +1029,8 @@ def apercu(batch_id: str, perimetre: Optional[PerimetreImport] = None) -> Dict[s
         "nom_actuel": examen.societe.get("company_name"),
         "nom_avant": examen.nom_avant,
         "salaries": len(examen.salaries),
+        "brouillons": len(examen.brouillons),
+        "reinitialisable": examen.reinitialisable,
         "comptes": len(examen.comptes) - len(examen.comptes_ailleurs),
         "comptes_gardes_ailleurs": len(examen.comptes_ailleurs),
         "acces_gardes": examen.acces_gardes,
@@ -1045,31 +1138,40 @@ class PaieApparue(AnnulationRefusee):
 
 DEJA_LES_SALARIES = "les salariés du dépôt et leurs données"
 DEJA_DES_DONNEES = "des données de la société créées par le dépôt ou après lui"
+DEJA_LES_BROUILLONS = "les bulletins en brouillon des salariés du dépôt"
 
 
-def _retirer_les_lignes(examen: Examen, retire_ici: List[str]) -> Dict[str, int]:
+def retirer_par_essais(
+    company_id: str,
+    a_retirer: Mapping[str, Optional[List[str]]],
+    *,
+    garde_des_fiches: Callable[[], Optional[str]],
+    retire_ici: List[str],
+    salaries: List[str],
+    note_fiches: str,
+    note_autres: str,
+) -> Dict[str, int]:
     """Les fiches d'abord, la garde refaite juste avant chaque essai (un bulletin
     part avec sa fiche : clé en cascade) ; puis le reste, clés étrangères par essais
-    successifs. `retire_ici` note ce qui est parti, pour le dire si ça s'arrête."""
-    cid = str(examen.company_id)
-    a_retirer = examen.lignes
+    successifs. `retire_ici` note ce qui est parti, pour le dire si ça s'arrête.
+    Sert aussi à « Réinitialiser une société de test »."""
     restantes = sorted(a_retirer, key=lambda t: t != FICHES)
     retirees: Dict[str, int] = {}
     for _ in range(ESSAIS):
         erreurs: Dict[str, str] = {}
         for table in restantes:
             if table == FICHES:
-                refus = _garde(examen)
+                refus = garde_des_fiches()
                 if refus:
                     raise PaieApparue(refus)
             try:
-                n = repo.retirer_les_lignes(table, cid, a_retirer[table])
+                n = repo.retirer_les_lignes(table, company_id, a_retirer[table])
             except Exception as exc:  # noqa: BLE001 - clé étrangère : au tour suivant
                 erreurs[table] = str(exc)[:200]
                 continue
             ids = a_retirer[table]
             retirees[table] = len(ids) if ids is not None else n
-            note = DEJA_LES_SALARIES if table == FICHES else DEJA_DES_DONNEES
+            note = note_fiches if table == FICHES else note_autres
             if note not in retire_ici:
                 retire_ici.append(note)
         restantes = list(erreurs)
@@ -1077,12 +1179,38 @@ def _retirer_les_lignes(examen: Examen, retire_ici: List[str]) -> Dict[str, int]
             break
     if restantes:
         raise RuntimeError("lignes non retirées dans " + ", ".join(sorted(restantes)))
-    salaries = [str(s["id"]) for s in examen.salaries if s.get("id")]
     for table in TABLES_PAR_SALARIE:  # filet : la fiche les emporte déjà (clé en cascade)
         try:
             repo.retirer_par_salarie(table, salaries)
         except Exception:  # noqa: BLE001
-            logger.warning("Annulation : %s non retirée par salarié", table)
+            logger.warning("Retrait : %s non retirée par salarié", table)
+    return retirees
+
+
+def _retirer_les_lignes(examen: Examen, retire_ici: List[str]) -> Dict[str, int]:
+    """Les brouillons des salariés du dépôt (garde et verrous refaits juste avant ;
+    un brouillon validé entre-temps reste, et la garde des fiches refuse), puis
+    les fiches et le reste des lignes."""
+    cid = str(examen.company_id)
+    brouillons = 0
+    if examen.brouillons:
+        refus = _garde(examen)
+        if refus:
+            raise PaieApparue(refus)
+        brouillons = repo.retirer_les_brouillons(cid, examen.brouillons)
+        if brouillons:
+            retire_ici.append(DEJA_LES_BROUILLONS)
+    retirees = retirer_par_essais(
+        cid,
+        examen.lignes,
+        garde_des_fiches=lambda: _garde(examen),
+        retire_ici=retire_ici,
+        salaries=[str(s["id"]) for s in examen.salaries if s.get("id")],
+        note_fiches=DEJA_LES_SALARIES,
+        note_autres=DEJA_DES_DONNEES,
+    )
+    if brouillons:
+        retirees["payslips"] = brouillons
     return retirees
 
 
@@ -1227,6 +1355,7 @@ def annuler(
             "nom_avant_annulation": nom_actuel,
             "nom_apres_annulation": identite.get("company_name") or examen.nom_avant,
             "salaries_retires": len(examen.salaries),
+            "brouillons_retires": int(bilan["lignes"].get("payslips") or 0),
             "comptes_retires": statuts.count(repo.COMPTE_SUPPRIME),
             "comptes_gardes_ailleurs": statuts.count(repo.COMPTE_GARDE_ACCES_AILLEURS),
             "comptes_gardes_adresse_reelle": statuts.count(repo.COMPTE_GARDE_ADRESSE_REELLE),
@@ -1293,6 +1422,11 @@ def phrase_du_resultat(r: Mapping[str, Any]) -> str:
         f"Dépôt annulé : {r.get('salaries_retires', 0)} salarié(s) et "
         f"{r.get('comptes_retires', 0)} compte(s) du dépôt retirés, avec leurs absences, "
         "sorties et cumuls"
+        + (
+            f", {r['brouillons_retires']} bulletin(s) en brouillon"
+            if r.get("brouillons_retires")
+            else ""
+        )
         + (", et la reprise de la paie" if r.get("bascule_retiree") else "")
         + "."
     ]
