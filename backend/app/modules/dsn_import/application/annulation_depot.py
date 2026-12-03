@@ -115,7 +115,7 @@ TABLES_PAR_SALARIE = ("employee_mutuelle_types", "participation_campaign_advance
 
 #: Les dossiers de stockage d'un salarié (`{société}/{salarié}`), comme à la
 #: suppression d'une fiche (`employees/application/deletion_cleanup.py`).
-BUCKETS_DU_SALARIE = ("creation_compte", "contracts", "piece_identite")
+BUCKETS_DU_SALARIE = ("creation_compte", "contracts", "piece_identite", "payslips")
 #: Documents rangés par ligne : (table, colonnes du chemin, bucket). Lus avant toute
 #: écriture : une fiche retirée emporte les lignes qui les nomment.
 DOCUMENTS_PAR_LIGNE = (

@@ -1124,9 +1124,16 @@ def retirer_les_fichiers(bucket: str, chemins: List[str]) -> int:
     return len(chemins)
 
 
-def restaurer_l_identite(company_id: str, colonnes: Dict[str, Any]) -> None:
-    """Remet ces colonnes de `companies` (l'identité d'avant le dépôt)."""
-    get_supabase_admin_client().table("companies").update(colonnes).eq("id", company_id).execute()
+def restaurer_l_identite(company_id: str, colonnes: Dict[str, Any], *, societe_de_test: bool = False) -> None:
+    """Remet ces colonnes de `companies` (l'identité d'avant le dépôt). Pour une
+    réinitialisation (`societe_de_test`), seulement si la société porte encore la
+    marque : sinon rien n'est écrit et `RuntimeError`."""
+    requete = get_supabase_admin_client().table("companies").update(colonnes).eq("id", company_id)
+    if societe_de_test:
+        if not requete.eq("societe_de_test", True).execute().data:
+            raise RuntimeError("la société n'est plus une société de test : identité non vidée")
+        return
+    requete.execute()
 
 
 def lots_valides_et_leurs_societes(limit: int = 500) -> List[Dict[str, Any]]:
@@ -1288,13 +1295,14 @@ def lire_la_societe(company_id: str) -> Optional[Dict[str, Any]]:
 
 
 def maj_de_la_societe_si_inchangee(company_id: str, champs: Dict[str, Any], maj_le: Optional[str]) -> bool:
-    """Écrit ces colonnes de `companies` seulement si la société n'a pas changé
-    depuis sa lecture (`updated_at` lu) ; rend faux sinon."""
+    """Écrit ces colonnes d'une société de test seulement si elle n'a pas changé
+    depuis sa lecture (`updated_at` lu) et porte encore la marque ; rend faux sinon."""
     requete = (
         get_supabase_admin_client()
         .table("companies")
         .update({**champs, "updated_at": _now_iso()})
         .eq("id", company_id)
+        .eq("societe_de_test", True)
     )
     requete = requete.eq("updated_at", maj_le) if maj_le else requete.is_("updated_at", "null")
     return bool(requete.execute().data)

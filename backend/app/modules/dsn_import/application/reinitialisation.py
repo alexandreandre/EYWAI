@@ -829,7 +829,9 @@ def reinitialiser(
         _marquer(cid, marque_en_cours(etape))
         # En dernier : l'identité vide efface aussi la marque (réglages vides).
         repo.restaurer_l_identite(
-            cid, identite_vide(repo.lire_la_societe(cid) or examen.societe, examen.nom_rendu or nom)
+            cid,
+            identite_vide(repo.lire_la_societe(cid) or examen.societe, examen.nom_rendu or nom),
+            societe_de_test=True,
         )
         retire_ici.append(IDENTITE)
     except AnnulationRefusee as refus_tardif:
