@@ -1,0 +1,19 @@
+{
+  "_lisez_moi": [
+    "Registre des écritures des tests de bout en bout (helpers/garde.ts le lit à chaque test).",
+    "jouees_pour_de_vrai : écriture normalisée -> fichier qui la joue pour de vrai dans une société de test (helpers/societeDeTest.ts). Ce fichier doit la jouer, sinon il échoue.",
+    "simulees_sans_jumelle_connues : la dette du 03/12, par fichier. Une écriture simulée qui n'est ni jouée pour de vrai ailleurs ni dans cette dette fait échouer le test. Cette liste ne fait que diminuer : on n'y ajoute rien.",
+    "Pourquoi : le 03/12, « Modifier l'avance » a cassé au premier clic réel ; le test simulait l'enregistrement."
+  ],
+  "jouees_pour_de_vrai": {
+    "POST /api/company/societes-de-test": "46-ecritures-reelles-avances.spec.ts",
+    "POST /api/employees": "46-ecritures-reelles-avances.spec.ts",
+    "POST /api/saisies-avances/salary-advances": "46-ecritures-reelles-avances.spec.ts",
+    "POST /api/saisies-avances/advance-payments": "46-ecritures-reelles-avances.spec.ts",
+    "PATCH /api/saisies-avances/salary-advances/{id}": "46-ecritures-reelles-avances.spec.ts",
+    "PATCH /api/saisies-avances/salary-advances/{id}/cancel": "46-ecritures-reelles-avances.spec.ts",
+    "POST /api/dsn-import/societes/{id}/reinitialiser": "46-ecritures-reelles-avances.spec.ts",
+    "DELETE /api/company/societes-de-test/{id}": "46-ecritures-reelles-avances.spec.ts"
+  },
+  "simulees_sans_jumelle_connues": {}
+}

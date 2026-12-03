@@ -38,6 +38,39 @@ stade — à reconsidérer si besoin de scénarios connectés multi-régions).
   scénarios d'écriture (créer une absence, générer un bulletin) viendront en
   v2, avec nettoyage après test.
 
+## Écritures jouées pour de vrai (depuis le 03/12/2026)
+
+Le 03/12, « Modifier l'avance » a échoué au premier clic d'Elsa (42703,
+`record "new" has no field "updated_at"`) : la table des versements portait
+depuis l'origine un déclencheur qui écrit une colonne absente. Les tests
+unitaires tournent sur une fausse base, et le test de bout en bout simulait
+l'enregistrement : l'écriture n'avait jamais touché une vraie base. Trois
+gardes depuis :
+
+1. **Contrôle du schéma, à chaque déploiement du test (bloquant)** —
+   `supabase/controles/controle_declencheurs.sql`, job « Contrôle du schéma »
+   de `deploy-test-env.yml`, après la migration. Il lit chaque fonction de
+   déclencheur (NEW.x / OLD.x contre les colonnes de la table) et exécute
+   chaque déclencheur de modification sur une ligne de sa table, essai annulé :
+   rien n'est écrit. Le contrôle lui-même est essayé en CI sur un Postgres
+   jetable (`essai_controle_declencheurs.sh`, job « Contrôle du schéma »).
+2. **Écritures réelles dans une société de test** — `helpers/societeDeTest.ts` :
+   le test crée une société de test « QA e2e », vérifie que le serveur la prend
+   pour société active, y écrit pour de vrai (API et écran), puis la réinitialise
+   et la supprime. La garde (`helpers/garde.ts`) ne laisse partir que les
+   écritures de cette société ; toutes les autres restent bloquées. Premier
+   parcours : `46-ecritures-reelles-avances.spec.ts`.
+3. **Pas de simulation sans jumelle réelle** — `frontend/e2e/ecritures.json`.
+   Chaque écriture simulée par un test doit être jouée pour de vrai par un autre
+   (`jouees_pour_de_vrai`), sinon le test échoue. La dette du 03/12
+   (`simulees_sans_jumelle_connues`, par fichier) ne fait que diminuer : on n'y
+   ajoute rien. Un fichier qui déclare des écritures réelles doit les jouer toutes.
+
+Règle de travail : un lot qui écrit d'une façon nouvelle (nouvelle route,
+nouvel UPDATE, nouvelle colonne) n'est prêt qu'une fois son écriture jouée pour
+de vrai dans une société de test, après le déploiement et avant tout message à
+Elsa. Ce qui n'a pas été joué se dit en tête du compte rendu.
+
 ## Fichiers
 
 - `frontend/e2e/helpers/env.ts` — URLs, allowlist anti-prod, lecture `.env.e2e`
