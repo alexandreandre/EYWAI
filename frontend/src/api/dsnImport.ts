@@ -639,7 +639,7 @@ export async function reinitialiserSociete(
     `/api/dsn-import/societes/${companyId}/reinitialiser`,
     { confirmation },
     // Une société pleine : plusieurs centaines d'écritures et de fichiers.
-    { timeout: 300_000 },
+    { timeout: 900_000 },
   );
   return data;
 }

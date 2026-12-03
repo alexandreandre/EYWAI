@@ -26,6 +26,14 @@ export function ReinitialiserSocieteCard({ companyId, companyName }: Props) {
     retry: false,
   });
 
+  if (companyId && deTest.isError) {
+    return (
+      <p className="text-sm text-destructive">
+        Martine n&apos;a pas pu vérifier si cette société est une société de test : rechargez la page
+        pour voir « Réinitialiser cette société de test ».
+      </p>
+    );
+  }
   if (!companyId || deTest.data !== true) return null;
 
   return (

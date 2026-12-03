@@ -22,6 +22,7 @@ import { useCompanyOptional } from '@/contexts/CompanyContext';
 import { useToast } from '@/hooks/use-toast';
 import { invalidateDsnCoverageForCompany } from '@/lib/dsnCoverageCache';
 import { extractDetail, getUserErrorMessage, looksTechnical } from '@/lib/errorMessages';
+import { invaliderApresRemiseAVide } from '../lib/apresRemiseAVide';
 import { confirmationValide } from '../lib/importRh';
 
 type Props = {
@@ -75,9 +76,7 @@ export function ReinitialiserSocieteDialog({ companyId, open, onOpenChange }: Pr
       void queryClient.invalidateQueries({ queryKey: ['dsn-import-batches'] });
       void queryClient.invalidateQueries({ queryKey: ['dsn-import-companies'] });
       invalidateDsnCoverageForCompany(queryClient, data.company_id);
-      void queryClient.invalidateQueries({
-        predicate: (query) => Array.isArray(query.queryKey) && query.queryKey[0] === 'company',
-      });
+      invaliderApresRemiseAVide(queryClient, data.company_id);
       void rafraichirLesSocietes?.();
     },
     onError: (error: unknown) => {

@@ -22,6 +22,7 @@ import { useCompanyOptional } from '@/contexts/CompanyContext';
 import { useToast } from '@/hooks/use-toast';
 import { invalidateDsnCoverageForCompany } from '@/lib/dsnCoverageCache';
 import { extractDetail, getUserErrorMessage, looksTechnical } from '@/lib/errorMessages';
+import { invaliderApresRemiseAVide } from '../lib/apresRemiseAVide';
 import { confirmationValide, phrasesDeLApercu } from '../lib/importRh';
 import { ReinitialiserSocieteDialog } from './ReinitialiserSocieteDialog';
 
@@ -80,12 +81,7 @@ export function AnnulerDepotDialog({ batchId, open, onOpenChange }: Props) {
       void queryClient.invalidateQueries({ queryKey: ['dsn-import-batches'] });
       void queryClient.invalidateQueries({ queryKey: ['dsn-import-companies'] });
       invalidateDsnCoverageForCompany(queryClient, data.company_id);
-      void queryClient.invalidateQueries({
-        predicate: (query) =>
-          Array.isArray(query.queryKey)
-          && query.queryKey[0] === 'company'
-          && (query.queryKey.includes('employees') || query.queryKey.includes('onboarding')),
-      });
+      invaliderApresRemiseAVide(queryClient, data.company_id);
       // La société reprend son nom d'avant : le sélecteur de société suit.
       void rafraichirLesSocietes?.();
     },
