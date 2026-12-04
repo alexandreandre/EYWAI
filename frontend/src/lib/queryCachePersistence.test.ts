@@ -241,6 +241,8 @@ describe('requêtes de la paie : jamais persistées', () => {
     'mes avances (espace salarié)': queryKeys.employeeSalaryAdvances('u1'),
     'prêts (RH)': queryKeys.employeeLoans('co-1'),
     'mes prêts (espace salarié)': queryKeys.employeeLoansSelf('u1'),
+    'échéancier d’un prêt (tiroir)': ['loan-schedule', 'pret-1'],
+    'remboursements d’un prêt (tiroir)': ['loan-repayments', 'pret-1'],
   };
   const PERSISTEES: Record<string, QueryKey> = {
     'tableau de bord salarié': queryKeys.employeeDashboard('u1'),

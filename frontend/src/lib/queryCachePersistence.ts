@@ -77,6 +77,9 @@ const SEGMENTS_NON_PERSISTES: ReadonlySet<string> = new Set([
   // rechargement (QA du 04/12, e2e 46).
   'salary-advances',
   'employee-loans',
+  // Le tiroir d'un prêt : échéancier et remboursements, retenus eux aussi par les bulletins.
+  'loan-schedule',
+  'loan-repayments',
   // Calendriers et plannings (les réglages du planning suivent : rechargés, sans risque).
   'employee-week-payroll',
   'employee-absences-calendar',
