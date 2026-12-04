@@ -65,12 +65,16 @@ test('avances : acompte d’un mois passé déjà versé, retenu sur son mois ; 
 }) => {
   test.setTimeout(420_000);
 
-  // Un salarié, créé comme par l'écran « Nouveau salarié », sans e-mail.
+  // Un salarié, créé comme par l'écran « Nouveau salarié », sans e-mail. Fiche
+  // complète (NIR fictif, naissance, adresse) : sans elle, le bulletin est refusé.
   const salarie = await ecrireDans<{ id: string }>(page, societe, 'POST', '/api/employees', {
     multipart: {
       data: JSON.stringify({
         first_name: 'Camille',
         last_name: 'ACOMPTE',
+        nir: '290017505612320',
+        date_naissance: '1990-01-15',
+        adresse: { rue: '1 rue de l’Essai', code_postal: '75001', ville: 'Paris' },
         job_title: 'Opératrice QA',
         hire_date: '2026-09-01',
         contract_type: 'CDI',
