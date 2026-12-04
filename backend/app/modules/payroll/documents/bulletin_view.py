@@ -302,7 +302,9 @@ def _ecart_dans_acquis_ou_pris(colonne: dict[str, Any], ecart: float) -> dict[st
     écart négatif dans « pris », un positif dans « acquis », pour que acquis − pris = solde.
     Aucun solde ne change, et la mention « dont ajustement » reste retirée (Zone 404, 17/11)."""
     ecart = round(float(ecart or 0.0), 2)
-    if ecart >= 0.01:
+    # Un écart de quelques centièmes est un arrondi de l'acquisition (12,41 acquis
+    # pour un solde de 12,40) : il reste dans « acquis », jamais « 0,01 pris ».
+    if ecart >= 0.01 or -0.05 < ecart <= -0.01:
         colonne["acquis"] = round(colonne["acquis"] + ecart, 2)
     elif ecart <= -0.01:
         colonne["pris"] = round(colonne["pris"] - ecart, 2)
