@@ -98,6 +98,11 @@ test.describe('Création d’un salarié depuis la paie', () => {
     // Reste le salaire : onglet Rémunération.
     await expect(fenetre.getByRole('tab', { name: 'Rémunération' })).toHaveAttribute('aria-selected', 'true');
     await fenetre.getByLabel(/salaire de base mensuel/i).fill('1990');
+
+    // Plus de taux d'impôt saisi à la création (PAS-MANUEL, M19) : il viendra de la DGFiP.
+    await fenetre.getByRole('tab', { name: 'Spécificités' }).click();
+    await expect(fenetre.getByTestId('pas-sans-saisie')).toBeVisible();
+    await expect(fenetre.getByText('Appliquer un taux personnalisé')).toHaveCount(0);
     await fenetre.getByRole('button', { name: /enregistrer le salarié|informations? à compléter/i }).click();
 
     const recap = page.getByTestId('recap-nouveau-salarie');
@@ -124,6 +129,8 @@ test.describe('Création d’un salarié depuis la paie', () => {
     });
     // Sans convention, aucune classification d'office (plus de « C / 6 / 240 »).
     expect(envois[0].classification_conventionnelle).toEqual({});
+    // Aucun taux d'impôt envoyé : la grille s'applique jusqu'au retour de la DGFiP.
+    expect(envois[0].specificites_paie).not.toHaveProperty('prelevement_a_la_source');
 
     await recap.getByRole('button', { name: 'Fermer' }).click();
     await expect(recap).toBeHidden();

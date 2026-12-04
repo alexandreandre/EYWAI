@@ -31,6 +31,10 @@ from app.modules.employees.application import (
 )
 from app.modules.employees.application.dto import EmployeeCreateValidationError
 from app.modules.employees.schemas.requests import NewFullEmployee, UpdateEmployee
+from app.modules.pas_rates.domain.saisie_manuelle import (
+    REFUS_TAUX_SAISI_A_LA_MAIN,
+    taux_personnalise_demande,
+)
 from app.modules.documents.application.commands import generate_document
 from app.modules.documents.schemas.requests import GenerateDocumentRequest
 from app.modules.employees.schemas.salary import (
@@ -466,6 +470,13 @@ async def create_employee(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Données JSON invalides: {e}")
 
+    # PAS-MANUEL (03/12) : plus de taux d'impôt saisi à la création, hors
+    # administrateur de la plateforme ; il viendra de la DGFiP (DSN, CRM) ou de la grille.
+    if not getattr(current_user, "is_platform_admin", False) and taux_personnalise_demande(
+        employee_data.specificites_paie
+    ):
+        raise HTTPException(status_code=403, detail=REFUS_TAUX_SAISI_A_LA_MAIN)
+
     contract_content: Optional[bytes] = None
     contract_content_type: Optional[str] = None
     if file:
@@ -540,6 +551,14 @@ def update_employee(
         # le salarié sur sa propre fiche.
         assert_can_update_employee(current_user, employee_id, str(company_id))
         update_data = employee_data.model_dump(exclude_unset=True)
+        # PAS-MANUEL (03/12) : le taux d'impôt vient de la DGFiP ; hors administrateur
+        # de la plateforme, un taux changé à la main est refusé.
+        specificites = update_data.get("specificites_paie")
+        touche_au_pas = isinstance(specificites, dict) and "prelevement_a_la_source" in specificites
+        if touche_au_pas and not getattr(current_user, "is_platform_admin", False):
+            refus_pas = commands.refus_taux_pas_a_la_main(employee_id, update_data)
+            if refus_pas:
+                raise HTTPException(status_code=403, detail=str(refus_pas))
         if "salaire_de_base" in update_data:
             refus = commands.refus_salaire_sans_date(
                 employee_id, str(company_id), update_data["salaire_de_base"]

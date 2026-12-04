@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.core.security import get_current_user
 from app.modules.pas_rates.application import exports, ingest, service
+from app.modules.pas_rates.domain.saisie_manuelle import REFUS_TAUX_SAISI_A_LA_MAIN
 from app.modules.pas_rates.schemas.responses import (
     ApercuReponse,
     ApplicationReponse,
@@ -133,8 +134,14 @@ def definir_taux_manuel(
     payload: TauxManuelRequete,
     current_user: User = Depends(get_current_user),
 ) -> dict:
-    """Saisie manuelle du taux par la RH, historisée comme source « manuel »."""
+    """Saisie manuelle du taux, historisée comme source « manuel ».
+
+    Réservée à l'administrateur de la plateforme (PAS-MANUEL, 03/12) : la RH ne
+    saisit plus de taux, il vient de la DGFiP (DSN ou CRM) ou de la grille.
+    """
     cid = _require_rh(current_user)
+    if not getattr(current_user, "is_platform_admin", False):
+        raise HTTPException(status_code=403, detail=REFUS_TAUX_SAISI_A_LA_MAIN)
     from app.modules.pas_rates.infrastructure import repository as repo
 
     salarie = repo.get_salarie(employee_id)
