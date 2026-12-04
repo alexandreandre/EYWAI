@@ -1,6 +1,10 @@
 """Martine propose un code PCS-ESE : collègues de la société, du groupe, puis métiers Insee."""
 
-from app.modules.pcs_ese.domain.normalisation import est_cadre, normaliser_poste
+from app.modules.pcs_ese.domain.normalisation import (
+    est_cadre,
+    mots_metier,
+    normaliser_poste,
+)
 from app.modules.pcs_ese.domain.proposition import FicheCollegue, collegues_de, proposer
 
 
@@ -358,3 +362,79 @@ def test_metier_prepare_tel_qu_ecrit():
     assert metier_prepare("Apprentie en CAP boulangère") == "boulangère"
     assert metier_prepare("Apprenti(e) cuisinier") == "cuisinier"
     assert metier_prepare("App. opérateur de production") == "opérateur de production"
+
+
+# --- PCS-CADRE : les cadres de MAJI et de Zone 404 (03/12) -----------------------------
+
+
+def codes(p):
+    return [c.code for c in p.candidats]
+
+
+def test_formes_feminines_et_abreviation_admin():
+    # A.SE (Zone 404) : « Ingénieure » n'était pas ramené à « ingénieur », aucun métier ne venait.
+    assert mots_metier("Ingénieure Robotique / Systèmes") == ["ingenieur", "robotique", "systeme"]
+    assert mots_metier("Responsable commerciale adjointe") == ["responsable", "commercial", "adjoint"]
+    assert mots_metier("Assistante administrative") == ["assistant", "administratif"]
+    assert mots_metier("Cheffe de projet") == ["chef", "projet"]
+    assert mots_metier("Resp.Admin. et Financier") == ["responsable", "administratif", "financier"]
+
+
+def test_cadre_ingenieure_comme_ingenieur():
+    p = p_metier("Ingénieure Robotique / Systèmes", "Cadre")
+    assert codes(p) == codes(p_metier("Ingénieur Robotique / Systèmes", "Cadre"))
+    assert {"383a", "383b"} <= set(codes(p))
+    assert all(c[0] == "3" for c in codes(p))
+
+
+def test_cadre_responsable_commercial():
+    for poste in ("Responsable commercial", "Responsable commerciale"):
+        p = p_metier(poste, "Cadre")
+        assert {"374c", "374d"} <= set(codes(p)), poste
+        assert all(c[0] == "3" for c in codes(p))
+
+
+def test_cadre_directeur_financier():
+    for poste in ("Directeur financier", "Directrice financière"):
+        p = p_metier(poste, "Cadre")
+        assert {"373a", "373c"} <= set(codes(p)), poste
+
+
+def test_cadre_responsable_communication_cherche_sur_le_reste():
+    # « Responsable » ne bloque plus : « communication » trouve les cadres de la communication.
+    p = p_metier("Responsable communication", "Cadre")
+    assert "375b" in codes(p)
+    assert p.candidats[codes(p).index("375b")].raison.startswith("Métier Insee proche")
+
+
+def test_cadre_responsable_administratif_et_financier():
+    p = p_metier("Resp.Admin. et Financier", "Cadre")
+    assert codes(p)[:2] == ["373b", "373d"]
+
+
+def test_cadre_le_reste_ne_passe_pas_devant_les_metiers_proches():
+    # « Directeur d'études » (enseignement) ne passe pas devant « Responsable bureau d'études ».
+    assert codes(p_metier("Responsable Etudes", "Cadre"))[:2] == ["388c", "384a"]
+
+
+def test_cadre_un_mot_de_plus_ne_suffit_pas_et_la_liste_du_groupe_3_s_ouvre():
+    # « Reporter d'image » n'est pas un « Responsable image » : rien n'est inventé.
+    for poste in ("RESPONSABLE IMAGE", "Responsable des acquisitions"):
+        p = p_metier(poste, "Cadre")
+        assert p.candidats == () and p.code is None, poste
+        assert p.raison == (
+            "Aucun collègue au même poste, aucun métier Insee proche : choisissez le code "
+            "parmi les codes des cadres (groupe 3), en tête de la liste."
+        )
+
+
+def test_non_cadre_inchange():
+    p = p_metier("Contrôleur de gestion")
+    assert (p.code, p.sur, p.regle) == ("461d", True, "c")
+    assert p.raison == "Métier Insee : « Contrôleur de gestion, non cadre » (rubrique 461d)."
+    # Pour un non-cadre, un mot générique seul ne suffit toujours pas.
+    assert "375b" not in codes(p_metier("Responsable communication"))
+    rien = p_metier("Pilote IA / robotique")
+    assert rien.raison == (
+        "Aucun collègue au même poste, aucun métier Insee proche : choisissez le code dans la liste."
+    )

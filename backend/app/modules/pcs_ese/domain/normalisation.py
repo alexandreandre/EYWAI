@@ -23,12 +23,28 @@ _ABREVIATIONS = {
     "app": "apprenti",
     "apprentie": "apprenti",
     "adj": "adjoint",
+    "admin": "administratif",
     "chaufeur": "chauffeur",
 }
-#: Féminin vers masculin, comme l'Insee nomme ses métiers.
+#: Féminin vers masculin, comme l'Insee nomme ses métiers (« Ingénieure » : Zone 404, 03/12).
+#: Dans les métiers de l'Insee, chaque fin ajoutée ne rapproche qu'un féminin de son
+#: masculin (« commerciale » et « commercial », « assistante » et « assistant »…).
 #: « ère » (boulangère, bouchère) après « ière » : apprentie boulangère = apprenti boulanger.
 _FEMININS = (
-    ("trice", "teur"), ("euse", "eur"), ("iere", "ier"), ("ere", "er"), ("ienne", "ien"), ("ee", "e"),
+    ("trice", "teur"),
+    ("euse", "eur"),
+    ("eure", "eur"),
+    ("iere", "ier"),
+    ("ere", "er"),
+    ("ienne", "ien"),
+    ("elle", "el"),
+    ("ante", "ant"),
+    ("ente", "ent"),
+    ("inte", "int"),
+    ("ale", "al"),
+    ("ive", "if"),
+    ("ffe", "f"),
+    ("ee", "e"),
 )
 
 

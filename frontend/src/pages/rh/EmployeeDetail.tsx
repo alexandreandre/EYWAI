@@ -12,6 +12,7 @@ import { EmployeeOnboardingCompletion } from "@/features/employee-detail/compone
 import { EmployeePendingExitBanner } from "@/features/employee-detail/components/EmployeePendingExitBanner";
 import { EmployeeAlertesPaieBanner } from "@/features/employee-detail/components/EmployeeAlertesPaieBanner";
 import { EmployeeProfileEditDialog } from "@/features/employee-detail/components/EmployeeProfileEditDialog";
+import { AlertePcsCadre } from "@/features/pcs-ese/AlertePcsCadre";
 import { ouvreLaModification } from "@/features/employee-detail/utils/lienModification";
 import { isProfileIncomplete } from "@/features/employee-detail/components/employeeProfileFormUtils";
 import * as saisiesApi from "@/api/saisies";
@@ -703,6 +704,15 @@ export default function EmployeeDetail() {
       {/* Prévoyance que la loi impose : sans elle, le bulletin le signale. */}
       {employeeId && employee && (
         <EmployeeAlertesPaieBanner employee={employee} onOpenEdit={() => setProfileEditOpen(true)} />
+      )}
+
+      {/* Un cadre avec un code d'employé ou « 9999 » : signalé, jamais bloqué. */}
+      {employeeId && employee && (
+        <AlertePcsCadre
+          statut={employee.statut}
+          classification={employee.classification_conventionnelle}
+          onOpenEdit={() => setProfileEditOpen(true)}
+        />
       )}
 
       {employeeId && showEmployeeCSEBlock && (

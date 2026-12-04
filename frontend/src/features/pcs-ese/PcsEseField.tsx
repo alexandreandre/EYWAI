@@ -14,6 +14,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { cn } from '@/lib/utils';
 import {
   MENTION_ECAP,
+  alerteCodePcsCadre,
+  estCadre,
   filtrerRubriques,
   libelleCode,
   prochainEtat,
@@ -110,12 +112,20 @@ export function PcsEseField({
     () => (proposition?.candidats ?? []).map((c) => ({ code: c.code, raison: c.raison })),
     [proposition],
   );
+  const cadre = estCadre(statut);
   const lignes = useMemo(
-    () => filtrerRubriques(rubriques, recherche, { poste, proposes }).slice(0, LIGNES_AFFICHEES),
-    [rubriques, recherche, poste, proposes],
+    () =>
+      filtrerRubriques(rubriques, recherche, { poste, proposes, groupeEnTete: cadre ? '3' : undefined }).slice(
+        0,
+        LIGNES_AFFICHEES,
+      ),
+    [rubriques, recherche, poste, proposes, cadre],
   );
   const horsListe = !!value && rubriques.length > 0 && !rubriques.some((r) => r.code === value);
+  // Un code d'employé ou « 9999 » sur un cadre : signalé, et les codes probables proposés.
+  const alerteCadre = alerteCodePcsCadre(value, statut);
   const codeVide = value.trim() === '' || value.trim() === '9999';
+  const codeARevoir = codeVide || !!alerteCadre;
   const proposeParMartine = !!proposition?.sur && !!prerempli && prerempli.code === value;
   const changementTexte = texteChangement(changement, value);
 
@@ -179,6 +189,12 @@ export function PcsEseField({
         </p>
       ) : null}
 
+      {alerteCadre ? (
+        <p className="text-xs text-amber-700 dark:text-amber-400" role="status">
+          {alerteCadre}
+        </p>
+      ) : null}
+
       {proposeParMartine ? (
         <p className="text-xs text-muted-foreground">
           Proposé par Martine : {proposition?.raison}
@@ -186,7 +202,7 @@ export function PcsEseField({
         </p>
       ) : null}
 
-      {codeVide && proposition?.candidats.length ? (
+      {codeARevoir && proposition?.candidats.length ? (
         <div className="space-y-1">
           <p className="text-xs text-muted-foreground">
             {proposition.raison} {proposition.sur ? 'Code proposé :' : 'Codes probables :'}
@@ -216,8 +232,24 @@ export function PcsEseField({
         </div>
       ) : null}
 
-      {!proposition?.sur && codeVide && proposition && !proposition.candidats.length ? (
-        <p className="text-xs text-muted-foreground">{proposition.raison}</p>
+      {!proposition?.sur && codeARevoir && proposition && !proposition.candidats.length ? (
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">{proposition.raison}</p>
+          {cadre ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled || isLoading}
+              onClick={() => {
+                setRecherche('');
+                setOuvert(true);
+              }}
+            >
+              Voir les codes des cadres (groupe 3)
+            </Button>
+          ) : null}
+        </div>
       ) : null}
 
       {proposition?.a_completer ? (
