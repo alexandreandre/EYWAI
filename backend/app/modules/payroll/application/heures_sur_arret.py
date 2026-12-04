@@ -51,12 +51,13 @@ def ecarter_heures_sur_arret(
     calendrier_reel: list[dict],
     debut: date,
     fin: date,
+    mi_temps_valides: list[dict] | None = None,
 ) -> HeuresEcartees:
     """Le réel sans les heures des jours d'arrêt ou d'absence non travaillée.
 
     Les arrêts validés (`[debut, fin]`) ne sont lus que si un week-end, un repos
     ou un férié porte des heures : ce sont les seuls jours qu'ils rattachent à un
-    arrêt. S'ils ne peuvent pas être lus, le moteur n'invente rien : la règle du
+    arrêt. Les arrêts de mi-temps thérapeutique (`mi_temps_valides`) s'y ajoutent. S'ils ne peuvent pas être lus, le moteur n'invente rien : la règle du
     type prévu s'applique seule, et le bulletin porte un repli.
     """
     arrets = None
@@ -73,6 +74,11 @@ def ecarter_heures_sur_arret(
                 exc_info=True,
             )
             noter_repli(CODE_REPLI_ARRETS_ILLISIBLES)
+    if mi_temps_valides:
+        # Les arrêts de mi-temps thérapeutique déjà lus par le générateur disent
+        # un jour du mi-temps dont le planning a perdu le type : ses heures ne
+        # sont pas écartées, le moteur les paie (TPT-b).
+        arrets = [*(arrets or []), *mi_temps_valides]
     reel, jours = ecarter_heures_en_conflit(calendrier_prevu, calendrier_reel, arrets)
     if jours:
         logger.info(

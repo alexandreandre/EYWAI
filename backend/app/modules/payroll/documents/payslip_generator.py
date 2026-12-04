@@ -64,8 +64,11 @@ from app.modules.payroll.application.heures_sur_arret import (
 from app.modules.schedules.domain.conflits_arret import (
     alerte_arret_sans_demande,
     alerte_arrets_contradictoires,
-    alerte_mi_temps_therapeutique,
     est_un_arret,
+)
+from app.modules.payroll.engine.mi_temps_therapeutique import (
+    alerte_mi_temps_paye,
+    appliquer_mi_temps_therapeutique,
 )
 from app.modules.payroll.domain.report_nap_negatif import (
     CLE_BULLETIN as CLE_REPORTS_NAP_NEGATIF,
@@ -1215,6 +1218,9 @@ def process_payslip_generation(
                 dernier_mois["month"],
                 calendar.monthrange(dernier_mois["year"], dernier_mois["month"])[1],
             ),
+            mi_temps_valides=[
+                a for a in absences_rows if a.get("arret_type") == "mi_temps_therapeutique"
+            ],
         )
         actual_data_all_months = heures_sur_arret.reel
 
@@ -1266,9 +1272,19 @@ def process_payslip_generation(
             logger.warning("Règle du compteur de modulation non lue", exc_info=True)
             au_compteur_reporte = False
 
-        payroll_events_list = payroll_analyzer_analyser(
+        # Mi-temps thérapeutique (TPT-b) : chaque jour du mi-temps retient le
+        # prévu moins le fait, et les heures faites se paient. Sur des copies,
+        # pour l'analyse seulement : le reste du bulletin lit le planning tel quel.
+        prevu_a_analyser, reel_a_analyser, mi_temps_par_mois = appliquer_mi_temps_therapeutique(
             planned_data_all_months,
             actual_data_all_months,
+            absences_rows,
+            forfait=False,
+            journee=(float(duree_hebdo) / 5.0) if duree_hebdo else 7.0,
+        )
+        payroll_events_list = payroll_analyzer_analyser(
+            prevu_a_analyser,
+            reel_a_analyser,
             duree_hebdo,
             year,
             month,
@@ -1293,8 +1309,8 @@ def process_payslip_generation(
         }
         # M-1 : recalcul (pas le cache BDD) pour la portion de période chevauchante.
         payroll_events_prev_list = payroll_analyzer_analyser(
-            planned_data_all_months,
-            actual_data_all_months,
+            prevu_a_analyser,
+            reel_a_analyser,
             duree_hebdo,
             prev_year,
             prev_month,
@@ -1408,16 +1424,8 @@ def process_payslip_generation(
         alerte_subrogation = alerte_arrets_contradictoires(
             absences_rows, date(year, month, 1), date(year, month, last_day)
         )
-        # Mi-temps thérapeutique : la garde laisse générer, mais les heures
-        # faites sont écartées (pas encore payées, TPT-b) ; le bulletin est faux,
-        # l'alerte est critique et la validation la refuse.
-        alerte_mi_temps = alerte_mi_temps_therapeutique(
-            planned_data_all_months,
-            absences_rows,
-            min(date(year, month, 1), fenetre_variables.debut),
-            max(date(year, month, last_day), fenetre_variables.fin),
-            heures_sur_arret.jours,
-        )
+        # Mi-temps thérapeutique : ce que le bulletin a payé et retenu (TPT-b).
+        alerte_mi_temps = alerte_mi_temps_paye(mi_temps_par_mois.get((year, month)))
         # Un « Arrêt maladie » posé au calendrier sans demande est retenu sans
         # maintien ni IJSS : on le dit, sans créer la demande à sa place.
         alerte_arret_sans_type = alerte_arret_sans_demande(

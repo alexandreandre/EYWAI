@@ -112,7 +112,10 @@ from app.modules.payroll.documents.plafond_transport import alertes_plafond_tran
 from app.modules.schedules.domain.conflits_arret import (
     alerte_arret_sans_demande,
     alerte_arrets_contradictoires,
-    alerte_mi_temps_therapeutique,
+)
+from app.modules.payroll.engine.mi_temps_therapeutique import (
+    alerte_mi_temps_paye,
+    appliquer_mi_temps_therapeutique,
 )
 
 
@@ -398,15 +401,16 @@ def process_payslip_generation_forfait(
             date(year, month, 1),
             date(year, month, last_day),
         )
-        # Mi-temps thérapeutique : chaque jour compte encore comme un arrêt
-        # complet (TPT-b à venir) ; le bulletin est faux, l'alerte est critique.
-        alerte_mi_temps = alerte_mi_temps_therapeutique(
+        # Mi-temps thérapeutique (TPT-b) : ce que le bulletin a retenu. Le calcul
+        # lui-même se fait dans `payslip_run_forfait`, avant l'analyse des jours.
+        _, _, mi_temps_par_mois = appliquer_mi_temps_therapeutique(
             planned_data_all_months,
+            actual_data_all_months,
             absences_rows,
-            date(year, month, 1),
-            date(year, month, last_day),
             forfait=True,
+            journee=1.0,
         )
+        alerte_mi_temps = alerte_mi_temps_paye(mi_temps_par_mois.get((year, month)))
         expense_reports_res = (
             supabase.table("expense_reports")
             .select("type, amount, date")
