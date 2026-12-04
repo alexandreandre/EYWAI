@@ -405,8 +405,12 @@ def validate_payslip_for_user(
     if signal and signal not in raisons:
         raisons.append(signal)
     if ecarter_alertes_critiques:
+        # Une alerte critique qui interdit déjà la validation (mi-temps
+        # thérapeutique, `raisons_de_ne_pas_valider`) est dite une seule fois.
         raisons.extend(
-            f"{REFUS_ALERTE_CRITIQUE} {message}" for message in alertes_critiques_du_moteur(pd)
+            f"{REFUS_ALERTE_CRITIQUE} {message}"
+            for message in alertes_critiques_du_moteur(pd)
+            if message not in raisons
         )
     if raisons:
         raise PayslipBadRequestError(" ".join(raisons))
