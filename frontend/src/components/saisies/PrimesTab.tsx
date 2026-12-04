@@ -42,6 +42,14 @@ import {
   type EtatDesJours,
 } from './joursSansArrivee';
 import { libelleNombreDePaniers, lireNombreDePaniers, nombreDePaniersModifiable } from './panierSaisie';
+import { FiltresPrimes } from './FiltresPrimes';
+import {
+  filtrerSaisies,
+  messageAucuneSaisieFiltree,
+  salariesDesSaisies,
+  texteDuFiltre,
+  typesDesSaisies,
+} from './filtrageDesPrimes';
 import apiClient from '@/api/apiClient';
 import { getPlanningSettings } from '@/api/planning';
 import { queryKeys } from '@/lib/queryKeys';
@@ -70,6 +78,8 @@ interface PrimesTabProps {
   /** Salarié sur lequel arriver filtré (lien « Corriger la variable » d'un bulletin). */
   focusEmployeeId?: string;
   onClearFocusEmployee?: () => void;
+  /** Choisir un salarié dans le filtre de la liste : le même filtre que l'adresse (?employee=). */
+  onFocusEmployee?: (employeeId: string) => void;
 }
 
 export function PrimesTab({
@@ -79,6 +89,7 @@ export function PrimesTab({
   onMonthChange,
   focusEmployeeId,
   onClearFocusEmployee,
+  onFocusEmployee,
 }: PrimesTabProps) {
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -324,14 +335,22 @@ export function PrimesTab({
     }
   };
 
-  // Arrivée depuis un bulletin : on n'affiche que les saisies du salarié
-  // concerné, sinon elle doit le retrouver dans la liste de toute la société.
-  const saisiesAffichees = focusEmployeeId
-    ? monthlyInputs.filter((input) => input.employee_id === focusEmployeeId)
-    : monthlyInputs;
+  // Arrivée depuis un bulletin, ou salarié cherché dans le filtre (04/12/2026) : on
+  // n'affiche que ses saisies ; le type de prime affine encore la liste.
+  const [typeFiltre, setTypeFiltre] = useState<string | null>(null);
+  const saisiesAffichees = filtrerSaisies(monthlyInputs, { salarieId: focusEmployeeId, type: typeFiltre });
   const salarieFocus = focusEmployeeId
     ? employees.find((e) => e.id === focusEmployeeId)
     : undefined;
+  const salariesDuMois = salariesDesSaisies(monthlyInputs, employees);
+  // Le salarié de l'adresse reste choisissable même sans saisie ce mois-ci.
+  if (focusEmployeeId && !salariesDuMois.some((s) => s.id === focusEmployeeId) && salarieFocus) {
+    salariesDuMois.unshift({ id: salarieFocus.id, nom: `${salarieFocus.last_name} ${salarieFocus.first_name}`, nombre: 0 });
+  }
+  const typesDuMois = typesDesSaisies(
+    focusEmployeeId ? monthlyInputs.filter((m) => m.employee_id === focusEmployeeId) : monthlyInputs,
+  );
+  const filtreActif = Boolean(focusEmployeeId || typeFiltre);
 
   return (
     <div className="space-y-6">
@@ -427,6 +446,23 @@ export function PrimesTab({
           <CardDescription>
             {sousTitreSaisies(selectedYear, selectedMonth, Boolean(focusEmployeeId))}
           </CardDescription>
+          {monthlyInputs.length > 0 || focusEmployeeId ? (
+            <div className="space-y-1 pt-2">
+              <FiltresPrimes
+                salaries={salariesDuMois}
+                types={typesDuMois}
+                salarieId={focusEmployeeId ?? null}
+                type={typeFiltre}
+                onSalarie={(id) => (id ? onFocusEmployee?.(id) : onClearFocusEmployee?.())}
+                onType={setTypeFiltre}
+              />
+              {texteDuFiltre(saisiesAffichees.length, monthlyInputs.length) && (
+                <p className="text-xs text-muted-foreground" data-testid="filtre-primes-compte">
+                  {texteDuFiltre(saisiesAffichees.length, monthlyInputs.length)}
+                </p>
+              )}
+            </div>
+          ) : null}
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -584,8 +620,11 @@ export function PrimesTab({
                 ) : (
                   <TableRow>
                     <TableCell colSpan={6} className="text-center h-24">
-                      {focusEmployeeId
-                        ? 'Aucune saisie pour ce salarié sur ce mois.'
+                      {filtreActif
+                        ? messageAucuneSaisieFiltree({
+                            salarie: salarieFocus ? `${salarieFocus.first_name} ${salarieFocus.last_name}` : null,
+                            type: typeFiltre,
+                          })
                         : messageAucuneSaisie(selectedYear, selectedMonth, regles, {
                             auBulletin: primesAuBulletin,
                             boutonPreparer: !payrollFocus,
