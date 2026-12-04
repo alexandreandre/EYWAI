@@ -138,3 +138,42 @@ def test_l_apercu_reprend_ces_manques_dans_ses_avertissements():
         {"siret": "73282932000074", "code_naf": "2229A"},
     )
     assert any("S21.G00.40.004" in w for w in warnings)
+
+
+def _anomalies_nir(nir):
+    emp = {
+        "id": "e1", "first_name": "Jeanne", "last_name": "ESSAI", "nir": nir,
+        "contract_type": "CDI", "date_naissance": "1980-08-14",
+        "adresse": {"rue": "1", "ville": "L", "code_postal": "69000"},
+        "classification_conventionnelle": {"pcs": "674a"},
+    }
+    anomalies, _ = check_dsn_data(
+        "c", "2026-11", [{"employee": emp, "brut": 2000.0, "net_imposable": 1500.0}],
+        {"siret": "73282932000074", "code_naf": "2229A"},
+    )
+    return [a for a in anomalies if "NIR" in a["message"]]
+
+
+@pytest.mark.parametrize("nir", ["18505751234", "", "985057512345678", "1850575 1234"])
+def test_nir_incomplet_ou_absent_bloque_la_dsn_et_dit_ou_corriger(nir):
+    # 04/12 : la fiche s'enregistre désormais avec un NIR incomplet (avertissement seulement) ;
+    # il partirait tel quel dans S21.G00.30.001. Numéros fictifs.
+    anomalies = _anomalies_nir(nir)
+    assert len(anomalies) == 1
+    assert anomalies[0]["severity"] == "blocking"
+    assert anomalies[0]["message"].startswith("Salarié Jeanne ESSAI : NIR ")
+    assert "fiche du salarié, champ NIR" in anomalies[0]["message"]
+
+
+@pytest.mark.parametrize(
+    "nir",
+    [
+        "1850575123456",    # 13 caractères repris de la DSN, sans clé
+        "185057512345612",  # clé fausse : la DSN ne déclare que les 13 premiers
+        "184127645108946",  # clé juste
+        "293092A12345643",  # Corse
+        "2 93 09 2b 123 456",
+    ],
+)
+def test_nir_qui_donne_13_caracteres_conformes_passe(nir):
+    assert _anomalies_nir(nir) == []

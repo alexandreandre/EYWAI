@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Optional, Tuple
 
 
@@ -57,6 +58,30 @@ def validate_nir_dsn(nir: Optional[str]) -> Tuple[bool, Optional[str]]:
         False,
         f"NIR invalide : attendu 13 ou 15 chiffres (actuellement {len(nir_clean)})",
     )
+
+
+#: Les 13 caractères que la DSN déclare (S21.G00.30.001) : sexe, année, mois, département
+#: (2A/2B compris), commune, rang. Même règle que l'avertissement de la fiche (lib/nir.ts).
+_NIR_13 = re.compile(r"^[1-8][0-9]{4}(?:[0-9]{2}|2[AB])[0-9]{6}$")
+
+
+def anomalie_nir_dsn(nir: str | None) -> str | None:
+    """Ce qui empêche le NIR de la fiche de donner les 13 caractères de la DSN, sinon None.
+
+    La DSN ne déclare que les 13 premiers caractères : une clé fausse ou absente ne la
+    gêne pas (la fiche l'avertit, sans bloquer, depuis le 04/12/2026). Un NIR incomplet,
+    lui, partirait tel quel dans S21.G00.30.001.
+    """
+    propre = _clean_digits(nir).upper()
+    ou = "à corriger sur la fiche du salarié, champ NIR"
+    if not propre:
+        return "NIR manquant (S21.G00.30.001, rubrique obligatoire) : à saisir sur la fiche du salarié, champ NIR"
+    if not 13 <= len(propre) <= 15 or not _NIR_13.match(propre[:13]):
+        return (
+            f"NIR incomplet ou non conforme ({len(propre)} caractères ; la DSN en déclare 13 : "
+            f"chiffres, 2A ou 2B pour la Corse, puis la clé facultative) : {ou}"
+        )
+    return None
 
 
 def normalize_nir_for_storage(nir: Optional[str]) -> str:

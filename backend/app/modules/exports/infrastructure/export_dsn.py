@@ -72,7 +72,7 @@ from app.shared.domain.effectif_seuils import effectif_retenu
 from app.shared.domain.dispense_mutuelle import alerte_mutuelle, alerte_versement_sante
 from app.shared.domain.employment_rules import is_cadre
 from app.shared.reprise_paie import lire_bascule, raison_de_refus_dsn_mois_repris
-from app.shared.dsn_validation import validate_nir, validate_nir_dsn, validate_siret
+from app.shared.dsn_validation import anomalie_nir_dsn, validate_nir, validate_siret  # noqa: F401 (validate_nir : réexporté par payroll/exports)
 
 logger = get_logger("modules.exports.export_dsn")
 
@@ -732,9 +732,9 @@ def check_dsn_data(
                     "employee_name": employee_name,
                 }
             )
-        nir = employee.get("nir")
-        nir_valid, nir_error = validate_nir_dsn(nir)
-        if not nir_valid:
+        # Les 13 caractères déclarés (S21.G00.30.001) ; une clé fausse ne gêne pas la DSN.
+        nir_error = anomalie_nir_dsn(employee.get("nir"))
+        if nir_error:
             anomalies.append(
                 {
                     "type": "error",
