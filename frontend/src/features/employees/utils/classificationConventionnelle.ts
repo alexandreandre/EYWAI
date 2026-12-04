@@ -16,7 +16,7 @@ import { z } from 'zod';
 export const GROUPE_NON_PRECISE = 'Non précisé';
 export const MESSAGE_CLASSIFICATION_REQUISE = 'Classification conventionnelle requise.';
 
-export type Classification = { groupe_emploi: string; classe_emploi: number; coefficient: number };
+export type Classification = { groupe_emploi: string; classe_emploi: number; coefficient?: number };
 
 /** Ce que portent les champs du formulaire : un nombre absent vaut `undefined` (ou ''). */
 export type ClassificationSaisie = {
@@ -163,11 +163,38 @@ export const classificationSaisieSchema = z.object({
   ),
 });
 
-/** Avec une convention, il faut au moins un coefficient (le groupe peut rester « Non précisé »). */
+/**
+ * Avec une convention, il faut un coefficient (le groupe peut rester « Non précisé ») ou une
+ * classe : la métallurgie classe en 18 classes, sans coefficient (« Groupe D - Classe 8 »).
+ */
 export function classificationManquante(
   conventionChoisie: string | null | undefined,
   c: ClassificationSaisie | null | undefined,
 ): boolean {
   const avecConvention = Boolean(conventionChoisie && conventionChoisie !== '__aucune__');
-  return avecConvention && coefficient(c) === undefined;
+  const classe = entier(c?.classe_emploi);
+  return avecConvention && coefficient(c) === undefined && !(classe !== undefined && classe > 0);
+}
+
+const GROUPES_METALLURGIE = 'ABCDEFGHI';
+
+/**
+ * La classe de la métallurgie (IDCC 3248) lue dans le niveau de la DSN (S21.G00.40.041), comme
+ * le moteur : « 8 D » (Quadra), « Groupe,D,Classe,8, » (Silae), « D8 », ou la classe seule.
+ * Le groupe manquant se déduit de la classe : deux classes par groupe, de A à I (art. 62.1).
+ * `null` hors métallurgie ou si le niveau ne se lit pas (« Groupe,,Classe,, », « Apprenti »).
+ */
+export function classificationDuNiveauMetallurgie(
+  classification: { idcc?: unknown; niveau_dsn?: unknown } | null | undefined,
+): { groupe_emploi: string; classe_emploi: number } | null {
+  if (String(classification?.idcc ?? '').trim().replace(/^0+/, '') !== '3248') return null;
+  const niveau = String(classification?.niveau_dsn ?? '').trim();
+  const lu =
+    /^(?<classe>\d{1,2})(?:\s+(?<groupe>[A-I]))?$/i.exec(niveau) ??
+    /^groupe\s*,\s*(?<groupe>[A-I])\s*,\s*classe\s*,\s*(?<classe>\d{1,2})\s*,?$/i.exec(niveau) ??
+    /^(?<groupe>[A-I])\s*(?<classe>\d{1,2})$/i.exec(niveau);
+  const classe = Number(lu?.groups?.classe);
+  if (!lu || !Number.isInteger(classe) || classe < 1 || classe > 18) return null;
+  const groupe = (lu.groups?.groupe ?? GROUPES_METALLURGIE[Math.floor((classe - 1) / 2)]).toUpperCase();
+  return { groupe_emploi: groupe, classe_emploi: classe };
 }
