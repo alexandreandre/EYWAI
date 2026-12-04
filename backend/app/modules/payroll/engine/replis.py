@@ -235,6 +235,15 @@ def noter_repli(code: str) -> None:
         _ajouter(alertes, code)
 
 
+def noter_alerte(code: str, message: str) -> None:
+    """Note une alerte non bloquante (pas un repli : le calcul s'est fait, la
+    RH doit vérifier) pour la génération en cours ; sans génération, rien."""
+    alertes = _COLLECTE.get()
+    if alertes is None or any(isinstance(a, dict) and a.get("code") == code for a in alertes):
+        return
+    alertes.append({"code": code, "message": message, "critique": False, "severity": "warning"})
+
+
 def avec_repli(donnees: Dict[str, Any], code: str) -> Dict[str, Any]:
     """Le bulletin, avec l'alerte du repli en plus (copie, le bulletin reçu ne change pas)."""
     donnees = dict(donnees)
@@ -247,8 +256,13 @@ def avec_repli(donnees: Dict[str, Any], code: str) -> Dict[str, Any]:
 def fusionner_replis(
     alertes_du_bulletin: List[Any] | None, replis: List[Dict[str, Any]]
 ) -> List[Any]:
-    """Les alertes du bulletin, plus les replis qui n'y sont pas déjà."""
+    """Les alertes du bulletin, plus les replis (et alertes notées, `noter_alerte`)
+    qui n'y sont pas déjà."""
     fusion = list(alertes_du_bulletin or [])
     for repli in replis:
-        _ajouter(fusion, repli["code"])
+        code = repli["code"]
+        if code in _MESSAGES:
+            _ajouter(fusion, code)
+        elif not any(isinstance(a, dict) and a.get("code") == code for a in fusion):
+            fusion.append(dict(repli))
     return fusion

@@ -108,13 +108,32 @@ def smic_horaire_du_mois(baremes_ou_smic: Any, annee: int, mois: int) -> float:
     return smic_horaire_au(baremes_ou_smic, fin_du_mois(annee, mois))
 
 
+def _smic_mensuel_au_centime(baremes_ou_smic: Any, annee: int, mois: int) -> Decimal:
+    return Decimal(str(round(smic_mensuel_au(baremes_ou_smic, fin_du_mois(annee, mois)), 2)))
+
+
+def smic_annuel_connu_au_mois(baremes_ou_smic: Any, annee: int, mois: int) -> float:
+    """Montant annuel du SMIC tel qu'il est connu au bulletin de `mois`/`annee`.
+
+    Somme des SMIC mensuels bruts des mois 1 à `mois` (au centime), plus le SMIC
+    du mois × (12 − `mois`) pour les mois à venir, arrondie à l'euro le plus
+    proche (BOI-RSA-CHAMP-20-50-50 § 400, remarque 2). Chaque mois lit le palier
+    en vigueur à sa fin : un palier posé plus tard (1ᵉʳ décembre) ne change pas
+    un mois d'avant recalculé. En décembre, la somme des douze mois (22 215 €
+    pour 2026). 0 si le barème est vide.
+    """
+    mois = min(12, max(1, int(mois)))
+    passes = sum(
+        (_smic_mensuel_au_centime(baremes_ou_smic, annee, m) for m in range(1, mois + 1)),
+        Decimal(0),
+    )
+    a_venir = _smic_mensuel_au_centime(baremes_ou_smic, annee, mois) * (12 - mois)
+    return float((passes + a_venir).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
 def smic_annuel_brut(baremes_ou_smic: Any, annee: int) -> float:
     """Montant annuel du SMIC de l'année : somme des SMIC mensuels bruts de chaque
     mois (au centime), arrondie à l'euro le plus proche (BOI-RSA-CHAMP-20-50-50
     § 400, remarque 2). 0 si le barème est vide.
     """
-    total = sum(
-        Decimal(str(round(smic_mensuel_au(baremes_ou_smic, fin_du_mois(annee, mois)), 2)))
-        for mois in range(1, 13)
-    )
-    return float(total.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return smic_annuel_connu_au_mois(baremes_ou_smic, annee, 12)

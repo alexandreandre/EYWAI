@@ -31,8 +31,7 @@ from app.modules.payroll_variables.domain.astreinte_weekend_majoration import (
     LIBELLE_PRIME_ASTREINTE,
     MENTION_MOIS_ENTIER,
     evaluate_astreinte_weekend_majoration,
-    lundis_du_mois,
-    semaines_des_primes_d_astreinte,
+    semaines_d_astreinte_de_la_periode,
 )
 from app.modules.payroll_variables.domain.heures_de_nuit import (
     heures_de_nuit_des_pointages,
@@ -236,6 +235,13 @@ def _noms_des_saisies_du_mois(employee_id: str, year: int, month: int) -> list[s
         for r in resp.data or []
         if float(r.get("amount") or 0) > 0
     ]
+
+
+def _mois_voisins(year: int, month: int) -> list[tuple[int, int]]:
+    """Le mois d'avant et le mois d'après."""
+    avant = (year - 1, 12) if month == 1 else (year, month - 1)
+    apres = (year + 1, 1) if month == 12 else (year, month + 1)
+    return [avant, apres]
 
 
 def _load_manual_trips(
@@ -619,6 +625,11 @@ def generate_monthly_variables(
         r.get("rule_type") == "per_astreinte_weekend_km" for r in rules
     )
     baremes_km = _fetch_baremes_km() if needs_km_bareme else {}
+    # Lectures de l'astreinte d'un salarié, communes aux règles samedi et dimanche.
+    cache_astreinte: dict[str, dict[str, Any]] = {}
+    # Lignes écrites (règle en automatique) que la RH doit vérifier : dites sur
+    # le bulletin quand la génération précède le bulletin.
+    a_verifier: list[dict[str, Any]] = []
 
     for rule in rules:
         conditions = rule.get("conditions") or {}
@@ -764,34 +775,61 @@ def generate_monthly_variables(
                 continue
 
             if rule_type == "per_astreinte_weekend_majoration":
+                if debut_c > fin_c:
+                    continue  # contrat commencé après la période : aucun week-end
                 hourly = resolve_hourly_rate(emp)
-                # Semaines d'astreinte : postes « astreinte » du planning, et
-                # « Prime d'astreinte » saisie à la main dans les primes du mois
-                # (Cartol : aucune astreinte au planning, 04/12/2026).
-                lundis_primes, prime_sans_dates = semaines_des_primes_d_astreinte(
-                    _noms_des_saisies_du_mois(eid, year, month),
-                    year,
-                    month,
-                    str(conditions.get("libelle_prime_astreinte") or LIBELLE_PRIME_ASTREINTE),
+                lecture = cache_astreinte.get(eid)
+                if lecture is None:
+                    # Semaines d'astreinte : postes « astreinte » du planning (la
+                    # semaine ISO entière autour de la période), et « Prime
+                    # d'astreinte » saisie à la main (Cartol : aucune astreinte
+                    # au planning, 04/12/2026) au mois et aux mois voisins.
+                    lundi_debut = debut_c - timedelta(days=debut_c.weekday())
+                    dimanche_fin = fin_c + timedelta(days=6 - fin_c.weekday())
+                    _prevu, reel = _calendriers_de_la_fenetre(eid, debut_c, fin_c)
+                    lecture = {
+                        "planning": _astreinte_shift_dates(eid, lundi_debut, dimanche_fin),
+                        "du_mois": _noms_des_saisies_du_mois(eid, year, month),
+                        "voisines": [
+                            nom
+                            for a, m in _mois_voisins(year, month)
+                            for nom in _noms_des_saisies_du_mois(eid, a, m)
+                        ],
+                        # Les jours de toute la période, même hors du mois civil
+                        # (novembre de Cartol : du 26/10 au 22/11).
+                        "reel": {j: e for j, e in reel.items() if debut_c <= j <= fin_c},
+                    }
+                    cache_astreinte[eid] = lecture
+                lundis_connus, lundis, alertes_primes = semaines_d_astreinte_de_la_periode(
+                    debut=debut_c,
+                    fin=fin_c,
+                    dates_planning=lecture["planning"],
+                    primes_du_mois=lecture["du_mois"],
+                    primes_voisines=lecture["voisines"],
+                    libelle=str(conditions.get("libelle_prime_astreinte") or LIBELLE_PRIME_ASTREINTE),
                 )
-                dates_planning = _astreinte_shift_dates(eid, debut_c, fin_c)
-                lundis_connus = {d - timedelta(days=d.weekday()) for d in dates_planning} | lundis_primes
-                lundis = lundis_connus | (lundis_du_mois(year, month) if prime_sans_dates else set())
                 majorations = evaluate_astreinte_weekend_majoration(
                     rule,
                     year=year,
                     month=month,
-                    calendrier_reel=_dans_le_contrat(
-                        _load_calendrier_reel(eid, year, month), year, month, debut_c, fin_c
-                    ),
+                    calendrier_reel=[],
                     astreinte_shift_dates=sorted(lundis),
                     hourly_rate=hourly,
+                    jours_reels=lecture["reel"],
                 )
+                ecrites: list[str] = []
                 for maj in majorations:
                     jour = date.fromisoformat(str(maj.get("work_date")))
                     if jour - timedelta(days=jour.weekday()) not in lundis_connus:
-                        maj["details"] = {**(maj.get("details") or {}), "astreinte": MENTION_MOIS_ENTIER}
+                        # Visible par la RH dans la proposition (« À vérifier »)
+                        # et, la règle en automatique, sur le bulletin.
+                        maj["details"] = {
+                            **(maj.get("details") or {}),
+                            "astreinte": MENTION_MOIS_ENTIER,
+                            "a_verifier": MENTION_MOIS_ENTIER,
+                        }
                     suffix = str(maj.get("work_date") or "")
+                    ecrites.append(suffix)
                     written = _append_generated_input(
                         company_id=company_id,
                         preview=preview,
@@ -807,6 +845,43 @@ def generate_monthly_variables(
                         name_suffix=suffix,
                         details=maj.get("details"),
                     )
+                    if (maj.get("details") or {}).get("a_verifier") and rule.get("generation_mode") == "auto":
+                        a_verifier.append(
+                            {"employee_id": eid, "rule_code": rule.get("code"), "message": MENTION_MOIS_ENTIER}
+                        )
+                if not dry_run and rule.get("generation_mode") == "auto":
+                    # Une ligne écrite avant (prime sans dates, datée depuis ;
+                    # jour dont les heures ont changé) et que la règle ne donne
+                    # plus est retirée ; une ligne corrigée à la main reste.
+                    label = _bonus_type_meta(rule)[0]
+                    repo.retirer_saisies_generees_sauf(
+                        eid,
+                        year,
+                        month,
+                        description=f"Auto: {rule.get('code')}",
+                        noms_gardes={f"{label} — {s}" for s in ecrites},
+                    )
+                for message in alertes_primes:
+                    if any(
+                        p.get("employee_id") == eid
+                        and (p.get("details") or {}).get("a_verifier") == message
+                        for p in preview
+                    ):
+                        continue
+                    preview.append(
+                        {
+                            "employee_id": eid,
+                            "first_name": emp.get("first_name"),
+                            "last_name": emp.get("last_name"),
+                            "rule_code": rule.get("code"),
+                            "rule_label": rule.get("label"),
+                            "amount": 0.0,
+                            "quantity": 0.0,
+                            "details": {"a_verifier": message},
+                        }
+                    )
+                    if rule.get("generation_mode") == "auto":
+                        a_verifier.append({"employee_id": eid, "rule_code": rule.get("code"), "message": message})
                 continue
 
             if rule_type == "per_week_without_absence" and conditions.get(
@@ -1035,4 +1110,5 @@ def generate_monthly_variables(
         "dry_run": dry_run,
         "preview": preview,
         "written_count": written,
+        "a_verifier": a_verifier,
     }

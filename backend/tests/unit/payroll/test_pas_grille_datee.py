@@ -139,18 +139,51 @@ SMIC_2026 = {
 def test_le_smic_annuel_2026_est_22_215():
     assert smic_annuel_brut({"smic": SMIC_2026}, 2026) == 22215.0
     # Sans le palier de décembre : 5 × 1 823,03 + 7 × 1 867,02 = 22 184,29.
-    sans_decembre = {**SMIC_2026, "cas_general": 12.31, "historique": SMIC_2026["historique"][:2]}
-    assert smic_annuel_brut({"smic": sans_decembre}, 2026) == 22184.0
+    assert smic_annuel_brut({"smic": SMIC_2026_SANS_DECEMBRE}, 2026) == 22184.0
 
 
-@pytest.mark.parametrize("mois", [1, 6, 10, 12])
-def test_la_limite_ne_depend_pas_du_mois_du_bulletin(mois):
-    ctx = SimpleNamespace(
-        baremes={"smic": SMIC_2026},
-        date_fin_periode=date(2026, mois, 28),
-        smic_mensuel=0.0,
+SMIC_2026_SANS_DECEMBRE = {
+    **SMIC_2026,
+    "cas_general": 12.31,
+    "historique": SMIC_2026["historique"][:2],
+}
+
+
+def _ctx_limite(mois: int, smic: dict) -> SimpleNamespace:
+    return SimpleNamespace(
+        baremes={"smic": smic}, date_fin_periode=date(2026, mois, 28), smic_mensuel=0.0
     )
-    assert _smic_annuel_de_l_exoneration(ctx) == 22215.0
+
+
+@pytest.mark.parametrize(
+    "mois, limite",
+    [
+        # 12 × 1 823,03 = 21 876,36.
+        (1, 21876.0),
+        # 5 × 1 823,03 + 7 × 1 867,02 = 22 184,29 (de juin à novembre).
+        (6, 22184.0),
+        (10, 22184.0),
+        (11, 22184.0),
+        # 5 × 1 823,03 + 6 × 1 867,02 + 1 897,35 = 22 214,62.
+        (12, 22215.0),
+    ],
+)
+def test_la_limite_du_mois_ne_lit_que_le_smic_connu_a_ce_mois(mois, limite):
+    assert _smic_annuel_de_l_exoneration(_ctx_limite(mois, SMIC_2026)) == limite
+
+
+@pytest.mark.parametrize("mois", [10, 11])
+def test_octobre_et_novembre_ne_bougent_pas_quand_le_palier_de_decembre_est_pose(mois):
+    avant = _smic_annuel_de_l_exoneration(_ctx_limite(mois, SMIC_2026_SANS_DECEMBRE))
+    apres = _smic_annuel_de_l_exoneration(_ctx_limite(mois, SMIC_2026))
+    assert avant == apres == 22184.0
+
+
+def test_sans_date_de_periode_le_mois_du_bulletin():
+    ctx = SimpleNamespace(
+        baremes={"smic": SMIC_2026}, date_fin_periode=None, year=2026, month=11, smic_mensuel=0.0
+    )
+    assert _smic_annuel_de_l_exoneration(ctx) == 22184.0
 
 
 def test_l_apprenti_est_impose_au_dela_de_22_215(monkeypatch):
@@ -171,6 +204,31 @@ def test_l_apprenti_est_impose_au_dela_de_22_215(monkeypatch):
     )
     # 21 000 + 1 500 = 22 500 : 285 € au-delà de 22 215.
     assert _base_pas_du_mois(ctx, 1500.0) == 285.0
+
+
+def test_l_apprenti_de_novembre_ne_change_pas_apres_le_palier_de_decembre(monkeypatch):
+    """Novembre recalculé après la pose du palier de décembre : même base PAS
+    (31 € d'écart auparavant, la limite lisait déjà le SMIC de décembre)."""
+    from app.modules.payroll.engine import calcul_net
+    from app.modules.payroll.engine.calcul_net import _base_pas_du_mois
+
+    from .helpers import build_test_contexte
+
+    monkeypatch.setattr(
+        calcul_net,
+        "contexte_exoneration_apprenti",
+        lambda _c: {"exoneration_ir": {"actif": True, "plafond_annuel_pct_smic": 1.0}},
+    )
+    bases = []
+    for smic in (SMIC_2026_SANS_DECEMBRE, SMIC_2026):
+        ctx = build_test_contexte(type_contrat="Apprentissage", salaire_base=2000.0)
+        ctx.baremes = {**ctx.baremes, "smic": smic}
+        ctx.date_fin_periode = date(2026, 11, 30)
+        ctx.year, ctx.month = 2026, 11
+        ctx.cumuls = {"cumuls": {"net_imposable": 20500.0}}
+        bases.append(_base_pas_du_mois(ctx, 2000.0))
+    # 20 500 + 2 000 = 22 500 : 316 € au-delà de 22 184.
+    assert bases == [316.0, 316.0]
 
 
 # --- Les deux générateurs ---------------------------------------------------------------
