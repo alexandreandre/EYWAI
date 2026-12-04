@@ -11,7 +11,7 @@ from .contexte import ContextePaie
 from .exoneration_alternance import contexte_exoneration_apprenti
 from .exoneration_stage import exoneration_ir_stage
 from . import legal_constants as lc
-from .smic import paliers_du_smic, smic_annuel_brut
+from .smic import paliers_du_smic, smic_annuel_connu_au_mois
 from datetime import date
 from typing import Dict, Any, List, Optional
 from app.modules.payroll.engine.mutuelles import mutuelles_du_salarie
@@ -636,11 +636,21 @@ def _smic_annuel_de_l_exoneration(contexte: ContextePaie) -> float:
     d'année, la somme des SMIC mensuels bruts de chaque mois, arrondie à l'euro
     le plus proche (22 215 € pour 2026 : 5 × 1 823,03 + 6 × 1 867,02 +
     1 897,35 ; net-entreprises, 02/12/2026). Avant : le SMIC du mois × 12.
+
+    Un mois ne dépend que de ce qui est connu à ce mois : limite du mois M =
+    SMIC mensuels des mois 1 à M + SMIC du mois M × (12 − M)
+    (`smic_annuel_connu_au_mois`). Novembre recalculé après la pose du palier
+    de décembre ne bouge pas ; décembre donne la somme des douze mois.
     """
     fin = getattr(contexte, "date_fin_periode", None)
-    annee = fin.year if isinstance(fin, date) else getattr(contexte, "year", None)
+    if isinstance(fin, date):
+        annee, mois = fin.year, fin.month
+    else:
+        annee, mois = getattr(contexte, "year", None), getattr(contexte, "month", None) or 12
     if annee:
-        annuel = smic_annuel_brut(getattr(contexte, "baremes", None) or {}, int(annee))
+        annuel = smic_annuel_connu_au_mois(
+            getattr(contexte, "baremes", None) or {}, int(annee), int(mois)
+        )
         if annuel > 0:
             return annuel
     return contexte.smic_mensuel * 12
