@@ -8,9 +8,11 @@ de suite, par la même génération que l'écran de paie (les deux générateurs
 heures et forfait jours, choisis par le statut du salarié).
 
 Jamais un bulletin validé : seul un bulletin encore en brouillon au moment de
-le régénérer l'est, sans forcer un bulletin validé. La garde du calendrier, déjà
-franchie à la première génération du brouillon, ne se réoppose pas (comme pour
-une correction au bulletin).
+le régénérer l'est, sans forcer un bulletin validé. La garde du calendrier n'est
+forcée que si ce brouillon avait déjà été généré en la forçant (son
+`payslip_data` porte `calendrier_incomplet_force` dans `avertissements_forces`) :
+un brouillon généré sur un calendrier complet, dont un jour a été effacé depuis,
+est refusé et garde sa marque, plutôt que de payer ce jour en entier sans le dire.
 Si la génération échoue, le brouillon garde sa marque : il ne se valide pas
 avant d'être régénéré, et la réponse dit lequel et pourquoi.
 """
@@ -33,13 +35,32 @@ logger = get_logger("modules.saisies_avances.application.regeneration")
 #: Clé interne du résultat d'un geste : les brouillons marqués, à régénérer.
 CLE_BROUILLONS_MARQUES = "_brouillons_marques"
 
+#: Code de l'avertissement que garde un bulletin généré en forçant le calendrier
+#: (`payslips.application.commands._check_calendar_guard`, `_conserver_avertissements_forces`).
+CODE_CALENDRIER_FORCE = "calendrier_incomplet_force"
+
+
+def genere_en_forcant_le_calendrier(bulletin: dict[str, Any]) -> bool:
+    """Vrai si ce bulletin a été généré en forçant un calendrier incomplet.
+
+    Le forçage reste écrit sur le bulletin (`payslip_data.avertissements_forces`)
+    tant qu'il vaut : une génération sur un calendrier redevenu complet l'efface.
+    """
+    donnees = bulletin.get("payslip_data")
+    if not isinstance(donnees, dict):
+        return False
+    return any(
+        isinstance(a, dict) and a.get("code") == CODE_CALENDRIER_FORCE
+        for a in donnees.get("avertissements_forces") or []
+    )
+
 
 def _lire_le_bulletin(payslip_id: str) -> dict[str, Any] | None:
     from app.core.database import supabase
 
     r = (
         supabase.table("payslips")
-        .select("id, employee_id, year, month, status, contract_period_id, origine")
+        .select("id, employee_id, year, month, status, contract_period_id, origine, payslip_data")
         .eq("id", payslip_id)
         .maybe_single()
         .execute()
@@ -58,12 +79,12 @@ def _generer(bulletin: dict[str, Any], demande_par: Any) -> tuple[bool, str]:
             year=int(bulletin["year"]),
             month=int(bulletin["month"]),
             contract_period_id=bulletin.get("contract_period_id") or None,
-            # Le brouillon existe déjà : la garde du calendrier a été franchie
-            # (ou forcée) à sa première génération, comme pour une correction au
-            # bulletin (`corrections._recalculer`). La réopposer laissait le
-            # brouillon marqué, sans recalcul (QA du 04/12, société sans planning).
+            # Forcé seulement si ce brouillon l'avait déjà été (QA du 04/12,
+            # société sans planning : sinon il restait marqué, sans recalcul).
+            # Un brouillon généré sur un calendrier complet, dont un jour a été
+            # effacé depuis, est refusé et garde sa marque (relecture du 04/12).
             # Jamais un bulletin validé : `regenerer_bulletin_valide` reste faux.
-            force_calendrier_incomplet=True,
+            force_calendrier_incomplet=genere_en_forcant_le_calendrier(bulletin),
             requested_by=str(demande_par) if demande_par else None,
             motif="Avance ou acompte changé : bulletin recalculé tout seul",
         )

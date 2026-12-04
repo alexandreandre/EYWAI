@@ -164,20 +164,12 @@ def test_le_taux_at_mp_de_la_societe():
 # --- QA du 04/12 (e2e 46) : l'acompte saisi, le brouillon d'octobre recalculé tout seul ---
 
 
-@pytest.mark.effets_en_base
-@pytest.mark.parametrize("profil", PROFILS)
-def test_l_acompte_deja_verse_recalcule_le_brouillon_force_au_calendrier(societe_vierge, monkeypatch, profil):
+def _brouillon_d_octobre_force(societe_vierge, monkeypatch, profil):
     """Société sans planning : octobre généré en forçant le calendrier (comme la
-    46). La saisie d'un acompte « déjà versé le 14/10 » régénère ce brouillon
-    tout de suite (S1b), sans lui réopposer la garde du calendrier : avant, la
-    régénération était refusée et l'écran disait « n'a pas pu être recalculé »."""
-    from datetime import date
+    46), en brouillon calculé. Rend la base en mémoire."""
     from decimal import Decimal
-    from types import SimpleNamespace
 
-    from app.modules.saisies_avances.application import commands as avances
     from app.modules.saisies_avances.application import service as avances_service
-    from app.modules.saisies_avances.application.dto import UserContext
 
     base = societe_vierge(profil)
     monkeypatch.setattr(
@@ -196,8 +188,18 @@ def test_l_acompte_deja_verse_recalcule_le_brouillon_force_au_calendrier(societe
     base.ligne("payslips", employee_id=SALARIE, year=2026, month=10).update(
         {"status": "brouillon", "origine": "calcule"}
     )
+    return base
 
-    reponse = avances.create_salary_advance(
+
+def _saisir_un_acompte_deja_verse_le_14_octobre():
+    from datetime import date
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from app.modules.saisies_avances.application import commands as avances
+    from app.modules.saisies_avances.application.dto import UserContext
+
+    return avances.create_salary_advance(
         SimpleNamespace(
             employee_id=SALARIE,
             requested_amount=Decimal("300"),
@@ -217,8 +219,50 @@ def test_l_acompte_deja_verse_recalcule_le_brouillon_force_au_calendrier(societe
         UserContext(user_id="rh-fictive", role="rh", active_company_id=SOCIETE),
     )
 
+
+@pytest.mark.effets_en_base
+@pytest.mark.parametrize("profil", PROFILS)
+def test_l_acompte_deja_verse_recalcule_le_brouillon_force_au_calendrier(societe_vierge, monkeypatch, profil):
+    """Octobre généré en forçant le calendrier (comme la 46) : la saisie d'un
+    acompte « déjà versé le 14/10 » régénère ce brouillon tout de suite (S1b),
+    en forçant à nouveau : avant, la régénération était refusée et l'écran
+    disait « n'a pas pu être recalculé tout seul »."""
+    base = _brouillon_d_octobre_force(societe_vierge, monkeypatch, profil)
+    avant = base.ligne("payslips", employee_id=SALARIE, year=2026, month=10)["payslip_data"]
+    assert [a["code"] for a in avant["avertissements_forces"]] == ["calendrier_incomplet_force"]
+
+    reponse = _saisir_un_acompte_deja_verse_le_14_octobre()
+
     assert reponse["a_regenerer"] is None, reponse["a_regenerer"]
     assert reponse["bulletins_recalcules"] == "Bulletin d'octobre 2026 (brouillon) recalculé avec ce changement."
     donnees = base.ligne("payslips", employee_id=SALARIE, year=2026, month=10)["payslip_data"]
     assert "recalcul_en_attente" not in donnees
     assert donnees["remboursements_avances"]["total_rembourse"] == 300.0
+    # Le forçage reste écrit : le geste suivant le refera.
+    assert [a["code"] for a in donnees["avertissements_forces"]] == ["calendrier_incomplet_force"]
+
+
+@pytest.mark.effets_en_base
+@pytest.mark.parametrize("profil", PROFILS)
+def test_brouillon_non_force_au_calendrier_devenu_incomplet_refuse_et_garde_sa_marque(
+    societe_vierge, monkeypatch, profil
+):
+    """Brouillon généré sur un calendrier complet (aucun forçage écrit), dont des
+    jours manquent depuis : le geste sur l'avance ne le recalcule pas en forçant
+    (il paierait ces jours en entier sans le dire). Refus, marque gardée, et la
+    réponse dit pourquoi ; il ne se valide pas avant d'être régénéré."""
+    base = _brouillon_d_octobre_force(societe_vierge, monkeypatch, profil)
+    ligne = base.ligne("payslips", employee_id=SALARIE, year=2026, month=10)
+    donnees = dict(ligne["payslip_data"])
+    donnees.pop("avertissements_forces")
+    ligne["payslip_data"] = donnees
+
+    reponse = _saisir_un_acompte_deja_verse_le_14_octobre()
+
+    assert reponse["bulletins_recalcules"] is None, reponse["bulletins_recalcules"]
+    assert reponse["a_regenerer"] and "n'a pas pu être recalculé tout seul" in reponse["a_regenerer"], reponse[
+        "a_regenerer"
+    ]
+    assert "jours à compléter" in reponse["a_regenerer"], reponse["a_regenerer"]
+    apres = base.ligne("payslips", employee_id=SALARIE, year=2026, month=10)["payslip_data"]
+    assert apres.get("recalcul_en_attente"), apres.keys()
