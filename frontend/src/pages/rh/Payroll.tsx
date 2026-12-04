@@ -92,7 +92,12 @@ import {
   type VuePaie,
 } from '@/features/payroll/utils/vuePaieUrl';
 import { moisDePaieRetenu, retenirMoisDePaie } from '@/features/payroll/utils/moisDePaie';
-import { estPretAValider, raisonRienAValider } from '@/features/payroll/utils/validationGroupee';
+import {
+  bulletinsEcartes,
+  estPretAValider,
+  estPretAvecAvertissement,
+  raisonRienAValider,
+} from '@/features/payroll/utils/validationGroupee';
 import {
   bulletinDuMois,
   bulletinsDuContratPrecedent,
@@ -478,6 +483,8 @@ export default function Payroll() {
           ? {
               texte: libelleEcart(ecart, selectedYear, selectedMonth),
               fort: ecart.fort,
+              netFort: ecart.netFort,
+              raisonNet: ecart.raisonNet,
               raison: ecart.raison,
             }
           : null,
@@ -519,6 +526,27 @@ export default function Payroll() {
         .filter((row) => row.pret && row.state.payslip)
         .map((row) => row.state.payslip!.id),
     [monthEmployeeStates]
+  );
+  // VALID-PRETS : les bulletins écartés de la validation groupée, nommés avec leur raison,
+  // et les prêts qui ne portent qu'un avertissement (validés aussi).
+  const lignesValidation = useMemo(
+    () =>
+      monthEmployeeStates.map((row) => ({
+        statut: row.state.status,
+        bulletin: row.state.payslip,
+        alertes: row.state.warnings,
+        ecart: row.ecart
+          ? { fort: row.ecart.fort, netFort: row.ecart.netFort, raisonNet: row.ecart.raisonNet }
+          : null,
+        payslipId: row.state.payslip?.id ?? null,
+        nom: employeeDisplayName(row.employee),
+      })),
+    [monthEmployeeStates]
+  );
+  const ecartesDeLaValidation = useMemo(() => bulletinsEcartes(lignesValidation), [lignesValidation]);
+  const nbPretsAvecAvertissement = useMemo(
+    () => lignesValidation.filter((ligne) => estPretAvecAvertissement(ligne)).length,
+    [lignesValidation]
   );
   // Bulletins de sortie parmi les prêts : remis dès leur validation.
   const idsSortiePrets = useMemo(
@@ -736,17 +764,8 @@ export default function Payroll() {
       : payslipQueries.some((q) => q.isLoading && q.data === undefined);
   // Le bouton « Valider les bulletins prêts » grisé dit pourquoi.
   const raisonValidation = useMemo(
-    () =>
-      raisonRienAValider(
-        monthEmployeeStates.map((row) => ({
-          statut: row.state.status,
-          bulletin: row.state.payslip,
-          alertes: row.state.warnings,
-          ecart: row.ecart ? { fort: row.ecart.fort } : null,
-        })),
-        loadingMonthData
-      ),
-    [monthEmployeeStates, loadingMonthData]
+    () => raisonRienAValider(lignesValidation, loadingMonthData),
+    [lignesValidation, loadingMonthData]
   );
   const error = employeesQuery.error
     ? 'Impossible de charger la liste des collaborateurs. Réessayez.'
@@ -1159,6 +1178,8 @@ export default function Payroll() {
               actionValider={
                 <ValiderBulletinsPrets
                   idsPrets={loadingMonthData ? [] : idsPretsAValider}
+                  ecartes={loadingMonthData ? [] : ecartesDeLaValidation}
+                  nbAvecAvertissement={loadingMonthData ? 0 : nbPretsAvecAvertissement}
                   nomParBulletin={nomParBulletin}
                   avertissement={avertissementValidation}
                   companyId={companyId}

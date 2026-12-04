@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { ecartAvecMoisPrecedent, type BulletinPourRevue, type LigneDuMois } from './revueDuMois';
 import {
+  bulletinsEcartes,
   estPretAValider,
+  estPretAvecAvertissement,
   libelleBoutonValider,
+  libelleEcartes,
+  RAISON_CORRECTION_EN_ATTENTE,
+  RAISON_NET_NEGATIF,
+  RAISON_VERIFICATION_EN_COURS,
+  raisonEcarte,
   raisonRienAValider,
   resumeValidationGroupee,
 } from './validationGroupee';
@@ -34,13 +41,34 @@ describe('estPretAValider — rien à revoir, pas encore validé', () => {
     expect(estPretAValider({ ...PRET, bulletin: bulletin({ a_recalculer: true }) })).toBe(false);
   });
 
-  it('jamais un bulletin en alerte ou à net négatif', () => {
-    expect(estPretAValider({ ...PRET, alertes: ['Classification manquante.'] })).toBe(false);
+  it('VALID-PRETS : un simple avertissement ne l’écarte plus', () => {
+    expect(estPretAValider({ ...PRET, alertes: ['Mutuelle absente.'] })).toBe(true);
+    expect(
+      estPretAValider({ ...PRET, bulletin: bulletin({ warnings: ['Mutuelle absente.'], alertes_critiques: [] }) })
+    ).toBe(true);
+  });
+
+  it('une alerte critique l’écarte toujours, comme un net négatif', () => {
+    const critique = bulletin({
+      warnings: ['Mutuelle absente.', 'Activité partielle non payée.'],
+      alertes_critiques: ['Activité partielle non payée.'],
+    });
+    expect(estPretAValider({ ...PRET, bulletin: critique })).toBe(false);
     expect(estPretAValider({ ...PRET, bulletin: bulletin({ net_a_payer: -12 }) })).toBe(false);
   });
 
-  it('pas un bulletin en écart fort : il se revoit avant', () => {
+  it('un écart fort du net l’écarte ; des heures sup élevées seules, non', () => {
+    expect(estPretAValider({ ...PRET, ecart: { fort: true, netFort: true } })).toBe(false);
+    expect(estPretAValider({ ...PRET, ecart: { fort: true, netFort: false } })).toBe(true);
+  });
+
+  it('un écart fort sans détail compte comme celui du net : écarté plutôt que validé', () => {
     expect(estPretAValider({ ...PRET, ecart: { fort: true } })).toBe(false);
+  });
+
+  it('ni un bulletin en vérification, ni une correction qui ne trouve plus sa ligne', () => {
+    expect(estPretAValider({ ...PRET, bulletin: bulletin({ a_verifier: true }) })).toBe(false);
+    expect(estPretAValider({ ...PRET, bulletin: bulletin({ corrections_en_attente: 1 }) })).toBe(false);
   });
 
   it('ni un bulletin déjà validé, ni un bulletin repris de l’ancien logiciel', () => {
@@ -149,11 +177,11 @@ describe('raisonRienAValider — le bouton grisé dit pourquoi', () => {
   });
 
   it('compte ce qui reste à revoir et à générer', () => {
-    const aRevoir: LigneDuMois = { statut: 'success', bulletin: bulletin(), ecart: { fort: true } };
+    const ecarte: LigneDuMois = { statut: 'success', bulletin: bulletin(), ecart: { fort: true, netFort: true } };
     const aGenerer: LigneDuMois = { statut: 'idle' };
     const enEchec: LigneDuMois = { statut: 'error' };
-    expect(raisonRienAValider(lignes(aRevoir, aRevoir, aGenerer, enEchec), false)).toBe(
-      'Aucun bulletin prêt à valider : 2 à revoir, 2 à générer.',
+    expect(raisonRienAValider(lignes(ecarte, ecarte, aGenerer, enEchec), false)).toBe(
+      'Aucun bulletin prêt à valider : 2 écartés, 2 à générer.',
     );
   });
 
@@ -172,8 +200,70 @@ describe('raisonRienAValider — le bouton grisé dit pourquoi', () => {
     );
   });
 
-  it('un seul bulletin à revoir, au singulier', () => {
-    const aRevoir: LigneDuMois = { statut: 'success', bulletin: bulletin({ a_recalculer: true }) };
-    expect(raisonRienAValider(lignes(aRevoir), false)).toBe('Aucun bulletin prêt à valider : 1 à revoir.');
+  it('un seul bulletin écarté, au singulier', () => {
+    const aRecalculer: LigneDuMois = { statut: 'success', bulletin: bulletin({ a_recalculer: true }) };
+    expect(raisonRienAValider(lignes(aRecalculer), false)).toBe('Aucun bulletin prêt à valider : 1 écarté.');
+  });
+});
+
+describe('raisonEcarte — tout bulletin écarté est nommé avec sa raison (VALID-PRETS)', () => {
+  it('un bulletin prêt, avec ou sans avertissement, n’a pas de raison', () => {
+    expect(raisonEcarte(PRET)).toBeNull();
+    expect(raisonEcarte({ ...PRET, alertes: ['Mutuelle absente.'] })).toBeNull();
+  });
+
+  it('l’alerte critique est citée', () => {
+    const b = bulletin({ alertes_critiques: ['Activité partielle non payée.'] });
+    expect(raisonEcarte({ ...PRET, bulletin: b })).toBe('Alerte critique : Activité partielle non payée.');
+  });
+
+  it('à recalculer : ce qui a changé, dit par le serveur', () => {
+    const b = bulletin({ a_recalculer: true, raison_a_recalculer: 'La mutuelle a changé depuis le calcul.' });
+    expect(raisonEcarte({ ...PRET, bulletin: b })).toBe('La mutuelle a changé depuis le calcul.');
+  });
+
+  it('vérification, correction en attente, net négatif, écart du net', () => {
+    expect(raisonEcarte({ ...PRET, bulletin: bulletin({ a_verifier: true }) })).toBe(RAISON_VERIFICATION_EN_COURS);
+    expect(raisonEcarte({ ...PRET, bulletin: bulletin({ corrections_en_attente: 2 }) })).toBe(
+      RAISON_CORRECTION_EN_ATTENTE
+    );
+    expect(raisonEcarte({ ...PRET, bulletin: bulletin({ net_a_payer: -3 }) })).toBe(RAISON_NET_NEGATIF);
+    expect(
+      raisonEcarte({ ...PRET, ecart: { fort: true, netFort: true, raisonNet: 'Net +14 % sur septembre' } })
+    ).toBe('Net +14 % sur septembre : ouvrez le bulletin et acquittez l’écart s’il est juste.');
+  });
+
+  it('rien pour un validé, un repris ou une ligne sans bulletin', () => {
+    const critique = { alertes_critiques: ['x'] };
+    expect(raisonEcarte({ ...PRET, bulletin: bulletin({ ...critique, status: 'valide' }) })).toBeNull();
+    expect(raisonEcarte({ ...PRET, bulletin: bulletin({ ...critique, origine: 'importe' }) })).toBeNull();
+    expect(raisonEcarte({ statut: 'idle' })).toBeNull();
+  });
+});
+
+describe('bulletinsEcartes et avertissements', () => {
+  it('nomme chaque écarté, dans l’ordre de la liste, sans les prêts', () => {
+    const ecartes = bulletinsEcartes([
+      { ...PRET, payslipId: 'ps-1', nom: 'Jeanne Essai' },
+      { ...PRET, bulletin: bulletin({ alertes_critiques: ['Barème manquant.'] }), payslipId: 'ps-2', nom: 'Paul Essai' },
+      { ...PRET, alertes: ['Mutuelle absente.'], payslipId: 'ps-3', nom: 'Lou Essai' },
+      { ...PRET, bulletin: bulletin({ a_verifier: true }), payslipId: 'ps-4', nom: 'Max Essai' },
+    ]);
+    expect(ecartes).toEqual([
+      { payslipId: 'ps-2', nom: 'Paul Essai', raison: 'Alerte critique : Barème manquant.' },
+      { payslipId: 'ps-4', nom: 'Max Essai', raison: RAISON_VERIFICATION_EN_COURS },
+    ]);
+  });
+
+  it('un prêt avec un avertissement est compté à part', () => {
+    expect(estPretAvecAvertissement(PRET)).toBe(false);
+    expect(estPretAvecAvertissement({ ...PRET, alertes: ['Mutuelle absente.'] })).toBe(true);
+    expect(estPretAvecAvertissement({ ...PRET, ecart: { fort: true, netFort: false } })).toBe(true);
+    expect(estPretAvecAvertissement({ ...PRET, bulletin: bulletin({ alertes_critiques: ['x'] }) })).toBe(false);
+  });
+
+  it('le lien sous le bouton', () => {
+    expect(libelleEcartes(1)).toBe('1 bulletin écarté : voir pourquoi');
+    expect(libelleEcartes(3)).toBe('3 bulletins écartés : voir pourquoi');
   });
 });

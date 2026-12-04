@@ -29,6 +29,12 @@ export type BulletinPourRevue = {
   /** Recalculé au bac à sable, verdict pas encore là (lots 42 et 43). */
   a_verifier?: boolean | null;
   warnings?: string[] | null;
+  /** Parmi les alertes, celles que le moteur dit critiques : elles écartent le bulletin de la validation groupée. */
+  alertes_critiques?: string[] | null;
+  /** Ce qui a changé depuis le calcul, dit par le serveur. */
+  raison_a_recalculer?: string | null;
+  /** Corrections faites à la main qui ne trouvent plus leur ligne : le serveur refuse la validation. */
+  corrections_en_attente?: number | null;
   /** Règles de comparaison (R03, R09…) que la RH a acquittées ou ignorées sur ce bulletin. */
   alertes_acquittees?: string[] | null;
 };
@@ -37,6 +43,14 @@ export type EcartMoisPrecedent = {
   /** Écart du net en %, null sans mois précédent comparable. */
   netPct: number | null;
   fort: boolean;
+  /**
+   * Le net seul a un écart fort (R03, critique au serveur) : il écarte le
+   * bulletin de « Valider les bulletins prêts ». Les heures sup élevées (R09,
+   * une information au serveur) mettent la ligne en orange, sans l'écarter.
+   */
+  netFort?: boolean;
+  /** « Net +14 % sur septembre » quand le net a un écart fort ; null sinon. */
+  raisonNet?: string | null;
   /** Ce qui met la ligne en orange, en quelques mots ; null sinon. */
   raison: string | null;
 };
@@ -49,7 +63,7 @@ export type LigneDuMois = {
   bulletin?: BulletinPourRevue;
   /** Alertes affichées sur la ligne (celles du bulletin et de la dernière génération). */
   alertes?: string[];
-  ecart?: Pick<EcartMoisPrecedent, 'fort'> | null;
+  ecart?: (Pick<EcartMoisPrecedent, 'fort'> & Partial<Pick<EcartMoisPrecedent, 'netFort' | 'raisonNet'>>) | null;
 };
 
 export type SyntheseDuMois = {
@@ -136,13 +150,17 @@ export function ecartAvecMoisPrecedent(
     !precedentRepris;
   const heuresFortes = heuresSup - SEUIL_HEURES_SUP > TOLERANCE && !acquittees.includes('R09');
   const raisons: string[] = [];
-  if (netFort && netPct !== null) {
-    raisons.push(`Net ${pourcentage(netPct)} sur ${libelleMoisPrecedent(courant.year, courant.month)}`);
-  }
+  const raisonNet =
+    netFort && netPct !== null
+      ? `Net ${pourcentage(netPct)} sur ${libelleMoisPrecedent(courant.year, courant.month)}`
+      : null;
+  if (raisonNet) raisons.push(raisonNet);
   if (heuresFortes) raisons.push(`${heures(heuresSup)} h sup.`);
   return {
     netPct,
     fort: netFort || heuresFortes,
+    netFort,
+    raisonNet,
     raison: raisons.length > 0 ? raisons.join(' · ') : null,
   };
 }

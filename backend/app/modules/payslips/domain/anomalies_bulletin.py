@@ -59,6 +59,44 @@ def anomalies_critiques_actives(payslip_data: dict | None) -> list[PayslipAlert]
     return [a for a in alertes if a.level == "CRITIQUE" and a.status == "active"]
 
 
+def alertes_critiques_du_moteur(payslip_data: dict | None) -> list[str]:
+    """Les alertes du moteur marquées critiques, encore actives : leurs messages.
+
+    Le niveau est celui que le moteur pose aujourd'hui : ``"critique": True``
+    dans ``alertes_baremes`` (lu « bloquant » par la revue du mois, niveau
+    « CRITIQUE »). Le moteur le pose sur un bulletin qu'il sait faux (activité
+    partielle non payée faute de taux, barème manquant…). Une telle alerte
+    écarte le bulletin de « Valider les bulletins prêts » (VALID-PRETS, 03/12) ;
+    un simple avertissement ne l'écarte plus. Un bulletin repris n'en a pas.
+    """
+    if not isinstance(payslip_data, dict) or "reprise" in payslip_data:
+        return []
+    # Import local : le moteur importe des modules du bulletin.
+    from app.modules.payroll.engine.controles_convention import (
+        extraire_alertes_rh_depuis_bulletin,
+    )
+
+    alertes = [
+        PayslipAlert(
+            rule_id=str(brute.get("code") or "alerte_paie"),
+            level="CRITIQUE",
+            message=str(brute.get("message") or ""),
+            field=str(brute.get("source") or "moteur"),
+            value_n=0.0,
+            value_n1=0.0,
+            delta_pct=0.0,
+        )
+        for brute in extraire_alertes_rh_depuis_bulletin(payslip_data)
+        if brute.get("severite") == "bloquant"
+    ]
+    _apply_alerts_status_from_bulletin(alertes, payslip_data.get("alerts_status"))
+    messages: list[str] = []
+    for alerte in alertes:
+        if alerte.status == "active" and alerte.message and alerte.message not in messages:
+            messages.append(alerte.message)
+    return messages
+
+
 def _corrections_a_relire(payslip_data: dict) -> list[PayslipAlert]:
     """B07 : Martine calcule autre chose que quand la ligne a été corrigée à la main."""
     # Import local : le module des corrections importe les codes de lignes.
