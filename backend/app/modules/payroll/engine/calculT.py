@@ -59,8 +59,8 @@ def calculer_parametre_T(contexte: ContextePaie) -> float:
     taux_at_reel = (
         contexte.entreprise.get("parametres_paie", {})
         .get("taux_specifiques", {})
-        .get("taux_at_mp", 0.0)
-    )
+        .get("taux_at_mp")
+    ) or 0.0  # société sans taux AT/MP : 0, comme la cotisation (alerte posée)
 
     # La loi plafonne la prise en compte du taux AT/MP dans le calcul de T
     TAUX_AT_POUR_T_MAX = 0.0046  # Valeur de référence pour 2025

@@ -470,9 +470,9 @@ def _calculer_cotisations_reelles(
     taux_at_mp = (
         company_data.get("parametres_paie", {})
         .get("taux_specifiques", {})
-        .get("taux_at_mp", 0.0)
-        / 100.0
-    )
+        .get("taux_at_mp")
+        or 0.0
+    ) / 100.0
 
     # Parcourir les cotisations
     cotisations_list = _get_cotisations_list(baremes)

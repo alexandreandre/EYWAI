@@ -39,6 +39,45 @@ from app.modules.payroll.engine.corrections_manuelles import LignesCorrigees, jo
 # Fichier : moteur_paie/calcul_cotisations.py
 
 
+CODE_TAUX_AT_MP_MANQUANT = "taux_at_mp_manquant"
+MESSAGE_TAUX_AT_MP_MANQUANT = (
+    "Taux accidents du travail (AT/MP) de la société non renseigné : la cotisation "
+    "AT/MP est à 0 sur ce bulletin. Renseignez le taux notifié dans la fiche de la "
+    "société (ou déposez une DSN qui le porte), puis régénérez le bulletin."
+)
+
+
+def taux_at_mp_de_la_societe(entreprise: Dict[str, Any]) -> Optional[float]:
+    """Le taux AT/MP de la société, en pour cent ; None s'il n'est pas renseigné."""
+    taux = (
+        ((entreprise or {}).get("parametres_paie") or {}).get("taux_specifiques") or {}
+    ).get("taux_at_mp")
+    if taux is None or taux == "":
+        return None
+    try:
+        return float(taux)
+    except (TypeError, ValueError):
+        return None
+
+
+def _alerter_taux_at_mp_manquant(contexte: ContextePaie) -> None:
+    """Une alerte par bulletin, critique : le bulletin est faux pour la part patronale
+    tant que le taux manque (la validation groupée l'écarte, la RH le voit)."""
+    alertes = getattr(contexte, "alertes_baremes", None)
+    if not isinstance(alertes, list):
+        return
+    if any(isinstance(a, dict) and a.get("code") == CODE_TAUX_AT_MP_MANQUANT for a in alertes):
+        return
+    alertes.append(
+        {
+            "code": CODE_TAUX_AT_MP_MANQUANT,
+            "severity": "warning",
+            "critique": True,
+            "message": MESSAGE_TAUX_AT_MP_MANQUANT,
+        }
+    )
+
+
 def _produit_arrondi_centime(quantite: float, prix_unitaire: float) -> float:
     """Quantité × prix, arrondi au centime, la moitié s'éloignant de zéro.
 
@@ -1152,12 +1191,15 @@ def calculer_cotisations(
                 taux_salarial = coti_data.get("salarial_Alsace_Moselle", 0.0)
 
         elif coti_id == "at_mp":
-            taux_patronal_final = (
-                contexte.entreprise.get("parametres_paie", {})
-                .get("taux_specifiques", {})
-                .get("taux_at_mp", 0.0)
-                / 100.0
-            )
+            taux_at_mp = taux_at_mp_de_la_societe(contexte.entreprise)
+            if taux_at_mp is None:
+                # Société sans taux AT/MP (créée à la main, ou avant sa première
+                # DSN) : le bulletin se calcule, AT/MP à 0, et le dit. Avant le
+                # 04/12, None / 100 faisait échouer la génération (500).
+                _alerter_taux_at_mp_manquant(contexte)
+                taux_patronal_final = 0.0
+            else:
+                taux_patronal_final = taux_at_mp / 100.0
 
         elif coti_id == "assurance_chomage":
             # Taux modulé (bonus-malus) notifié à la société ; l'apprenti reste

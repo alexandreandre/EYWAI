@@ -7,6 +7,7 @@
   ],
   "jouees_pour_de_vrai": {
     "POST /api/company/societes-de-test": [
+      "44-bandeau-depot-dsn.spec.ts",
       "46-ecritures-reelles-avances.spec.ts"
     ],
     "POST /api/employees": [
@@ -20,9 +21,11 @@
       "46-ecritures-reelles-avances.spec.ts"
     ],
     "POST /api/dsn-import/societes/{id}/reinitialiser": [
+      "44-bandeau-depot-dsn.spec.ts",
       "46-ecritures-reelles-avances.spec.ts"
     ],
     "DELETE /api/company/societes-de-test/{id}": [
+      "44-bandeau-depot-dsn.spec.ts",
       "46-ecritures-reelles-avances.spec.ts"
     ]
   },
