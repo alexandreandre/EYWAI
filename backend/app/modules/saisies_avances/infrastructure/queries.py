@@ -454,6 +454,39 @@ def _brouillons_du_salarie(employee_id: str) -> List[Dict[str, Any]]:
     return brouillons_calcules(list((r.data if r else None) or []))
 
 
+def avances_versees_restant_dues(employee_id: str) -> List[Dict[str, Any]]:
+    """Les avances du salarié approuvées ou versées, avec un reste dû et au moins
+    un versement (ou « Versée »), chacune avec `date_de_versement`."""
+    r = (
+        supabase.table("salary_advances")
+        .select("*")
+        .eq("employee_id", employee_id)
+        .in_("status", ["approved", "paid"])
+        .gt("remaining_amount", 0)
+        .execute()
+    )
+    avances = []
+    for advance in (r.data if r else None) or []:
+        pay_r = (
+            supabase.table("salary_advance_payments")
+            .select("payment_date")
+            .eq("advance_id", advance.get("id"))
+            .order("payment_date")
+            .execute()
+        )
+        versements = (pay_r.data if pay_r else None) or []
+        if not (advance.get("status") == "paid" or versements):
+            continue
+        premier = versements[0].get("payment_date") if versements else None
+        advance["date_de_versement"] = date_de_versement_de_l_avance(advance, premier)
+        avances.append(advance)
+    return avances
+
+
+def bulletins_qui_retiennent(advance_id: str) -> set:
+    return _bulletins_qui_retiennent(advance_id)
+
+
 def _bulletins_qui_retiennent(advance_id: str) -> set:
     """Les bulletins qui ont une ligne de retenue de cette avance."""
     r = (

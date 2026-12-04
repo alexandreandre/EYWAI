@@ -48,7 +48,9 @@ from app.modules.saisies_avances.infrastructure.enrichment import (
     supprimer_remboursement_d_avance,
 )
 from app.modules.saisies_avances.infrastructure.queries import (
+    avances_versees_restant_dues,
     build_advance_available,
+    bulletins_qui_retiennent,
     completer_l_etat_de_l_avance,
     get_accounting_account,
     get_advances_to_repay,
@@ -679,6 +681,41 @@ def _marquer_les_brouillons(
             if ids is not None:
                 ids.append(str(payslip_id))
     return marques
+
+
+def marquer_les_brouillons_apres_validation(
+    employee_id: str, year: int, month: int, payslip_id: str
+) -> List[Any]:
+    """Le bulletin de (year, month) vient d'être validé. Une avance versée au plus
+    tard ce mois-là, qu'il n'a pas retenue, revient au premier mois suivant qui a
+    un brouillon calculé par Martine (règle du mois de versement) : si ce
+    brouillon ne la retient pas, il est marqué « recalcul en attente » et ne se
+    valide pas sans être régénéré. Jamais un bulletin importé ni validé
+    (`brouillons_a_partir_du_mois`, `marquer_recalcul_en_attente`). Rend les mois
+    marqués."""
+    suivant = domain_rules.mois_suivant(year, month)
+    brouillons = domain_rules.brouillons_qui_la_retiendront(
+        brouillons_a_partir_du_mois(employee_id, *suivant), *suivant
+    )
+    if not brouillons:
+        return []
+    marques: List[Any] = []
+    for advance in avances_versees_restant_dues(employee_id):
+        versement = advance.get("date_de_versement")
+        if versement is None or (versement.year, versement.month) > (int(year), int(month)):
+            continue
+        retenue_par = bulletins_qui_retiennent(str(advance["id"]))
+        if str(payslip_id) in retenue_par:
+            continue  # le mois validé l'a retenue : les mois suivants le savaient déjà
+        a_marquer = {b: m for b, m in brouillons.items() if str(b) not in retenue_par}
+        if not a_marquer:
+            continue
+        geste = domain_rules.geste_valide_sans_la_retenue(year, month)
+        with ExitStack() as pile:
+            for mois_du_brouillon in sorted(set(a_marquer.values())):
+                pile.enter_context(verrou_de_generation(employee_id, *mois_du_brouillon))
+            marques.extend(_marquer_les_brouillons(advance, a_marquer, geste))
+    return sorted(set(marques))
 
 
 def _avec_les_brouillons_marques(resultat: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:

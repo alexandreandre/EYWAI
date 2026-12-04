@@ -7,6 +7,9 @@
 2. Une avance ne disparaît plus sans un mot : le bulletin du mois de son
    versement qui ne la retient pas en entier, faute de net, le dit ; un mois
    plus récent qui la laisse à ce brouillon le dit aussi.
+3. Le mois du versement validé sans la retenir : le premier brouillon suivant
+   calculé par Martine qui ne la retient pas est marqué « recalcul en
+   attente » (jamais un bulletin importé ni validé).
 
 La retenue se fait dans `enrich_payslip`, appelé par les deux générateurs
 (heures et forfait jours) : les deux profils sont éprouvés. Base en mémoire,
@@ -18,10 +21,12 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from app.core.database import supabase
+from app.modules.payslips.application import comparison_service as validation
 from app.modules.payslips.domain.coherence import raisons_de_ne_pas_valider
 from app.modules.saisies_avances.application import regeneration, service
 from app.modules.saisies_avances.application.annulation import (
@@ -211,7 +216,7 @@ def test_decembre_dit_qu_il_laisse_l_acompte_a_octobre(monkeypatch, profil):
         "Acompte sur salaire de 1 000,00 € (versement du 14/10/2026) : à retenir sur le bulletin "
         "d'octobre 2026, encore en brouillon, qui n'en retient rien aujourd'hui. À vérifier : "
         "régénérez ce bulletin, ou vérifiez son net ; s'il est validé ainsi, la retenue se fera "
-        "sur le bulletin suivant."
+        "sur le prochain bulletin calculé après sa validation."
     ]
     # Avertir, pas bloquer.
     assert all(not a.get("critique") for a in decembre["alertes_baremes"])
@@ -253,7 +258,7 @@ def test_octobre_sans_net_le_dit_et_decembre_aussi(monkeypatch, profil):
         "Acompte sur salaire de 1 000,00 € (versement du 14/10/2026) : rien n'est retenu ce "
         "mois-ci, faute de net. Les mois suivants n'en retiennent rien tant que ce bulletin reste "
         "en brouillon : vérifiez son net ; s'il est validé ainsi, la retenue se fera sur le "
-        "bulletin suivant."
+        "prochain bulletin calculé après sa validation."
     ]
 
     decembre = _calculer(12, profil)
@@ -274,3 +279,102 @@ def test_en_plusieurs_fois_rien_ne_reste_bloque():
         Decimal("250"),
     )
     assert message.endswith("rien n'est retenu ce mois-ci, faute de net ; la retenue se fera sur les bulletins suivants.")
+
+
+# --- 3. Le mois du versement validé sans la retenir ---
+
+
+def _valider(base: BaseEnMemoire, mois: int) -> None:
+    """La vraie validation (`validate_payslip_for_user`) ; contrôles et
+    notification réduits, l'écriture « validé » faite dans la base en mémoire."""
+    payslip_id = f"bulletin-{mois}"
+    comparaison = MagicMock()
+    comparaison.alerts = []
+
+    def marquer_valide(pid, *_a, **_k):
+        base.ligne("payslips", id=pid)["status"] = "valide"
+        return {"payslip_data": {}}
+
+    with (
+        patch.object(validation, "payslip_meta_reader"),
+        patch.object(validation, "_ensure_edit_meta"),
+        patch.object(validation, "get_payslip_details", return_value=dict(base.ligne("payslips", id=payslip_id))),
+        patch.object(validation, "_etat_actuel_du_bulletin", return_value=None),
+        patch.object(validation, "signal_a_regenerer", return_value=None),
+        patch.object(validation, "fetch_previous_validated_payslip", return_value=None),
+        patch.object(validation, "fetch_employee_statut", return_value="Non-Cadre"),
+        patch.object(validation, "fetch_recent_nets_asc_for_r10", return_value=[]),
+        patch.object(validation, "_contexte_mois_repris", return_value={}),
+        patch.object(validation, "_entre_en_cours_de_mois", return_value=False),
+        patch.object(validation, "compute_comparison", return_value=comparaison),
+        patch.object(validation, "jour_de_la_societe", return_value=1),
+        patch.object(validation, "_notify_payslip_available", return_value=False),
+        patch.object(validation, "mark_payslip_validated", side_effect=marquer_valide),
+    ):
+        validation.validate_payslip_for_user(payslip_id, MagicMock())
+
+
+def _marque(base: BaseEnMemoire, mois: int) -> str:
+    return " ".join(raisons_de_ne_pas_valider(base.ligne("payslips", id=f"bulletin-{mois}")["payslip_data"]))
+
+
+@pytest.mark.parametrize("profil", PROFILS)
+def test_octobre_valide_sans_la_retenue_decembre_est_marque_puis_la_retient(monkeypatch, profil):
+    base = _base(monkeypatch, [_bulletin(10), _bulletin(12)])
+    avance, versement = _acompte_verse_le_14_10()
+    base.tables["salary_advances"] = [avance]
+    base.tables["salary_advance_payments"] = [versement]
+    _calculer(10, profil, net=0.0)
+    assert _retenu(_calculer(12, profil)) == 0.0
+    assert _marque(base, 12) == ""
+
+    _valider(base, 10)
+
+    assert "bulletin d'octobre 2026 validé sans cette retenue" in _marque(base, 12)
+    assert "Régénérez-le avant de le valider" in _marque(base, 12)
+    decembre = _calculer(12, profil)
+    assert (_retenu(decembre), _alertes(decembre, ATTENDUE), _marque(base, 12)) == (1000.0, [], "")
+
+
+def test_octobre_valide_avec_une_partie_de_la_retenue_rien_n_est_marque(monkeypatch):
+    base = _base(monkeypatch, [_bulletin(10), _bulletin(12)])
+    avance, versement = _acompte_verse_le_14_10()
+    base.tables["salary_advances"] = [avance]
+    base.tables["salary_advance_payments"] = [versement]
+    assert _retenu(_calculer(10, net=400.0)) == 400.0
+    assert _retenu(_calculer(12)) == 600.0
+
+    _valider(base, 10)
+
+    assert _marque(base, 12) == ""
+
+
+@pytest.mark.parametrize("decembre", ["importe", "valide"])
+def test_jamais_un_bulletin_importe_ni_valide(monkeypatch, decembre):
+    bulletin_12 = _bulletin(12, origine="importe" if decembre == "importe" else "calcule")
+    if decembre == "valide":
+        bulletin_12["status"] = "valide"
+    base = _base(monkeypatch, [_bulletin(10), bulletin_12])
+    avance, versement = _acompte_verse_le_14_10()
+    base.tables["salary_advances"] = [avance]
+    base.tables["salary_advance_payments"] = [versement]
+
+    _valider(base, 10)
+
+    assert base.ligne("payslips", id="bulletin-12")["payslip_data"] == {}
+
+
+def test_un_echec_du_marquage_ne_defait_pas_la_validation(monkeypatch):
+    base = _base(monkeypatch, [_bulletin(10), _bulletin(12)])
+
+    def en_panne(*_a, **_k):
+        raise RuntimeError("base injoignable")
+
+    monkeypatch.setattr(service, "marquer_les_brouillons_apres_validation", en_panne)
+    _valider(base, 10)
+    assert base.ligne("payslips", id="bulletin-10")["status"] == "valide"
+
+
+def test_le_mois_suivant_de_decembre_est_janvier():
+    assert rules.mois_suivant(2026, 12) == (2027, 1)
+    assert rules.mois_suivant(2026, 10) == (2026, 11)

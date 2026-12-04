@@ -565,7 +565,7 @@ def message_avance_attendue_ailleurs(
         f"{libelle} de {reste} (versement du {_date_fr(versement)}) : à retenir sur le bulletin "
         f"{_de_mois(*attendue_sur)}, encore en brouillon, qui n'en retient rien aujourd'hui. "
         "À vérifier : régénérez ce bulletin, ou vérifiez son net ; s'il est validé ainsi, "
-        "la retenue se fera sur le bulletin suivant."
+        "la retenue se fera sur le prochain bulletin calculé après sa validation."
     )
 
 
@@ -581,7 +581,7 @@ def message_avance_faute_de_net(
         return (
             debut + "rien n'est retenu ce mois-ci, faute de net. Les mois suivants n'en retiennent "
             "rien tant que ce bulletin reste en brouillon : vérifiez son net ; s'il est validé "
-            "ainsi, la retenue se fera sur le bulletin suivant."
+            "ainsi, la retenue se fera sur le prochain bulletin calculé après sa validation."
         )
     return (
         debut + f"{_euros_signes(retenu)} seulement retenus ce mois-ci, faute de net ; le reste "
@@ -972,6 +972,14 @@ def phrase_recalcul_echoue(echecs: List[Tuple[Tuple[int, int], str]]) -> str | N
             f"{detail} : régénérez-le, il ne se valide pas avant."
         )
     return " ".join(phrases) or None
+
+
+def geste_valide_sans_la_retenue(annee: int, mois: int) -> str:
+    return f"bulletin {_de_mois(int(annee), int(mois))} validé sans cette retenue"
+
+
+def mois_suivant(annee: int, mois: int) -> Tuple[int, int]:
+    return (int(annee) + 1, 1) if int(mois) == 12 else (int(annee), int(mois) + 1)
 
 
 def marque_recalcul_en_attente(avance: Dict[str, Any], geste: str, maintenant: str) -> Dict[str, Any]:

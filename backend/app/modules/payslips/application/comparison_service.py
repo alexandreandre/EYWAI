@@ -462,6 +462,8 @@ def validate_payslip_for_user(
     except BulletinChangeDepuisLeControle as exc:
         raise PayslipConflictError(REFUS_RECALCULE_ENTRE_TEMPS) from exc
 
+    _marquer_les_brouillons_qui_retiendront_les_avances(emp_id, year, month, payslip_id)
+
     # Lot 3 : le salarié est notifié ICI — jamais à la génération — et une
     # seule fois par contenu (le marqueur vit dans payslip_data : une
     # régénération forcée le balaie, donc une re-validation renotifie).
@@ -495,6 +497,27 @@ def validate_payslip_for_user(
                 "Notification bulletin %s après validation en échec", payslip_id
             )
             logger.exception("Exception")
+
+
+def _marquer_les_brouillons_qui_retiendront_les_avances(
+    employee_id: str, year: int, month: int, payslip_id: str
+) -> None:
+    """Validé sans retenir une avance versée ce mois-là (ou avant), le bulletin la
+    laisse au premier brouillon suivant calculé par Martine : marqué « recalcul en
+    attente » s'il ne la retient pas (relecture du 04/12). Jamais un refus de la
+    validation, déjà faite : un échec est seulement noté."""
+    from app.modules.saisies_avances.application.service import (
+        marquer_les_brouillons_apres_validation,
+    )
+
+    try:
+        marquer_les_brouillons_apres_validation(employee_id, year, month, payslip_id)
+    except Exception:  # noqa: BLE001 — la validation est faite, elle ne se défait pas
+        logger.warning(
+            "Brouillons suivants non marqués après la validation du bulletin %s",
+            payslip_id,
+            exc_info=True,
+        )
 
 
 REFUS_INTROUVABLE = (
