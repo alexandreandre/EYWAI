@@ -110,6 +110,7 @@ import {
   type RosterEmployee,
   type TimesheetCommitWarning,
 } from '@/api/calendar';
+import { trierSalaries, nomAffiche, compareTextes } from '@/lib/employeeName';
 
 const DAY_TYPES: { value: string; label: string }[] = [
   { value: 'travail', label: 'Travail' },
@@ -536,16 +537,7 @@ export function AssistedFillReview({
     return { ready, warning, error, empty, incomplete, gap, total: rows.length };
   }, [rows]);
 
-  const sortedRoster = useMemo(
-    () =>
-      [...roster].sort((a, b) =>
-        `${a.last_name} ${a.first_name}`.localeCompare(
-          `${b.last_name} ${b.first_name}`,
-          'fr',
-        ),
-      ),
-    [roster],
-  );
+  const sortedRoster = useMemo(() => trierSalaries(roster), [roster]);
 
   const filterCounts = useMemo(() => {
     const withoutEmpty = rows.filter((r) => rowStatus(r) !== 'empty');
@@ -855,7 +847,7 @@ export function AssistedFillReview({
       const row = rows.find((r) => r.employeeId === employeeId);
       if (row) return row.matchedName ?? row.rawName;
       const emp = roster.find((e) => e.id === employeeId);
-      if (emp) return `${emp.last_name} ${emp.first_name}`;
+      if (emp) return nomAffiche(emp);
     }
     return 'Salarié inconnu';
   };
@@ -881,7 +873,7 @@ export function AssistedFillReview({
       }))
       .sort(
         (a, b) =>
-          a.employeeLabel.localeCompare(b.employeeLabel, 'fr') || a.jour - b.jour,
+          compareTextes(a.employeeLabel, b.employeeLabel) || a.jour - b.jour,
       );
   };
 

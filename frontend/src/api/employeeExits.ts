@@ -54,6 +54,8 @@ export interface SimpleEmployee {
   id: string;
   first_name: string;
   last_name: string;
+  /** Nom d'usage (affichage prioritaire) — cf. lib/employeeName. */
+  nom_usage?: string | null;
   email?: string;
   job_title?: string;
   /** Vrai si aucun contrat n'a été généré dans MARTINE (salarié repris de l'ancien logiciel). */

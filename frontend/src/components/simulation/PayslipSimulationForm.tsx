@@ -12,11 +12,13 @@ import {
   resolveDefaultCollectiveAgreementId,
   sortAffiliatedCompanyAgreements,
 } from '@/lib/companyCollectiveAgreementUtils';
+import { nomAffiche } from '@/lib/employeeName';
 
 interface SimulationEmployee {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
   statut?: string;
   duree_hebdomadaire?: number;
   hire_date?: string;
@@ -226,7 +228,7 @@ export const PayslipSimulationForm = forwardRef<PayslipSimulationFormRef, Paysli
           <option value="">Simulation manuelle</option>
           {employees.map((emp) => (
             <option key={emp.id} value={emp.id}>
-              {emp.first_name} {emp.last_name}
+              {nomAffiche(emp)}
             </option>
           ))}
         </select>

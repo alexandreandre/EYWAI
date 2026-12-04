@@ -12,6 +12,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import type { RosterEmployee } from '@/api/calendar';
+import { compareSalaries, nomAffiche, displayLastName, compareTextes } from '@/lib/employeeName';
 
 interface EmployeeAssociateComboboxProps {
   roster: RosterEmployee[];
@@ -49,23 +50,22 @@ export function EmployeeAssociateCombobox({
   const available = roster.filter((emp) => !excluded.has(emp.id));
   const preferred = new Set(preferredEmployeeIds.filter(Boolean));
   const suggested = available.filter((emp) => preferred.has(emp.id));
-  const others = available.filter((emp) => !preferred.has(emp.id));
+  const others = available.filter((emp) => !preferred.has(emp.id)).sort(compareSalaries);
 
   const selected = roster.find((e) => e.id === value);
-  const displayLabel = selected
-    ? `${selected.last_name} ${selected.first_name}`
-    : placeholder;
+  const displayLabel = selected ? nomAffiche(selected) : placeholder;
 
   const renderEmployee = (emp: RosterEmployee) => {
-    const label = `${emp.last_name} ${emp.first_name}`;
-    const searchValue = [emp.last_name, emp.first_name, emp.time_tracking_id ?? '']
-      .join(' ')
-      .toLowerCase();
+    const label = nomAffiche(emp);
+    // Les fichiers importés portent souvent le nom de naissance : il reste cherchable et visible.
+    const nomNaissance = compareTextes(displayLastName(emp), emp.last_name) !== 0 ? emp.last_name : null;
+    const noms = [emp.last_name, emp.nom_usage ?? '', emp.first_name, emp.time_tracking_id ?? ''];
+    const searchValue = noms.join(' ').toLowerCase();
     return (
       <CommandItem
         key={emp.id}
         value={`${searchValue} ${emp.id}`}
-        keywords={[emp.last_name, emp.first_name, emp.time_tracking_id ?? ''].filter(Boolean)}
+        keywords={noms.filter(Boolean)}
         onSelect={() => {
           onSelect(emp.id, label);
           setOpen(false);
@@ -76,6 +76,9 @@ export function EmployeeAssociateCombobox({
         />
         <span className="flex min-w-0 flex-col">
           <span className="truncate">{label}</span>
+          {nomNaissance ? (
+            <span className="text-[10px] text-muted-foreground">Naissance : {nomNaissance}</span>
+          ) : null}
           {emp.time_tracking_id ? (
             <span className="text-[10px] text-muted-foreground">Mat. {emp.time_tracking_id}</span>
           ) : null}

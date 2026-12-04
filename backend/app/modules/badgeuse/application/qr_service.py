@@ -180,7 +180,9 @@ def list_punch_candidates(
 
     emp_result = (
         supabase.table("employees")
-        .select("id, first_name, last_name, username, statut, is_forfait_jour, job_title")
+        .select(
+            "id, first_name, last_name, nom_usage, username, statut, is_forfait_jour, job_title"
+        )
         .eq("company_id", company_id)
         .eq("employment_status", "actif")
         .order("last_name")
@@ -204,6 +206,7 @@ def list_punch_candidates(
     query = _normalize_search_text(search) if search else ""
 
     candidates: List[Dict[str, Any]] = []
+    cle_tri: Dict[str, Any] = {}
     for emp in employees:
         emp_id = str(emp["id"])
         day_entries = by_employee.get(emp_id, [])
@@ -213,12 +216,15 @@ def list_punch_candidates(
 
         first = str(emp.get("first_name") or "").strip()
         last = str(emp.get("last_name") or "").strip()
+        # Nom affiché des listes (lot NOMS) : nom d'usage s'il existe, puis prénom.
+        usage = str(emp.get("nom_usage") or "").strip()
+        nom = usage or last
         username = str(emp.get("username") or "").strip()
-        display_name = f"{first} {last}".strip() or username or emp_id
+        display_name = f"{nom} {first}".strip() or username or emp_id
 
         if query:
             haystack = _normalize_search_text(
-                f"{first} {last} {username} {display_name}"
+                f"{first} {last} {usage} {username} {display_name}"
             )
             if query not in haystack and not any(
                 part in haystack for part in query.split() if len(part) >= 2
@@ -230,6 +236,7 @@ def list_punch_candidates(
             if day_entries
             else TimeEntryType.ENTREE.value
         )
+        cle_tri[emp_id] = (_normalize_search_text(nom), _normalize_search_text(first))
         candidates.append(
             {
                 "employee_id": emp_id,
@@ -240,11 +247,7 @@ def list_punch_candidates(
             }
         )
 
-    candidates.sort(
-        key=lambda c: (
-            c["badged_today"],
-            c["display_name"].lower(),
-        )
-    )
+    # Pas encore badgés d'abord, puis l'ordre des listes : nom affiché, puis prénom.
+    candidates.sort(key=lambda c: (c["badged_today"], cle_tri[c["employee_id"]]))
     return candidates[: max(1, min(limit, 50))]
 

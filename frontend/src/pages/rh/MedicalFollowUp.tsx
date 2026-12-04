@@ -105,6 +105,7 @@ import {
   obligationMessage,
 } from "@/lib/medicalFollowUpLabels";
 import { hasOccupationalHealthContact } from "@/lib/occupationalHealthContact";
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 const ALL_FILTER = "__all__";
 
@@ -596,7 +597,9 @@ export default function MedicalFollowUp() {
   const [filterStatus, setFilterStatus] = useState<string>(
     statusFromUrl && statusFromUrl.length > 0 ? statusFromUrl : ALL_FILTER
   );
-  const [employees, setEmployees] = useState<{ id: string; first_name: string; last_name: string }[]>([]);
+  const [employees, setEmployees] = useState<
+    { id: string; first_name: string; last_name: string; nom_usage?: string | null }[]
+  >([]);
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [clientKpiFilter, setClientKpiFilter] = useState<ClientKpiFilter>(null);
@@ -684,9 +687,17 @@ export default function MedicalFollowUp() {
     setEmployeesLoadError(null);
     try {
       const r = await apiClient.get("/api/employees");
-      const list = (r.data as { id: string; first_name: string; last_name: string }[]) ?? [];
+      const list =
+        (r.data as { id: string; first_name: string; last_name: string; nom_usage?: string | null }[]) ?? [];
       setEmployees(
-        list.map((e) => ({ id: e.id, first_name: e.first_name, last_name: e.last_name }))
+        trierSalaries(
+          list.map((e) => ({
+            id: e.id,
+            first_name: e.first_name,
+            last_name: e.last_name,
+            nom_usage: e.nom_usage ?? null,
+          })),
+        ),
       );
     } catch (e: unknown) {
       setEmployeesLoadError(
@@ -1199,7 +1210,7 @@ export default function MedicalFollowUp() {
                     <SelectItem value={ALL_FILTER}>Tous les salariés</SelectItem>
                     {employees.map((e) => (
                       <SelectItem key={e.id} value={e.id}>
-                        {e.first_name} {e.last_name}
+                        {nomAffiche(e)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1647,7 +1658,7 @@ export default function MedicalFollowUp() {
                   <SelectContent>
                     {employees.map((e) => (
                       <SelectItem key={e.id} value={e.id}>
-                        {e.first_name} {e.last_name}
+                        {nomAffiche(e)}
                       </SelectItem>
                     ))}
                   </SelectContent>

@@ -19,6 +19,7 @@ import { queryKeys } from '@/lib/queryKeys';
 import { AlertTriangle } from 'lucide-react';
 import { pluriel } from '@/lib/pluriel';
 import { clotureRttOuverte } from '../lib/clotureRtt';
+import { nomAffiche, compareSalaries } from '@/lib/employeeName';
 
 export function RttYearEndRhSection() {
   const { activeCompany } = useCompany();
@@ -35,7 +36,7 @@ export function RttYearEndRhSection() {
   });
 
   const closable = useMemo(
-    () => (data?.employees ?? []).filter((e) => e.closure_required),
+    () => (data?.employees ?? []).filter((e) => e.closure_required).sort(compareSalaries),
     [data],
   );
 
@@ -130,7 +131,7 @@ export function RttYearEndRhSection() {
                       />
                     </TableCell>
                     <TableCell>
-                      {emp.first_name} {emp.last_name}
+                      {nomAffiche(emp)}
                     </TableCell>
                     <TableCell className="text-right">{emp.rtt_remaining.toFixed(1)} j</TableCell>
                   </TableRow>

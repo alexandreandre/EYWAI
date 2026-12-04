@@ -94,6 +94,7 @@ import { useViewOptional } from "@/contexts/ViewContext";
 import { cn } from "@/lib/utils";
 import { isPlatformAdmin } from '@/lib/platformAdmin';
 import { invalidateFormationHub } from "@/features/formation/formationQueryInvalidation";
+import { nomAffiche } from '@/lib/employeeName';
 
 const TYPE_LABELS: Record<string, string> = {
   presentiel: "Présentiel",
@@ -1013,7 +1014,7 @@ export default function CatalogueTab({
                     <SelectItem value="all">Tous</SelectItem>
                     {(employeesQuery.data ?? []).map((e) => (
                       <SelectItem key={e.id} value={e.id}>
-                        {e.first_name} {e.last_name}
+                        {nomAffiche(e)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1253,7 +1254,7 @@ export default function CatalogueTab({
                 <SelectContent>
                   {(employeesQuery.data ?? []).map((e) => (
                     <SelectItem key={e.id} value={e.id}>
-                      {e.first_name} {e.last_name}
+                      {nomAffiche(e)}
                     </SelectItem>
                   ))}
                 </SelectContent>

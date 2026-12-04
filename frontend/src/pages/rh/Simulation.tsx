@@ -30,11 +30,13 @@ import {
   SimulationCreateResponse,
 } from '../../api/simulation';
 import apiClient from '../../api/apiClient';
+import { trierSalaries } from '@/lib/employeeName';
 
 interface Employee {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
   statut: string;
 }
 
@@ -67,7 +69,7 @@ const Simulation: React.FC = () => {
     try {
       setLoadingEmployees(true);
       const response = await apiClient.get('/api/employees');
-      setEmployees(response.data);
+      setEmployees(trierSalaries(response.data as Employee[] | undefined));
     } catch (error) {
       log.error('Erreur chargement employés:', error);
     } finally {

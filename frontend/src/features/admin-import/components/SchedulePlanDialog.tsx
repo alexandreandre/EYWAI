@@ -38,6 +38,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
+import { nomAffiche, searchableName } from '@/lib/employeeName';
 
 type Props = {
   open: boolean;
@@ -174,7 +175,7 @@ export function SchedulePlanDialog({ open, onOpenChange, companyId, plan, duplic
     const rows = employeesQuery.data ?? [];
     const q = empSearch.trim().toLowerCase();
     if (!q) return rows;
-    return rows.filter((e) => `${e.first_name} ${e.last_name}`.toLowerCase().includes(q));
+    return rows.filter((e) => searchableName(e).toLowerCase().includes(q));
   }, [employeesQuery.data, empSearch]);
 
   const isCycle = form.template_cycle.length > 1;
@@ -249,7 +250,7 @@ export function SchedulePlanDialog({ open, onOpenChange, companyId, plan, duplic
                       checked={form.employee_ids.includes(e.id)}
                       onCheckedChange={() => toggleEmployee(e.id)}
                     />
-                    {e.first_name} {e.last_name}
+                    {nomAffiche(e)}
                   </label>
                 ))}
                 {filteredEmployees.length === 0 && (

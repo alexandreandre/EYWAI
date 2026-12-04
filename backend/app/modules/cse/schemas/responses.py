@@ -68,6 +68,8 @@ class ElectedMemberListItem(BaseModel):
     employee_id: str
     first_name: str
     last_name: str
+    # Nom d'usage : prioritaire à l'affichage et dans l'ordre des listes (lot NOMS).
+    nom_usage: str | None = None
     job_title: Optional[str] = None
     role: ElectedMemberRole
     college: Optional[str] = None

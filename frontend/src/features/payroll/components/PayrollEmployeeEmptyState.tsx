@@ -31,6 +31,7 @@ function toPayrollEmployee(emp: EmployeeListItem): PayrollGenerateEmployee {
     id: emp.id,
     first_name: emp.first_name,
     last_name: emp.last_name,
+    nom_usage: emp.nom_usage ?? null,
     employment_status: emp.employment_status,
     payroll_eligible: emp.payroll_eligible,
     missing_payroll_fields: emp.missing_payroll_fields,

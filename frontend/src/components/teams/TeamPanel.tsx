@@ -43,6 +43,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { nomAffiche } from '@/lib/employeeName';
 
 const formSchema = z.object({
   name: z
@@ -423,7 +424,7 @@ export function TeamPanel({
                       <SelectItem value="__none__">Aucun responsable</SelectItem>
                       {employees.map((e) => (
                         <SelectItem key={e.id} value={e.id}>
-                          {e.first_name} {e.last_name}
+                          {nomAffiche(e)}
                           {e.job_title ? ` — ${e.job_title}` : ''}
                         </SelectItem>
                       ))}
