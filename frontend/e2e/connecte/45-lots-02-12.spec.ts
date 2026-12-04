@@ -571,6 +571,11 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
   const pourAnnuler = forfait ?? heures!;
   const nomDe = (e: Salarie) => `${e.first_name} ${e.last_name}`;
 
+  // Identifiants au format de la base : la garde reconnaît les gestes
+  // (`PATCH …/salary-advances/{id}` et `…/{id}/cancel`), joués pour de vrai par la 46.
+  const ID_A_MODIFIER = '00000000-0000-4000-8000-00000000e451';
+  const ID_A_ANNULER = '00000000-0000-4000-8000-00000000e452';
+  const ID_FIGEE = '00000000-0000-4000-8000-00000000e453';
   const FIGEE =
     "Déjà retenue sur le bulletin validé d'octobre 2026 (151,37 €) : ce geste ne modifie pas un bulletin validé.";
   const avance = (id: string, salarie: Salarie, champs: Partial<Avance>): Avance => ({
@@ -593,8 +598,8 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
     motif_non_annulable: null,
     ...champs,
   });
-  const aModifier = avance('qa-e2e-avance-heures', heures!, { requested_amount: 237.25, approved_amount: 237.25, remaining_amount: 237.25 });
-  const aAnnuler = avance('qa-e2e-avance-annulable', pourAnnuler, {
+  const aModifier = avance(ID_A_MODIFIER, heures!, { requested_amount: 237.25, approved_amount: 237.25, remaining_amount: 237.25 });
+  const aAnnuler = avance(ID_A_ANNULER, pourAnnuler, {
     status: 'approved',
     advance_type: 'avance_salaire',
     requested_amount: 412.4,
@@ -604,7 +609,7 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
     date_de_versement: '2026-11-05',
     nb_versements: 0,
   });
-  const figee = avance('qa-e2e-avance-figee', heures!, {
+  const figee = avance(ID_FIGEE, heures!, {
     requested_amount: 151.37,
     approved_amount: 151.37,
     remaining_amount: 0,
@@ -624,7 +629,7 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
   await page.route(/\/api\/saisies-avances\/salary-advances(\?.*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const reponse = await route.fetch();
-    reelles = ((await reponse.json()) as Avance[]).filter((a) => !a.id.startsWith('qa-e2e-'));
+    reelles = ((await reponse.json()) as Avance[]).filter((a) => !fictives.some((f) => f.id === a.id));
     const liste = [...reelles, ...fictives].map((a) => ({ ...a, ...(changees.get(a.id) ?? {}) }));
     await route.fulfill({ response: reponse, json: liste });
   });

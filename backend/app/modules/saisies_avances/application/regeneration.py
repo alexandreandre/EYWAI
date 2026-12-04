@@ -8,7 +8,9 @@ de suite, par la même génération que l'écran de paie (les deux générateurs
 heures et forfait jours, choisis par le statut du salarié).
 
 Jamais un bulletin validé : seul un bulletin encore en brouillon au moment de
-le régénérer l'est, sans aucun forçage (calendrier incomplet, bulletin validé).
+le régénérer l'est, sans forcer un bulletin validé. La garde du calendrier, déjà
+franchie à la première génération du brouillon, ne se réoppose pas (comme pour
+une correction au bulletin).
 Si la génération échoue, le brouillon garde sa marque : il ne se valide pas
 avant d'être régénéré, et la réponse dit lequel et pourquoi.
 """
@@ -56,6 +58,12 @@ def _generer(bulletin: dict[str, Any], demande_par: Any) -> tuple[bool, str]:
             year=int(bulletin["year"]),
             month=int(bulletin["month"]),
             contract_period_id=bulletin.get("contract_period_id") or None,
+            # Le brouillon existe déjà : la garde du calendrier a été franchie
+            # (ou forcée) à sa première génération, comme pour une correction au
+            # bulletin (`corrections._recalculer`). La réopposer laissait le
+            # brouillon marqué, sans recalcul (QA du 04/12, société sans planning).
+            # Jamais un bulletin validé : `regenerer_bulletin_valide` reste faux.
+            force_calendrier_incomplet=True,
             requested_by=str(demande_par) if demande_par else None,
             motif="Avance ou acompte changé : bulletin recalculé tout seul",
         )

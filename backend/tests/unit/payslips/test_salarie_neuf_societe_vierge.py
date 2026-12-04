@@ -159,3 +159,66 @@ def test_le_taux_at_mp_de_la_societe():
     assert taux_at_mp_de_la_societe(societe(2.2)) == 2.2
     assert taux_at_mp_de_la_societe(societe("1.5")) == 1.5
     assert taux_at_mp_de_la_societe(societe(0)) == 0.0
+
+
+# --- QA du 04/12 (e2e 46) : l'acompte saisi, le brouillon d'octobre recalculé tout seul ---
+
+
+@pytest.mark.effets_en_base
+@pytest.mark.parametrize("profil", PROFILS)
+def test_l_acompte_deja_verse_recalcule_le_brouillon_force_au_calendrier(societe_vierge, monkeypatch, profil):
+    """Société sans planning : octobre généré en forçant le calendrier (comme la
+    46). La saisie d'un acompte « déjà versé le 14/10 » régénère ce brouillon
+    tout de suite (S1b), sans lui réopposer la garde du calendrier : avant, la
+    régénération était refusée et l'écran disait « n'a pas pu être recalculé »."""
+    from datetime import date
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from app.modules.saisies_avances.application import commands as avances
+    from app.modules.saisies_avances.application import service as avances_service
+    from app.modules.saisies_avances.application.dto import UserContext
+
+    base = societe_vierge(profil)
+    monkeypatch.setattr(
+        avances_service,
+        "build_advance_available",
+        lambda *_a, **_k: {"available_amount": Decimal("5000"), "reference_net_salary": Decimal("2000")},
+    )
+    monkeypatch.setattr(avances_service, "get_accounting_account", lambda *_a: "4251")
+    octobre = commands.generate_payslip(
+        GeneratePayslipInput(
+            employee_id=SALARIE, year=2026, month=10, force_calendrier_incomplet=True, partir_de_cumuls_a_zero=True
+        )
+    )
+    assert octobre.status == "success", octobre.message
+    # Les valeurs par défaut de la vraie table, que la base en mémoire n'a pas.
+    base.ligne("payslips", employee_id=SALARIE, year=2026, month=10).update(
+        {"status": "brouillon", "origine": "calcule"}
+    )
+
+    reponse = avances.create_salary_advance(
+        SimpleNamespace(
+            employee_id=SALARIE,
+            requested_amount=Decimal("300"),
+            requested_date=date(2026, 10, 14),
+            advance_type="acompte_salaire",
+            repayment_mode="single",
+            repayment_months=1,
+            request_comment=None,
+            prime_label=None,
+            prime_id=None,
+            prime_expected_amount=None,
+            plafond_net_override=False,
+            plafond_net_override_reason=None,
+            deja_verse_le=date(2026, 10, 14),
+            mode_de_versement=None,
+        ),
+        UserContext(user_id="rh-fictive", role="rh", active_company_id=SOCIETE),
+    )
+
+    assert reponse["a_regenerer"] is None, reponse["a_regenerer"]
+    assert reponse["bulletins_recalcules"] == "Bulletin d'octobre 2026 (brouillon) recalculé avec ce changement."
+    donnees = base.ligne("payslips", employee_id=SALARIE, year=2026, month=10)["payslip_data"]
+    assert "recalcul_en_attente" not in donnees
+    assert donnees["remboursements_avances"]["total_rembourse"] == 300.0
