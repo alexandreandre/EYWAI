@@ -14,6 +14,7 @@ from typing import Any
 
 from app.modules.payroll.engine.contexte import ContextePaie
 from app.modules.payroll.engine import legal_constants as lc
+from app.modules.payroll.engine.smic import paliers_du_smic, smic_horaire_au
 from app.modules.payroll.engine.corrections_manuelles import corriger_la_reduction_generale, journal_du_contexte
 
 # Note: Ce module suppose l'existence d'un objet "contexte" qui contient
@@ -95,19 +96,7 @@ CODE_SMIC_REFERENCE_ABSENT = "smic_reference_reduction_absent"
 
 def _paliers_du_smic(baremes: dict[str, Any]) -> list[tuple[date, float]]:
     """Les paliers lisibles de `smic.historique` : (date d'effet, SMIC horaire)."""
-    smic = baremes.get("smic") or {}
-    paliers: list[tuple[date, float]] = []
-    for palier in (smic.get("historique") if isinstance(smic, dict) else None) or []:
-        if not isinstance(palier, dict):
-            continue
-        try:
-            debut = date.fromisoformat(str(palier.get("date_debut"))[:10])
-            montant = float(palier.get("cas_general") or 0.0)
-        except (TypeError, ValueError):
-            continue
-        if montant > 0:
-            paliers.append((debut, montant))
-    return paliers
+    return paliers_du_smic({"smic": baremes.get("smic") or {}})
 
 
 def smic_horaire_au_1er_janvier(baremes: dict[str, Any], annee: int) -> float | None:
@@ -232,7 +221,8 @@ def _smic_horaire_de_reference(contexte: ContextePaie) -> float:
     sur le SMIC connu le plus proche (`_smic_de_repli`) et une alerte, au
     bulletin et dans la liste du mois, dit lequel.
 
-    Fillon (< 2026) : inchangé, clé dédiée sinon SMIC courant.
+    Fillon (< 2026) : clé dédiée, sinon le SMIC en vigueur à la fin de la
+    période du bulletin (lecteur unique `engine.smic`, plus la valeur du jour).
     """
     config_red = contexte.baremes.get("reduction_generale", {}) or {}
     annee = getattr(contexte, "year", None) or lc.ANNEE_BASCULE_RGDU
@@ -247,11 +237,10 @@ def _smic_horaire_de_reference(contexte: ContextePaie) -> float:
         if cle is not None:
             _signaler_cle_dediee_differente(contexte, cle, smic_horaire, annee)
         return smic_horaire
-    smic_data = contexte.baremes.get("smic", {}) or {}
+    fin_periode = getattr(contexte, "date_fin_periode", None) or date(int(annee), 12, 31)
     return float(
         config_red.get("smic_reference_horaire")
-        or smic_data.get("smic_horaire_brut")
-        or smic_data.get("cas_general")
+        or smic_horaire_au(contexte.baremes, fin_periode)
         or 0.0
     )
 

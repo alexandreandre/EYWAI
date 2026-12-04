@@ -10,6 +10,7 @@ import copy
 
 from app.modules.payroll.engine.baremes_loader import baremes_lookup
 from app.modules.payroll.engine import legal_constants as lc
+from app.modules.payroll.engine.smic import fin_du_mois, smic_mensuel_au
 
 logger = logging.getLogger(__name__)
 
@@ -245,7 +246,9 @@ def _creer_bulletin_simplifie(
     else:
         # Calculer avec les taux réels
         cotisations_detaillees, total_cotis_salariales, total_cotis_patronales = (
-            _calculer_cotisations_reelles(brut_force, statut, baremes, company_data)
+            _calculer_cotisations_reelles(
+                brut_force, statut, baremes, company_data, year=year, month=month
+            )
         )
 
     net_social = brut_force - total_cotis_salariales
@@ -432,7 +435,13 @@ def _get_cotisations_list(baremes: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _calculer_cotisations_reelles(
-    brut: float, statut: str, baremes: Dict[str, Any], company_data: Dict[str, Any]
+    brut: float,
+    statut: str,
+    baremes: Dict[str, Any],
+    company_data: Dict[str, Any],
+    *,
+    year: int | None = None,
+    month: int | None = None,
 ) -> tuple[List[Dict[str, Any]], float, float]:
     """
     Calcule les cotisations réelles en utilisant les barèmes de la base de données
@@ -453,9 +462,9 @@ def _calculer_cotisations_reelles(
     # Récupérer PSS et SMIC
     pss_mensuel_raw = baremes_lookup(baremes, "pss", "mensuel")
     pss_mensuel = float(pss_mensuel_raw) if pss_mensuel_raw is not None else 0.0
-    smic_horaire_raw = baremes_lookup(baremes, "smic", "cas_general")
-    smic_horaire = float(smic_horaire_raw) if smic_horaire_raw is not None else 0.0
-    smic_mensuel = smic_horaire * lc.DUREE_LEGALE_HEBDO * 52 / 12
+    # SMIC du mois simulé (palier daté) : la valeur du jour faussait un mois passé.
+    jour_smic = fin_du_mois(year, month) if year and month else None
+    smic_mensuel = smic_mensuel_au(baremes, jour_smic)
 
     # Calculer les assiettes
     brut_plafonne = min(brut, pss_mensuel)

@@ -14,18 +14,11 @@ def smic_au_31_decembre(bareme: dict, annee: int) -> float:
     11,88 € pour 2025. Le barème en base n'a de paliers datés que depuis 2026 : pour une année
     antérieure, sa valeur courante serait fausse.
     """
-    fin = date(annee, 12, 31)
-    paliers = []
-    for palier in bareme.get("historique") or []:
-        try:
-            debut = date.fromisoformat(str(palier.get("date_debut"))[:10])
-            valeur = float(palier.get("cas_general"))
-        except (TypeError, ValueError):
-            continue
-        if debut <= fin:
-            paliers.append((debut, valeur))
-    if paliers:
-        return max(paliers)[1]
+    from app.modules.payroll.engine.smic import palier_horaire_au
+
+    palier = palier_horaire_au(bareme or {}, date(annee, 12, 31))
+    if palier is not None:
+        return palier
     if bareme.get("annee") == annee:
         valeur = bareme.get("smic_horaire_brut") or bareme.get("cas_general")
         if valeur:

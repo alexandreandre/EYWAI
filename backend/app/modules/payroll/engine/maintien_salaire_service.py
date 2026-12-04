@@ -39,6 +39,7 @@ from .garantie_nette import ijss_ramenees_au_brut, taux_csg_crds_ijss, taux_sala
 from .parentalite_convention import decider_parentalite
 from .paliers_convention import PlanConventionnel, arrets_pour_le_plan, plan_conventionnel
 from .prolongation_arret import chainer_arret, jours_legaux_des_12_mois
+from .smic import smic_horaire_au
 
 logger = logging.getLogger(__name__)
 
@@ -514,23 +515,14 @@ def _salaire_journalier_de_base_maladie(
 def _smic_horaire_au(contexte: ContextePaie, jour: date) -> Optional[float]:
     """Smic horaire en vigueur le `jour` (barème `smic` et son historique).
 
-    Même règle que `ContextePaie.smic_horaire`, à une autre date : le palier
-    le plus récent qui précède le jour, sinon la valeur courante.
+    Même lecteur que `ContextePaie.smic_horaire` (`engine.smic`), à une autre
+    date : le palier le plus récent qui précède le jour, sinon la valeur courante.
     """
     baremes = getattr(contexte, "baremes", None) or {}
     smic = baremes.get("smic") if isinstance(baremes, dict) else None
     if not isinstance(smic, dict):
         return None
-    applicable: Optional[tuple[date, Any]] = None
-    for palier in smic.get("historique") or []:
-        debut = _parse_date((palier or {}).get("date_debut"))
-        if debut and debut <= jour and (applicable is None or debut > applicable[0]):
-            applicable = (debut, palier.get("cas_general"))
-    valeur = applicable[1] if applicable and applicable[1] else smic.get("cas_general")
-    try:
-        return float(valeur) if valeur else None
-    except (TypeError, ValueError):
-        return None
+    return smic_horaire_au(smic, jour) or None
 
 
 def _plafond_mensuel_sjb_maladie(

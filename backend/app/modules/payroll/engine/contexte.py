@@ -18,6 +18,7 @@ from .baremes_loader import (
     controler_integrite_baremes,
 )
 from . import legal_constants as lc
+from .smic import smic_horaire_au
 from app.shared.seniority_reference import resolve_date_anciennete_from_contrat
 
 
@@ -552,26 +553,12 @@ class ContextePaie:
         pour une période antérieure à la première date connue, la valeur
         courante s'applique — comportement d'avant, aucun bulletin ne bouge.
 
-        Le SMIC change en cours d'année (12,02 € puis 12,31 € au 1ᵉʳ juin 2026)
-        et sert de plafond à l'exonération des apprentis : sans la date, un mois
-        passé était calculé avec le SMIC d'aujourd'hui.
+        Le SMIC change en cours d'année (12,02 € puis 12,31 € au 1ᵉʳ juin 2026,
+        12,51 € au 1ᵉʳ décembre 2026) et sert de plafond à l'exonération des
+        apprentis : sans la date, un mois passé était calculé avec le SMIC
+        d'aujourd'hui. Lecteur unique : `engine.smic.smic_horaire_au`.
         """
-        smic = self.baremes.get("smic", {}) or {}
-        courant = smic.get("cas_general", 0.0) or 0.0
-        fin_periode = self.date_fin_periode
-        if fin_periode is None:
-            return courant
-        applicable = None
-        for palier in smic.get("historique") or []:
-            try:
-                debut = date.fromisoformat(str(palier.get("date_debut"))[:10])
-            except (TypeError, ValueError):
-                continue
-            if debut <= fin_periode and (applicable is None or debut > applicable[0]):
-                applicable = (debut, palier.get("cas_general"))
-        if applicable is None or not applicable[1]:
-            return courant
-        return float(applicable[1])
+        return smic_horaire_au(self.baremes, self.date_fin_periode)
 
     @property
     def smic_mensuel(self) -> float:

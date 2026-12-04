@@ -612,8 +612,23 @@ def calculate_reduction_fillon(
         .execute()
     )
     baremes = {c["config_key"]: c["config_data"] for c in (baremes_res.data or [])}
-    smic_data = baremes.get("smic", {})
-    smic_horaire = smic_data.get("cas_general", 11.88)
+    # Le SMIC que la réduction du moteur retient pour ce mois (RGDU : celui du
+    # 1er janvier ; avant 2026 : celui de la fin du mois), pas la valeur du jour.
+    from datetime import date as _date
+    from types import SimpleNamespace
+
+    from app.modules.payroll.engine.calcul_reduction_generale import (
+        _smic_horaire_de_reference,
+    )
+
+    smic_horaire = _smic_horaire_de_reference(
+        SimpleNamespace(
+            baremes=baremes,
+            year=year,
+            alertes_baremes=[],
+            date_fin_periode=_date(year, month, last_day),
+        )
+    ) or 11.88
     cotisations_data = baremes.get("cotisations", {}).get("cotisations", [])
     catalogue_cotisations = {c["id"]: c for c in cotisations_data}
     taux_details: Dict[str, float] = {}

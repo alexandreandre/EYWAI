@@ -67,17 +67,9 @@ def _barème_smic() -> Dict[str, Any] | None:
 
 def smic_du_mois(config: Dict[str, Any] | None, year: int, month: int) -> float:
     """Le Smic horaire en vigueur à la fin du mois, d'après l'historique du barème."""
-    config = config or {}
-    fin = f"{year:04d}-{month:02d}-31"
-    dates = [
-        h
-        for h in config.get("historique") or []
-        if isinstance(h, dict) and str(h.get("date_debut") or "") <= fin
-    ]
-    if dates:
-        derniere = max(dates, key=lambda h: str(h.get("date_debut")))
-        return float(derniere.get("cas_general") or SMIC_HORAIRE_REPLI)
-    return float(config.get("cas_general") or SMIC_HORAIRE_REPLI)
+    from app.modules.payroll.engine.smic import smic_horaire_du_mois
+
+    return smic_horaire_du_mois(config or {}, year, month) or SMIC_HORAIRE_REPLI
 
 
 def _suggestion_net_negatif(net: float, year: int, month: int) -> str:
