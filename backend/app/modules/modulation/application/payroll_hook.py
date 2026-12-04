@@ -199,7 +199,14 @@ def bilan_du_compteur_reporte(
     ecarts = ecarts_des_semaines(
         planned_all, actual_all, fenetre, float(duree_hebdo), contrat=contrat
     )
-    return bilan_des_semaines(ecarts, float(duree_hebdo)).en_saisie()
+    bilan = bilan_des_semaines(ecarts, float(duree_hebdo)).en_saisie()
+    sortie = contrat[1]
+    if sortie is not None and (sortie.year, sortie.month) <= (fenetre[1].year, fenetre[1].month):
+        # Dernier bulletin du contrat : le compteur positif est payé en entier
+        # (Quadra : « SOLDE MODUL. = 00H » au départ) ; un solde négatif n'est
+        # pas retenu.
+        bilan["sortie"] = sortie.isoformat()
+    return bilan
 
 
 def _dans_les_bornes(ev: dict[str, Any], bornes: tuple[date, date] | None) -> bool:
@@ -258,11 +265,21 @@ def _appliquer_le_compteur_reporte(
     )
     solde_avant = solde_au(mouvements, year, month)
     semaines = list(bilan.get("semaines") or [])
+    # Au départ du salarié, plus rien à garder : tout le solde positif est payé.
+    # Salarié réglé « toujours au compteur » : tout y reste, sans plafond (la
+    # « récup » de Quadra, sans paiement au-delà de 14 h).
+    plafond: float | None
+    if bilan.get("sortie"):
+        plafond = 0.0
+    elif repo.get_hs_routing_override(employee_id) == "account_all":
+        plafond = None
+    else:
+        plafond = float(settings.max_account_balance_hours or 0.0)
     compteur = compteur_du_mois(
         solde_avant,
         float(bilan.get("heures_25") or 0.0),
         float(bilan.get("heures_50") or 0.0),
-        float(settings.max_account_balance_hours or 0.0),
+        plafond,
         paye_impose=heures_declarees,
         semaines=semaines,
     )
@@ -282,7 +299,7 @@ def _appliquer_le_compteur_reporte(
         "paye_25": compteur.paye_25,
         "paye_50": compteur.paye_50,
         "solde_apres": compteur.solde_apres,
-        "plafond": float(settings.max_account_balance_hours or 0.0),
+        "plafond": plafond,
         "semaines": semaines,
     }
     movement_ids: list[str] = []

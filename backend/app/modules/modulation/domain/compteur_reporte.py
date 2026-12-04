@@ -259,13 +259,15 @@ def compteur_du_mois(
     solde_avant: float,
     heures_25: float,
     heures_50: float,
-    plafond: float,
+    plafond: float | None,
     *,
     paye_impose: tuple[float, float] | None = None,
     semaines: list[dict[str, Any]] | None = None,
 ) -> CompteurDuMois:
     """Le compteur du mois et les heures sup qu'il paie.
 
+    `plafond` None : tout reste au compteur, rien n'est payé (salarié réglé
+    « toujours au compteur »).
     `paye_impose` : heures sup saisies à la main (25 %, 50 %) ; elles sont
     payées telles quelles et le compteur garde le reste (avant − payé + mois)."""
     solde_avant = round(float(solde_avant or 0.0), 2)
@@ -276,7 +278,7 @@ def compteur_du_mois(
         p25 = round(max(float(paye_impose[0] or 0.0), 0.0), 2)
         p50 = round(max(float(paye_impose[1] or 0.0), 0.0), 2)
     else:
-        paye = round(max(compteur - float(plafond), 0.0), 2)
+        paye = 0.0 if plafond is None else round(max(compteur - float(plafond), 0.0), 2)
         p50 = round(min(heures_50, paye), 2)
         p25 = round(paye - p50, 2)
     return CompteurDuMois(

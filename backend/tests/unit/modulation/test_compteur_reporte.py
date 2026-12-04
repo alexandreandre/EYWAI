@@ -259,6 +259,50 @@ def test_le_crochet_au_bac_a_sable_n_ecrit_rien(cartol):
     assert resultat.repos_credite == -2.0 and ids == [] and not cartol.called
 
 
+def test_au_depart_tout_le_solde_positif_est_paye(cartol):
+    bilan = {**BILAN, "heures_25": 6.72, "sortie": "2026-10-30"}
+    _, _, resultat = apply_modulation_hour_account_to_calendar(
+        "cartol", "s-pe", 2026, 10, [], persister=False, bornes_variables=FENETRE,
+        bilan_des_semaines=bilan,
+    )
+    # 14 h d'avant + 6,72 h du mois : tout est payé, le compteur revient à 0.
+    assert resultat.declaration_restante == (20.72, 0.0)
+    assert resultat.compteur_reporte["solde_apres"] == 0.0
+
+
+def test_un_salarie_toujours_au_compteur_garde_tout_sans_plafond(cartol):
+    bilan = {**BILAN, "heures_25": 20.43, "heures_50": 0.5}
+    with patch(f"{HOOK}.repo.get_hs_routing_override", return_value="account_all"):
+        _, _, resultat = apply_modulation_hour_account_to_calendar(
+            "cartol", "l-ha", 2026, 10, [], persister=False, bornes_variables=FENETRE,
+            bilan_des_semaines=bilan,
+        )
+    # 14 h d'avant + 20,93 h : rien de payé, tout au compteur.
+    assert resultat.declaration_restante == (0.0, 0.0)
+    assert resultat.compteur_reporte["solde_apres"] == 34.93
+    assert resultat.compteur_reporte["plafond"] is None
+
+
+def test_le_bilan_marque_le_dernier_bulletin_du_contrat():
+    from app.modules.modulation.application import payroll_hook
+
+    with (
+        patch(f"{HOOK}.reglages_du_salarie", return_value=CARTOL),
+        patch(
+            "app.modules.payroll.application.compensation_semaines.s_applique_au_contrat",
+            return_value=True,
+        ),
+    ):
+        dans_le_mois = payroll_hook.bilan_du_compteur_reporte(
+            "cartol", "s-pe", [], [], FENETRE, 35.0, contrat=(None, date(2026, 10, 30))
+        )
+        plus_tard = payroll_hook.bilan_du_compteur_reporte(
+            "cartol", "s-pe", [], [], FENETRE, 35.0, contrat=(None, date(2026, 11, 30))
+        )
+    assert dans_le_mois["sortie"] == "2026-10-30"
+    assert "sortie" not in plus_tard
+
+
 def test_un_temps_partiel_n_a_pas_de_compteur(cartol):
     calendrier = _calendrier_d_octobre()
     sortie, ids, resultat = apply_modulation_hour_account_to_calendar(
