@@ -28,7 +28,7 @@ from app.modules.payroll_variables.domain.assiduite import (
     evaluer_assiduite_des_semaines,
     evaluer_assiduite_du_mois,
 )
-from app.modules.schedules.domain.horaires_pointes import minutes_dans_la_nuit
+from app.modules.payroll_variables.domain.heures_de_nuit import heures_de_nuit_des_pointages
 from app.modules.payroll_variables.domain.jours_travailles import (
     detail_jours_travailles,
     index_calendrier,
@@ -352,20 +352,18 @@ def _count_shift_type_occurrences(
 def heures_de_nuit_du_calendrier(
     employee_id: str, debut: date, fin: date, conditions: dict[str, Any]
 ) -> float:
-    """Heures de nuit des jours réels pointés de la fenêtre (amplitude du
-    poste dans la plage de nuit, 22 h-6 h par défaut)."""
-    _prevu, reel = _calendriers_de_la_fenetre(employee_id, debut, fin)
-    minutes = 0
-    for jour, entree in reel.items():
-        if not (debut <= jour <= fin) or not entree.get("debut") or not entree.get("fin"):
-            continue
-        minutes += minutes_dans_la_nuit(
-            entree.get("debut"),
-            entree.get("fin"),
-            conditions.get("nuit_de") or "22:00",
-            conditions.get("nuit_a") or "06:00",
-        )
-    return round(minutes / 60.0, 2)
+    """Heures de nuit des jours réels pointés de la fenêtre (plage de nuit,
+    22 h-6 h par défaut), pause retirée, départ et arrivée manquants complétés
+    comme le dit `domain.heures_de_nuit`."""
+    prevu, reel = _calendriers_de_la_fenetre(employee_id, debut, fin)
+    return heures_de_nuit_des_pointages(
+        prevu,
+        reel,
+        debut,
+        fin,
+        conditions.get("nuit_de") or "22:00",
+        conditions.get("nuit_a") or "06:00",
+    )["heures"]
 
 
 def _resolve_quantity(

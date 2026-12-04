@@ -99,6 +99,28 @@ def ranger_les_saisies(
     return acomptes, reports_nap_negatif
 
 
+def base_et_taux_d_une_variable(row: dict[str, Any]) -> dict[str, Any]:
+    """Colonnes base et taux de la ligne d'une variable générée par une règle
+    (« Auto: <code> ») qui porte sa quantité : heures de nuit, jours, semaines.
+
+    Sans elles, « Majoration heures de nuit 25 % » ne montrait que son montant
+    (LEWIS, 03/12) ; le taux est le montant divisé par la quantité, comme pour
+    l'activité partielle, et rien ne change au montant. Pas de colonnes pour un
+    montant corrigé à la main (une prime de nuit ramenée à 7,15 € pour 5 nuits
+    aurait affiché 5 × 1,43)."""
+    from app.modules.monthly_inputs.domain.rules import est_saisie_generee
+
+    try:
+        quantite = float(row.get("payroll_quantity") or 0)
+        montant = float(row.get("amount") or 0)
+    except (TypeError, ValueError):
+        return {}
+    if not est_saisie_generee(row) or row.get("manual_override") or quantite <= 0 or montant <= 0:
+        # Montant changé à la main : la quantité gardée ne le décrit plus.
+        return {}
+    return {"base_et_taux": {"quantite": round(quantite, 2), "taux": round(montant / quantite, 4)}}
+
+
 def entree_de_prime(row: dict[str, Any]) -> dict[str, Any]:
     """Une prime saisie, avec son lien au catalogue, son code d'export et ce que
     le moteur lit pour le plafond d'un panier (quantité, situation du repas)."""
@@ -118,6 +140,7 @@ def entree_de_prime(row: dict[str, Any]) -> dict[str, Any]:
         prime_entry["libelle"] = f"{row['name']} ({row['export_code']})"
     if row.get("payroll_quantity") is not None:
         prime_entry["quantity"] = float(row["payroll_quantity"])
+        prime_entry.update(base_et_taux_d_une_variable(row))
     # Sans ces deux clés, valeur_unitaire et le plafond situationnel
     # seraient du code mort côté moteur.
     if row.get("quantity_kind"):
