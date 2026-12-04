@@ -117,7 +117,7 @@ class SalaryAdvance(BaseModel):
     #: pourquoi « Modifier » ou « Annuler l'avance » est impossible (None : possible) ;
     motif_non_modifiable: Optional[str] = None
     motif_non_annulable: Optional[str] = None
-    #: après une modification ou une annulation : les brouillons à régénérer.
+    #: après une création, une modification, une annulation : les brouillons à régénérer.
     a_regenerer: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -140,6 +140,8 @@ class AdvanceAvailableAmount(BaseModel):
     max_advance_from_net: Montant = Decimal("0")
     max_advance_net_ratio: Montant = Decimal("0.5")
     is_employee_right: bool = False
+    #: Acompte d'un mois passé : disponible calculé sur le mois entier.
+    mois_complet: bool = False
 
 
 class SalarySeizureDeduction(BaseModel):
@@ -229,6 +231,8 @@ class SalaryAdvancePayment(BaseModel):
     notes: Optional[str] = None
     created_at: datetime
     created_by: Optional[str] = None
+    #: Les brouillons à régénérer après ce versement (None : aucun).
+    a_regenerer: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

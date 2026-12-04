@@ -37,6 +37,7 @@ from app.modules.saisies_avances.domain import rules as domain_rules
 from app.modules.saisies_avances.infrastructure import mappers as infra_mappers
 from app.modules.saisies_avances.infrastructure.providers import advance_payment_storage
 from app.modules.saisies_avances.infrastructure.enrichment import (
+    brouillons_a_partir_du_mois,
     brouillons_du_mois,
     get_existing_repayment,
     marquer_recalcul_en_attente,
@@ -388,8 +389,11 @@ def _validate_advance_requested_amount(
 def create_salary_advance(advance_data: Any, ctx: UserContext) -> Dict[str, Any]:
     """Crée une demande d'avance ou d'acompte (employé ou RH)."""
     advance_type = getattr(advance_data, "advance_type", "avance_salaire") or "avance_salaire"
+    deja_verse_le = getattr(advance_data, "deja_verse_le", None)
 
     if ctx.role == "collaborateur":
+        if deja_verse_le is not None:
+            raise ForbiddenError("Seul le service RH enregistre le versement d'une avance.")
         if advance_type == "acompte_prime":
             raise ForbiddenError(
                 "Seul le service RH peut créer un acompte sur prime."
@@ -471,7 +475,66 @@ def create_salary_advance(advance_data: Any, ctx: UserContext) -> Dict[str, Any]
         db_data["approved_by"] = ctx.user_id
         db_data["approved_at"] = datetime.now().isoformat()
 
-    return advance_repository.create(db_data)
+    if deja_verse_le is None:
+        return advance_repository.create(db_data)
+    return _creer_deja_versee(
+        db_data,
+        deja_verse_le,
+        getattr(advance_data, "mode_de_versement", None) or "virement",
+        ctx.user_id,
+    )
+
+
+def _brouillons_qui_la_retiendront(employee_id: str, jour: date) -> Dict[str, Any]:
+    """Les brouillons qu'un versement de ce jour change (celui de son mois, ou
+    le premier d'après si ce mois n'en a pas) : {id : (année, mois)}."""
+    return domain_rules.brouillons_qui_la_retiendront(
+        brouillons_a_partir_du_mois(employee_id, jour.year, jour.month), jour.year, jour.month
+    )
+
+
+def _creer_deja_versee(
+    db_data: Dict[str, Any], jour: date, mode: str, cree_par: Any
+) -> Dict[str, Any]:
+    """Avance saisie par la RH, déjà versée le `jour` (case « Déjà versé le … ») :
+    l'avance « Versée » et son versement, à cette date. Le brouillon du mois du
+    versement (ou du premier mois d'après qui en a un) est marqué « recalcul en
+    attente » d'abord, sous le verrou de génération de ces mois : il a été
+    calculé sans l'avance. Si le versement ne s'écrit pas, l'avance est retirée :
+    pas d'avance « Versée » sans versement."""
+    employee_id = str(db_data["employee_id"])
+    montant = db_data.get("approved_amount") or db_data["requested_amount"]
+    avance = {
+        **db_data,
+        "status": "paid",
+        "payment_date": jour.isoformat(),
+        "payment_method": mode,
+    }
+
+    def lire() -> tuple[Dict[str, Any], set]:
+        a_marquer = _brouillons_qui_la_retiendront(employee_id, jour)
+        return a_marquer, set(a_marquer.values()) | {(jour.year, jour.month)}
+
+    with _relu_sous_verrous(employee_id, lire) as a_marquer:
+        marques = _marquer_les_brouillons(avance, a_marquer, "saisie")
+        row = advance_repository.create(avance)
+        try:
+            advance_payment_repository.create(
+                {
+                    "advance_id": row["id"],
+                    "company_id": avance["company_id"],
+                    "payment_amount": float(montant),
+                    "payment_date": jour.isoformat(),
+                    "payment_method": mode,
+                    "notes": "Versement enregistré à la saisie de l'avance (déjà versée).",
+                    "created_by": cree_par,
+                }
+            )
+        except Exception:
+            logger.exception("Versement de l'avance %s non écrit : l'avance est retirée", row.get("id"))
+            advance_repository.delete(str(row["id"]))
+            raise
+    return _etat_pour_l_ecran(row, domain_rules.phrase_bulletins_a_regenerer(marques))
 
 
 def approve_salary_advance(advance_id: str, approved_by_id: Any) -> Dict[str, Any]:
@@ -598,6 +661,8 @@ def _marquer_les_brouillons(
     """Pose « recalcul en attente » sur chaque brouillon concerné, avant toute
     autre écriture : si la suite échoue, aucun ne se valide sans être régénéré.
     Rend les mois effectivement marqués (un bulletin validé entre-temps ne l'est pas)."""
+    if not brouillons:
+        return []
     marque = domain_rules.marque_recalcul_en_attente(advance, geste, datetime.now().isoformat())
     marques = []
     for payslip_id, mois in brouillons.items():
@@ -849,16 +914,67 @@ def get_payment_upload_url(filename: str, user_id: Any) -> Dict[str, str]:
     return advance_payment_storage.create_signed_upload_url(path)
 
 
+def _brouillons_touches_par_les_versements(
+    advance: Dict[str, Any], dates_de_versement: List[Any]
+) -> Dict[str, Any]:
+    """Les brouillons qui retiennent l'avance, et ceux qui la retiendront pour
+    chacune des dates de premier versement données (avant et après le geste)."""
+    advance_id = str(advance["id"])
+    brouillons, _figees = domain_rules.separer_retenues(retenues_des_avances([advance_id]))
+    a_marquer = {str(r["payslip_id"]): (int(r["year"]), int(r["month"])) for r in brouillons}
+    for premier in dates_de_versement:
+        if not premier:
+            # Sans versement, l'avance « À verser » n'est retenue par aucun bulletin.
+            continue
+        jour = domain_rules.date_de_versement_de_l_avance(advance, premier)
+        if jour is not None:
+            a_marquer.update(_brouillons_qui_la_retiendront(str(advance["employee_id"]), jour))
+    return a_marquer
+
+
 def create_advance_payment(payment_data: Any, created_by_id: Any) -> Dict[str, Any]:
-    """Crée un paiement d'avance (versement avec preuve)."""
+    """Crée un paiement d'avance (versement, preuve facultative).
+
+    Le versement fixe le premier bulletin qui retient l'avance : les brouillons
+    qu'il change (celui qui la retient déjà, celui du mois du versement) sont
+    marqués « recalcul en attente », sous le verrou de génération de ces mois,
+    avant l'écriture (AV3). La réponse dit lesquels régénérer."""
     advance = advance_repository.get_by_id(payment_data.advance_id)
     if not advance:
         raise NotFoundError("Avance non trouvée.")
-    company_id = advance["company_id"]
     if advance["status"] not in ("approved", "paid"):
         raise ValidationError(
             "L'avance doit être approuvée avant de pouvoir être versée."
         )
+    employee_id = str(advance.get("employee_id") or "")
+    advance_id = str(payment_data.advance_id)
+
+    def lire() -> tuple[Dict[str, Any], set]:
+        versements = advance_payment_repository.list_by_advance_id(advance_id)
+        dates = sorted(
+            [str(v["payment_date"]) for v in versements if v.get("payment_date")]
+            + [payment_data.payment_date.isoformat()]
+        )
+        avant = _premier_versement(versements)
+        a_marquer = _brouillons_touches_par_les_versements(advance, [avant, dates[0]])
+        return a_marquer, set(a_marquer.values()) | {
+            (payment_data.payment_date.year, payment_data.payment_date.month)
+        }
+
+    with _relu_sous_verrous(employee_id, lire) as a_marquer:
+        advance = advance_repository.get_by_id(advance_id) or advance
+        _montants_du_versement(advance, payment_data)  # refus avant toute écriture
+        marques = _marquer_les_brouillons(advance, a_marquer, "versement enregistré")
+        payment = _ecrire_le_versement(advance, payment_data, created_by_id)
+    payment["a_regenerer"] = domain_rules.phrase_bulletins_a_regenerer(marques)
+    return payment
+
+
+def _montants_du_versement(
+    advance: Dict[str, Any], payment_data: Any
+) -> tuple[Decimal, Decimal, Decimal]:
+    """(déjà versé, montant accordé, ce versement) ; refus si le versement
+    dépasse ce qui reste à verser."""
     total_paid = advance_payment_repository.get_total_paid_by_advance_id(
         payment_data.advance_id
     )
@@ -869,6 +985,16 @@ def create_advance_payment(payment_data: Any, created_by_id: Any) -> Dict[str, A
         raise ValidationError(
             f"Le montant du paiement ({payment_amount}€) dépasse le reste à verser ({remaining_to_pay}€)."
         )
+    return total_paid, approved_amount, payment_amount
+
+
+def _ecrire_le_versement(
+    advance: Dict[str, Any], payment_data: Any, created_by_id: Any
+) -> Dict[str, Any]:
+    """Le versement et le statut de l'avance : « Versée » quand les versements
+    la couvrent ; une avance déjà « Versée » le reste."""
+    company_id = advance["company_id"]
+    total_paid, approved_amount, payment_amount = _montants_du_versement(advance, payment_data)
     db_data = {
         "advance_id": payment_data.advance_id,
         "company_id": company_id,
@@ -885,7 +1011,7 @@ def create_advance_payment(payment_data: Any, created_by_id: Any) -> Dict[str, A
     new_total_paid = total_paid + payment_amount
     new_remaining = approved_amount - new_total_paid
     update_data = {}
-    if new_remaining <= 0:
+    if new_remaining <= 0 or advance.get("status") == "paid":
         update_data["status"] = "paid"
     else:
         update_data["status"] = "approved"
@@ -905,35 +1031,64 @@ def get_payment_proof_url(payment_id: str) -> str:
     return advance_payment_storage.create_signed_download_url(proof_path, 3600)
 
 
-def delete_advance_payment(payment_id: str) -> Dict[str, bool]:
-    """Supprime un paiement d'avance et met à jour le statut de l'avance."""
+def delete_advance_payment(payment_id: str) -> Dict[str, Any]:
+    """Supprime un paiement d'avance et met à jour le statut de l'avance.
+
+    Les brouillons qui la retiennent, et celui qui la retiendra (le premier
+    versement change), sont marqués « recalcul en attente » avant, sous le
+    verrou de génération de ces mois (AV3). La réponse dit lesquels régénérer."""
     payment = get_payment_with_advance(payment_id)
     if not payment:
         raise NotFoundError("Paiement non trouvé.")
-    advance = payment.get("advance", {})
+    advance = payment.get("advance") or {}
+    if not advance.get("id") and payment.get("advance_id"):
+        advance = advance_repository.get_by_id(str(payment["advance_id"])) or {}
+    if domain_rules.avance_annulee(advance) or not advance.get("id"):
+        # Annulée : elle le reste, retirer un versement ne la fait pas revivre.
+        _supprimer_le_versement(payment)
+        return {"success": True, "a_regenerer": None}
+    complete = advance_repository.get_by_id(str(advance["id"])) or {
+        **advance,
+        "employee_id": payment.get("employee_id"),
+    }
+    employee_id = str(complete.get("employee_id") or "")
+
+    def lire() -> tuple[Dict[str, Any], set]:
+        if not employee_id:
+            return {}, set()
+        versements = advance_payment_repository.list_by_advance_id(str(advance["id"]))
+        restants = [v for v in versements if str(v.get("id")) != str(payment_id)]
+        a_marquer = _brouillons_touches_par_les_versements(
+            complete, [_premier_versement(versements), _premier_versement(restants)]
+        )
+        return a_marquer, set(a_marquer.values())
+
+    with _relu_sous_verrous(employee_id, lire) as a_marquer:
+        marques = _marquer_les_brouillons(complete, a_marquer, "versement supprimé")
+        _supprimer_le_versement(payment)
+        total_paid = advance_payment_repository.get_total_paid_by_advance_id(advance["id"])
+        approved_amount = Decimal(str(advance.get("approved_amount", 0)))
+        new_remaining = approved_amount - total_paid
+        update_data: Dict[str, Any] = {}
+        if total_paid == 0:
+            update_data["status"] = "approved"
+            update_data["payment_date"] = None
+            update_data["payment_method"] = None
+        elif new_remaining <= 0:
+            update_data["status"] = "paid"
+        else:
+            update_data["status"] = "approved"
+        advance_repository.update(advance["id"], update_data)
+    return {"success": True, "a_regenerer": domain_rules.phrase_bulletins_a_regenerer(marques)}
+
+
+def _supprimer_le_versement(payment: Dict[str, Any]) -> None:
     if payment.get("proof_file_path"):
         try:
             advance_payment_storage.remove(payment["proof_file_path"])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 — la preuve reste au stockage, le versement part
             logger.warning(f'Erreur suppression fichier: {e}')
-    advance_payment_repository.delete(payment_id)
-    if domain_rules.avance_annulee(advance):
-        # Annulée : elle le reste, retirer un versement ne la fait pas revivre.
-        return {"success": True}
-    total_paid = advance_payment_repository.get_total_paid_by_advance_id(advance["id"])
-    approved_amount = Decimal(str(advance.get("approved_amount", 0)))
-    new_remaining = approved_amount - total_paid
-    update_data = {}
-    if total_paid == 0:
-        update_data["status"] = "approved"
-        update_data["payment_date"] = None
-        update_data["payment_method"] = None
-    elif new_remaining <= 0:
-        update_data["status"] = "paid"
-    else:
-        update_data["status"] = "approved"
-    advance_repository.update(advance["id"], update_data)
-    return {"success": True}
+    advance_payment_repository.delete(str(payment["id"]))
 
 
 def _lire_bareme_quotite() -> Optional[Dict[str, Any]]:
@@ -1232,6 +1387,9 @@ def enrich_payslip(
             repayment_months = advance.get("repayment_months", 1)
             repayment_to_use = approved_amount / Decimal(str(repayment_months))
             repayment_to_use = min(repayment_to_use, remaining)
+        # Versée en partie (« À verser ») : jamais plus que ce qui a été versé et
+        # pas encore retenu (AV5 : 1 000 € accordés, 300 € versés, 1 000 € retenus).
+        repayment_to_use = min(repayment_to_use, domain_rules.plafond_de_retenue(advance))
         # Le reste dû baisse de ce qui est réellement retenu : ce que le net ne
         # permet pas reste dû pour les bulletins suivants.
         repayment_to_use = min(repayment_to_use, net_disponible)
@@ -1286,12 +1444,12 @@ def enrich_payslip(
                 _signaler(CODE_REPLI_RETENUES_A_RECALCULER)
                 continue
             try:
+                # Le statut suit les versements (« Versée » quand ils couvrent
+                # l'avance), jamais la retenue : une avance versée en partie
+                # passait « Versée », datée du 1er du mois du bulletin.
                 update_data: Dict[str, Any] = {
                     "remaining_amount": float(remaining_after_to_use)
                 }
-                if advance.get("status") == "approved":
-                    update_data["status"] = "paid"
-                    update_data["payment_date"] = date(year, month, 1).isoformat()
                 advance_repository.update(advance["id"], update_data)
             except Exception:  # remboursement enregistré, reste dû non suivi : le bulletin le dit
                 logger.exception(

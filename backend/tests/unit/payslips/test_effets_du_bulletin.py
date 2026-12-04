@@ -371,16 +371,19 @@ def test_une_echeance_reglee_n_est_pas_effacee_avec_le_bulletin(base):
 
 
 def test_une_avance_en_partie_versee_redevient_approuvee_a_la_suppression(monkeypatch):
-    """La retenue passe l'avance « approuvée » à « versée » ; la défaire lui
-    rend son statut d'après ses versements (500 € versés sur 800 €)."""
+    """500 € versés sur 800 € : la retenue prend les 500 € versés, pas les
+    800 € (AV5, S1a du 03/12), et ne change plus le statut ; la défaire rend
+    le reste dû, le statut suit les versements."""
     memoire = _base_initiale(statut_avance="approved", verse=500.0)
     memoire.brancher(monkeypatch)
     from app.modules.payslips.application import effets_du_bulletin as effets
     from app.modules.saisies_avances.application.service import enrich_payslip
 
     memoire.tables["payslips"].append({"id": "bulletin-1", "employee_id": SAL, "year": AN, "month": MOIS})
-    enrich_payslip({"net_a_payer": NET_DU_MOTEUR}, SAL, AN, MOIS, payslip_id="bulletin-1")
-    assert memoire.ligne("salary_advances", id="avance-1")["status"] == "paid"
+    donnees = enrich_payslip({"net_a_payer": NET_DU_MOTEUR}, SAL, AN, MOIS, payslip_id="bulletin-1")
+    assert donnees["remboursements_avances"]["total_rembourse"] == 500.0
+    retenue = memoire.ligne("salary_advances", id="avance-1")
+    assert (retenue["status"], float(retenue["remaining_amount"])) == ("approved", 300.0)
 
     effets.defaire_effets_du_bulletin(SAL, AN, MOIS, payslip_id="bulletin-1")
 

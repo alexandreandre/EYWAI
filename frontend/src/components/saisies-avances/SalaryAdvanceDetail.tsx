@@ -28,7 +28,8 @@ import { libelleStatutAvance } from './correctionAvance';
 interface SalaryAdvanceDetailProps {
   advance: SalaryAdvance;
   onClose: () => void;
-  onUpdate?: () => void;
+  /** `aRegenerer` : la phrase des brouillons à régénérer après le geste, s'il y en a. */
+  onUpdate?: (aRegenerer?: string | null) => void;
 }
 
 export function SalaryAdvanceDetail({ advance, onClose, onUpdate }: SalaryAdvanceDetailProps) {
@@ -81,13 +82,13 @@ export function SalaryAdvanceDetail({ advance, onClose, onUpdate }: SalaryAdvanc
     });
     if (!confirme) return;
     try {
-      await deleteAdvancePayment(paymentId);
+      const resultat = await deleteAdvancePayment(paymentId);
       toast({
-        title: "Succès",
-        description: "Paiement supprimé.",
+        title: "Paiement supprimé",
+        description: resultat?.a_regenerer ?? undefined,
       });
       void fetchPayments();
-      onUpdate?.();
+      onUpdate?.(resultat?.a_regenerer);
     } catch (error: unknown) {
       const detail =
         error && typeof error === 'object' && 'response' in error
@@ -397,10 +398,10 @@ export function SalaryAdvanceDetail({ advance, onClose, onUpdate }: SalaryAdvanc
         <AdvancePaymentModal
           advance={advance}
           onClose={() => setShowPaymentModal(false)}
-          onSuccess={() => {
+          onSuccess={(paiement) => {
             setShowPaymentModal(false);
             void fetchPayments();
-            onUpdate?.();
+            onUpdate?.(paiement?.a_regenerer);
           }}
         />
       )}

@@ -685,7 +685,10 @@ def test_modifier_relit_les_retenues_sous_verrou(base, monkeypatch):
 
 def test_un_mois_de_plus_a_la_relecture_prend_son_verrou(base, monkeypatch):
     """La génération de novembre retient l'avance pendant la prise du verrou
-    d'octobre : la relecture désigne novembre, son verrou est pris, puis relu."""
+    d'octobre : la relecture désigne novembre, son verrou est pris, puis relu.
+    Octobre est validé sans elle : sans quoi c'est son brouillon qui la
+    retiendrait, et pas novembre (retour d'Elsa du 03/12, L1)."""
+    base.ligne("payslips", id="bulletin-10")["status"] = "valide"
     demandes = _generation_pendant_la_prise_du_verrou(monkeypatch, 11)
 
     reponse = service.cancel_salary_advance("avance-1")

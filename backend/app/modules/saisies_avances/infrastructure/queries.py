@@ -19,11 +19,13 @@ from app.modules.saisies_avances.domain.enums import DEFAULT_ACCOUNTING_ACCOUNTS
 from app.modules.saisies_avances.domain.rules import (
     MAX_ADVANCE_DAYS,
     MAX_ADVANCE_NET_RATIO,
+    attendue_sur_un_brouillon_anterieur,
     avance_retenable_sur_le_mois,
     compute_available_by_advance_type,
     compute_max_advance_from_net,
     date_de_versement_de_l_avance,
     is_employee_right,
+    mois_echu,
     motif_non_annulable,
     motif_non_modifiable,
     remaining_to_pay_value,
@@ -370,7 +372,13 @@ def get_advances_to_repay(
 
     Approuvées ou versées, avec un reste dû et au moins un versement, et versées
     au plus tard dans le mois du bulletin : une avance versée en octobre ne se
-    retient pas sur septembre (`avance_retenable_sur_le_mois`).
+    retient pas sur septembre (`avance_retenable_sur_le_mois`). Ni sur décembre
+    tant que le brouillon d'octobre ne l'a pas retenue : c'est lui qui la
+    retiendra (`attendue_sur_un_brouillon_anterieur`).
+
+    Chaque avance porte `total_verse`, la somme de ses versements enregistrés :
+    une avance « À verser » versée en partie ne se retient que de ce qui a été
+    versé (`plafond_de_retenue`, AV5).
     """
     r = (
         supabase.table("salary_advances")
@@ -382,14 +390,14 @@ def get_advances_to_repay(
     )
     advances = r.data or []
     result = []
+    brouillons: Optional[List[Dict[str, Any]]] = None
     for advance in advances:
         advance_id = advance.get("id")
         pay_r = (
             supabase.table("salary_advance_payments")
-            .select("id, payment_date")
+            .select("id, payment_date, payment_amount")
             .eq("advance_id", advance_id)
             .order("payment_date")
-            .limit(1)
             .execute()
         )
         versements = pay_r.data or []
@@ -398,8 +406,51 @@ def get_advances_to_repay(
         premier_versement = versements[0].get("payment_date") if versements else None
         if not avance_retenable_sur_le_mois(advance, year, month, premier_versement):
             continue
+        versement = date_de_versement_de_l_avance(advance, premier_versement)
+        if (
+            versement is not None
+            and (versement.year, versement.month) < (int(year), int(month))
+            and advance.get("repayment_mode") != "multiple"
+        ):
+            if brouillons is None:
+                brouillons = _brouillons_du_salarie(employee_id)
+            if brouillons and attendue_sur_un_brouillon_anterieur(
+                versement,
+                year,
+                month,
+                brouillons,
+                _bulletins_qui_retiennent(str(advance_id)),
+                advance.get("repayment_mode"),
+            ):
+                continue
+        advance["total_verse"] = sum(
+            (Decimal(str(v.get("payment_amount") or 0)) for v in versements), Decimal("0")
+        )
         result.append(advance)
     return result
+
+
+def _brouillons_du_salarie(employee_id: str) -> List[Dict[str, Any]]:
+    """Les bulletins en brouillon du salarié (id, année, mois)."""
+    r = (
+        supabase.table("payslips")
+        .select("id, year, month, status")
+        .eq("employee_id", employee_id)
+        .eq("status", "brouillon")
+        .execute()
+    )
+    return list((r.data if r else None) or [])
+
+
+def _bulletins_qui_retiennent(advance_id: str) -> set:
+    """Les bulletins qui ont une ligne de retenue de cette avance."""
+    r = (
+        supabase.table("salary_advance_repayments")
+        .select("payslip_id")
+        .eq("advance_id", advance_id)
+        .execute()
+    )
+    return {str(l.get("payslip_id")) for l in ((r.data if r else None) or []) if l.get("payslip_id")}
 
 
 def get_bareme_quotite_saisissable() -> Optional[Dict[str, Any]]:
@@ -500,11 +551,19 @@ def get_outstanding_advances_sum(employee_id: str) -> Decimal:
     return sum(Decimal(str(a.get("remaining_amount", 0))) for a in (r.data or []))
 
 
+#: Un mois entier, pour le salaire journalier (net de référence / 30).
+JOURS_D_UN_MOIS_ENTIER = Decimal("30")
+
+
 def get_days_worked_for_month(year: int, month: int) -> Decimal:
-    """Jours travaillés : jour du mois si mois en cours, sinon 15."""
+    """Jours travaillés : le jour du mois pour le mois en cours, le mois entier
+    pour un mois passé (retour d'Elsa du 03/12 : un acompte d'octobre saisi le
+    3 décembre n'avait que 3 jours de salaire gagné), 15 pour un mois à venir."""
     today = date.today()
     if today.month == month and today.year == year:
         return Decimal(str(today.day))
+    if mois_echu(year, month, today):
+        return JOURS_D_UN_MOIS_ENTIER
     return Decimal("15")
 
 
@@ -522,14 +581,21 @@ def build_advance_available(
     daily_salary = reference_net_salary / Decimal("30")
     days_worked = get_days_worked_for_month(year, month)
     total_outstanding = get_outstanding_advances_sum(employee_id)
-    available_amount, _ = compute_available_by_advance_type(
-        advance_type,  # type: ignore[arg-type]
-        daily_salary,
-        days_worked,
-        total_outstanding,
-        reference_net_salary,
-        MAX_ADVANCE_DAYS,
-    )
+    # Acompte d'un mois passé : tout le salaire du mois est gagné. Le disponible
+    # est le net de référence, moins les montants en cours, sans le plafond de
+    # 10 jours ni celui de la moitié du net (faits pour un mois en cours).
+    mois_complet = advance_type == "acompte_salaire" and mois_echu(year, month, date.today())
+    if mois_complet:
+        available_amount = max(Decimal("0"), reference_net_salary - total_outstanding)
+    else:
+        available_amount, _ = compute_available_by_advance_type(
+            advance_type,  # type: ignore[arg-type]
+            daily_salary,
+            days_worked,
+            total_outstanding,
+            reference_net_salary,
+            MAX_ADVANCE_DAYS,
+        )
     max_advance_from_net = compute_max_advance_from_net(reference_net_salary)
     return {
         "advance_type": advance_type,
@@ -545,6 +611,7 @@ def build_advance_available(
         "max_advance_from_net": max_advance_from_net,
         "max_advance_net_ratio": MAX_ADVANCE_NET_RATIO,
         "is_employee_right": is_employee_right(advance_type),  # type: ignore[arg-type]
+        "mois_complet": mois_complet,
     }
 
 

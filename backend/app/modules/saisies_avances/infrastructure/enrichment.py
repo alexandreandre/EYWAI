@@ -128,6 +128,23 @@ def brouillons_du_mois(employee_id: str, year: int, month: int) -> list[Dict[str
     return list((r.data if r else None) or [])
 
 
+def brouillons_a_partir_du_mois(employee_id: str, year: int, month: int) -> list[Dict[str, Any]]:
+    """Les bulletins en brouillon du salarié, de ce mois et des mois suivants."""
+    r = (
+        supabase.table("payslips")
+        .select("id, year, month, status")
+        .eq("employee_id", employee_id)
+        .eq("status", "brouillon")
+        .gte("year", int(year))
+        .execute()
+    )
+    return [
+        b
+        for b in ((r.data if r else None) or [])
+        if (int(b.get("year") or 0), int(b.get("month") or 0)) >= (int(year), int(month))
+    ]
+
+
 def marquer_recalcul_en_attente(payslip_id: str, marque: Dict[str, Any]) -> bool:
     """Pose la marque « recalcul en attente » sur un brouillon (la validation le
     refuse jusqu'à sa régénération, qui réécrit le bulletin et l'efface).
