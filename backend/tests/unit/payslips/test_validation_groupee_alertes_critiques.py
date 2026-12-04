@@ -145,3 +145,30 @@ def test_la_route_du_lot_demande_d_ecarter_les_alertes_critiques():
             ValidationGroupeeRequest(payslip_ids=["a"]), SimpleNamespace(client=None), utilisateur
         )
     assert validation.call_args.kwargs == {"ecarter_alertes_critiques": True}
+
+
+def test_le_mi_temps_therapeutique_n_est_dit_qu_une_fois():
+    """TPT-a interdit déjà la validation (un par un comme en lot) : le lot ne
+    répète pas son message derrière « Alerte critique, à voir… »."""
+    from app.modules.payslips.application.comparison_service import (
+        REFUS_ALERTE_CRITIQUE,
+    )
+    from app.modules.payslips.application.dto import PayslipBadRequestError
+    from app.modules.schedules.domain.conflits_arret import (
+        CODE_ALERTE_MI_TEMPS_THERAPEUTIQUE,
+    )
+
+    message = "Mi-temps thérapeutique du 1er au 30 octobre : heures travaillées pas encore payées par Martine. Bulletin à ne pas valider."
+    tpt = {"code": CODE_ALERTE_MI_TEMPS_THERAPEUTIQUE, "severity": "warning", "critique": True, "message": message}
+
+    for options in ({"ecarter_alertes_critiques": True}, {}):
+        with pytest.raises(PayslipBadRequestError) as exc:
+            _valider(_bulletin(tpt), **options)
+        assert str(exc.value) == message
+
+    # Une autre alerte critique garde sa raison du lot.
+    with pytest.raises(PayslipBadRequestError) as exc:
+        _valider(_bulletin(tpt, CRITIQUE), ecarter_alertes_critiques=True)
+    texte = str(exc.value)
+    assert texte.count("Mi-temps thérapeutique") == 1
+    assert f"{REFUS_ALERTE_CRITIQUE} {CRITIQUE['message']}" in texte
