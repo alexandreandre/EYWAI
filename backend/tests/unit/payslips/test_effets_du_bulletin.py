@@ -348,6 +348,63 @@ def test_recalculer_redonne_le_meme_bulletin_et_les_memes_compteurs(base):
     assert _etat(base) == ETAT_APRES_GENERATION
 
 
+class _MoteurQuiTombe(_Moteur):
+    """Les crochets CET et modulation écrivent, puis le calcul tombe avant
+    l'enregistrement du bulletin (Cartol, 03/12/2026 : alerte en texte nu)."""
+
+    def generate_heures(self, *, employee_id: str, year: int, month: int) -> dict:
+        from fastapi import HTTPException
+
+        from app.modules.cet.application.payroll_hook import (
+            apply_cet_deposits_to_calendar,
+        )
+        from app.modules.modulation.application.payroll_hook import (
+            apply_modulation_hour_account_to_calendar,
+        )
+
+        self.appels += 1
+        calendrier = [{"type": "travail", "heures": 7.0} for _ in range(20)]
+        calendrier.append({"type": "travail_hs25", "heures": 15.0})
+        calendrier, _, _ = apply_modulation_hour_account_to_calendar(
+            SOC, employee_id, year, month, calendrier
+        )
+        apply_cet_deposits_to_calendar(employee_id, year, month, calendrier)
+        raise HTTPException(status_code=500, detail="calcul tombé")
+
+
+def _generer_avec_un_calcul_qui_tombe() -> None:
+    # `patch.object` et non `monkeypatch` : la fixture `base` remet le vrai
+    # générateur en sortant, monkeypatch y remettrait le faux après elle.
+    from fastapi import HTTPException
+
+    with (
+        patch.object(commands, "payslip_generator_provider", _MoteurQuiTombe()),
+        pytest.raises(HTTPException),
+    ):
+        commands.generate_payslip(GeneratePayslipInput(employee_id=SAL, year=AN, month=MOIS))
+
+
+def test_une_generation_qui_tombe_ne_laisse_rien_au_compteur(base):
+    """GEN-ECHEC : sans bulletin enregistré, le crédit de modulation et le CET
+    du mois sont défaits tout de suite ; la génération suivante retient une fois."""
+    _generer_avec_un_calcul_qui_tombe()
+    assert _etat(base) == ETAT_INITIAL
+
+    _generer()
+    assert _etat(base) == ETAT_APRES_GENERATION
+
+
+def test_une_generation_qui_tombe_sur_un_bulletin_existant_n_y_touche_pas(base):
+    """Le bulletin d'avant est là : rien n'est défait après l'échec, la
+    génération suivante défait et refait tout, une seule fois."""
+    _generer()
+    _generer_avec_un_calcul_qui_tombe()
+    assert base.lignes("payslips", employee_id=SAL, year=AN, month=MOIS)
+
+    _generer()
+    assert _etat(base) == ETAT_APRES_GENERATION
+
+
 def test_supprimer_rend_tout_puis_regenerer_retient_de_nouveau_une_fois(base):
     _generer()
 
