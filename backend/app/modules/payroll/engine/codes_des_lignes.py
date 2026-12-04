@@ -123,7 +123,9 @@ _MOTIFS_DE_GAIN: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ("absences_mois_precedent_non_retenues", r"^Absences du mois précédent non retenues \(salaire du mois suspendu\)$"),
         ("lissage_modulation", r"^Lissage modulation$"),
         ("absence_conges_payes", r"^Absence congés payés"),
-        ("indemnite_conges_payes", r"^Indemnité de congés payés \((?P<d>.+)\)$"),
+        # « Indemnité de congés payés » seule depuis CP-JOURS (03/12) ; les
+        # bulletins d'avant gardent « (partie base) », « (partie HS 25%) »…
+        ("indemnite_conges_payes", r"^Indemnité de congés payés(?: \((?P<d>.+)\))?$"),
         ("iccp", r"^Indemnité compensatrice de congés payés(?P<d>.*)$"),
         ("precarite", r"^Prime de précarité \(CDD\)$"),
         ("ifm", r"^Indemnité de fin de mission \(intérim\)$"),

@@ -627,11 +627,14 @@ def creer_bulletin_final(
     autres_lignes_brut = []
     indemnite_conges = 0.0
     retenue_conges = 0.0
+    # Forfait jours (FJ-LIGNES) : l'indemnité est le maintien seul, sans comparaison.
+    dixieme_non_compare = False
 
     for ligne in details_brut:
         libelle = ligne.get("libelle", "").lower()
         if "conges payes" in libelle.replace("é", "e"):
             lignes_conges.append(ligne)
+            dixieme_non_compare = dixieme_non_compare or bool(ligne.get("dixieme_non_compare"))
             # L'indemnité du mois arrive en DEUX lignes, partie base et partie
             # heures sup : il faut les additionner. Les écraser l'une par l'autre
             # ne laissait que la part HS, quelques euros, et faisait dire au
@@ -659,7 +662,13 @@ def creer_bulletin_final(
     # bulletin de sortie, lui, est écrit plus bas depuis la méthode réellement
     # retenue par l'arbitrage.
     if lignes_conges and (indemnite_conges > 0.0 or retenue_conges > 0.0):
-        if indemnite_conges > retenue_conges:
+        if dixieme_non_compare:
+            texte_arbitrage = (
+                f"L'indemnité de congés payés est calculée au maintien de salaire "
+                f"({_euros_fr(indemnite_conges)}) ; au forfait jours, le dixième n'est pas "
+                "encore comparé."
+            )
+        elif indemnite_conges > retenue_conges:
             texte_arbitrage = f"L'indemnité de congés payés a été calculée selon la règle du 1/10ème (soit {_euros_fr(indemnite_conges)}), plus favorable que le maintien de salaire ({_euros_fr(retenue_conges)})."
         else:
             texte_arbitrage = (
