@@ -220,6 +220,14 @@ class TestHeures:
         assert heures["Heures complémentaires payées"] is None
         assert heures["Heures mises au compteur de récupération"] == 14.0
 
+    def test_jamais_d_heures_travaillees_negatives(self):
+        """Absence du mois entier : 154 h retenues pour 151,67 h de contrat."""
+        bulletin = _bulletin(
+            details_conges=[],
+            details_absences=[{"libelle": "Absence arrêt maladie du 01/10 au 31/10", "quantite": 154.0, "perte": 2000.0}],
+        )
+        assert self._valeurs(bulletin)["Heures travaillées"] == 0.0
+
     def test_sans_salaire_de_base_les_heures_travaillees_restent_absentes(self):
         heures = self._valeurs(_bulletin(calcul_du_brut=[]))
         assert heures["Heures du contrat (salaire de base)"] is None

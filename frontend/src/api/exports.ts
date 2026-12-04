@@ -777,3 +777,24 @@ export async function telechargerFicheIndividuelle(
   );
   downloadBlob(res.data as Blob, nom);
 }
+
+/**
+ * État récapitulatif du mois (AAAA-MM) : une ligne par salarié avec ses heures,
+ * son salaire de base, chaque prime, le brut, les cotisations, le net
+ * imposable, l'impôt et le net à payer. Lecture seule, rien n'est enregistré.
+ */
+export async function telechargerEtatRecapitulatif(
+  period: string,
+  options: { format?: 'xlsx' | 'pdf'; brouillons?: boolean } = {},
+): Promise<void> {
+  const { format = 'xlsx', brouillons = true } = options;
+  const res = await apiClient.get<Blob>('/api/exports/etat-recapitulatif', {
+    params: { period, format, brouillons },
+    responseType: 'blob',
+  });
+  const nom = parseContentDispositionFilename(
+    res.headers['content-disposition'],
+    `etat-recapitulatif-${period}.${format}`,
+  );
+  downloadBlob(res.data as Blob, nom);
+}

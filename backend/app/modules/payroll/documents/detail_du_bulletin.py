@@ -318,7 +318,9 @@ def heures_du_mois(bulletin: dict[str, Any]) -> list[dict[str, Any]]:
         )
         travaillees = None
         if contrat is not None:
-            travaillees = round(contrat - (absence_retenue or 0.0) - (conges_payes or 0.0), 2)
+            # Une absence du mois entier peut dépasser l'horaire (mois de 154 h retenues
+            # pour 151,67 h) : jamais d'heures travaillées négatives.
+            travaillees = max(round(contrat - (absence_retenue or 0.0) - (conges_payes or 0.0), 2), 0.0)
         resultat += [
             ligne(
                 "Heures du contrat (salaire de base)",

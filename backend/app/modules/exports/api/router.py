@@ -217,6 +217,43 @@ def fiche_individuelle(
     )
 
 
+@router.get("/etat-recapitulatif")
+def etat_recapitulatif(
+    period: str,
+    format: str = "xlsx",
+    brouillons: bool = True,
+    current_user: User = Depends(get_current_user),
+    company_id: str = Depends(get_active_company_id),
+):
+    """État récapitulatif du mois (AAAA-MM) : une ligne par salarié, avec ses
+    heures, son salaire de base, chaque prime, le brut, les cotisations, le net
+    imposable, l'impôt et le net à payer. `format` : « xlsx » ou « pdf » ;
+    `brouillons` faux : bulletins validés seulement.
+
+    Mêmes droits que le journal de paie. Lecture seule : rien n'est enregistré."""
+    try:
+        _require_exports_company_access(current_user, company_id)
+        contenu, nom = export_service.generate_etat_recapitulatif(
+            company_id, period, format=format, brouillons=brouillons
+        )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise _value_error_to_http(e)
+    except Exception:
+        logger.exception("Échec de etat_recapitulatif")
+        raise HTTPException(status_code=500, detail="L'état récapitulatif n'a pas pu être préparé. Réessayez.")
+    return Response(
+        content=contenu,
+        media_type=(
+            "application/pdf"
+            if nom.endswith(".pdf")
+            else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        headers={"Content-Disposition": f'attachment; filename="{nom}"'},
+    )
+
+
 class DsnHorsMartineRequest(BaseModel):
     """Mois (AAAA-MM) dont la DSN a été déposée depuis l'ancien logiciel."""
 

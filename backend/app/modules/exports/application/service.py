@@ -1851,3 +1851,19 @@ def generate_fiche_individuelle(
     return generer_fiche_individuelle(
         company_id, employee_id, debut, fin, mode=mode, format=format, brouillons=brouillons
     )
+
+
+def generate_etat_recapitulatif(
+    company_id: str,
+    period: str,
+    *,
+    format: str = "xlsx",
+    brouillons: bool = True,
+) -> tuple:
+    """État récapitulatif du mois (heures, salaire de base, primes, brut,
+    cotisations, net, impôt, par salarié), Excel ou PDF : (contenu, nom)."""
+    from app.modules.exports.infrastructure.export_etat_recapitulatif import (
+        generer_etat_recapitulatif,
+    )
+
+    return generer_etat_recapitulatif(company_id, period, format=format, brouillons=brouillons)

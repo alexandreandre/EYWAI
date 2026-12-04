@@ -84,6 +84,8 @@ export type PayrollMonthExplorerProps = {
   /** Télécharge le PDF de tous les bulletins déjà générés de ce mois. */
   onOuvrirPdfDuMois?: () => void;
   pdfDuMoisEnCours?: boolean;
+  /** Bouton « État récapitulatif » du mois (heures, salaire, primes par salarié). */
+  actionEtatRecapitulatif?: ReactNode;
 };
 
 function matchesSearch(emp: EmployeeListItem, q: string): boolean {
@@ -120,6 +122,7 @@ export function PayrollMonthExplorer({
   actionValider,
   onOuvrirPdfDuMois,
   pdfDuMoisEnCours = false,
+  actionEtatRecapitulatif,
 }: PayrollMonthExplorerProps) {
   const [search, setSearch] = useState('');
   const [mobileOpen, setMobileOpen] = useState(true);
@@ -231,6 +234,7 @@ export function PayrollMonthExplorer({
           {pdfDuMoisEnCours ? 'Préparation…' : 'Tous les bulletins'}
         </Button>
       )}
+      {actionEtatRecapitulatif}
       {actionValider}
       {perimesCount > 0 && onRecalculerPerimes && (
         <Button

@@ -9,11 +9,23 @@ import { ExportCommonModel } from "./ExportCommonModel";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ExportHistoryModal } from "./ExportHistoryModal";
 import { FicheIndividuelleDialog } from "@/features/employee-detail/components/FicheIndividuelleDialog";
+import { EtatRecapitulatifDialog } from "@/features/payroll/components/EtatRecapitulatif";
+import { moisDeLEtat } from "@/features/payroll/utils/etatRecapitulatif";
+import { moisDePaieRetenu } from "@/features/payroll/utils/moisDePaie";
+
+/** Le mois de paie retenu à l'écran de paie, sinon le mois en cours. */
+function moisInitialDeLEtat(): string {
+  const retenu = moisDePaieRetenu();
+  if (retenu) return moisDeLEtat(retenu.year, retenu.month);
+  const maintenant = new Date();
+  return moisDeLEtat(maintenant.getFullYear(), maintenant.getMonth() + 1);
+}
 
 export function ExportsRhTab() {
   const [selectedExport, setSelectedExport] = useState<string | null>(null);
   const [historyModal, setHistoryModal] = useState<{ exportType: string; exportName: string } | null>(null);
   const [ficheOuverte, setFicheOuverte] = useState(false);
+  const [etatOuvert, setEtatOuvert] = useState(false);
 
   // Mapping entre les IDs des cartes et les types d'export de l'API
   const exportTypeMapping: Record<string, string> = {
@@ -126,9 +138,29 @@ export function ExportsRhTab() {
             </Button>
           </CardContent>
         </Card>
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-primary/10">
+                <Users className="h-5 w-5 text-primary" />
+              </div>
+              <CardTitle className="text-lg">État récapitulatif du mois</CardTitle>
+            </div>
+            <CardDescription className="mt-2">
+              Tous les salariés du mois : heures, salaire de base, chaque prime, brut, cotisations, net et impôt,
+              avec le total. Excel ou PDF.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button onClick={() => setEtatOuvert(true)} className="w-full" data-testid="exports-etat-recapitulatif">
+              Choisir le mois
+            </Button>
+          </CardContent>
+        </Card>
       </div>
 
       <FicheIndividuelleDialog open={ficheOuverte} onOpenChange={setFicheOuverte} />
+      <EtatRecapitulatifDialog open={etatOuvert} onOpenChange={setEtatOuvert} moisInitial={moisInitialDeLEtat()} />
 
       {/* Modal d'export */}
       {selectedExport && (
