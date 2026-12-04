@@ -152,7 +152,8 @@ export function BulkActionPanel({
       <p className="text-xs text-muted-foreground px-1">{preview}</p>
       <div className="flex flex-wrap items-center gap-3">
       <div className="flex flex-col pr-4 border-r">
-        <p className="text-sm font-medium">{selectedCount} jours sélectionnés</p>
+        <p className="text-sm font-medium">{selectedCount} {selectedCount > 1 ? 'jours sélectionnés' : 'jour sélectionné'}</p>
+        <p className="text-[11px] text-muted-foreground">Maj+clic sur une case : toute la période.</p>
         <div className="flex items-center gap-1.5 mt-1">
           <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => updateSelection('all')}>
             Tout

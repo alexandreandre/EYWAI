@@ -242,6 +242,24 @@ class AbsenceDateAccidentUpdate(BaseModel):
     date_accident: Optional[date] = None
 
 
+class AbsenceRequestBulkCreate(AbsenceRequestCreate):
+    """La même absence pour plusieurs salariés (RH) : un pont payé en CP posé
+    à toute une équipe (séance du 04/12). Mêmes champs et mêmes contrôles que
+    la création unitaire ; `employee_id` est ignoré, `employee_ids` le remplace."""
+
+    employee_id: str = ""
+    employee_ids: List[str]
+
+    @model_validator(mode="after")
+    def au_moins_un_salarie(self) -> "AbsenceRequestBulkCreate":
+        ids = [i for i in self.employee_ids if str(i).strip()]
+        if not ids:
+            raise ValueError("Choisissez au moins un salarié.")
+        if len(ids) > 500:
+            raise ValueError("Au plus 500 salariés à la fois.")
+        return self
+
+
 class AbsenceRequestModification(BaseModel):
     """Nouveaux jours d'un congé déjà saisi (RH). Le type et le salarié ne
     changent pas ; la nouvelle demande repasse par les contrôles de création."""

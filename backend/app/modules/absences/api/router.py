@@ -10,6 +10,7 @@ import logging
 from typing import List, Literal
 
 from postgrest.exceptions import APIError
+from pydantic import ValidationError
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -77,6 +78,7 @@ from app.modules.absences.schemas.leave_settings_responses import (
 from app.modules.absences.domain.recap_conges import lire_periode as lire_periode_du_recap
 from app.modules.absences.schemas.recap_conges import RecapCongesResponse
 from app.modules.absences.schemas.requests import (
+    AbsenceRequestBulkCreate,
     AbsenceRequestCreate,
     AbsenceRequestModification,
     AbsenceDateAccidentUpdate,
@@ -84,6 +86,8 @@ from app.modules.absences.schemas.requests import (
     ManagerApprovalRequest,
 )
 from app.modules.absences.schemas.responses import (
+    AbsenceBulkCreateResponse,
+    AbsenceBulkResultat,
     AbsenceBalancesResponse,
     AbsencePageData,
     AbsencePendingManagerItem,
@@ -289,12 +293,12 @@ def get_upload_url(
 # ----- Création / mise à jour demandes -----
 
 
-@router.post("/requests", response_model=AbsenceRequest, status_code=201)
-def create_absence_request(
-    request_data: AbsenceRequestCreate,
-    current_user: User = Depends(get_current_user),
-):
-    """Crée une nouvelle demande d'absence à partir d'une liste de jours."""
+def _creer_une_demande(
+    request_data: AbsenceRequestCreate, current_user: User
+) -> dict:
+    """Crée une demande d'absence : contrôles, validation immédiate d'une
+    saisie RH, notifications. Partagé par la création unitaire et la création
+    pour plusieurs salariés (mêmes contrôles). Lève HTTPException au refus."""
     try:
         company_id = current_user.active_company_id
         is_rh = current_user.is_platform_admin or (
@@ -398,6 +402,77 @@ def create_absence_request(
     except Exception as e:
         logger.exception("Échec de create_absence_request")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+
+
+@router.post("/requests", response_model=AbsenceRequest, status_code=201)
+def create_absence_request(
+    request_data: AbsenceRequestCreate,
+    current_user: User = Depends(get_current_user),
+):
+    """Crée une nouvelle demande d'absence à partir d'une liste de jours."""
+    return _creer_une_demande(request_data, current_user)
+
+
+def _raison_du_refus(exc: Exception) -> str:
+    """La phrase d'un refus, telle que l'écran l'affiche pour un seul salarié."""
+    if isinstance(exc, HTTPException):
+        detail = exc.detail
+        if isinstance(detail, str) and detail.strip():
+            return detail
+        return "La demande n'a pas été enregistrée."
+    if isinstance(exc, ValidationError):
+        messages = [str(err.get("msg") or "").removeprefix("Value error, ") for err in exc.errors()]
+        return " ".join(m for m in messages if m) or "La demande n'est pas valide."
+    return "La demande n'a pas été enregistrée."
+
+
+@router.post("/requests/bulk", response_model=AbsenceBulkCreateResponse)
+def create_absence_requests_bulk(
+    payload: AbsenceRequestBulkCreate,
+    current_user: User = Depends(get_current_user),
+):
+    """Pose une même absence à plusieurs salariés (un pont payé en CP, 04/12).
+
+    Réservé à la RH. Chaque salarié passe par les mêmes contrôles que la
+    création unitaire ; un refus n'empêche pas les autres. La réponse dit,
+    salarié par salarié, ce qui a été créé et ce qui a été refusé, et pourquoi.
+    """
+    _require_rh_company_context(current_user)
+    demande = payload.model_dump(exclude={"employee_ids", "employee_id"})
+    resultats: list[AbsenceBulkResultat] = []
+    deja_vus: set[str] = set()
+    for employee_id in payload.employee_ids:
+        employee_id = str(employee_id)
+        if employee_id in deja_vus:
+            continue
+        deja_vus.add(employee_id)
+        try:
+            unitaire = AbsenceRequestCreate(**demande, employee_id=employee_id)
+            ligne = _creer_une_demande(unitaire, current_user)
+            resultats.append(
+                AbsenceBulkResultat(
+                    employee_id=employee_id,
+                    statut="cree",
+                    absence_id=str(ligne.get("id")) if ligne.get("id") else None,
+                    avertissement=ligne.get("avertissement"),
+                )
+            )
+        except Exception as exc:  # un refus par salarié, jamais tout le lot
+            if not isinstance(exc, (HTTPException, ValidationError)):
+                logger.exception("Pose groupée : échec pour un salarié")
+            resultats.append(
+                AbsenceBulkResultat(
+                    employee_id=employee_id,
+                    statut="refuse",
+                    raison=_raison_du_refus(exc),
+                )
+            )
+    crees = sum(1 for r in resultats if r.statut == "cree")
+    return AbsenceBulkCreateResponse(
+        resultats=resultats, crees=crees, refuses=len(resultats) - crees
+    )
 
 
 @router.patch("/requests/{request_id}/status", response_model=AbsenceRequest)

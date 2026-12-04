@@ -138,3 +138,21 @@ class SignedUploadURL(BaseModel):
 
     path: str
     signedURL: str
+
+
+class AbsenceBulkResultat(BaseModel):
+    """Ce qu'est devenue la demande d'un salarié dans une pose groupée."""
+
+    employee_id: str
+    statut: Literal["cree", "refuse"]
+    absence_id: str | None = None
+    # Refus : la phrase que l'écran afficherait pour ce seul salarié.
+    raison: str | None = None
+    # Créée malgré un solde insuffisant (RH) : le dire.
+    avertissement: str | None = None
+
+
+class AbsenceBulkCreateResponse(BaseModel):
+    resultats: List[AbsenceBulkResultat]
+    crees: int
+    refuses: int

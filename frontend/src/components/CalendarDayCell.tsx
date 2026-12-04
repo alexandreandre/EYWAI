@@ -51,7 +51,8 @@ interface CalendarDayCellProps {
     day: Partial<DayData> & { demi_journee?: 'matin' | 'apres_midi' | null; vider?: boolean }
   ) => void;
   selectedDays?: number[];
-  onDaySelect?: (dayNumber: number) => void;
+  /** `plage` : Maj+clic, toute la période depuis le dernier jour cliqué. */
+  onDaySelect?: (dayNumber: number, options?: { plage?: boolean }) => void;
   selectedDate: { month: number; year: number };
   isForfaitJour?: boolean;
   onCopyPlannedToActual?: (dayNumber: number) => void;
@@ -282,6 +283,7 @@ export function CalendarDayCell({
 
   const [isEditing, setIsEditing] = useState(false);
   const [typePopoverOpen, setTypePopoverOpen] = useState(false);
+  const majAuClic = useRef(false);
 
   const isToday = arg.isToday;
   const isSelected = isCurrentMonth && selectedDays.includes(dayNumber);
@@ -493,10 +495,18 @@ export function CalendarDayCell({
           )}
           <Checkbox
             checked={isSelected}
-            onCheckedChange={() => onDaySelect?.(dayNumber)}
+            onCheckedChange={() => {
+              onDaySelect?.(dayNumber, { plage: majAuClic.current });
+              majAuClic.current = false;
+            }}
             aria-label={`Sélectionner le jour ${dayNumber}`}
+            title="Cocher ce jour. Maj+clic : cocher toute la période depuis le dernier jour cliqué."
             className="h-4 w-4"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              // Lu par onCheckedChange, appelé juste après ce clic.
+              majAuClic.current = e.shiftKey;
+            }}
           />
         </div>
       </div>

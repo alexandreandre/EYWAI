@@ -57,6 +57,16 @@ import {
 import { formatPeriodeArret, periodeArretEnToutesLettres } from "@/lib/arretPeriode";
 import { accord } from '@/lib/pluriel';
 import { avertissementJoursIsoles } from "@/lib/joursChoisisIsoles";
+import {
+  ajouterLesJours,
+  bilanPoseGroupee,
+  joursOuvresDeLaPeriode,
+  phrasePeriodeAjoutee,
+  type BilanPoseGroupee,
+} from "@/lib/poseDeConges";
+import { useObservedPublicHolidays } from "@/hooks/useObservedPublicHolidays";
+import { getObservedHolidayDayNumbers } from "@/lib/frenchPublicHolidays";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invaliderApresAbsence } from "@/lib/invalidationsAbsences";
 import { getMaintenanceSettings } from "@/api/maintenanceSettings";
@@ -283,6 +293,16 @@ export function AbsenceRequestModal({
   });
   const [employees, setEmployees] = useState<EmployeeLite[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
+  // « Du … au … » : ajoute d'un coup les jours ouvrés d'une période (04/12).
+  const [periodeDu, setPeriodeDu] = useState("");
+  const [periodeAu, setPeriodeAu] = useState("");
+  const [notePeriode, setNotePeriode] = useState<string | null>(null);
+  const { observedHolidayIds } = useObservedPublicHolidays();
+  // Un même congé pour plusieurs salariés (le pont du 12 et du 13, 04/12).
+  const [plusieurs, setPlusieurs] = useState(false);
+  const [salariesChoisis, setSalariesChoisis] = useState<string[]>([]);
+  const [rechercheSalarie, setRechercheSalarie] = useState("");
+  const [bilanGroupe, setBilanGroupe] = useState<BilanPoseGroupee | null>(null);
   const [isLoadingEmployees, setIsLoadingEmployees] = useState(false);
 
   // Soldes RH de l'employé choisi (mode « Nouveau congé ») : la ligne
@@ -301,6 +321,14 @@ export function AbsenceRequestModal({
   // Soldes qui jugent la pose d'un congé payé : ceux du salarié choisi pour la
   // RH, les siens pour un salarié.
   const soldesPose = isRhLeave ? (rhBalances ?? []) : balances;
+  // Pose groupée : un nouveau congé saisi par la RH, hors fenêtre ouverte
+  // depuis le calendrier d'un salarié.
+  const poseGroupeePossible = isRhLeave && !enModification && salarieInitial === undefined;
+  const enGroupe = poseGroupeePossible && plusieurs;
+  const nomDuSalarie = (id: string) => {
+    const e = employees.find((x) => x.id === id);
+    return e ? displayNamePrenomNom(e) : "Salarié";
+  };
 
   // Réinitialiser les états à l'ouverture du modal
   useEffect(() => {
@@ -321,6 +349,13 @@ export function AbsenceRequestModal({
       setDateAccident("");
       setNoteNature(null);
       setSubrogation("societe");
+      setPeriodeDu("");
+      setPeriodeAu("");
+      setNotePeriode(null);
+      setPlusieurs(false);
+      setSalariesChoisis([]);
+      setRechercheSalarie("");
+      setBilanGroupe(null);
       if (isRhMode) {
         setSelectedEmployeeId(salarieInitial ?? "");
       }
@@ -465,6 +500,63 @@ export function AbsenceRequestModal({
     absenceType === "conge_paye" &&
     quotiteSelectionnee > availableCongePayeDays;
 
+  /** Les jours choisis, avec les mêmes plafonds au calendrier et par période. */
+  const choisirJours = (dates: Date[] | undefined) => {
+    if (!dates) { setSelectedDays([]); setError(""); return; }
+    if (absenceType === 'evenement_familial' && eventSubtype) {
+      const ev = evenementFamilialEvents.find(e => e.code === eventSubtype);
+      if (ev && dates.length > ev.solde_restant) {
+        const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
+        setSelectedDays(sorted.slice(0, ev.solde_restant));
+        return;
+      }
+    }
+    if (
+      effectiveMode === "employee" &&
+      absenceType === "conge_paye" &&
+      dates.length > availableCongePayeDays
+    ) {
+      // ceil : un solde à 2,5 permet de cocher 3 jours dont
+      // un en demi-journée ; la quotité finale est revérifiée
+      // à la soumission (et côté serveur).
+      const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
+      const capped = sorted.slice(0, Math.max(0, Math.ceil(availableCongePayeDays)));
+      setSelectedDays(capped);
+      setError(
+        formatCongePayeInsufficientMessage(
+          availableCongePayeDays,
+          dates.length,
+        ),
+      );
+      return;
+    }
+    setError("");
+    setSelectedDays(dates);
+  };
+
+  /** « Du … au … » : les jours ouvrés de la période s'ajoutent à la sélection. */
+  const ajouterPeriode = () => {
+    const estFerie = (d: Date) =>
+      getObservedHolidayDayNumbers(d.getFullYear(), d.getMonth() + 1, observedHolidayIds).has(d.getDate());
+    const periode = joursOuvresDeLaPeriode(periodeDu, periodeAu, estFerie);
+    if (!periode) {
+      setNotePeriode("Dates illisibles ou période de plus d’un an : vérifiez le « du » et le « au ».");
+      return;
+    }
+    let jours = periode.jours;
+    let notePassee = "";
+    if (effectiveMode === "employee") {
+      // Comme au calendrier : un salarié ne pose pas de jour passé.
+      const aujourdhui = new Date();
+      aujourdhui.setHours(0, 0, 0, 0);
+      const avant = jours.length;
+      jours = jours.filter((d) => d.getTime() >= aujourdhui.getTime());
+      if (jours.length < avant) notePassee = " Les jours déjà passés ne sont pas ajoutés.";
+    }
+    setNotePeriode(phrasePeriodeAjoutee({ ...periode, jours }) + notePassee);
+    if (jours.length > 0) choisirJours(ajouterLesJours(selectedDays ?? [], jours));
+  };
+
   const doSubmit = async () => {
     if (estChoixCongeParental) {
       if (refusPeriodeCongeParental(parentalDebut, parentalFin)) return;
@@ -566,6 +658,20 @@ export function AbsenceRequestModal({
           payload.heures_par_jour = heures;
         }
       }
+      if (enGroupe) {
+        // Un même congé pour chaque salarié coché : mêmes contrôles que la
+        // création unitaire, résultat salarié par salarié.
+        const { employee_id: _seul, ...commun } = payload;
+        void _seul;
+        const groupe = await absencesApi.createAbsenceRequestsBulk({
+          ...commun,
+          employee_ids: salariesChoisis,
+        });
+        void invaliderApresAbsence(queryClient);
+        // La fenêtre reste ouverte sur le résultat ; « Fermer » rafraîchit l'écran.
+        setBilanGroupe(bilanPoseGroupee(groupe.data.resultats ?? [], nomDuSalarie));
+        return;
+      }
       const reponse =
         enModification && absenceAModifier
           ? await absencesApi.modifierJoursAbsence(absenceAModifier.id, {
@@ -623,7 +729,12 @@ export function AbsenceRequestModal({
   };
 
   const handleSave = () => {
-    if (isRhMode && !selectedEmployeeId) {
+    if (enGroupe) {
+      if (salariesChoisis.length === 0) {
+        setError("Cochez au moins un salarié.");
+        return;
+      }
+    } else if (isRhMode && !selectedEmployeeId) {
       setError("Veuillez sélectionner un employé.");
       return;
     }
@@ -690,7 +801,7 @@ export function AbsenceRequestModal({
           setError(formatCongePayeInsufficientMessage(availableCongePayeDays, nbJours));
           return;
         }
-      } else {
+      } else if (!enGroupe) {
         if (rhBalances === undefined) {
           setError(
             "Les soldes du salarié ne sont pas encore chargés : patientez un instant, puis enregistrez de nouveau.",
@@ -778,6 +889,13 @@ export function AbsenceRequestModal({
           label: employeeAbsenceTypeLabels[value],
         }));
 
+  // Pose groupée : les types qui ne dépendent pas du salarié (soldes,
+  // événements familiaux) ; un pont se pose en congés payés.
+  const TYPES_POSE_GROUPEE: readonly string[] = ["conge_paye", "rtt", "sans_solde"];
+  const optionsDeType = enGroupe
+    ? absenceTypeOptions.filter((o) => TYPES_POSE_GROUPEE.includes(String(o.value)))
+    : absenceTypeOptions;
+
   const dialogTitle = enModification
     ? "Modifier le congé"
     : isRhArret
@@ -858,15 +976,146 @@ export function AbsenceRequestModal({
           <DialogDescription>{dialogDescription}</DialogDescription>
         </DialogHeader>
 
+        {bilanGroupe ? (
+          <div className="space-y-3 py-2 text-sm" data-testid="bilan-pose-groupee">
+            <p className="font-medium">{bilanGroupe.titre}</p>
+            {bilanGroupe.refuses.length > 0 && (
+              <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/5 p-2">
+                <p className="text-xs font-medium text-destructive">Refusés, rien n’est posé pour eux :</p>
+                <ul className="space-y-0.5">
+                  {bilanGroupe.refuses.map((r) => (
+                    <li key={r.nom + r.raison}>
+                      <span className="font-medium">{r.nom}</span> : {r.raison}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {bilanGroupe.avertissements.length > 0 && (
+              <div className="space-y-1 rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                <p className="text-xs font-medium">Posés malgré un avertissement :</p>
+                <ul className="space-y-0.5">
+                  {bilanGroupe.avertissements.map((a) => (
+                    <li key={a.nom + a.texte}>
+                      <span className="font-medium">{a.nom}</span> : {a.texte}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {bilanGroupe.crees.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Posés et validés :</p>
+                <p>{bilanGroupe.crees.join(", ")}</p>
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="space-y-4 py-4">
           {isRhMode ? (
             <div className="grid gap-2">
-              <Label htmlFor="absence-employee">Employé</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="absence-employee">{enGroupe ? "Salariés" : "Employé"}</Label>
+                {poseGroupeePossible && (
+                  <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                    <Checkbox
+                      checked={plusieurs}
+                      onCheckedChange={(v) => {
+                        setError("");
+                        setPlusieurs(v === true);
+                        if (v === true && selectedEmployeeId) setSalariesChoisis([selectedEmployeeId]);
+                        // Un type propre à un salarié (événement familial…) ne se pose pas à plusieurs.
+                        if (v === true && absenceType && !TYPES_POSE_GROUPEE.includes(String(absenceType))) {
+                          setAbsenceType("");
+                        }
+                      }}
+                      data-testid="pose-plusieurs-salaries"
+                    />
+                    Plusieurs salariés
+                  </label>
+                )}
+              </div>
               {isLoadingEmployees ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Chargement des employés…
                 </p>
+              ) : enGroupe ? (
+                <div className="space-y-1.5 rounded-md border p-2" data-testid="choix-des-salaries">
+                  <Input
+                    className="h-8"
+                    placeholder="Rechercher un salarié"
+                    value={rechercheSalarie}
+                    onChange={(e) => setRechercheSalarie(e.target.value)}
+                  />
+                  {(() => {
+                    const terme = rechercheSalarie
+                      .trim()
+                      .toLowerCase()
+                      .normalize("NFD")
+                      .replace(/[\u0300-\u036f]/g, "");
+                    const visibles = employees.filter((e) =>
+                      displayNamePrenomNom(e)
+                        .toLowerCase()
+                        .normalize("NFD")
+                        .replace(/[\u0300-\u036f]/g, "")
+                        .includes(terme),
+                    );
+                    return (
+                      <>
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>
+                            {salariesChoisis.length === 0
+                              ? "Aucun salarié coché"
+                              : `${salariesChoisis.length} ${accord(salariesChoisis.length, "salarié coché", "salariés cochés")}`}
+                          </span>
+                          <span className="flex gap-2">
+                            <button
+                              type="button"
+                              className="underline"
+                              onClick={() =>
+                                setSalariesChoisis((avant) => [
+                                  ...new Set([...avant, ...visibles.map((e) => e.id)]),
+                                ])
+                              }
+                            >
+                              Tout cocher
+                            </button>
+                            <button type="button" className="underline" onClick={() => setSalariesChoisis([])}>
+                              Tout décocher
+                            </button>
+                          </span>
+                        </div>
+                        <div className="max-h-44 space-y-0.5 overflow-y-auto">
+                          {visibles.length === 0 ? (
+                            <p className="px-1 py-2 text-xs text-muted-foreground">Aucun salarié ne correspond.</p>
+                          ) : (
+                            visibles.map((salarie) => (
+                              <label key={salarie.id} className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 text-sm hover:bg-muted/50">
+                                <Checkbox
+                                  checked={salariesChoisis.includes(salarie.id)}
+                                  onCheckedChange={(v) =>
+                                    setSalariesChoisis((avant) =>
+                                      v === true
+                                        ? [...new Set([...avant, salarie.id])]
+                                        : avant.filter((id) => id !== salarie.id),
+                                    )
+                                  }
+                                />
+                                {displayNamePrenomNom(salarie)}
+                              </label>
+                            ))
+                          )}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Le même congé est posé et validé pour chaque salarié coché, avec les mêmes contrôles
+                          que pour un seul. Un congé payé au-delà du solde est posé quand même (solde négatif).
+                          Le résultat dit, salarié par salarié, ce qui est posé ou refusé.
+                        </p>
+                      </>
+                    );
+                  })()}
+                </div>
               ) : (
                 <Select
                   value={selectedEmployeeId || ""}
@@ -909,7 +1158,7 @@ export function AbsenceRequestModal({
             >
               <SelectTrigger id="absence-type"><SelectValue placeholder="Sélectionner un type..." /></SelectTrigger>
               <SelectContent>
-                {absenceTypeOptions.map((opt) => (
+                {optionsDeType.map((opt) => (
                   <SelectItem key={opt.value} value={opt.value}>
                     {opt.label}
                   </SelectItem>
@@ -1187,38 +1436,7 @@ export function AbsenceRequestModal({
                 <Calendar
                   mode="multiple"
                   selected={selectedDays}
-                  onSelect={(dates) => {
-                    if (!dates) { setSelectedDays([]); setError(""); return; }
-                    if (absenceType === 'evenement_familial' && eventSubtype) {
-                      const ev = evenementFamilialEvents.find(e => e.code === eventSubtype);
-                      if (ev && dates.length > ev.solde_restant) {
-                        const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
-                        setSelectedDays(sorted.slice(0, ev.solde_restant));
-                        return;
-                      }
-                    }
-                    if (
-                      effectiveMode === "employee" &&
-                      absenceType === "conge_paye" &&
-                      dates.length > availableCongePayeDays
-                    ) {
-                      // ceil : un solde à 2,5 permet de cocher 3 jours dont
-                      // un en demi-journée ; la quotité finale est revérifiée
-                      // à la soumission (et côté serveur).
-                      const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
-                      const capped = sorted.slice(0, Math.max(0, Math.ceil(availableCongePayeDays)));
-                      setSelectedDays(capped);
-                      setError(
-                        formatCongePayeInsufficientMessage(
-                          availableCongePayeDays,
-                          dates.length,
-                        ),
-                      );
-                      return;
-                    }
-                    setError("");
-                    setSelectedDays(dates);
-                  }}
+                  onSelect={(dates) => choisirJours(dates)}
                   initialFocus
                   locale={fr}
                   disabled={effectiveMode === "employee" ? { before: new Date() } : undefined}
@@ -1226,6 +1444,52 @@ export function AbsenceRequestModal({
                 )}
               </PopoverContent>
             </Popover>
+            {!isSaisiePeriode && (
+              <div className="grid gap-1" data-testid="periode-du-au">
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="grid gap-0.5">
+                    <Label htmlFor="periode-du" className="text-xs text-muted-foreground">Du</Label>
+                    <Input
+                      id="periode-du"
+                      type="date"
+                      className="h-8 w-36"
+                      value={periodeDu}
+                      onChange={(e) => {
+                        setPeriodeDu(e.target.value);
+                        setNotePeriode(null);
+                      }}
+                    />
+                  </div>
+                  <div className="grid gap-0.5">
+                    <Label htmlFor="periode-au" className="text-xs text-muted-foreground">Au</Label>
+                    <Input
+                      id="periode-au"
+                      type="date"
+                      className="h-8 w-36"
+                      value={periodeAu}
+                      onChange={(e) => {
+                        setPeriodeAu(e.target.value);
+                        setNotePeriode(null);
+                      }}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8"
+                    disabled={!periodeDu}
+                    onClick={ajouterPeriode}
+                  >
+                    Ajouter ces jours
+                  </Button>
+                </div>
+                <p role="status" className="text-xs text-muted-foreground" data-testid="note-periode">
+                  {notePeriode ??
+                    "Ou une période : les jours du lundi au vendredi s’ajoutent, hors fériés ; ajustez ensuite au calendrier."}
+                </p>
+              </div>
+            )}
             {!isSaisiePeriode && avertissementJoursEloignes && (
               <p
                 role="status"
@@ -1378,13 +1642,27 @@ export function AbsenceRequestModal({
 
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
+        )}
 
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Annuler</Button>
-          <Button onClick={handleSave} disabled={isLoading || cpBalanceExceeded}>
-            {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {submitLabel}
-          </Button>
+          {bilanGroupe ? (
+            <Button
+              onClick={() => (bilanGroupe.crees.length > 0 ? onSuccess() : onClose())}
+              data-testid="fermer-bilan-pose-groupee"
+            >
+              Fermer
+            </Button>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={onClose}>Annuler</Button>
+              <Button onClick={handleSave} disabled={isLoading || cpBalanceExceeded}>
+                {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {enGroupe && salariesChoisis.length > 0
+                  ? `Poser pour ${salariesChoisis.length} ${accord(salariesChoisis.length, "salarié")}`
+                  : submitLabel}
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
 

@@ -33,6 +33,7 @@ import {
 } from '@/lib/copieMoisPrecedent';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 import { modeleSemaineDuSalarie } from '@/lib/modeleSemaine';
+import { selectionAvecPlage } from '@/lib/poseDeConges';
 import {
   MESSAGE_MODELE_VIDE,
   prevuAvecLeModele,
@@ -304,6 +305,7 @@ export function useCalendar(
     setRevision(undefined);
     setSaveError(null);
     setSelectedDays([]);
+    dernierJourClique.current = null;
     setEditingDay(null);
     setIsSavingAfterApply(false);
     applySavePending.current = false;
@@ -742,11 +744,13 @@ export function useCalendar(
     }
   }, [employeeId, selectedDate, plannedCalendar, toast, context, isMonthDataReady, activeCompanyId]);
 
-  const handleDaySelection = (dayNumber: number) => {
+  // Dernier jour cliqué : Maj+clic coche toute la période depuis lui (04/12).
+  const dernierJourClique = useRef<number | null>(null);
+  const handleDaySelection = (dayNumber: number, options?: { plage?: boolean }) => {
     if (!context.active || !isMonthDataReady) return;
-    setSelectedDays((prev) =>
-      prev.includes(dayNumber) ? prev.filter((d) => d !== dayNumber) : [...prev, dayNumber]
-    );
+    const depuis = dernierJourClique.current;
+    dernierJourClique.current = dayNumber;
+    setSelectedDays((prev) => selectionAvecPlage(prev, depuis, dayNumber, Boolean(options?.plage)));
   };
 
   const updateSelection = (mode: 'all' | 'weekdays' | 'none') => {

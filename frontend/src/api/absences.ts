@@ -1,6 +1,7 @@
 // Fichier : src/api/absences.ts (VERSION COMPLÈTE ET CORRIGÉE)
 
 import { log } from '@/lib/logger';
+import type { ResultatPoseGroupee } from '@/lib/poseDeConges';
 import apiClient from './apiClient';
 import { downloadBlob, parseContentDispositionFilename } from '@/lib/downloadBlob';
 
@@ -248,6 +249,20 @@ export const uploadFile = async (signedUrl: string, file: File) => {
  */
 export const createAbsenceRequest = (payload: AbsenceCreationPayload) => {
   return apiClient.post('/api/absences/requests', payload);
+};
+
+/**
+ * Une même absence pour plusieurs salariés (RH) : mêmes contrôles que la
+ * création unitaire, réponse salarié par salarié (créé / refusé et pourquoi).
+ */
+export const createAbsenceRequestsBulk = (
+  payload: Omit<AbsenceCreationPayload, 'employee_id'> & { employee_ids: string[] },
+) => {
+  return apiClient.post<{
+    resultats: ResultatPoseGroupee[];
+    crees: number;
+    refuses: number;
+  }>('/api/absences/requests/bulk', payload);
 };
 
 /** Nouveaux jours d'un congé déjà saisi (RH) : mêmes contrôles qu'à la création. */
