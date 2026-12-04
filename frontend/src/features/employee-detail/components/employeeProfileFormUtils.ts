@@ -3,7 +3,9 @@ import { retraiteProgressiveDuFormulaire, retraiteProgressivePourEnvoi } from '.
 import { titresPourEnvoi } from '@/lib/titresRestaurant';
 import {
   GROUPE_NON_PRECISE,
+  classificationDuNiveauMetallurgie,
   cleClassification,
+  estClassificationVide,
   type Classification as ClassificationComplete,
 } from '@/features/employees/utils/classificationConventionnelle';
 import type { UpdateEmployeePayload } from '@/api/employees';
@@ -301,13 +303,23 @@ function coefficientDeLaFiche(employee: Employee): number | null {
 /**
  * Classification de départ du formulaire. Une fiche reprise de la DSN ne porte son
  * coefficient qu'en `niveau_dsn`, sans groupe ni classe : on part de ce coefficient, en
- * « Non précisé » / classe 0 comme la grille de la plasturgie (27/10/2026). Une fiche
- * sans classification part de rien : la liste dit « Choisir une classification », plus
- * de « C » / 6 / 240 affiché d'office (03/11/2026). Ces valeurs ne sont écrites que si
- * la gestionnaire les change (`fusionnerClassification`).
+ * « Non précisé » / classe 0 comme la grille de la plasturgie (27/10/2026). Dans la
+ * métallurgie, le niveau donne la classe (« 8 D », « Groupe,D,Classe,8, ») : on part de
+ * « Groupe D - Classe 8 », que la fiche montrait vide (03/12/2026). Une fiche sans
+ * classification part de rien : la liste dit « Choisir une classification », plus de
+ * « C » / 6 / 240 affiché d'office (03/11/2026). Ces valeurs ne sont écrites que si la
+ * gestionnaire les change (`fusionnerClassification`).
  */
 function classificationDeDepart(employee: Employee): ClassificationDuFormulaire {
   const classification = classificationDe(employee) as Partial<ClassificationDuFormulaire> | null | undefined;
+  const metallurgie = classificationDuNiveauMetallurgie(classificationDe(employee));
+  if (metallurgie && classification?.coefficient == null) {
+    return {
+      groupe_emploi: classification?.groupe_emploi || metallurgie.groupe_emploi,
+      classe_emploi: classification?.classe_emploi ?? metallurgie.classe_emploi,
+      coefficient: undefined,
+    };
+  }
   const coefficient = coefficientDeLaFiche(employee);
   const reprise = coefficient !== null;
   return {
@@ -320,19 +332,19 @@ function classificationDeDepart(employee: Employee): ClassificationDuFormulaire 
 /**
  * Les classifications proposées : la grille de la convention, plus celle de la fiche
  * quand la grille ne la connaît pas (grille de la plasturgie limitée à 700-720, fiches
- * Comitech à 730-910). Sans cela, la liste restait vide sur une fiche juste.
+ * Comitech à 730-910 ; classe de la métallurgie lue dans le niveau de la DSN). Sans
+ * cela, la liste restait vide sur une fiche juste.
  */
 export function optionsDeClassification<T extends ClassificationComplete>(
   grille: T[],
   employee: Employee,
 ): ClassificationComplete[] {
-  const coefficient = coefficientDeLaFiche(employee);
-  if (coefficient === null) return grille;
   const depart = classificationDeDepart(employee);
+  if (estClassificationVide(depart)) return grille;
   const option: ClassificationComplete = {
     groupe_emploi: depart.groupe_emploi || GROUPE_NON_PRECISE,
     classe_emploi: depart.classe_emploi ?? 0,
-    coefficient: depart.coefficient ?? coefficient,
+    ...(depart.coefficient !== undefined ? { coefficient: depart.coefficient } : {}),
   };
   return grille.some((c) => cleClassification(c) === cleClassification(option)) ? grille : [...grille, option];
 }

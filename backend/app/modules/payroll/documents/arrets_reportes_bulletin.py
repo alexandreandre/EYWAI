@@ -45,6 +45,56 @@ MESSAGE_REPORT_PARTIEL = (
 )
 
 
+#: Codes des alertes que le report pose au bulletin.
+CODE_ALERTE_REPORT = "arret_reporte"
+CODE_ALERTE_MAINTIEN_REPORTE = "maintien_arret_reporte"
+
+
+def alerte_du_report(texte: str, code: str = CODE_ALERTE_REPORT) -> dict[str, Any]:
+    """Une alerte du bulletin, sous la forme que tout `alertes_baremes` porte.
+
+    Un texte nu dans cette liste faisait tomber la génération entière
+    (`creer_bulletin_final` lit `a.get(...)`) : bulletin d'octobre de Cartol
+    jamais enregistré, 03/12/2026."""
+    return {
+        "code": code,
+        "critique": False,
+        "severity": "warning",
+        "message": texte,
+        "donnee_non_officielle": False,
+    }
+
+
+def _ajouter_les_alertes(alertes: list[Any], textes: Any, code: str) -> None:
+    """Ajoute chaque texte une seule fois, en alerte (dict) du bulletin."""
+    deja = {a.get("message") for a in alertes if isinstance(a, dict)}
+    for texte in textes or ():
+        if isinstance(texte, dict):
+            if texte not in alertes:
+                alertes.append(texte)
+            continue
+        texte = str(texte or "").strip()
+        if texte and texte not in deja:
+            alertes.append(alerte_du_report(texte, code))
+            deja.add(texte)
+
+
+def _alertes_du_maintien_reporte(resultat: dict[str, Any]) -> list[str]:
+    """Les alertes du maintien d'un arrêt reporté, triées comme celles de
+    l'arrêt du mois : sans le motif d'un arrêt sans droit (il se lit sous la
+    ligne d'absence) ni les informations qui ne demandent rien à la RH."""
+    from app.modules.payroll.engine.bulletin import alertes_maintien_du_bulletin
+    from app.modules.payroll.engine.controles_convention import (
+        _maintien_non_actionnable,
+    )
+
+    return [
+        a
+        for a in alertes_maintien_du_bulletin(resultat)
+        if not (isinstance(a, str) and _maintien_non_actionnable(a))
+    ]
+
+
 def _jour(ev: dict[str, Any]) -> date | None:
     try:
         return date.fromisoformat(str(ev.get("date_complete"))[:10])
@@ -281,15 +331,15 @@ def appliquer_les_arrets_reportes(
     rapport = Report.depuis_les_saisies(saisie_du_mois)
     alertes = getattr(contexte, "alertes_baremes", None)
     if isinstance(alertes, list):
-        alertes.extend(a for a in rapport.alertes if a not in alertes)
+        _ajouter_les_alertes(alertes, rapport.alertes, CODE_ALERTE_REPORT)
         partiels = sorted(
             {d for ev in calendrier if ev.get("report_partiel") and (d := _jour(ev)) is not None}
         )
-        if partiels and MESSAGE_REPORT_PARTIEL not in alertes:
+        if partiels:
             # Jours repris au milieu d'un arrêt par le bulletin suivant : les jours
             # gardés ici le sont, mais le maintien et les IJ de l'arrêt ne sont
             # pas recalculés seuls. Jamais en silence.
-            alertes.append(MESSAGE_REPORT_PARTIEL)
+            _ajouter_les_alertes(alertes, [MESSAGE_REPORT_PARTIEL], CODE_ALERTE_REPORT)
     effet = EffetDuReport(list(lignes_csg_ijss), list(ijss_imposables))
     if not jours_reportes_du_calendrier(calendrier):
         return effet
@@ -338,7 +388,9 @@ def appliquer_les_arrets_reportes(
                 }
             )
         if isinstance(alertes, list):
-            alertes.extend(a for a in bloc.resultat.get("alertes") or [] if a not in alertes)
+            _ajouter_les_alertes(
+                alertes, _alertes_du_maintien_reporte(bloc.resultat), CODE_ALERTE_MAINTIEN_REPORTE
+            )
     if ij_reportees > 0:
         # Une seule CSG/CRDS sur les IJ du bulletin, celles du mois comprises.
         ij_du_mois = sum(

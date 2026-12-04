@@ -36,7 +36,9 @@ PLAFOND_MOIS_F_I = 18.0
 
 
 def groupe_d_emplois(classification: Any) -> str:
-    """La lettre du groupe d'emplois de la classification (« F », « 11 F »), ou « »."""
+    """La lettre du groupe d'emplois de la classification (« F », « 11 F »,
+    « Groupe,F,Classe,11, » de Silae ; la classe seule d'une fiche de la métallurgie :
+    « 11 » est en F, art. 62.1), ou « »."""
     if not isinstance(classification, dict):
         return ""
     for cle in ("groupe_emploi", "groupe", "niveau_dsn"):
@@ -44,7 +46,20 @@ def groupe_d_emplois(classification: Any) -> str:
         for morceau in reversed(texte.split()):
             if len(morceau) == 1 and morceau in GROUPES_A_E | GROUPES_F_I:
                 return morceau
-    return ""
+    # Import tardif : collective_agreements importe le moteur de paie à son chargement.
+    from app.modules.collective_agreements.domain.classification import (
+        groupe_de_la_classe,
+        lire_niveau_metallurgie,
+    )
+
+    lu = lire_niveau_metallurgie(classification.get("niveau_dsn"))
+    if lu is None:
+        return ""
+    classe, groupe = lu
+    if groupe:
+        return groupe
+    metallurgie = str(classification.get("idcc") or "").strip().lstrip("0") == IDCC_METALLURGIE
+    return groupe_de_la_classe(classe) if metallurgie else ""
 
 
 def _fr(montant: float) -> str:

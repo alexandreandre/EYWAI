@@ -794,6 +794,33 @@ def generate_payslip(cmd: GeneratePayslipInput) -> GeneratePayslipResult:
             return _generer_sous_verrou(cmd, employee)
 
 
+def _defaire_apres_un_echec(cmd: GeneratePayslipInput) -> None:
+    """Génération tombée sans bulletin enregistré : ce qu'elle a déjà écrit hors
+    du bulletin (crédit au compteur de modulation, CET du mois) est défait tout
+    de suite. Avant, 4,02 h restaient au compteur sans bulletin (Cartol,
+    03/12/2026) jusqu'à la génération suivante, qui les défait aussi.
+
+    Un bulletin est là (l'ancien, ou le nouveau enregistré avant l'erreur) : on
+    n'y touche pas, la génération suivante défait et refait tout. Le contrat
+    rangé d'un mois partagé [D3] ne défait jamais le CET ni la modulation."""
+    if cmd.contract_period_id:
+        return
+    try:
+        if effets._bulletin_du_mois(cmd.employee_id, cmd.year, cmd.month):
+            return
+        effets.defaire_effets_du_bulletin(
+            cmd.employee_id, cmd.year, cmd.month, payslip_id=None
+        )
+    except Exception:  # l'erreur de la génération reste celle qu'on rend
+        logger.exception(
+            "[generation] Effets d'une génération tombée non défaits (%s %02d/%d) : "
+            "la génération suivante les défera.",
+            cmd.employee_id,
+            cmd.month,
+            cmd.year,
+        )
+
+
 def _generer_sous_verrou(
     cmd: GeneratePayslipInput, employee: dict[str, Any]
 ) -> GeneratePayslipResult:
@@ -836,21 +863,25 @@ def _generer_sous_verrou(
     if cmd.contract_period_id:
         extra["contract_period_id"] = cmd.contract_period_id
     alertes_fiche = _alertes_d_entree(employee, cmd.year, cmd.month)
-    with alertes_d_entree(alertes_fiche):
-        if is_forfait_jour(statut):
-            result = payslip_generator_provider.generate_forfait(
-                employee_id=cmd.employee_id,
-                year=cmd.year,
-                month=cmd.month,
-                **extra,
-            )
-        else:
-            result = payslip_generator_provider.generate_heures(
-                employee_id=cmd.employee_id,
-                year=cmd.year,
-                month=cmd.month,
-                **extra,
-            )
+    try:
+        with alertes_d_entree(alertes_fiche):
+            if is_forfait_jour(statut):
+                result = payslip_generator_provider.generate_forfait(
+                    employee_id=cmd.employee_id,
+                    year=cmd.year,
+                    month=cmd.month,
+                    **extra,
+                )
+            else:
+                result = payslip_generator_provider.generate_heures(
+                    employee_id=cmd.employee_id,
+                    year=cmd.year,
+                    month=cmd.month,
+                    **extra,
+                )
+    except Exception:
+        _defaire_apres_un_echec(cmd)
+        raise
 
     # Lot 3 : plus AUCUNE notification à la génération — le salarié n'est
     # prévenu qu'à la VALIDATION du bulletin (comparison_service), une fois.

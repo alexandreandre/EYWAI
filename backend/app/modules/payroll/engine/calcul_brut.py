@@ -297,6 +297,67 @@ def _libelle_dates_conges(evenements: List[Dict[str, Any]]) -> str:
     return libelle
 
 
+def ligne_en_jours(
+    libelle: str,
+    jours: float,
+    *,
+    gain: float | None = None,
+    perte: float | None = None,
+) -> dict[str, Any]:
+    """Une ligne de congés en jours (CP-JOURS et FJ-LIGNES, retour d'Elsa du 03/12) :
+    la quantité en jours, le taux = valeur d'une journée, le montant inchangé.
+
+    Le taux est le montant divisé par les jours, arrondi à quatre décimales : la
+    quantité × le taux redonne le montant au centime (écart au plus 31 × 0,00005 €).
+    """
+    montant = gain if gain is not None else perte
+    taux = round(float(montant) / jours, 4) if montant is not None and jours > 0 else None
+    return {
+        "libelle": libelle,
+        "quantite": round(float(jours), 2),
+        "taux": taux,
+        "gain": gain,
+        "perte": perte,
+    }
+
+
+#: Libellé de l'indemnité de congés payés au maintien : une seule ligne, sans
+#: « (partie base) » (M22, retour d'Elsa du 03/12, comme Quadra).
+LIBELLE_INDEMNITE_CONGES = "Indemnité de congés payés"
+
+
+def lignes_conges_en_jours(
+    libelle_absence: str, resultat_conges: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Les lignes d'un congé payé, en jours, aux deux générateurs.
+
+    L'absence garde son montant (`montant_retenue`) ; au maintien, la partie
+    base et la partie heures sup du contrat forment une seule indemnité, leur
+    somme au centime ; au dixième, l'indemnité garde son libellé. Aucun montant
+    ne change : seuls la quantité (jours au lieu d'heures), le taux et le
+    libellé de l'indemnité.
+    """
+    jours = float(resultat_conges["nombre_jours"])
+    lignes = [ligne_en_jours(libelle_absence, jours, perte=resultat_conges["montant_retenue"])]
+    if resultat_conges["methode_retenue"] == "Maintien":
+        part_hs = resultat_conges["indemnite_maintien_hs"]
+        indemnite = round(
+            float(resultat_conges["indemnite_maintien_base"])
+            + (float(part_hs) if part_hs > 0 else 0.0),
+            2,
+        )
+        lignes.append(ligne_en_jours(LIBELLE_INDEMNITE_CONGES, jours, gain=indemnite))
+    else:
+        lignes.append(
+            ligne_en_jours(
+                "Indemnité de congés payés (règle du 1/10ème)",
+                jours,
+                gain=resultat_conges["montant_indemnite"],
+            )
+        )
+    return lignes
+
+
 def _format_jours_conges(nombre: float) -> str:
     """« 1 jour », « 5 jours », « 0,5 jour », « 2,5 jours » (libellé bulletin)."""
     if nombre == int(nombre):
@@ -2682,46 +2743,8 @@ def calculer_salaire_brut(
             if dates_conges
             else f"({_format_jours_conges(float(resultat_conges['nombre_jours']))})"
         )
-        lignes_composants_brut.append(
-            {
-                "libelle": libelle_conges,
-                "quantite": round(resultat_conges["total_heures_absence"], 2),
-                "taux": None,
-                "gain": None,
-                "perte": resultat_conges["montant_retenue"],
-            }
-        )
-        if resultat_conges["methode_retenue"] == "Maintien":
-            lignes_composants_brut.append(
-                {
-                    "libelle": "Indemnité de congés payés (partie base)",
-                    "quantite": round(resultat_conges["heures_base"], 2),
-                    "taux": round(taux_horaire_de_base, 4),
-                    "gain": resultat_conges["indemnite_maintien_base"],
-                    "perte": None,
-                }
-            )
-            if resultat_conges["indemnite_maintien_hs"] > 0:
-                salaire_horaire_majore = taux_horaire_de_base * (1 + majoration_hs25)
-                lignes_composants_brut.append(
-                    {
-                        "libelle": f"Indemnité de congés payés (partie HS {majoration_hs25 * 100:.0f}%)",
-                        "quantite": round(resultat_conges["heures_hs"], 2),
-                        "taux": round(salaire_horaire_majore, 4),
-                        "gain": resultat_conges["indemnite_maintien_hs"],
-                        "perte": None,
-                    }
-                )
-        else:
-            lignes_composants_brut.append(
-                {
-                    "libelle": "Indemnité de congés payés (règle du 1/10ème)",
-                    "quantite": None,
-                    "taux": None,
-                    "gain": resultat_conges["montant_indemnite"],
-                    "perte": None,
-                }
-            )
+        # CP-JOURS (M22, 03/12) : en jours, une seule indemnité, montants inchangés.
+        lignes_composants_brut.extend(lignes_conges_en_jours(libelle_conges, resultat_conges))
 
     # 6. Ajout des primes, avantages et calcul des totaux
     # La prime d'ancienneté suit le temps payé du mois (CCN métallurgie, art.

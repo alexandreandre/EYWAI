@@ -8,11 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from '@/components/ui/checkbox';
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useToast } from "@/components/ui/use-toast";
 import { Info, Loader2 } from "lucide-react";
 import { createSalaryAdvance, getEmployeeAdvanceAvailable, getMyAdvanceAvailable } from '@/api/saisiesAvances';
-import type { AdvanceAvailableAmount, AdvanceType, SalaryAdvanceCreate } from '@/api/saisiesAvances';
+import type { AdvanceAvailableAmount, AdvanceType, SalaryAdvance, SalaryAdvanceCreate } from '@/api/saisiesAvances';
+import { anneeEtMois, estDUnMoisPasse, phraseBulletinDuVersement } from './correctionAvance';
 import { useAuth } from '@/contexts/AuthContext';
 import apiClient from '@/api/apiClient';
 import { AdvanceAvailableSummary } from '@/components/saisies-avances/AdvanceAvailableSummary';
@@ -30,7 +32,8 @@ interface Employee {
 
 interface SalaryAdvanceRequestFormProps {
   onClose: () => void;
-  onSuccess: () => void;
+  /** L'avance créée (avec `a_regenerer` quand un brouillon est à régénérer). */
+  onSuccess: (creee?: SalaryAdvance) => void;
   employeeId?: string;
   hideEmployeeSelector?: boolean;
   defaultRequestedDate?: string;
@@ -69,6 +72,12 @@ export function SalaryAdvanceRequestForm({
     plafond_net_override: false,
   });
   const [overrideReason, setOverrideReason] = useState('');
+  // Case « Déjà versé le … » (RH) : cochée d'office pour un mois passé, elle crée
+  // le versement à cette date ; l'avance se retient sur le bulletin de ce mois.
+  const [dejaVerse, setDejaVerse] = useState(false);
+  const [dejaVerseTouche, setDejaVerseTouche] = useState(false);
+  const [dateDuVersement, setDateDuVersement] = useState('');
+  const [dateDuVersementTouchee, setDateDuVersementTouchee] = useState(false);
   // La RH accorde plus que le plafond habituel : l'écran l'avertit, la demande en garde la trace.
   const auDelaDuPlafond =
     !isEmployeeRequest &&
@@ -89,6 +98,12 @@ export function SalaryAdvanceRequestForm({
       );
     }
   }, [defaultRequestedDate]);
+
+  useEffect(() => {
+    const jour = formData.requested_date ?? '';
+    if (!dateDuVersementTouchee) setDateDuVersement(jour);
+    if (!dejaVerseTouche) setDejaVerse(!isEmployeeRequest && estDUnMoisPasse(jour));
+  }, [formData.requested_date, dateDuVersementTouchee, dejaVerseTouche, isEmployeeRequest]);
 
   useEffect(() => {
     if (!hideEmployeeSelector) {
@@ -132,12 +147,14 @@ export function SalaryAdvanceRequestForm({
         return;
       }
       try {
-        const requestedDate = formData.requested_date
-          ? new Date(formData.requested_date)
-          : new Date();
+        // Mois lu dans le texte (AAAA-MM-JJ), sans passer par un fuseau.
+        const now = new Date();
+        const { year, month } = formData.requested_date
+          ? anneeEtMois(formData.requested_date)
+          : { year: now.getFullYear(), month: now.getMonth() + 1 };
         const available = await getEmployeeAdvanceAvailable(targetEmployeeId, {
-          year: requestedDate.getFullYear(),
-          month: requestedDate.getMonth() + 1,
+          year,
+          month,
           advance_type: advanceType,
         });
         setAvailableDetails(available);
@@ -195,6 +212,16 @@ export function SalaryAdvanceRequestForm({
       return;
     }
 
+    const versementDeclare = !isEmployeeRequest && dejaVerse;
+    if (versementDeclare && !dateDuVersement) {
+      toast({
+        title: "Erreur",
+        description: "Indiquez la date du versement, ou décochez « Déjà versé ».",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setIsLoading(true);
     try {
       const submitData: SalaryAdvanceCreate = {
@@ -205,16 +232,22 @@ export function SalaryAdvanceRequestForm({
         plafond_net_override_reason: auDelaDuPlafond && overrideReason.trim()
           ? overrideReason.trim()
           : undefined,
+        deja_verse_le: versementDeclare ? dateDuVersement : undefined,
       } as SalaryAdvanceCreate;
 
-      await createSalaryAdvance(submitData);
+      const creee = await createSalaryAdvance(submitData);
       toast({
         title: "Succès",
         description: isEmployeeRequest
           ? "Demande envoyée pour validation."
-          : "Avance enregistrée et approuvée.",
+          : versementDeclare
+            ? [
+                `Avance enregistrée, versée le ${dateDuVersement.split('-').reverse().join('/')}.`,
+                creee?.a_regenerer ?? phraseBulletinDuVersement(dateDuVersement),
+              ].join(' ')
+            : "Avance enregistrée et approuvée. Elle sera retenue sur un bulletin une fois son versement enregistré.",
       });
-      onSuccess();
+      onSuccess(creee);
     } catch (error: unknown) {
       const detail =
         error && typeof error === 'object' && 'response' in error
@@ -347,9 +380,10 @@ export function SalaryAdvanceRequestForm({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Montant demandé (€) *</Label>
+              <Label htmlFor="avance-montant">Montant demandé (€) *</Label>
               <div className="flex gap-2">
                 <Input
+                  id="avance-montant"
                   type="number"
                   step="0.01"
                   min="0"
@@ -375,14 +409,52 @@ export function SalaryAdvanceRequestForm({
             </div>
 
             <div>
-              <Label>Date de versement souhaitée *</Label>
+              <Label htmlFor="avance-date-demandee">Date de versement souhaitée *</Label>
               <Input
+                id="avance-date-demandee"
                 type="date"
                 value={formData.requested_date || ''}
                 onChange={(e) => setFormData({ ...formData, requested_date: e.target.value })}
               />
             </div>
           </div>
+
+          {!isEmployeeRequest && (
+            <div className="space-y-2 rounded-md border p-3">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="avance-deja-versee"
+                  checked={dejaVerse}
+                  onCheckedChange={(valeur) => {
+                    setDejaVerseTouche(true);
+                    setDejaVerse(valeur === true);
+                  }}
+                />
+                <Label htmlFor="avance-deja-versee" className="font-normal">
+                  Déjà versé le
+                </Label>
+                <Input
+                  id="avance-date-versement"
+                  type="date"
+                  className="w-[170px]"
+                  value={dateDuVersement}
+                  disabled={!dejaVerse}
+                  onChange={(e) => {
+                    setDateDuVersementTouchee(true);
+                    setDateDuVersement(e.target.value);
+                  }}
+                  aria-label="Date du versement"
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {dejaVerse
+                  ? dateDuVersement
+                    ? `Le versement est enregistré à cette date. ${phraseBulletinDuVersement(dateDuVersement)}`
+                    : 'Indiquez la date du versement.'
+                  : "Pas encore versé : l'avance ne sera retenue sur aucun bulletin tant que son versement n'est pas enregistré."}
+              </p>
+            </div>
+          )}
 
           {auDelaDuPlafond && (
             <Alert className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">

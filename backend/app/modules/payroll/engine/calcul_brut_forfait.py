@@ -31,6 +31,9 @@ from .calcul_brut import (
     _calculer_prime_precarite_cdd,
     _saisie_prime_anciennete_du_mois,
     _format_jours_conges,
+    LIBELLE_INDEMNITE_CONGES,
+    ligne_en_jours,
+    lignes_conges_en_jours,
     _jour_ferie_est_paye,
     _jours_evenement_conges,
     _libelle_dates_conges,
@@ -175,6 +178,78 @@ def _calculer_prime_anciennete(
         return None
     ligne.pop("meta", None)
     return ligne
+
+
+def lignes_des_jours_payes_au_forfait(
+    jours: list[dict[str, Any]],
+    *,
+    deja_au_calendrier: set[str],
+    exclus: set[date],
+    fin_de_la_reprise: date | None,
+    date_debut_periode: date,
+    date_fin_periode: date,
+    valeur_jour_conges: float,
+    valeur_jour_absence: float,
+) -> list[dict[str, Any]]:
+    """Les lignes, en jours, des congés payés et des événements familiaux du forfait.
+
+    Congés : « Absence congés payés (n jours : dates) » et « Indemnité de congés
+    payés », au maintien (salaire ÷ 21,67, la valeur des congés au forfait), du
+    même montant. Événement familial : une retenue par jour sur la journée
+    d'absence de la société, puis « Maintien de salaire (événement familial) »
+    de leur somme, comme aux heures. Un jour hors de la période, du contrat ou
+    du mois repris, un week-end, ou un jour qui a déjà son événement, n'imprime
+    rien.
+    """
+    conges: list[dict[str, Any]] = []
+    familiaux: list[tuple[date, dict[str, Any]]] = []
+    for evenement in sorted(jours, key=lambda e: str(e.get("date_complete") or "")):
+        try:
+            jour = date.fromisoformat(str(evenement.get("date_complete") or "")[:10])
+        except ValueError:
+            continue
+        if not (date_debut_periode <= jour <= date_fin_periode) or jour.weekday() >= 5:
+            continue
+        if jour in exclus or (fin_de_la_reprise and jour <= fin_de_la_reprise):
+            continue
+        if jour.isoformat() in deja_au_calendrier:
+            continue
+        if evenement.get("type") == "conges_payes":
+            conges.append(evenement)
+        elif evenement.get("type") == "evenement_familial":
+            familiaux.append((jour, evenement))
+    lignes: list[dict[str, Any]] = []
+    if conges:
+        jours_conges = sum(_jours_evenement_conges(ev) for ev in conges)
+        montant = round(jours_conges * valeur_jour_conges, 2)
+        dates = _libelle_dates_conges(conges)
+        libelle = "Absence congés payés " + (
+            f"({_format_jours_conges(jours_conges)} : {dates})"
+            if dates
+            else f"({_format_jours_conges(jours_conges)})"
+        )
+        lignes.append(ligne_en_jours(libelle, jours_conges, perte=montant))
+        indemnite = ligne_en_jours(LIBELLE_INDEMNITE_CONGES, jours_conges, gain=montant)
+        # Le maintien seul : l'écran ne doit pas dire que le dixième a été comparé.
+        indemnite["dixieme_non_compare"] = True
+        lignes.append(indemnite)
+    if familiaux:
+        total = 0.0
+        jours_familiaux = 0.0
+        for jour, evenement in familiaux:
+            quotite = _jours_evenement_conges(evenement)
+            retenue = round(quotite * valeur_jour_absence, 2)
+            total += retenue
+            jours_familiaux += quotite
+            lignes.append(
+                ligne_en_jours(f"Absence événement familial du {jour:%d/%m/%y}", quotite, perte=retenue)
+            )
+        lignes.append(
+            ligne_en_jours(
+                "Maintien de salaire (événement familial)", jours_familiaux, gain=round(total, 2)
+            )
+        )
+    return lignes
 
 
 def _jours_evenement_absence(evenement: Dict[str, Any]) -> float:
@@ -344,9 +419,14 @@ def calculer_salaire_brut_forfait(
     date_fin_periode: date,
     primes_saisies: List[Dict[str, Any]] = None,
     jours_maintien: Optional[set[int]] = None,
+    jours_payes_presentes: list[dict[str, Any]] | None = None,
 ) -> Dict[str, Any]:
     """
     Calcule le salaire brut pour un employé en forfait jour.
+
+    `jours_payes_presentes` : congés payés et événements familiaux du planning,
+    posés à 0 jour (`analyser_jours_forfait.jours_payes_a_presenter_au_forfait`) :
+    leurs lignes s'impriment en jours, retenue et indemnité égales, brut inchangé.
 
     En forfait jour :
     - Le salaire de base est généralement fixe
@@ -713,46 +793,8 @@ def calculer_salaire_brut_forfait(
             if dates_conges
             else f"({_format_jours_conges(float(resultat_conges['nombre_jours']))})"
         )
-        lignes_composants_brut.append(
-            {
-                "libelle": libelle_conges,
-                "quantite": round(resultat_conges["total_heures_absence"], 2),
-                "taux": None,
-                "gain": None,
-                "perte": resultat_conges["montant_retenue"],
-            }
-        )
-
-        if resultat_conges["methode_retenue"] == "Maintien":
-            lignes_composants_brut.append(
-                {
-                    "libelle": "Indemnité de congés payés (maintien de salaire)",
-                    "quantite": round(resultat_conges["heures_base"], 2),
-                    "taux": round(taux_horaire_equivalent, 4),
-                    "gain": resultat_conges["indemnite_maintien_base"],
-                    "perte": None,
-                }
-            )
-            if resultat_conges["indemnite_maintien_hs"] > 0:
-                lignes_composants_brut.append(
-                    {
-                        "libelle": "Indemnité de congés payés (partie HS)",
-                        "quantite": round(resultat_conges["heures_hs"], 2),
-                        "taux": round(taux_horaire_equivalent * 1.25, 4),
-                        "gain": resultat_conges["indemnite_maintien_hs"],
-                        "perte": None,
-                    }
-                )
-        else:
-            lignes_composants_brut.append(
-                {
-                    "libelle": "Indemnité de congés payés (règle du 1/10ème)",
-                    "quantite": None,
-                    "taux": None,
-                    "gain": resultat_conges["montant_indemnite"],
-                    "perte": None,
-                }
-            )
+        # En jours, une seule indemnité (FJ-LIGNES, 03/12) : montants inchangés.
+        lignes_composants_brut.extend(lignes_conges_en_jours(libelle_conges, resultat_conges))
 
     # 3 bis. Mois entièrement absent : la retenue vaut exactement le salaire du
     # mois (hors prorata d'entrée/sortie), quel que soit le nombre de jours
@@ -808,6 +850,29 @@ def calculer_salaire_brut_forfait(
                     "is_retenue_ramenee": True,
                 }
             )
+
+    # 3 ter. Congés payés et événements familiaux posés au planning du forfait
+    # (FJ-LIGNES, M5, retour d'Elsa du 03/12, P0) : la loi veut les dates et le
+    # montant de l'indemnité au bulletin (service-public F559, mention
+    # obligatoire). Le planning du forfait les pose à 0 jour : ils n'arrivaient
+    # jamais ici, le salaire restait entier, sans ligne. Ils s'impriment en
+    # jours, retenue et indemnité égales au maintien : le brut ne change pas
+    # (le dixième n'est pas comparé au forfait, CP-MAINT le tranchera).
+    lignes_presentees = lignes_des_jours_payes_au_forfait(
+        jours_payes_presentes or [],
+        deja_au_calendrier={str(ev.get("date_complete") or "")[:10] for ev in jours_dans_periode},
+        exclus=jours_hors_contrat_set,
+        fin_de_la_reprise=getattr(contexte, "fin_de_la_reprise", None),
+        date_debut_periode=date_debut_periode,
+        date_fin_periode=date_fin_periode,
+        valeur_jour_conges=salaire_journalier,
+        valeur_jour_absence=salaire_journalier_absence,
+    )
+    debut_presentees = len(lignes_composants_brut)
+    lignes_composants_brut.extend(lignes_presentees)
+    pertes_presentees = sum(
+        (ligne.get("perte", 0.0) or 0.0) for ligne in list(lignes_composants_brut)[debut_presentees:]
+    )
 
     # 4. Ajout des primes, avantages et calcul des totaux
     # La prime d'ancienneté suit les jours payés de la période (CCN métallurgie,
@@ -931,11 +996,14 @@ def calculer_salaire_brut_forfait(
         for ligne in lignes_composants_brut
         if ligne.get("is_retenue_ramenee")
     )
-    if total_pertes - rendu_par_le_complement > salaire_base_seul:
-        logger.warning(f"AVERTISSEMENT: Les déductions d'absence ({total_pertes - rendu_par_le_complement:.2f} €) dépassent le salaire de base ({salaire_base_seul:.2f} €). Les déductions sont limitées au salaire de base.")
+    # Les retenues des congés et événements familiaux imprimés (3 ter) sont
+    # rendues à l'identique par leur indemnité : elles n'entrent pas dans le
+    # plafond, sinon leur indemnité passerait en plus.
+    if total_pertes - rendu_par_le_complement - pertes_presentees > salaire_base_seul:
+        logger.warning(f"AVERTISSEMENT: Les déductions d'absence ({total_pertes - rendu_par_le_complement - pertes_presentees:.2f} €) dépassent le salaire de base ({salaire_base_seul:.2f} €). Les déductions sont limitées au salaire de base.")
         # Limiter les déductions au salaire de base uniquement
         # (les primes et avantages peuvent compenser)
-        total_pertes = salaire_base_seul + rendu_par_le_complement
+        total_pertes = salaire_base_seul + rendu_par_le_complement + pertes_presentees
 
     total_brut = total_gains - total_pertes
 

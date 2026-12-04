@@ -1,6 +1,7 @@
-"""Seed officiel IDCC 3248 — barème SMH national + prime d'ancienneté métallurgie.
+"""Seed officiel IDCC 3248 — classes d'emplois, barème SMH national, prime d'ancienneté.
 
-Source : CCN métallurgie du 7 février 2022, annexe barème SMH (revalorisation 2025).
+Source : CCN de la métallurgie du 7 février 2022 (Légifrance, KALITEXT000046314281) :
+art. 62.1 pour les 18 classes ; annexe 6.1 (avenant du 20/02/2026) pour le barème SMH.
 Les montants annuels sont convertis en mensuels (÷ 12) pour le moteur de paie.
 """
 
@@ -19,27 +20,39 @@ from app.modules.collective_agreements.rules.schema import (
     ValeurPointZone,
 )
 
-# Barème SMH 2025 — salaire annuel brut 35h (source annexe officielle étendue)
-_SMH_ANNUEL_2025: list[tuple[str, int, float]] = [
-    ("A", 1, 21_700.0),
-    ("A", 2, 21_850.0),
-    ("B", 3, 22_450.0),
-    ("B", 4, 23_400.0),
-    ("C", 5, 24_250.0),
-    ("C", 6, 25_550.0),
-    ("D", 7, 26_400.0),
-    ("D", 8, 28_450.0),
-    ("E", 9, 30_500.0),
-    ("E", 10, 33_700.0),
-    ("F", 11, 34_900.0),
-    ("F", 12, 36_700.0),
-    ("G", 13, 40_000.0),
-    ("G", 14, 43_900.0),
-    ("H", 15, 47_000.0),
-    ("H", 16, 52_000.0),
-    ("I", 17, 59_300.0),
-    ("I", 18, 68_000.0),
-]
+#: Les 18 classes d'emplois : (groupe, classe, cotation minimale, cotation maximale), en points.
+#: CCN du 07/02/2022, art. 62.1 (texte ouvert sur Légifrance le 03/12/2026) : les 55 cotations
+#: (6 à 60 points) se regroupent en 18 classes numérotées de 1 à 18, deux par groupe de A à I ;
+#: un emploi se désigne par la lettre du groupe et le numéro de la classe (« D8 »). Pas de
+#: coefficient : l'ancienne liste de Martine (coefficients 130 à 850, classe repartant à 1
+#: dans chaque groupe, groupes « II » et « III ») était inventée.
+CLASSES_EMPLOI: tuple[tuple[str, int, int, int], ...] = (
+    ("A", 1, 6, 9),
+    ("A", 2, 10, 12),
+    ("B", 3, 13, 15),
+    ("B", 4, 16, 18),
+    ("C", 5, 19, 21),
+    ("C", 6, 22, 24),
+    ("D", 7, 25, 27),
+    ("D", 8, 28, 30),
+    ("E", 9, 31, 33),
+    ("E", 10, 34, 36),
+    ("F", 11, 37, 39),
+    ("F", 12, 40, 42),
+    ("G", 13, 43, 45),
+    ("G", 14, 46, 48),
+    ("H", 15, 49, 51),
+    ("H", 16, 52, 54),
+    ("I", 17, 55, 57),
+    ("I", 18, 58, 60),
+)
+
+
+def classifications_de_la_convention() -> list[dict[str, object]]:
+    """La liste proposée dans la fiche (`convention_classifications`, IDCC 3248) : une ligne
+    par classe, groupe et numéro, sans coefficient (la convention n'en a pas)."""
+    return [{"groupe_emploi": groupe, "classe_emploi": classe} for groupe, classe, _, _ in CLASSES_EMPLOI]
+
 
 #: Barème unique annuel, base 35 h, par classe d'emploi. Avenant du 20/02/2026 (annexe 6.1),
 #: étendu par arrêté du 20/05/2026. Une ligne par année : à compléter à chaque avenant.
@@ -81,21 +94,34 @@ _TAUX_PRIME_PAR_CLASSE: dict[str, float] = {
 }
 
 
+#: La source de chaque barème de SMH_ANNUEL_PAR_ANNEE, pour la grille de la convention.
+_SOURCE_SMH: dict[int, str] = {
+    2026: "Barème unique des SMH 2026 (annexe 6.1, avenant du 20/02/2026, étendu le 20/05/2026)",
+}
+
+
 def _build_smh_grille() -> GrilleSalaires:
+    """La grille mensuelle de la convention : le dernier barème de SMH_ANNUEL_PAR_ANNEE ÷ 12.
+
+    Jusqu'au 03/12/2026, une copie à part, étiquetée « 2025 », portait le barème de 2024
+    (avenant du 11/07/2023, D8 = 28 450 €) : une seule source désormais.
+    """
+    annee = max(SMH_ANNUEL_PAR_ANNEE)
+    bareme = SMH_ANNUEL_PAR_ANNEE[annee]
     minima = [
         SalaireMinimum(
             coefficient=float(classe),
-            valeur=round(annuel / 12, 2),
+            valeur=round(bareme[classe] / 12, 2),
             libelle=f"Groupe {groupe} — Classe {classe}",
         )
-        for groupe, classe, annuel in _SMH_ANNUEL_2025
+        for groupe, classe, _, _ in CLASSES_EMPLOI
     ]
     return GrilleSalaires(
         zone_type="national",
         zone_libelle="National — SMH",
         minima=minima,
-        date_effet="2025",
-        source_titre="Barème unique SMH métallurgie (seed 2025)",
+        date_effet=f"{annee}-01-01",
+        source_titre=_SOURCE_SMH.get(annee, f"Barème unique des SMH {annee}"),
     )
 
 

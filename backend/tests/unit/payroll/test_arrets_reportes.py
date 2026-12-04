@@ -1042,7 +1042,9 @@ def test_un_arret_repris_au_milieu_se_dit_au_bulletin_d_origine():
         company_id=None, employee_id=None, year=2026, month=9,
         saisie_du_mois=None, avec_arret_du_mois=True,
     )
-    assert contexte.alertes_baremes == [MESSAGE_REPORT_PARTIEL]
+    # Une alerte en dict, jamais un texte nu (la génération tombait, 03/12).
+    assert [a["message"] for a in contexte.alertes_baremes] == [MESSAGE_REPORT_PARTIEL]
+    assert all(isinstance(a, dict) and a["code"] == "arret_reporte" for a in contexte.alertes_baremes)
 
     sans = SimpleNamespace(alertes_baremes=[])
     appliquer_les_arrets_reportes(
@@ -1121,3 +1123,52 @@ def test_jours_reportes_non_contigus_ne_repaient_pas_le_trou(sans_base):
         [date(2026, 10, 20)], [date(2026, 10, 28), date(2026, 10, 29)]
     ]
     assert sum(int(b.resultat["ijss"].get("nb_jours_indemnises") or 0) for b in blocs) <= 3
+
+
+# GEN-ECHEC (03/12) : les alertes du maintien d'un arrêt reporté sont des textes ;
+# glissées telles quelles dans `alertes_baremes`, elles faisaient tomber la
+# génération (`a.get` sur un texte) : bulletin d'octobre jamais enregistré.
+
+@pytest.mark.parametrize("forfait", [False, True], ids=["heures", "forfait_jours"])
+def test_les_alertes_du_maintien_reporte_entrent_en_dict(sans_base, monkeypatch, forfait):
+    from app.modules.payroll.documents import arrets_reportes_bulletin as arb
+
+    motif = "Métallurgie : un an d'ancienneté requis pour une maladie (8 mois au début de l'arrêt)."
+    a_verifier = "IJ de l'arrêt reporté à vérifier : attestation de salaire absente."
+    resultat = {
+        "maintien": {"maintien_verse": 0.0, "motif_non_maintien": motif},
+        "alertes": [motif, "IJSS versées directement au salarié", a_verifier],
+    }
+    monkeypatch.setattr(
+        arb, "maintien_des_arrets_reportes",
+        lambda *a, **k: [arb.BlocReporte(ARRET_ID, [date(2026, 9, 29)], resultat)],
+    )
+    monkeypatch.setattr(
+        payslip_run_heures, "_appliquer_maintien_arret_maladie", lambda c, r, d: (None, [], False)
+    )
+    ctx = _contexte(forfait)
+    ctx.alertes_baremes = [{"code": "deja_la", "message": "déjà là"}]
+    arb.appliquer_les_arrets_reportes(
+        ctx, [_evenement_reporte(0.0 if forfait else 7.0)], [], [], [],
+        company_id="societe", employee_id="A", year=2026, month=10,
+        saisie_du_mois={}, avec_arret_du_mois=False,
+    )
+    assert all(isinstance(a, dict) for a in ctx.alertes_baremes)
+    # Le motif d'un arrêt sans droit se lit sous la ligne d'absence, l'IJ versée au
+    # salarié ne demande rien : seule l'alerte à vérifier entre, une seule fois.
+    assert [a["message"] for a in ctx.alertes_baremes] == ["déjà là", a_verifier]
+    assert ctx.alertes_baremes[1]["code"] == "maintien_arret_reporte"
+
+
+def test_un_texte_nu_dans_les_alertes_ne_fait_plus_tomber_le_bulletin():
+    from app.modules.payroll.engine.bulletin import normaliser_alertes_du_bulletin
+
+    alertes = normaliser_alertes_du_bulletin(
+        [{"code": "x", "message": "dict"}, "texte nu", "texte nu", "", None]
+    )
+    assert alertes == [
+        {"code": "x", "message": "dict"},
+        {"code": "alerte_moteur", "critique": False, "severity": "warning",
+         "message": "texte nu", "donnee_non_officielle": False},
+    ]
+    assert normaliser_alertes_du_bulletin(None) == []

@@ -52,6 +52,55 @@ def _metadata_for_aggregated_event_forfait(
     return meta
 
 
+#: FJ-LIGNES (M5, 03/12) : jours payés non travaillés que le bulletin du forfait
+#: doit montrer, alors que le planning les pose à 0 jour.
+TYPES_PAYES_PRESENTES_AU_FORFAIT = ("conges_payes", "evenement_familial")
+
+
+def jours_payes_a_presenter_au_forfait(
+    planned_data_all_months: list[dict[str, Any]],
+    actual_data_all_months: list[dict[str, Any]],
+    date_debut_periode: date | None,
+    date_fin_periode: date | None,
+) -> list[dict[str, Any]]:
+    """Congés payés et événements familiaux du planning d'un forfait jours, non travaillés.
+
+    L'analyse du mois les écarte (0 jour, rien à retenir) : le bulletin n'en
+    portait aucune ligne (retour d'Elsa du 03/12, M5). Ils sont rendus à part,
+    pour l'impression seulement (`calcul_brut_forfait.lignes_des_jours_payes_au_forfait`) :
+    le calendrier du calcul ne change pas. Un jour travaillé (réel à 1) n'en est pas un.
+    """
+    travailles = {
+        (j.get("annee"), j.get("mois"), j.get("jour"))
+        for j in actual_data_all_months
+        if (j.get("heures_faites") or 0) == 1
+    }
+    jours: list[dict[str, Any]] = []
+    for j in planned_data_all_months:
+        if j.get("type") not in TYPES_PAYES_PRESENTES_AU_FORFAIT:
+            continue
+        try:
+            jour = date(int(j["annee"]), int(j["mois"]), int(j["jour"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if date_debut_periode and date_fin_periode and not (date_debut_periode <= jour <= date_fin_periode):
+            continue
+        if (j.get("annee"), j.get("mois"), j.get("jour")) in travailles:
+            continue
+        evenement = {
+            "jour": jour.day,
+            "mois": jour.month,
+            "annee": jour.year,
+            "type": j["type"],
+            "date_complete": jour.isoformat(),
+        }
+        for cle in ("quotite_absence", "demi_journee", "source_absence"):
+            if cle in j:
+                evenement[cle] = j[cle]
+        jours.append(evenement)
+    return sorted(jours, key=lambda e: e["date_complete"])
+
+
 def analyser_jours_forfait_du_mois(
     planned_data_all_months: List[Dict[str, Any]],
     actual_data_all_months: List[Dict[str, Any]],

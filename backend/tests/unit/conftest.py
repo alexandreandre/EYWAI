@@ -88,6 +88,7 @@ def aucun_effet_de_bulletin_en_base(request, monkeypatch) -> None:
         "refuser_si_effets_non_defaisables",
         "defaire_effets_du_bulletin",
         "defaire_avant_suppression",
+        "_bulletin_du_mois",
     ):
         monkeypatch.setattr(effets, nom, lambda *a, **k: None)
 

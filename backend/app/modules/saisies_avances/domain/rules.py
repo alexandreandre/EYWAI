@@ -497,6 +497,85 @@ def avance_retenable_sur_le_mois(
     return (versement.year, versement.month) <= (annee, mois)
 
 
+def attendue_sur_un_brouillon_anterieur(
+    versement: date | None,
+    annee: int,
+    mois: int,
+    brouillons: List[Dict[str, Any]],
+    bulletins_qui_la_retiennent: set,
+    repayment_mode: str | None = "single",
+) -> bool:
+    """Une avance se retient sur le bulletin du mois de son versement, pas aussi
+    sur un mois plus récent (retour d'Elsa du 03/12, L1 : un acompte versé le
+    14/10 apparaissait en octobre et en décembre).
+
+    Vrai quand le bulletin d'un mois plus récent doit la laisser : un brouillon
+    existe entre le mois du versement (compris) et ce mois-ci (exclu) qui ne l'a
+    pas encore retenue ; c'est lui qui la retiendra, une fois régénéré. Sans
+    brouillon avant (mois validé ou sans bulletin) ou si ce brouillon en a
+    retenu une partie (dixième, net insuffisant), le mois-ci la retient. Une
+    avance remboursée en plusieurs mois n'est pas concernée.
+    """
+    if versement is None or repayment_mode == "multiple":
+        return False
+    debut = (versement.year, versement.month)
+    if debut >= (int(annee), int(mois)):
+        return False
+    for bulletin in brouillons:
+        mois_du_bulletin = (int(bulletin.get("year") or 0), int(bulletin.get("month") or 0))
+        if debut <= mois_du_bulletin < (int(annee), int(mois)) and str(
+            bulletin.get("id")
+        ) not in bulletins_qui_la_retiennent:
+            return True
+    return False
+
+
+def plafond_de_retenue(advance: Dict[str, Any]) -> Decimal:
+    """Ce que le bulletin peut retenir de l'avance au plus (AV5).
+
+    Une avance « À verser » versée en partie se retient de ce qui a été versé et
+    pas encore retenu : 1 000 € accordés, 300 € versés, le bulletin retient
+    300 € et non 1 000 €. Le reste dû (`remaining_amount`) vaut le montant
+    accordé moins ce qui a déjà été retenu. Une avance « Versée », ou dont les
+    versements ne sont pas lus (`total_verse` absent), se retient de tout son
+    reste dû.
+    """
+    reste_du = max(Decimal("0"), Decimal(str(advance.get("remaining_amount") or 0)))
+    total_verse = advance.get("total_verse")
+    if advance.get("status") != "approved" or total_verse is None:
+        return reste_du
+    accorde = Decimal(str(advance.get("approved_amount") or 0))
+    deja_retenu = max(Decimal("0"), accorde - reste_du)
+    verse_non_retenu = max(Decimal("0"), Decimal(str(total_verse)) - deja_retenu)
+    return min(reste_du, verse_non_retenu)
+
+
+def brouillons_qui_la_retiendront(
+    brouillons: List[Dict[str, Any]], annee: int, mois: int
+) -> Dict[str, Tuple[int, int]]:
+    """Les brouillons qu'un versement du mois (annee, mois) change : ceux de ce
+    mois, ou, s'il n'en a pas (validé, ou sans bulletin), ceux du premier mois
+    suivant qui en a un. Rend {id du bulletin : (année, mois)}."""
+    apres = sorted(
+        (
+            (int(b.get("year") or 0), int(b.get("month") or 0)),
+            str(b["id"]),
+        )
+        for b in brouillons
+        if b.get("id") is not None
+        and (int(b.get("year") or 0), int(b.get("month") or 0)) >= (int(annee), int(mois))
+    )
+    if not apres:
+        return {}
+    premier = apres[0][0]
+    return {bulletin_id: mois_du_bulletin for mois_du_bulletin, bulletin_id in apres if mois_du_bulletin == premier}
+
+
+def mois_echu(annee: int, mois: int, aujourd_hui: date) -> bool:
+    """Le mois est entièrement passé."""
+    return (int(annee), int(mois)) < (aujourd_hui.year, aujourd_hui.month)
+
+
 def compute_max_advance_from_net(reference_net_salary: Decimal) -> Decimal:
     """Plafond légal interne : 50 % du salaire net de référence."""
     return reference_net_salary * MAX_ADVANCE_NET_RATIO
@@ -823,6 +902,16 @@ def statut_selon_versements(statut: str, total_verse: Decimal, montant: Decimal)
     return "paid" if total_verse >= montant else "approved"
 
 
+def statut_apres_modification(statut: str, total_verse: Decimal, montant: Decimal) -> str:
+    """Le statut après « Modifier » : une avance « Versée » le reste (retour
+    d'Elsa du 03/12, L1 : elle repassait « À verser » quand le nouveau montant
+    dépassait ses versements enregistrés) ; une avance « À verser » devient
+    « Versée » si ses versements couvrent désormais le montant."""
+    if statut == "paid":
+        return statut
+    return statut_selon_versements(statut, total_verse, montant)
+
+
 def planifier_modification(
     avance: Dict[str, Any],
     versements: List[Dict[str, Any]],
@@ -904,7 +993,7 @@ def planifier_modification(
                 )
             maj["remaining_amount"] = float(_centimes(nouveau - deja_rembourse))
         if versements:
-            maj["status"] = statut_selon_versements(statut, total_verse, nouveau)
+            maj["status"] = statut_apres_modification(statut, total_verse, nouveau)
 
     if change_date:
         jour = date_versement.isoformat()

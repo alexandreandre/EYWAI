@@ -91,7 +91,8 @@ export const suggestCatalog = (
 export interface ClassificationConventionnelle {
   groupe_emploi: string;
   classe_emploi: number;
-  coefficient: number;
+  /** Absent dans la métallurgie (IDCC 3248) : 18 classes, sans coefficient (art. 62.1). */
+  coefficient?: number;
 }
 
 export interface SalaryMinimumRow {

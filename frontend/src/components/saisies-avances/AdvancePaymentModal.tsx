@@ -10,12 +10,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
 import { Loader2, Upload, FileText, X } from "lucide-react";
 import { createAdvancePayment, getPaymentUploadUrl, uploadPaymentFile } from '@/api/saisiesAvances';
-import type { SalaryAdvance, SalaryAdvancePaymentCreate } from '@/api/saisiesAvances';
+import type { SalaryAdvance, SalaryAdvancePayment, SalaryAdvancePaymentCreate } from '@/api/saisiesAvances';
+import { dateProposeeDuVersement, phraseBulletinDuVersement } from './correctionAvance';
 
 interface AdvancePaymentModalProps {
   advance: SalaryAdvance;
   onClose: () => void;
-  onSuccess: () => void;
+  /** Le versement enregistré, avec les brouillons à régénérer (`a_regenerer`). */
+  onSuccess: (paiement?: SalaryAdvancePayment) => void;
 }
 
 export function AdvancePaymentModal({ advance, onClose, onSuccess }: AdvancePaymentModalProps) {
@@ -25,7 +27,9 @@ export function AdvancePaymentModal({ advance, onClose, onSuccess }: AdvancePaym
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [formData, setFormData] = useState<Partial<SalaryAdvancePaymentCreate>>({
     advance_id: advance.id,
-    payment_date: new Date().toISOString().split('T')[0],
+    // La date de l'avance, pas celle du jour : un acompte versé en octobre et
+    // saisi en décembre part sur octobre (retour d'Elsa du 03/12). Date locale.
+    payment_date: dateProposeeDuVersement(advance),
     payment_method: 'virement',
   });
 
@@ -134,18 +138,18 @@ export function AdvancePaymentModal({ advance, onClose, onSuccess }: AdvancePaym
         notes: formData.notes,
       };
 
-      await createAdvancePayment(paymentData);
-      
+      const paiement = await createAdvancePayment(paymentData);
+
       toast({
-        title: "Succès",
-        description: "Paiement enregistré avec succès.",
+        title: "Paiement enregistré",
+        description: paiement?.a_regenerer ?? undefined,
       });
-      
+
       // Délai pour s'assurer que la base de données est synchronisée
       await new Promise(resolve => setTimeout(resolve, 500));
-      
+
       // Appeler onSuccess pour rafraîchir la liste
-      onSuccess();
+      onSuccess(paiement);
     } catch (error: any) {
       toast({
         title: "Erreur",
@@ -200,6 +204,11 @@ export function AdvancePaymentModal({ advance, onClose, onSuccess }: AdvancePaym
                 onChange={(e) => setFormData({ ...formData, payment_date: e.target.value })}
                 required
               />
+              {formData.payment_date && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  {phraseBulletinDuVersement(formData.payment_date)}
+                </p>
+              )}
             </div>
           </div>
 
@@ -221,17 +230,17 @@ export function AdvancePaymentModal({ advance, onClose, onSuccess }: AdvancePaym
           </div>
 
           <div>
-            <Label>Preuve de paiement (PDF ou image) *</Label>
+            <Label>Preuve de paiement (PDF ou image, conseillée)</Label>
             <div className="mt-2">
               <Input
                 type="file"
                 accept=".pdf,.jpg,.jpeg,.png,.webp"
                 onChange={handleFileChange}
                 className="cursor-pointer"
-                required
               />
               <p className="text-xs text-muted-foreground mt-1">
-                Formats acceptés : PDF, JPG, PNG, WebP (max 10MB)
+                Formats acceptés : PDF, JPG, PNG, WebP (max 10MB). Sans preuve (espèces, versement
+                fait avant Martine), le versement s'enregistre quand même.
               </p>
               {proofFile && (
                 <div className="mt-2 flex items-center gap-2 p-2 bg-muted rounded-md">

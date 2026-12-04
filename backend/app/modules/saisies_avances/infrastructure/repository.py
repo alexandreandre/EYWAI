@@ -107,6 +107,11 @@ class AdvanceRepository(IAdvanceRepository):
         )
         return r.data[0] if r.data else None
 
+    def delete(self, advance_id: str) -> None:
+        """Retire une avance (seulement celle que la création vient d'écrire,
+        quand son versement n'a pas pu l'être)."""
+        supabase.table("salary_advances").delete().eq("id", advance_id).execute()
+
 
 class AdvancePaymentRepository(IAdvancePaymentRepository):
     """Accès table salary_advance_payments."""

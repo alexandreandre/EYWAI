@@ -308,6 +308,7 @@ FORFAIT_SEULEMENT: dict[str, dict[str, str]] = {
         "fin_au_depart": "mois de sortie après la fin de la période décalée : la période va jusqu'au départ (A9 ; aux heures, dans le générateur, sur la fenêtre des variables)",
         "appliquer_le_report_aux_evenements": "arrêts repris du bulletin précédent : le moteur du forfait analyse ses jours (aux heures, dans le générateur)",
         "depuis_les_saisies": "idem, le report passé par le générateur du forfait dans les saisies du mois (aux heures, lu par la trace et les lignes du report)",
+        "jours_payes_a_presenter_au_forfait": "congés et événements familiaux posés à 0 jour au planning du forfait : imprimés en jours, brut inchangé (FJ-LIGNES ; aux heures, ils arrivent par le calendrier)",
     },
 }
 

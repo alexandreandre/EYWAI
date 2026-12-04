@@ -157,6 +157,12 @@ export function formatAdvancePlafondSummary(data: AdvanceAvailableAmount): strin
     data.reference_payslip_month
   );
 
+  if (advanceType === 'acompte_salaire' && data.mois_complet) {
+    return monthLabel
+      ? `Mois passé : tout le salaire du mois est gagné (net de référence : ${monthLabel})`
+      : 'Mois passé : tout le salaire du mois est gagné (net de référence)';
+  }
+
   if (advanceType === 'acompte_salaire') {
     const days = Number(data.days_worked || 0);
     const base = monthLabel

@@ -154,6 +154,9 @@ export interface SalaryAdvanceCreate {
   prime_expected_amount?: number;
   plafond_net_override?: boolean;
   plafond_net_override_reason?: string;
+  /** Case « Déjà versé le … » (RH) : AAAA-MM-JJ du versement, créé avec l'avance. */
+  deja_verse_le?: string;
+  mode_de_versement?: 'virement' | 'cheque' | 'especes';
 }
 
 export interface AcomptePrimeReconcile {
@@ -188,6 +191,8 @@ export interface AdvanceAvailableAmount {
   max_advance_from_net: number;
   max_advance_net_ratio: number;
   is_employee_right?: boolean;
+  /** Acompte d'un mois passé : disponible calculé sur le mois entier. */
+  mois_complet?: boolean;
 }
 
 // =====================================================================
@@ -348,6 +353,8 @@ export interface SalaryAdvancePayment {
   notes?: string;
   created_at: string;
   created_by?: string;
+  /** Les brouillons à régénérer après ce versement. */
+  a_regenerer?: string | null;
 }
 
 export interface SalaryAdvancePaymentCreate {
@@ -402,6 +409,9 @@ export async function getPaymentProofUrl(payment_id: string): Promise<{ url: str
   return response.data;
 }
 
-export async function deleteAdvancePayment(payment_id: string): Promise<void> {
-  await apiClient.delete(`/api/saisies-avances/advance-payments/${payment_id}`);
+export async function deleteAdvancePayment(
+  payment_id: string
+): Promise<{ success: boolean; a_regenerer?: string | null }> {
+  const response = await apiClient.delete(`/api/saisies-avances/advance-payments/${payment_id}`);
+  return response.data ?? { success: true };
 }
