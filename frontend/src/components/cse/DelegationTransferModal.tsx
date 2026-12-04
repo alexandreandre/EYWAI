@@ -24,6 +24,7 @@ import {
   type DelegationTransferCreate,
 } from '@/api/cse';
 import { Loader2 } from 'lucide-react';
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 interface DelegationTransferModalProps {
   open: boolean;
@@ -43,6 +44,8 @@ export function DelegationTransferModal({
   const { data: members = [] } = useQuery({
     queryKey: ['cse', 'elected-members'],
     queryFn: () => getElectedMembers(true),
+    // Le serveur range les élus par date de mandat : la liste de choix, par nom.
+    select: trierSalaries,
     enabled: open,
   });
 
@@ -114,7 +117,7 @@ export function DelegationTransferModal({
               <SelectContent>
                 {titulaires.map((m) => (
                   <SelectItem key={m.employee_id} value={m.employee_id}>
-                    {m.first_name} {m.last_name}
+                    {nomAffiche(m)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -129,7 +132,7 @@ export function DelegationTransferModal({
               <SelectContent>
                 {members.map((m) => (
                   <SelectItem key={m.employee_id} value={m.employee_id}>
-                    {m.first_name} {m.last_name} ({m.role})
+                    {nomAffiche(m)} ({m.role})
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -1,6 +1,7 @@
 import apiClient from '@/api/apiClient';
 import type { EmployeeListItem } from '@/hooks/queries/useEmployeesQuery';
 import type { Employee } from '@/features/employee-detail/types';
+import { trierSalaries } from '@/lib/employeeName';
 
 export type EmployeeLite = {
   id: string;
@@ -124,9 +125,10 @@ export async function updateEmployee(
   return data;
 }
 
+/** Salariés de la société, dans l'ordre des listes (nom affiché, puis prénom). */
 export async function fetchEmployees(): Promise<Employee[]> {
   const { data } = await apiClient.get<Employee[]>('/api/employees');
-  return data ?? [];
+  return trierSalaries(data);
 }
 
 export async function uploadEmployeeContract(employeeId: string, file: File): Promise<string | null> {
@@ -154,7 +156,8 @@ export async function fetchEmployeesSummary(
   const { data } = await apiClient.get<EmployeeListItem[]>('/api/employees/summary', {
     params,
   });
-  return data ?? [];
+  // Le serveur trie sur le nom de naissance : l'ordre des listes suit le nom affiché.
+  return trierSalaries(data);
 }
 
 /** Liste minimale (sélecteurs) — utilise l’endpoint summary. */
@@ -179,6 +182,7 @@ export async function getEmployeesForFormationSelect(): Promise<EmployeeFormatio
     id: e.id,
     first_name: e.first_name,
     last_name: e.last_name,
+    nom_usage: e.nom_usage ?? null,
     email: e.email ?? null,
   }));
 }

@@ -14,11 +14,13 @@ import { createSalarySeizure } from '@/api/saisiesAvances';
 import type { SalarySeizureCreate } from '@/api/saisiesAvances';
 import apiClient from '@/api/apiClient';
 import { montantSaisi, personnesACharge } from './seizureFormat';
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 interface Employee {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
 }
 
 interface SalarySeizureFormProps {
@@ -41,7 +43,7 @@ export function SalarySeizureForm({ onClose, onSuccess }: SalarySeizureFormProps
     const fetchEmployees = async () => {
       try {
         const response = await apiClient.get('/api/employees');
-        setEmployees(response.data || []);
+        setEmployees(trierSalaries(response.data as Employee[] | undefined));
       } catch (error) {
         log.error('Erreur chargement employés:', error);
       }
@@ -111,7 +113,7 @@ export function SalarySeizureForm({ onClose, onSuccess }: SalarySeizureFormProps
                 <SelectContent>
                   {employees.map((emp) => (
                     <SelectItem key={emp.id} value={emp.id}>
-                      {emp.first_name} {emp.last_name}
+                      {nomAffiche(emp)}
                     </SelectItem>
                   ))}
                 </SelectContent>

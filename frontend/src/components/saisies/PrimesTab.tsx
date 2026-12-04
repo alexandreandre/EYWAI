@@ -64,9 +64,10 @@ import {
   messageBulletinsARecalculer,
   sousTitreSaisies,
 } from './libellesSaisie';
+import { trierSalaries, displayNamePrenomNom } from '@/lib/employeeName';
 
 // --- Types & Interfaces ---
-interface Employee { id: string; first_name: string; last_name: string; job_title: string; }
+interface Employee { id: string; first_name: string; last_name: string; nom_usage?: string | null; job_title: string; }
 type MonthlyInput = saisiesApi.MonthlyInput;
 type MonthlyInputCreate = saisiesApi.MonthlyInputCreate;
 
@@ -143,7 +144,7 @@ export function PrimesTab({
         apiClient.get<Employee[]>('/api/employees')
       ]);
       setMonthlyInputs(inputsRes.data);
-      setEmployees(employeesRes.data);
+      setEmployees(trierSalaries(employeesRes.data));
 
     } catch (error) {
       log.error(error);
@@ -178,7 +179,7 @@ export function PrimesTab({
   const phraseARecalculer = (cibles: saisiesApi.BulletinsARecalculer['bulletins_a_recalculer']) =>
     messageBulletinsARecalculer(cibles, (id) => {
       const emp = employees.find((e) => e.id === id);
-      return emp ? `${emp.first_name} ${emp.last_name}` : 'ce salarié';
+      return emp ? displayNamePrenomNom(emp) : 'ce salarié';
     });
 
   const handleSaveSaisie = async (payloadsFromModal: MonthlyInputCreate[]) => {
@@ -427,7 +428,7 @@ export function PrimesTab({
             Filtré sur{' '}
             <strong>
               {salarieFocus
-                ? `${salarieFocus.first_name} ${salarieFocus.last_name}`
+                ? displayNamePrenomNom(salarieFocus)
                 : 'le salarié du bulletin'}
             </strong>
             .
@@ -484,7 +485,7 @@ export function PrimesTab({
                   <ul className="list-disc pl-5">
                     {lignesParSalarie(lignes).map((l) => {
                       const emp = employees.find((e) => e.id === l.employee_id);
-                      const nom = emp ? `${emp.first_name} ${emp.last_name}` : [l.first_name, l.last_name].filter(Boolean).join(' ');
+                      const nom = emp ? displayNamePrenomNom(emp) : [l.first_name, l.last_name].filter(Boolean).join(' ');
                       return (
                         <li key={l.employee_id}>
                           {nom} — {l.phrase}
@@ -513,7 +514,7 @@ export function PrimesTab({
                     const heuresCorrigees = heuresDeclareesDeLaSaisie(input);
                     return (
                       <TableRow key={input.id}>
-                        <TableCell>{emp ? `${emp.first_name} ${emp.last_name}` : "Inconnu"}</TableCell>
+                        <TableCell>{emp ? displayNamePrenomNom(emp) : "Inconnu"}</TableCell>
                         <TableCell className="font-medium">{heuresCorrigees ? heuresCorrigees.libelle : input.name}</TableCell>
                         <TableCell>
                           {heuresCorrigees ? (

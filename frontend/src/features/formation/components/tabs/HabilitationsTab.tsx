@@ -67,6 +67,7 @@ import {
 import { cn } from "@/lib/utils";
 import { isPlatformAdmin } from '@/lib/platformAdmin';
 import { invalidateFormationHub } from "@/features/formation/formationQueryInvalidation";
+import { nomAffiche } from '@/lib/employeeName';
 
 const CATEGORY_OPTIONS = [
   { value: "reglementaire", label: "Réglementaire" },
@@ -507,7 +508,7 @@ export default function HabilitationsTab({
                     <SelectItem value="all">Tous</SelectItem>
                     {(employeesQuery.data ?? []).map((e) => (
                       <SelectItem key={e.id} value={e.id}>
-                        {e.first_name} {e.last_name}
+                        {nomAffiche(e)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -766,7 +767,7 @@ export default function HabilitationsTab({
                 <SelectContent>
                   {(employeesQuery.data ?? []).map((e) => (
                     <SelectItem key={e.id} value={e.id}>
-                      {e.first_name} {e.last_name}
+                      {nomAffiche(e)}
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { EmployeeForPlanning, ShiftType } from "@/api/planning";
+import { nomAffiche } from '@/lib/employeeName';
 
 interface Props {
   open: boolean;
@@ -80,7 +81,7 @@ export function ReplacementDialog(props: Props) {
                 <SelectContent>
                   {(employees ?? []).map((e) => (
                     <SelectItem key={e.id} value={e.id}>
-                      {e.last_name} {e.first_name}
+                      {nomAffiche(e)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -95,7 +96,7 @@ export function ReplacementDialog(props: Props) {
                 <SelectContent>
                   {(employees ?? []).map((e) => (
                     <SelectItem key={e.id} value={e.id}>
-                      {e.last_name} {e.first_name}
+                      {nomAffiche(e)}
                     </SelectItem>
                   ))}
                 </SelectContent>

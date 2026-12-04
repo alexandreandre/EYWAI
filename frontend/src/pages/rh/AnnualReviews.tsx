@@ -91,6 +91,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 const STATUS_FILTER_OPTIONS: { value: AnnualReviewStatus | "all"; label: string }[] = [
   { value: "all", label: "Tous" },
@@ -233,8 +234,10 @@ export default function AnnualReviews({
   const { data: employees = [], isLoading: planningEmployeesLoading } = useQuery({
     queryKey: ["employees", activeCompanyId],
     queryFn: async () => {
-      const res = await apiClient.get("/api/employees");
-      return res.data;
+      const res = await apiClient.get<
+        { id: string; first_name: string; last_name: string; nom_usage?: string | null }[]
+      >("/api/employees");
+      return trierSalaries(res.data);
     },
     enabled: !!activeCompanyId && planningModalOpen,
   });
@@ -902,9 +905,9 @@ export default function AnnualReviews({
                   <SelectValue placeholder="Sélectionner un employé" />
                 </SelectTrigger>
                 <SelectContent>
-                  {employees.map((emp: { id: string; first_name: string; last_name: string }) => (
+                  {employees.map((emp) => (
                     <SelectItem key={emp.id} value={emp.id}>
-                      {emp.first_name} {emp.last_name}
+                      {nomAffiche(emp)}
                     </SelectItem>
                   ))}
                   {employees.length === 0 && (

@@ -1,12 +1,18 @@
 /**
- * Nom d'affichage d'un salarié — source unique.
+ * Nom d'affichage d'un salarié et ordre des listes — source unique.
  *
  * Règle française : le nom d'USAGE (marital…) prime à l'affichage quand il
  * existe (employees.nom_usage, source DSN S21.G00.30.003) ; sinon le nom de
- * naissance (last_name). Ex. Marie DUPONT, usage MARTIN → « MARTIN Marie ».
+ * naissance (last_name). Ex. nom de naissance EXEMPLE, usage MODELE →
+ * « MODELE Marie ».
+ *
+ * Lot NOMS (M11, 04/12/2026) : toutes les listes de choix de salariés affichent
+ * `nomAffiche` et se trient avec `compareSalaries` (nom affiché, puis prénom,
+ * sans tenir compte des accents ni de la casse).
  *
  * Ne JAMAIS utiliser pour : la DSN (nom de naissance obligatoire en 30.002),
- * les rapprochements d'imports, les identifiants ou chemins de stockage.
+ * le bulletin (il porte les deux noms), les rapprochements d'imports, les
+ * identifiants ou chemins de stockage.
  */
 
 export type NamedEmployee = {
@@ -16,14 +22,33 @@ export type NamedEmployee = {
 };
 
 export const displayLastName = (e: NamedEmployee): string =>
-  e.nom_usage?.trim() || e.last_name || '';
+  e.nom_usage?.trim() || e.last_name?.trim() || '';
 
 export const displayNameNomPrenom = (e: NamedEmployee): string =>
-  `${displayLastName(e)} ${e.first_name ?? ''}`.trim();
+  `${displayLastName(e)} ${e.first_name?.trim() ?? ''}`.trim();
 
 export const displayNamePrenomNom = (e: NamedEmployee): string =>
-  `${e.first_name ?? ''} ${displayLastName(e)}`.trim();
+  `${e.first_name?.trim() ?? ''} ${displayLastName(e)}`.trim();
+
+/** Le « nom affiché » des listes : nom d'usage (sinon de naissance), puis prénom. */
+export const nomAffiche = displayNameNomPrenom;
 
 /** Chaîne de recherche : couvre nom d'usage ET nom de naissance. */
 export const searchableName = (e: NamedEmployee): string =>
   `${e.first_name ?? ''} ${e.last_name ?? ''} ${e.nom_usage ?? ''}`.trim();
+
+const collateur = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+
+/** Compare deux textes sans accents ni casse (ordre alphabétique français). */
+export const compareTextes = (a: string | null | undefined, b: string | null | undefined): number =>
+  collateur.compare((a ?? '').trim(), (b ?? '').trim());
+
+/** L'ordre des listes de salariés : nom affiché, puis prénom, puis nom de naissance. */
+export const compareSalaries = (a: NamedEmployee, b: NamedEmployee): number =>
+  compareTextes(displayLastName(a), displayLastName(b)) ||
+  compareTextes(a.first_name, b.first_name) ||
+  compareTextes(a.last_name, b.last_name);
+
+/** Copie triée d'une liste de salariés (l'original n'est pas modifié). */
+export const trierSalaries = <T extends NamedEmployee>(salaries: readonly T[] | null | undefined): T[] =>
+  [...(salaries ?? [])].sort(compareSalaries);

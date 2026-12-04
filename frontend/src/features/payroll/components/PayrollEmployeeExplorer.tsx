@@ -25,6 +25,7 @@ import {
   mentionsListeSalarie,
 } from '@/features/employees/utils/creationSalarie';
 import { libelleBoutonRecalculerTout } from '@/features/payroll/utils/bulletinARecalculer';
+import { nomAffiche, searchableName, displayLastName } from '@/lib/employeeName';
 
 export type PayrollEmployeeExplorerProps = {
   employees: EmployeeListItem[];
@@ -53,7 +54,7 @@ function employeeInitials(first: string, last: string): string {
 function matchesSearch(emp: EmployeeListItem, q: string): boolean {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
-  const full = `${emp.first_name} ${emp.last_name}`.toLowerCase();
+  const full = searchableName(emp).toLowerCase();
   const job = (emp.job_title ?? '').toLowerCase();
   return full.includes(needle) || job.includes(needle);
 }
@@ -167,12 +168,12 @@ export function PayrollEmployeeExplorer({
       >
         <Avatar className="h-7 w-7 shrink-0">
           <AvatarFallback className="text-xs">
-            {employeeInitials(emp.first_name, emp.last_name)}
+            {employeeInitials(emp.first_name, displayLastName(emp))}
           </AvatarFallback>
         </Avatar>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium leading-tight">
-            {emp.first_name} {emp.last_name}
+            {nomAffiche(emp)}
           </span>
           <span className="mt-0.5 flex flex-wrap gap-1">
             {estNouveauSalarie(emp.id) ? (
@@ -321,7 +322,7 @@ export function PayrollEmployeeExplorer({
                 <div className="min-w-0">
                   <h3 className="font-semibold leading-tight">
                     {selected
-                      ? `${selected.first_name} ${selected.last_name}`
+                      ? nomAffiche(selected)
                       : 'Bulletins de paie'}
                   </h3>
                   {selected && (
@@ -352,7 +353,7 @@ export function PayrollEmployeeExplorer({
             >
               <CardTitle className="text-base font-semibold">
                 {selected
-                  ? `${selected.first_name} ${selected.last_name}`
+                  ? nomAffiche(selected)
                   : 'Collaborateurs'}
               </CardTitle>
               <Badge variant="secondary">{employees.length}</Badge>
@@ -378,7 +379,7 @@ export function PayrollEmployeeExplorer({
               <div className="min-w-0">
                 <CardTitle className="text-base">
                   {selected
-                    ? `${selected.first_name} ${selected.last_name}`
+                    ? nomAffiche(selected)
                     : `Bulletins ${selectedYear}`}
                 </CardTitle>
                 {selected && (

@@ -76,6 +76,8 @@ class SimpleEmployee(BaseModel):
     id: str
     first_name: str
     last_name: str
+    # Nom d'usage : prioritaire à l'affichage et dans l'ordre des listes (lot NOMS).
+    nom_usage: str | None = None
     email: Optional[str] = None
     job_title: Optional[str] = None
     # Vrai si aucun contrat n'a été généré dans MARTINE (salarié repris d'un autre logiciel).

@@ -436,6 +436,12 @@ class TestListExitEligibleEmployees:
         assert result[0]["contract_type"] == "CDD"
         assert result[0]["contract_end_date"] == "2026-09-30"
 
+    def test_le_nom_d_usage_est_transmis_pour_la_liste(self):
+        # Lot NOMS : la liste de choix affiche et trie sur le nom d'usage.
+        row = {**self._row("e1"), "nom_usage": "Usage"}
+        result = self._run([row], {"e1": True})
+        assert result[0]["nom_usage"] == "Usage"
+
     @pytest.mark.parametrize("statut", ["parti", "en_sortie"])
     def test_salarie_parti_ou_en_sortie_nest_pas_eligible(self, statut):
         result = self._run(

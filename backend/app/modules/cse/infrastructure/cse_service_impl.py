@@ -102,6 +102,7 @@ def get_elected_members(
             id,
             first_name,
             last_name,
+            nom_usage,
             job_title
         )
         """
@@ -135,6 +136,7 @@ def get_elected_members(
                 employee_id=member["employee_id"],
                 first_name=employee.get("first_name", ""),
                 last_name=employee.get("last_name", ""),
+                nom_usage=employee.get("nom_usage"),
                 job_title=employee.get("job_title"),
                 role=member["role"],
                 college=member.get("college"),

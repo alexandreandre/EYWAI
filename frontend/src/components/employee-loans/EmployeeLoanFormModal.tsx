@@ -40,11 +40,13 @@ import {
   type EmployeeLoanCreate,
 } from '@/api/employeeLoans';
 import { useToast } from '@/hooks/use-toast';
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 interface EmployeeOption {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
 }
 
 interface EmployeeLoanFormModalProps {
@@ -87,7 +89,7 @@ export function EmployeeLoanFormModal({
   useEffect(() => {
     if (!fixedEmployeeId && open) {
       void apiClient.get<EmployeeOption[]>('/api/employees').then((res) => {
-        setEmployees(res.data ?? []);
+        setEmployees(trierSalaries(res.data));
       });
     }
   }, [fixedEmployeeId, open]);
@@ -173,7 +175,7 @@ export function EmployeeLoanFormModal({
                 <SelectContent>
                   {employees.map((emp) => (
                     <SelectItem key={emp.id} value={emp.id}>
-                      {emp.first_name} {emp.last_name}
+                      {nomAffiche(emp)}
                     </SelectItem>
                   ))}
                 </SelectContent>

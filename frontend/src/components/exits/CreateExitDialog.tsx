@@ -72,6 +72,7 @@ import {
   type MotifPropose,
 } from '@/features/employee-exits/utils/motifPropose';
 import { AlertCircle, Info, Loader2 } from 'lucide-react';
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 interface CreateExitDialogProps {
   open: boolean;
@@ -239,7 +240,7 @@ export function CreateExitDialog({
     setLoadingEmployees(true);
     try {
       const eligibleEmployees = await getExitEligibleEmployees();
-      setEmployees(eligibleEmployees);
+      setEmployees(trierSalaries(eligibleEmployees));
       setListeChargee(true);
       // Présélection (bandeau de la Paie) : reposée une fois la liste là.
       if (initialEmployeeId && eligibleEmployees.some((emp) => emp.id === initialEmployeeId)) {
@@ -460,7 +461,7 @@ export function CreateExitDialog({
               <SelectContent>
                 {employees.map((emp) => (
                   <SelectItem key={emp.id} value={emp.id}>
-                    {emp.first_name} {emp.last_name} {emp.job_title ? `- ${emp.job_title}` : ''}
+                    {nomAffiche(emp)} {emp.job_title ? `- ${emp.job_title}` : ''}
                   </SelectItem>
                 ))}
               </SelectContent>

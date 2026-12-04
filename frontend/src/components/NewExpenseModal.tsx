@@ -23,6 +23,7 @@ import {
   isVatExemptExpenseType,
 } from "@/lib/expenseVat";
 import { lireNombre } from "@/lib/nombreSaisi";
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 interface NewExpenseModalProps {
   isOpen: boolean;
@@ -47,6 +48,7 @@ interface SelectableEmployee {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
 }
 
 const expenseTypes = EXPENSE_TYPES;
@@ -119,7 +121,7 @@ export function NewExpenseModal({
     const fetchEmployees = async () => {
       try {
         const response = await apiClient.get('/api/employees');
-        setEmployees(response.data || []);
+        setEmployees(trierSalaries(response.data as SelectableEmployee[] | undefined));
       } catch (error) {
         log.error('Erreur chargement employés:', error);
       }
@@ -275,7 +277,7 @@ export function NewExpenseModal({
                 <SelectContent>
                   {employees.map((emp) => (
                     <SelectItem key={emp.id} value={emp.id}>
-                      {emp.first_name} {emp.last_name}
+                      {nomAffiche(emp)}
                     </SelectItem>
                   ))}
                 </SelectContent>

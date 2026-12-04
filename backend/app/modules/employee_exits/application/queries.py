@@ -82,6 +82,7 @@ def list_exit_eligible_employees(
                 "id": str(employee["id"]),
                 "first_name": employee.get("first_name") or "",
                 "last_name": employee.get("last_name") or "",
+                "nom_usage": employee.get("nom_usage"),
                 "job_title": employee.get("job_title"),
                 "contrat_absent": not has_contract,
                 # Le formulaire propose « Fin de CDD » à la date de fin d'un CDD.
