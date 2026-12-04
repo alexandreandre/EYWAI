@@ -8,41 +8,72 @@
 
 name: QA E2E (env de test)
 
-# Pas de lancement planifié : GitHub le jouerait depuis main, dont les specs
-# ne sont pas celles du site de test (rouge chaque matin sans rien prouver,
-# 28-30/10/2026). La suite tourne après chaque déploiement, sur les specs du
-# commit déployé, et à la demande.
+# Deux suites (CI rapide, 04/12/2026) :
+# - courte : les gestes clés (≈ 3 min), lancée par « Deploy test env » après
+#   chaque mise en ligne, sur les specs du commit déployé ;
+# - complète : la nuit, plusieurs workers, sur les specs de la dernière version
+#   en ligne (étiquette paie-* la plus récente) et non plus sur celles de main,
+#   périmées (rouge chaque matin sans rien prouver, 28-30/10/2026). Chaque test
+#   qui écrit le fait dans sa propre société de test (helpers/societeDeTest.ts).
+# Les déclencheurs `schedule` se lisent sur la branche par défaut : la suite de
+# nuit ne part qu'une fois ce fichier sur main. D'ici là, l'ancien déclencheur
+# de main (suite complète après chaque déploiement) reste actif.
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ['Deploy test env'] # rejoue la suite après chaque déploiement du test
-    types: [completed]
+    inputs:
+      suite:
+        description: "courte (gestes clés) ou complete"
+        required: false
+        default: complete
+        type: choice
+        options: [courte, complete]
+      commit:
+        description: "Commit dont jouer les specs (vide = la branche choisie)"
+        required: false
+        type: string
+      workers:
+        description: "Workers Playwright de la suite complète"
+        required: false
+        default: "3"
+        type: string
+  schedule:
+    - cron: "0 4 * * *" # 5 h à Paris en hiver, 6 h en été : lu le matin
 
 concurrency:
-  group: qa-e2e-test-env
+  group: qa-e2e-test-env-${{ inputs.suite || 'complete' }}
   cancel-in-progress: false
 
 jobs:
   e2e:
-    # Sur workflow_run : seulement si le déploiement du test a réussi.
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.suite == 'courte' && 15 || 60 }}
     defaults:
       run:
         working-directory: frontend
     steps:
-      # Après un déploiement, jouer les specs du commit déployé, pas celles de
-      # main : une branche qui change un bouton met ses specs à jour, et c'est
-      # ce frontend-là qui tourne sur le test. Manuel et planifié : la branche
-      # d'où le workflow est lancé (main pour le cron).
+      # Specs du commit déployé (suite courte), de la dernière version en ligne
+      # (nuit), ou de la branche choisie (lancement à la main).
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 0
+
+      - name: La nuit, jouer la dernière version en ligne
+        if: github.event_name == 'schedule'
+        working-directory: .
+        run: |
+          set -eu
+          version=$(git tag -l 'paie-*' --sort=-creatordate | head -1)
+          if [ -z "$version" ]; then
+            echo "::error::Aucune étiquette paie-* : version en ligne inconnue."
+            exit 1
+          fi
+          git checkout --detach "$version"
+          echo "Version en ligne : $version"
 
       - name: Annoncer le commit testé
         run: |
-          echo "Specs jouées depuis ${{ github.event.workflow_run.head_branch || github.ref_name }} @ ${{ github.event.workflow_run.head_sha || github.sha }}"
+          echo "Suite ${{ inputs.suite || 'complete' }}, specs jouées depuis ${{ github.ref_name }} @ $(git rev-parse --short HEAD)"
 
       # Sans les secrets, la config dégraderait silencieusement en 2 tests
       # publics avec un run vert : on préfère un échec explicite.
@@ -100,4 +131,11 @@ jobs:
           E2E_QA_EMAIL: ${{ secrets.QA_E2E_EMAIL }}
           E2E_QA_PASSWORD: ${{ secrets.QA_E2E_PASSWORD }}
           PLAYWRIGHT_NO_MEDIA: '1'
-        run: npx playwright test
+          # Suite courte : un seul worker, comme avant. Complète : plusieurs.
+          E2E_WORKERS: ${{ inputs.suite == 'courte' && '1' || (inputs.workers || '3') }}
+        run: |
+          if [ "${{ inputs.suite }}" = "courte" ]; then
+            npm run e2e:courts
+          else
+            npx playwright test
+          fi

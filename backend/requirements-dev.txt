@@ -7,3 +7,5 @@ httpx
 # Garde réseau des tests unitaires (tests/unit/conftest.py) et délai par test.
 pytest-socket==0.8.1
 pytest-timeout==2.4.0
+# Tests unitaires en parallèle dans la CI (`-n auto`, ci.yml) ; inactif sans `-n`.
+pytest-xdist>=3.6

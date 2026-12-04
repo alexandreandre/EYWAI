@@ -13,9 +13,14 @@
 # - chaque déploiement réussi pose l'étiquette `paie-AAAA-MM-JJ.N` (date de
 #   Paris), gravée aussi dans les images : /health et le bas du menu la montrent.
 #
-# L'ordre des étapes est imposé : VITE_API_URL est figé au build du frontend,
-# il faut donc connaître l'URL du backend de test avant de construire l'image
-# frontend — d'où le déploiement backend en premier.
+# Enchaînement (CI rapide, 04/12/2026) : les deux images se construisent en
+# parallèle, et en même temps que la garde attend la CI ; seule la mise en ligne
+# attend la CI verte (et la migration, et le contrôle du schéma). Les adresses
+# des deux services sont stables d'un déploiement à l'autre : relevées avant,
+# elles donnent VITE_API_URL (figée au build du frontend) et l'origine autorisée
+# du backend, posée dans son propre déploiement (plus de révision en plus).
+# Après la mise en ligne, les e2e courts des gestes clés sont lancés à part
+# (qa-e2e-test-env.yml) : ils ne retiennent pas le déploiement suivant.
 name: Deploy test env
 
 on:
@@ -40,17 +45,138 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Garde — CI verte sur ce commit, et version de ce déploiement.
+  # Préparer — sans attendre la CI : version, secrets, adresses des services.
+  # La version est calculée au début du run : le groupe de concurrence ne lance
+  # un déploiement qu'après la fin du précédent, qui a déjà posé son étiquette.
+  # ---------------------------------------------------------------------------
+  preparer:
+    name: Version et adresses
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      back_url: ${{ steps.adresses.outputs.back_url }}
+      origines: ${{ steps.adresses.outputs.origines }}
+      adresse_publique: ${{ steps.adresses.outputs.adresse_publique }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Vérifier les secrets requis
+        env:
+          SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
+          TEST_KEY: ${{ secrets.SUPABASE_TEST_KEY }}
+          REDIRECT: ${{ secrets.TEST_EMAIL_REDIRECT_TO }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          missing=""
+          [ -z "$SA_KEY" ]   && missing="$missing GCP_SA_KEY(secret)"
+          [ -z "$TEST_URL" ] && missing="$missing SUPABASE_TEST_URL(secret)"
+          [ -z "$TEST_KEY" ] && missing="$missing SUPABASE_TEST_KEY(secret)"
+          [ -z "$REDIRECT" ] && missing="$missing TEST_EMAIL_REDIRECT_TO(secret)"
+          [ -z "$PROJECT" ]  && missing="$missing GCP_PROJECT_ID(var)"
+          if [ -n "$missing" ]; then
+            echo "::error::Manquant dans Settings → Secrets and variables → Actions :$missing"
+            exit 1
+          fi
+
+      - name: Calculer la version
+        id: version
+        run: |
+          set -eu
+          jour=$(TZ=Europe/Paris date +%Y-%m-%d)
+          dernier=$(git tag -l "paie-$jour.*" | sed "s/^paie-$jour\.//" | sort -n | tail -1)
+          version="paie-$jour.$(( ${dernier:-0} + 1 ))"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version de ce déploiement : $version"
+          # Un déploiement qui ne contient pas la version déjà en ligne la retire
+          # du site : on le dit, sans bloquer (retour arrière volontaire possible).
+          en_ligne=$(git tag -l 'paie-*' --sort=-creatordate | head -1)
+          {
+            echo "### Déploiement $version"
+            echo ""
+            echo "- Branche : ${{ github.ref_name }} @ ${GITHUB_SHA:0:8}"
+            if [ -n "$en_ligne" ] && ! git merge-base --is-ancestor "$en_ligne" "$GITHUB_SHA"; then
+              echo "- **Attention** : ce commit ne contient pas $en_ligne, la dernière version déployée. Ce qu'elle apportait disparaîtra du site."
+              echo "::warning::Ce commit ne contient pas $en_ligne (dernière version déployée)."
+            elif [ -n "$en_ligne" ]; then
+              echo "- Contient $en_ligne, la dernière version déployée."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      # Les adresses d'un service Cloud Run ne changent pas d'un déploiement à
+      # l'autre : les relever avant permet de construire le frontend en même
+      # temps que le backend, et de poser l'origine autorisée dans le
+      # déploiement du backend.
+      #
+      # Cloud Run expose DEUX URL pour le même service :
+      #   https://<service>-<hash>-<region>.a.run.app  (renvoyée par describe)
+      #   https://<service>-<numéro de projet>.<région>.run.app
+      # Les deux sont valides et la console affiche la seconde. N'autoriser
+      # que celle de describe suffit à faire rejeter tous les appels API
+      # quand quelqu'un ouvre l'autre. On déclare donc les deux.
+      # Le numéro de projet vient d'une variable de dépôt : l'API
+      # cloudresourcemanager est désactivée pour le compte de service de
+      # déploiement, donc `gcloud projects describe` échoue ici.
+      - name: Relever les adresses des services
+        id: adresses
+        run: |
+          set -eu
+          num="${{ vars.GCP_PROJECT_NUMBER }}"
+          back=$(gcloud run services describe "$BACKEND_SERVICE" \
+            --region "$GCP_REGION" --format 'value(status.url)' 2>/dev/null || true)
+          if [ -z "$back" ]; then
+            # Service pas encore créé : son adresse stable, déduite du projet.
+            if [ -z "$num" ]; then
+              echo "::error::Service $BACKEND_SERVICE absent et GCP_PROJECT_NUMBER inconnu : adresse du backend introuvable."
+              exit 1
+            fi
+            back="https://${BACKEND_SERVICE}-${num}.${GCP_REGION}.run.app"
+          fi
+          echo "back_url=$back" >> "$GITHUB_OUTPUT"
+          echo "Backend de test : $back"
+          front=$(gcloud run services describe "$FRONTEND_SERVICE" \
+            --region "$GCP_REGION" --format 'value(status.url)' 2>/dev/null || true)
+          if [ -z "$front" ]; then
+            # Premier déploiement du frontend : l'origine sera posée après lui (repli).
+            echo "Service $FRONTEND_SERVICE absent : origine autorisée après son déploiement."
+            exit 0
+          fi
+          origines="$front"
+          # Adresse des liens envoyés par e-mail : celle que la console
+          # affiche et que la gestionnaire de paie utilise.
+          adresse_publique="$front"
+          if [ -n "$num" ]; then
+            adresse_publique="https://${FRONTEND_SERVICE}-${num}.${GCP_REGION}.run.app"
+            origines="$origines,$adresse_publique"
+          else
+            echo "::warning::GCP_PROJECT_NUMBER absent — une seule forme d'URL autorisée en CORS."
+          fi
+          echo "origines=$origines" >> "$GITHUB_OUTPUT"
+          echo "adresse_publique=$adresse_publique" >> "$GITHUB_OUTPUT"
+          echo "Origines autorisées : $origines"
+          echo "Liens des e-mails : $adresse_publique"
+
+  # ---------------------------------------------------------------------------
+  # Garde — CI verte sur ce commit. Rien n'est mis en ligne sans elle ; les
+  # images, elles, se construisent pendant l'attente (jobs image-*).
   # ---------------------------------------------------------------------------
   garde:
-    name: CI verte et version
+    name: CI verte
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       actions: read
-    outputs:
-      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,30 +222,6 @@ jobs:
           done
           echo "::error::CI toujours en cours après 25 minutes (run $run)."
           exit 1
-
-      - name: Calculer la version
-        id: version
-        run: |
-          set -eu
-          jour=$(TZ=Europe/Paris date +%Y-%m-%d)
-          dernier=$(git tag -l "paie-$jour.*" | sed "s/^paie-$jour\.//" | sort -n | tail -1)
-          version="paie-$jour.$(( ${dernier:-0} + 1 ))"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Version de ce déploiement : $version"
-          # Un déploiement qui ne contient pas la version déjà en ligne la retire
-          # du site : on le dit, sans bloquer (retour arrière volontaire possible).
-          en_ligne=$(git tag -l 'paie-*' --sort=-creatordate | head -1)
-          {
-            echo "### Déploiement $version"
-            echo ""
-            echo "- Branche : ${{ github.ref_name }} @ ${GITHUB_SHA:0:8}"
-            if [ -n "$en_ligne" ] && ! git merge-base --is-ancestor "$en_ligne" "$GITHUB_SHA"; then
-              echo "- **Attention** : ce commit ne contient pas $en_ligne, la dernière version déployée. Ce qu'elle apportait disparaîtra du site."
-              echo "::warning::Ce commit ne contient pas $en_ligne (dernière version déployée)."
-            elif [ -n "$en_ligne" ]; then
-              echo "- Contient $en_ligne, la dernière version déployée."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
   # 0) Migration — optionnelle, nommée par l'opérateur.
@@ -236,43 +338,21 @@ jobs:
             -v colonnes="$(cat backend/tests/fixtures/schema_colonnes.json)" \
             -f supabase/controles/controle_colonnes.sql
 
-  deploy:
-    name: Build & deploy test env
+  # ---------------------------------------------------------------------------
+  # Images — construites et poussées pendant que la garde attend la CI. Une
+  # image n'est pas une mise en ligne : rien ne tourne sur le site avant le job
+  # deploy, qui exige la CI verte. Cache des couches dans le cache GitHub
+  # Actions (gratuit) : dépendances système, Python et npm ne se refont que si
+  # leurs fichiers changent (les ARG de version viennent après, voir les
+  # Dockerfile).
+  # ---------------------------------------------------------------------------
+  image-backend:
+    name: Image du serveur
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    needs: [garde, migrate, controle-schema]
-    # `!cancelled()` plutôt que `always()` : le job migrate est sauté quand
-    # aucune migration n'est demandée (un `needs` sauté ferait sauter le
-    # déploiement), mais une annulation arrête tout : jamais de code déployé
-    # sans sa migration. La garde et le contrôle du schéma doivent avoir réussi.
-    if: ${{ !cancelled() && needs.garde.result == 'success' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') && needs.controle-schema.result == 'success' }}
-    environment: paie-reelle
-    permissions:
-      contents: write   # poser l'étiquette de version
-    env:
-      VERSION: ${{ needs.garde.outputs.version }}
+    timeout-minutes: 30
+    needs: [preparer]
     steps:
       - uses: actions/checkout@v4
-
-      - name: Vérifier les secrets requis
-        env:
-          SA_KEY: ${{ secrets.GCP_SA_KEY }}
-          TEST_URL: ${{ secrets.SUPABASE_TEST_URL }}
-          TEST_KEY: ${{ secrets.SUPABASE_TEST_KEY }}
-          REDIRECT: ${{ secrets.TEST_EMAIL_REDIRECT_TO }}
-          PROJECT: ${{ vars.GCP_PROJECT_ID }}
-        run: |
-          missing=""
-          [ -z "$SA_KEY" ]   && missing="$missing GCP_SA_KEY(secret)"
-          [ -z "$TEST_URL" ] && missing="$missing SUPABASE_TEST_URL(secret)"
-          [ -z "$TEST_KEY" ] && missing="$missing SUPABASE_TEST_KEY(secret)"
-          [ -z "$REDIRECT" ] && missing="$missing TEST_EMAIL_REDIRECT_TO(secret)"
-          [ -z "$PROJECT" ]  && missing="$missing GCP_PROJECT_ID(var)"
-          if [ -n "$missing" ]; then
-            echo "::error::Manquant dans Settings → Secrets and variables → Actions :$missing"
-            exit 1
-          fi
-
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
@@ -280,13 +360,48 @@ jobs:
         with:
           project_id: ${{ vars.GCP_PROJECT_ID }}
       - run: gcloud auth configure-docker --quiet
+      - uses: docker/setup-buildx-action@v3
 
+      - name: Pre-pull image de base (mirror GCR, retry)
+        run: |
+          for attempt in 1 2 3; do
+            docker pull "mirror.gcr.io/library/python:3.11-slim" && break
+            [ "$attempt" -eq 3 ] && { echo "::error::Échec pull python:3.11-slim"; exit 1; }
+            sleep 20
+          done
+
+      # L'image porte les garde-fous ; les variables les activent (job deploy).
+      - name: Build & push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: gcr.io/${{ vars.GCP_PROJECT_ID }}/sirh-backend:test-${{ github.sha }}
+          build-args: |
+            MARTINE_VERSION=${{ needs.preparer.outputs.version }}
+            MARTINE_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=sirh-backend-test
+          cache-to: type=gha,mode=max,scope=sirh-backend-test
+
+  image-frontend:
+    name: Image du site
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [preparer]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - run: gcloud auth configure-docker --quiet
       - uses: docker/setup-buildx-action@v3
 
       - name: Pre-pull images de base (mirror GCR, retry)
         run: |
           for img in \
-            "mirror.gcr.io/library/python:3.11-slim" \
             "mirror.gcr.io/library/node:22-alpine" \
             "mirror.gcr.io/library/nginx:alpine"; do
             for attempt in 1 2 3; do
@@ -296,19 +411,58 @@ jobs:
             done
           done
 
-      # ---------------------------------------------------------------------
-      # 1) Backend — l'image porte les garde-fous ; les variables les activent.
-      # ---------------------------------------------------------------------
-      - name: Build & push backend
+      # VITE_API_URL et VITE_APP_ENV sont figés au build : l'adresse du backend
+      # vient du job preparer (stable d'un déploiement à l'autre).
+      - name: Build & push frontend
         uses: docker/build-push-action@v6
         with:
-          context: ./backend
+          context: ./frontend
           push: true
-          tags: gcr.io/${{ vars.GCP_PROJECT_ID }}/sirh-backend:test-${{ github.sha }}
           build-args: |
-            MARTINE_VERSION=${{ env.VERSION }}
-            MARTINE_COMMIT=${{ github.sha }}
+            VITE_API_URL=${{ needs.preparer.outputs.back_url }}
+            VITE_APP_ENV=test
+            VITE_APP_BUILD_ID=${{ github.sha }}
+            VITE_APP_VERSION=${{ needs.preparer.outputs.version }}
+          tags: gcr.io/${{ vars.GCP_PROJECT_ID }}/sirh-frontend:test-${{ github.sha }}
+          cache-from: type=gha,scope=sirh-frontend-test
+          cache-to: type=gha,mode=max,scope=sirh-frontend-test
 
+  # ---------------------------------------------------------------------------
+  # Mise en ligne — seulement après la CI verte (garde), la migration demandée
+  # et le contrôle du schéma, avec les deux images de ce commit.
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Mise en ligne du test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [preparer, garde, migrate, controle-schema, image-backend, image-frontend]
+    # `!cancelled()` plutôt que `always()` : le job migrate est sauté quand
+    # aucune migration n'est demandée (un `needs` sauté ferait sauter le
+    # déploiement), mais une annulation arrête tout : jamais de code déployé
+    # sans sa migration. La garde, le contrôle du schéma et les deux images
+    # doivent avoir réussi.
+    if: ${{ !cancelled() && needs.preparer.result == 'success' && needs.garde.result == 'success' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') && needs.controle-schema.result == 'success' && needs.image-backend.result == 'success' && needs.image-frontend.result == 'success' }}
+    environment: paie-reelle
+    permissions:
+      contents: write   # poser l'étiquette de version
+      actions: write    # lancer les e2e courts (qa-e2e-test-env.yml)
+    env:
+      VERSION: ${{ needs.preparer.outputs.version }}
+      ORIGINES: ${{ needs.preparer.outputs.origines }}
+      ADRESSE_PUBLIQUE: ${{ needs.preparer.outputs.adresse_publique }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      # ---------------------------------------------------------------------
+      # 1) Backend, avec son origine autorisée.
+      # ---------------------------------------------------------------------
       # SUPABASE_SERVICE_KEY manquait : le moteur de paie l'exige (ContextePaie)
       # et sortait « Variables d'environnement Supabase non configurées » — aucun
       # bulletin n'a jamais pu être généré sur le test. La production la définit
@@ -353,15 +507,24 @@ jobs:
       #     l'écran dit que la relecture n'est pas branchée. ANTHROPIC_WORKSPACE_ID et
       #     RELECTURE_IA_COMPTES (variables GitHub) : facultatives.
       # Ne pas poser GITHUB_DISPATCH_TOKEN : il rouvrirait la resynchro de la
-      # base de test, verrouillée. FRONTEND_URL et ALLOWED_ORIGINS_EXTRA sont
-      # posées plus bas, après le déploiement du frontend.
+      # base de test, verrouillée.
+      #
+      # FRONTEND_URL et ALLOWED_ORIGINS_EXTRA sont posées ici, avec les autres :
+      # sans elles, le navigateur rejette tous les appels API (CORS) et les
+      # liens des e-mails d'activation et de mot de passe oublié pointent vers
+      # http://localhost:8080. Adresses relevées par le job preparer ; au tout
+      # premier déploiement du frontend, elles sont posées après lui (repli).
       - name: Deploy backend test
         run: |
+          extra=""
+          if [ -n "$ORIGINES" ]; then
+            extra="##ALLOWED_ORIGINS_EXTRA=$ORIGINES##FRONTEND_URL=$ADRESSE_PUBLIQUE"
+          fi
           gcloud run deploy "$BACKEND_SERVICE" \
             --image "gcr.io/${{ vars.GCP_PROJECT_ID }}/sirh-backend:test-${{ github.sha }}" \
             --region "$GCP_REGION" \
             --memory 4Gi --cpu 2 --no-cpu-throttling --timeout 900 --allow-unauthenticated \
-            --update-env-vars "^##^APP_ENV=test##EMAIL_FORCE_REDIRECT_TO=${{ secrets.TEST_EMAIL_REDIRECT_TO }}##SUPABASE_URL=${{ secrets.SUPABASE_TEST_URL }}##SUPABASE_KEY=${{ secrets.SUPABASE_TEST_KEY }}##SUPABASE_SERVICE_KEY=${{ secrets.SUPABASE_TEST_SERVICE_KEY }}##OPENROUTER_API_KEY=${{ secrets.OPENROUTER_API_KEY }}##FROM_NAME=Martine##TIMESHEET_EXTRACT_MODE=native##COPILOT_RH_DATA_ENABLED=true##GITHUB_REPO=${{ github.repository }}##ANTHROPIC_API_KEY=${{ secrets.ANTHROPIC_API_KEY }}##ANTHROPIC_WORKSPACE_ID=${{ vars.ANTHROPIC_WORKSPACE_ID }}##RELECTURE_IA_COMPTES=${{ vars.RELECTURE_IA_COMPTES }}"
+            --update-env-vars "^##^APP_ENV=test##EMAIL_FORCE_REDIRECT_TO=${{ secrets.TEST_EMAIL_REDIRECT_TO }}##SUPABASE_URL=${{ secrets.SUPABASE_TEST_URL }}##SUPABASE_KEY=${{ secrets.SUPABASE_TEST_KEY }}##SUPABASE_SERVICE_KEY=${{ secrets.SUPABASE_TEST_SERVICE_KEY }}##OPENROUTER_API_KEY=${{ secrets.OPENROUTER_API_KEY }}##FROM_NAME=Martine##TIMESHEET_EXTRACT_MODE=native##COPILOT_RH_DATA_ENABLED=true##GITHUB_REPO=${{ github.repository }}##ANTHROPIC_API_KEY=${{ secrets.ANTHROPIC_API_KEY }}##ANTHROPIC_WORKSPACE_ID=${{ vars.ANTHROPIC_WORKSPACE_ID }}##RELECTURE_IA_COMPTES=${{ vars.RELECTURE_IA_COMPTES }}$extra"
 
       - name: Relever l'URL du backend de test
         id: back
@@ -370,53 +533,36 @@ jobs:
             --region "$GCP_REGION" --format 'value(status.url)')
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Backend de test : $url"
+          if [ "$url" != "${{ needs.preparer.outputs.back_url }}" ]; then
+            echo "::warning::L'adresse du backend a changé (${{ needs.preparer.outputs.back_url }} → $url) : le site construit appelle l'ancienne."
+          fi
 
       # ---------------------------------------------------------------------
-      # 2) Frontend — VITE_API_URL et VITE_APP_ENV sont figés au build.
+      # 2) Frontend.
       # ---------------------------------------------------------------------
-      - name: Build & push frontend
-        uses: docker/build-push-action@v6
-        with:
-          context: ./frontend
-          push: true
-          build-args: |
-            VITE_API_URL=${{ steps.back.outputs.url }}
-            VITE_APP_ENV=test
-            VITE_APP_BUILD_ID=${{ github.sha }}
-            VITE_APP_VERSION=${{ env.VERSION }}
-          tags: gcr.io/${{ vars.GCP_PROJECT_ID }}/sirh-frontend:test-${{ github.sha }}
-
       - name: Deploy frontend test
         run: |
           gcloud run deploy "$FRONTEND_SERVICE" \
             --image "gcr.io/${{ vars.GCP_PROJECT_ID }}/sirh-frontend:test-${{ github.sha }}" \
             --region "$GCP_REGION" --allow-unauthenticated
 
-      # ---------------------------------------------------------------------
-      # 3) CORS — sans cette étape, le navigateur rejette tous les appels API.
-      #    Et FRONTEND_URL — sans elle, les liens des e-mails d'activation et
-      #    de mot de passe oublié pointent vers http://localhost:8080.
-      # ---------------------------------------------------------------------
-      - name: Autoriser l'origine du frontend de test
+      - name: Relever l'URL du frontend de test
         id: front
         run: |
           url=$(gcloud run services describe "$FRONTEND_SERVICE" \
             --region "$GCP_REGION" --format 'value(status.url)')
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-          # Cloud Run expose DEUX URL pour le même service :
-          #   https://<service>-<hash>-<region>.a.run.app  (renvoyée par describe)
-          #   https://<service>-<numéro de projet>.<région>.run.app
-          # Les deux sont valides et la console affiche la seconde. N'autoriser
-          # que celle de describe suffit à faire rejeter tous les appels API
-          # quand quelqu'un ouvre l'autre. On déclare donc les deux.
-          # Le numéro de projet vient d'une variable de dépôt : l'API
-          # cloudresourcemanager est désactivée pour le compte de service de
-          # déploiement, donc `gcloud projects describe` échoue ici.
+      # ---------------------------------------------------------------------
+      # 3) Repli, au tout premier déploiement du frontend seulement : son
+      #    adresse n'était pas connue avant, l'origine est posée maintenant.
+      # ---------------------------------------------------------------------
+      - name: Autoriser l'origine du frontend de test (premier déploiement)
+        if: env.ORIGINES == ''
+        run: |
+          url="${{ steps.front.outputs.url }}"
           num="${{ vars.GCP_PROJECT_NUMBER }}"
           origines="$url"
-          # Adresse des liens envoyés par e-mail : celle que la console
-          # affiche et que la gestionnaire de paie utilise.
           adresse_publique="$url"
           if [ -n "$num" ]; then
             adresse_publique="https://${FRONTEND_SERVICE}-${num}.${GCP_REGION}.run.app"
@@ -424,7 +570,6 @@ jobs:
           else
             echo "::warning::GCP_PROJECT_NUMBER absent — une seule forme d'URL autorisée en CORS."
           fi
-
           # ^##^ : délimiteur explicite, sans quoi gcloud prendrait la virgule
           # de la liste d'origines pour un séparateur de variables.
           gcloud run services update "$BACKEND_SERVICE" --region "$GCP_REGION" \
@@ -470,3 +615,16 @@ jobs:
             echo "- Branche déployée : ${{ github.ref_name }}"
             echo "- Migration appliquée : ${{ inputs.migration || 'aucune' }}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Les e2e courts des gestes clés (≈ 3 min) tournent dans leur propre
+      # workflow, sur les specs de ce commit : ils ne retiennent pas le
+      # déploiement suivant, et leur rouge ne défait pas cette mise en ligne.
+      # La suite complète passe la nuit (même workflow, planifié).
+      - name: Lancer les e2e courts
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run qa-e2e-test-env.yml --repo "${{ github.repository }}" \
+            --ref "${{ github.ref_name }}" -f suite=courte -f commit="${{ github.sha }}"
+          echo "E2E courts lancés sur ${GITHUB_SHA:0:8}."

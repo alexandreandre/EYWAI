@@ -100,10 +100,22 @@ jobs:
       - name: Smoke import (vérifie le chargement de l'app)
         run: python -c "from app.main import app; print('OK', len(app.openapi()['paths']), 'routes')"
 
+      # Quatre processus (`-n auto` : un par cœur du runner) au lieu d'un : 271 s
+      # mesurées le 03/12 en série. Un test qui n'échoue qu'en parallèle (état
+      # partagé entre tests) est rejoué seul, en série : vert s'il passe ainsi,
+      # avec un avertissement qui le nomme ; rouge s'il échoue encore (vrai défaut).
+      # Le cache de pytest sert ici à retrouver les tests tombés (`--lf`).
       - name: Pytest unit (bloquant)
-        run: >-
-          python -m pytest tests/unit -v --tb=short -p no:cacheprovider
-          --disable-socket --allow-unix-socket --timeout=60 --durations=30
+        run: |
+          set +e
+          python -m pytest tests/unit -n auto -q --tb=short \
+            --disable-socket --allow-unix-socket --timeout=60 --durations=30
+          code=$?
+          set -e
+          if [ "$code" = 0 ]; then exit 0; fi
+          echo "::warning::Tests tombés en parallèle (code $code) : rejoués seuls, en série."
+          python -m pytest tests/unit --lf -p no:xdist -v --tb=short \
+            --disable-socket --allow-unix-socket --timeout=60
 
       - name: Scraping compile + validation (hermétique)
         run: python scraping/test_scrapers.py

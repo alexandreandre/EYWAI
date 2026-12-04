@@ -19,8 +19,11 @@ if (!identifiantsPresents) {
 export default defineConfig({
   testDir: './e2e',
   outputDir: './test-results',
-  fullyParallel: false, // env de test partagé (Elsa peut y être) : une seule session à la fois
-  workers: 1,
+  fullyParallel: false, // les tests d'un même fichier restent dans l'ordre
+  // Un worker par défaut (env de test partagé, Elsa peut y être). La suite de
+  // nuit en prend plusieurs (E2E_WORKERS, qa-e2e-test-env.yml) : les tests qui
+  // écrivent le font chacun dans leur société de test (helpers/societeDeTest.ts).
+  workers: Number(process.env.E2E_WORKERS) || 1,
   retries: process.env.CI ? 2 : 1, // Cloud Run à froid : premières requêtes lentes
   timeout: 90_000,
   expect: { timeout: 15_000 },

@@ -20,6 +20,7 @@
     "e2e:ui": "playwright test --ui",
     "e2e:report": "playwright show-report",
     "e2e:typecheck": "tsc -p tsconfig.e2e.json",
+    "e2e:courts": "playwright test e2e/public/ e2e/connecte/04-paie.spec.ts e2e/connecte/08-mode-paie.spec.ts e2e/connecte/09-version-et-pastille.spec.ts e2e/connecte/46-ecritures-reelles-avances.spec.ts",
     "preview": "vite preview"
   },
   "dependencies": {
