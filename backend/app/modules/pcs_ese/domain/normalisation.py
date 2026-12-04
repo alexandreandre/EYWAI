@@ -22,10 +22,27 @@ _ABREVIATIONS = {
     "techni": "technicien",
     "app": "apprenti",
     "adj": "adjoint",
+    "admin": "administratif",
     "chaufeur": "chauffeur",
 }
-#: Féminin vers masculin, comme l'Insee nomme ses métiers.
-_FEMININS = (("trice", "teur"), ("euse", "eur"), ("iere", "ier"), ("ienne", "ien"), ("ee", "e"))
+#: Féminin vers masculin, comme l'Insee nomme ses métiers (« Ingénieure » : Zone 404, 03/12).
+#: Dans les métiers de l'Insee, chaque fin ajoutée ne rapproche qu'un féminin de son
+#: masculin (« commerciale » et « commercial », « assistante » et « assistant »…).
+_FEMININS = (
+    ("trice", "teur"),
+    ("euse", "eur"),
+    ("eure", "eur"),
+    ("iere", "ier"),
+    ("ienne", "ien"),
+    ("elle", "el"),
+    ("ante", "ant"),
+    ("ente", "ent"),
+    ("inte", "int"),
+    ("ale", "al"),
+    ("ive", "if"),
+    ("ffe", "f"),
+    ("ee", "e"),
+)
 
 
 def _sans_accents(texte: str) -> str:

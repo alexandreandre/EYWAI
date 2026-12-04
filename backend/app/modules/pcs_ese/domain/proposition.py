@@ -332,7 +332,44 @@ def _chercher(
             proches.append((len(communs), m))
     exacts.sort(key=lambda m: (-_bonus(titre, m), m.secteur, m.rang))
     proches.sort(key=lambda p: (-p[0], -_bonus(titre, p[1]), p[1].secteur, p[1].rang))
-    return exacts, [m for _, m in proches]
+    tries = [m for _, m in proches]
+    # Les métiers trouvés sur le reste viennent après : « Directeur d'études » (enseignement)
+    # ne doit pas passer devant « Responsable bureau d'études » pour un « Responsable études ».
+    reste = _par_le_reste(titre, coupe, ref, deja=exacts + tries) if cadre else []
+    return exacts, tries + reste
+
+
+def _par_le_reste(
+    titre: list[str], coupe: bool, ref: dict[str, Rubrique], deja: list[_Metier]
+) -> list[_Metier]:
+    """Un cadre : les mots génériques (« responsable », « directeur »…) ne bloquent plus la
+    recherche, qui se fait sur le reste de l'intitulé. « Responsable communication » trouve
+    « Directeur de la communication » : le métier n'a, hors mots génériques, que les mots du
+    reste (MAJI, 03/12). Un mot de plus de part ou d'autre (« Reporter d'image » pour
+    « Responsable image ») et le métier n'est pas proposé : la liste reste à choisir."""
+    dernier = len(titre) - 1
+    utiles = [(i, t) for i, t in enumerate(titre) if t not in _GENERIQUES]
+    if not utiles or len(utiles) == len(titre):
+        return []
+
+    def meme(i: int, t: str, w: str) -> bool:
+        return _meme_mot(t, w, coupe and i == dernier)
+
+    vus = {id(m) for m in deja}
+    trouves: list[_Metier] = []
+    for m in _index(ref):
+        if m.code[0] != "3" or id(m) in vus:
+            continue
+        siens = [w for w in m.mots if w not in _GENERIQUES]
+        if siens and all(any(meme(i, t, w) for w in siens) for i, t in utiles) and all(
+            any(meme(i, t, w) for i, t in utiles) for w in siens
+        ):
+            trouves.append(m)
+    generiques = {t for t in titre if t in _GENERIQUES}
+    trouves.sort(
+        key=lambda m: (-len(generiques & set(m.mots)), -_bonus(titre, m), m.secteur, m.rang)
+    )
+    return trouves
 
 
 def _insee_confirme(poste: str, rubrique: Rubrique) -> bool:
@@ -391,11 +428,12 @@ def _par_metiers(poste: str, cadre: bool, ref: Dict[str, Rubrique]) -> Propositi
         [], [_candidat(m, ref, False) for m in exacts] + [_candidat(m, ref, True) for m in proches]
     )
     if not candidats:
+        # Un cadre : la liste s'ouvre sur les codes des cadres (groupe 3, écran du code PCS).
+        ou = "parmi les codes des cadres (groupe 3), en tête de la liste" if cadre else "dans la liste"
         return Proposition(
             code=None,
             sur=False,
-            raison="Aucun collègue au même poste, aucun métier Insee proche : choisissez le "
-            "code dans la liste.",
+            raison=f"Aucun collègue au même poste, aucun métier Insee proche : choisissez le code {ou}.",
             regle=None,
             nb_collegues=0,
             candidats=(),
