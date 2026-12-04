@@ -27,6 +27,7 @@ from app.shared.domain.absence_calendar import (
 )
 from app.modules.absences.domain.jour_rendu_au_planning import (
     heures_connues,
+    heures_jour_temps_plein,
     jour_rendu_au_planning,
 )
 from app.shared.domain.employment_rules import is_forfait_jour
@@ -189,7 +190,9 @@ class CalendarUpdateProvider(ICalendarUpdateService):
         photos_avant: Optional[Dict[str, Dict[str, Any]]] = None,
         motif_absence: Optional[str] = None,
         periode_absence: Optional[Dict[str, str]] = None,
-    ) -> None:
+    ) -> List[tuple]:
+        """Projette l'absence au planning. Rend les mois créés pour elle dont
+        les autres jours sont à saisir (contrat dont la journée n'est pas sûre)."""
         # adopter_jours_deja_types : saisie RH directe au CALENDRIER — le jour
         # est DÉJÀ typé comme la cible quand la demande auto-créée se projette.
         # Sans adoption, la projection le sautait (ni conversion ni
@@ -208,7 +211,7 @@ class CalendarUpdateProvider(ICalendarUpdateService):
         is_arret = absence_type_str in IJSS_ELIGIBLE_TYPES
         new_calendar_type = "arret_maladie" if is_arret else type_mapping.get(absence_type_str)
         if not new_calendar_type:
-            return
+            return []
 
         # Un arrêt de travail est calendaire (Cerfa) : il couvre aussi les
         # jours non travaillés. Ces jours ne sont PAS retypés `arret_maladie`
@@ -226,7 +229,7 @@ class CalendarUpdateProvider(ICalendarUpdateService):
 
         emp_row = (
             supabase.table("employees")
-            .select("company_id, duree_hebdomadaire")
+            .select("company_id, duree_hebdomadaire, is_temps_partiel, statut, is_forfait_jour")
             .eq("id", employee_id)
             .maybe_single()
             .execute()
@@ -235,7 +238,19 @@ class CalendarUpdateProvider(ICalendarUpdateService):
             raise ValueError(
                 f"Employé {employee_id} sans company_id - impossible de mettre à jour le planning."
             )
-        heures_jour = float(emp_row.data.get("duree_hebdomadaire") or 35) / 5.0
+        # Jours de remplissage d'un mois sans planning : la journée sûre
+        # seulement (un jour au forfait, 7 h pour un temps plein de 35 h) ;
+        # sinon « à saisir », que « ne remplir que les vides » complète ensuite
+        # (relecture du 04/12 : durée / 5 inventait 4 h aux jours de repos
+        # d'un temps partiel).
+        heures_remplissage: Optional[float] = (
+            1.0
+            if is_forfait_jour(emp_row.data.get("statut"), emp_row.data.get("is_forfait_jour"))
+            else heures_jour_temps_plein(
+                emp_row.data.get("duree_hebdomadaire"), emp_row.data.get("is_temps_partiel")
+            )
+        )
+        mois_a_saisir: List[tuple] = []
 
         grouped_by_month: Dict[tuple, List[int]] = {}
         for d in days:
@@ -270,7 +285,7 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                         entry = self._day_entry(
                             day,
                             new_calendar_type,
-                            heures_jour,
+                            0,
                             arret_type=arret_type,
                             subrogation_active=subrogation_active,
                             nombre_enfants=nombre_enfants,
@@ -312,8 +327,11 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                         calendrier_prevu.append(weekend_entry)
                     else:
                         calendrier_prevu.append(
-                            self._day_entry(day, "travail", heures_jour)
+                            self._day_entry(day, "travail", heures_remplissage)
                         )
+                        if heures_remplissage is None:
+                            if (year, month) not in mois_a_saisir:
+                                mois_a_saisir.append((year, month))
                 planned_calendar_json = {"calendrier_prevu": calendrier_prevu}
                 supabase.table("employee_schedules").insert(
                     {
@@ -436,6 +454,7 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                         "month": month,
                     }
                 ).execute()
+        return mois_a_saisir
 
     def poser_le_motif_du_conge_parental(
         self,
@@ -475,7 +494,7 @@ class CalendarUpdateProvider(ICalendarUpdateService):
         employee_id: str,
         days: List[date],
         absence_type_str: str,
-    ) -> None:
+    ) -> List[date]:
         """Rend au planning les jours d'une absence validée puis ANNULÉE.
 
         Réciproque de la projection : un jour n'est restauré que s'il est
@@ -487,13 +506,14 @@ class CalendarUpdateProvider(ICalendarUpdateService):
         de ces métadonnées. Le planning restauré vient de la photo
         `entree_avant_absence` posée à la conversion ; à défaut (absences
         validées avant cette photo), des autres jours travaillés du mois au
-        même jour de semaine ; en dernier recours `weekend` ou `travail` à
-        durée hebdo / 5.
+        même jour de semaine ; puis `weekend`, un jour au forfait, 7 h pour un
+        temps plein de 35 h. Sinon le jour revient à saisir (sans heures) :
+        la liste de ces jours est rendue, pour le dire à l'écran.
         """
         is_arret = absence_type_str in IJSS_ELIGIBLE_TYPES
         expected_type = type_calendrier_projete(absence_type_str)
         if not expected_type:
-            return
+            return []
         # Les CP validés avant la bascule du mapping écrivaient 'conge' :
         # les deux types restent restaurables.
         expected_types = (
@@ -504,17 +524,22 @@ class CalendarUpdateProvider(ICalendarUpdateService):
 
         emp_row = (
             supabase.table("employees")
-            .select("company_id, duree_hebdomadaire, statut, is_forfait_jour")
+            .select("company_id, duree_hebdomadaire, is_temps_partiel, statut, is_forfait_jour")
             .eq("id", employee_id)
             .maybe_single()
             .execute()
         )
         if not emp_row or not emp_row.data:
-            return
-        heures_jour = float(emp_row.data.get("duree_hebdomadaire") or 35) / 5.0
+            return []
+        # La journée du contrat seulement quand elle est sûre (temps plein de
+        # 35 h) : jamais durée / 5 en silence (relecture du 04/12).
+        heures_jour = heures_jour_temps_plein(
+            emp_row.data.get("duree_hebdomadaire"), emp_row.data.get("is_temps_partiel")
+        )
         forfait = is_forfait_jour(
             emp_row.data.get("statut"), emp_row.data.get("is_forfait_jour")
         )
+        a_saisir: List[date] = []
 
         grouped_by_month: Dict[tuple, List[int]] = {}
         for d in days:
@@ -550,6 +575,9 @@ class CalendarUpdateProvider(ICalendarUpdateService):
             # Un jour travaillé sans heures ne dit rien : il ne masque pas les
             # heures d'un autre jour de la même semaine (04/12).
             heures_par_weekday: Dict[int, float] = {}
+            # Au forfait jours, un mois tenu en heures (et non en 0/1) : « 1 »
+            # y serait faux, le jour revient à saisir.
+            mois_en_heures = False
             for entry in entries:
                 try:
                     jour = int(entry.get("jour"))
@@ -562,6 +590,8 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                 heures = heures_connues(entry.get("heures_prevues"))
                 if heures is None:
                     continue
+                if heures > 1:
+                    mois_en_heures = True
                 wd = date(year, month, jour).weekday()
                 if wd not in heures_par_weekday:
                     heures_par_weekday[wd] = heures
@@ -577,16 +607,19 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                     entry.get("origine") == ORIGINE_ABSENCE
                 ):
                     wd = date(year, month, jour).weekday()
-                    # Jamais un jour vide : la photo si elle dit quelque
-                    # chose, sinon le même jour de la semaine, sinon le
-                    # contrat (séance du 04/12).
+                    # La photo si elle dit quelque chose, sinon le même jour
+                    # de la semaine, sinon le contrat quand il est sûr ;
+                    # sinon à saisir, et dit (séance et relecture du 04/12).
                     entry["type"], entry["heures_prevues"] = jour_rendu_au_planning(
                         photo=entry.get("entree_avant_absence"),
                         jour_semaine=wd,
                         heures_meme_jour=heures_par_weekday.get(wd),
                         heures_jour_contrat=heures_jour,
                         forfait_jours=forfait,
+                        mois_en_heures=mois_en_heures,
                     )
+                    if entry["heures_prevues"] is None:
+                        a_saisir.append(date(year, month, jour))
                     strip_server_owned_keys(entry)
                 elif is_arret and entry.get("type") in ("weekend", "repos", "ferie"):
                     # Jour non retypé mais stampé des bornes/métadonnées de
@@ -603,6 +636,7 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                     "month": month,
                 }
             ).execute()
+        return sorted(a_saisir)
 
 
 class EvenementFamilialQuotaProvider(IEvenementFamilialQuotaProvider):
