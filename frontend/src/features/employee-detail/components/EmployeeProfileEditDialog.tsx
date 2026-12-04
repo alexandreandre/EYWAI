@@ -26,7 +26,8 @@ import {
 } from '@/components/ui/dialog';
 import { Form } from '@/components/ui/form';
 import { toast } from '@/components/ui/use-toast';
-import { avertissementIban } from '@/lib/iban';
+import { ConfirmationIbanDialog } from '@/components/employees/ConfirmationIbanDialog';
+import { avertissementIban, normalizeIban, problemeIbanSaisi } from '@/lib/iban';
 import { EmployeeProfileEditForm } from '@/features/employee-detail/components/EmployeeProfileEditForm';
 import {
   buildDefaultValues,
@@ -39,6 +40,7 @@ import {
 } from '@/features/employee-detail/components/employeeProfileEditSchema';
 import type { Employee } from '@/features/employee-detail/types';
 import { champsRefuses } from '@/features/employee-detail/components/champsRefuses';
+import { usePrevoyanceDOffice } from '@/features/employees/components/usePrevoyanceDOffice';
 import { useActiveCompanyId } from '@/hooks/queries/useCompanyId';
 import { queryKeys } from '@/lib/queryKeys';
 import { sortAffiliatedCompanyAgreements } from '@/lib/companyCollectiveAgreementUtils';
@@ -94,6 +96,14 @@ export function EmployeeProfileEditDialog({
   });
 
   const selectedCcId = form.watch('collective_agreement_id');
+  // Statut changé à l'écran : la prévoyance de la nouvelle catégorie, d'office (04/12/2026).
+  usePrevoyanceDOffice({
+    form,
+    namePrefix: 'specificites_paie.prevoyance',
+    statut: form.watch('statut'),
+    mode: 'edition',
+    actif: open,
+  });
 
   useEffect(() => {
     if (open) {
@@ -188,6 +198,19 @@ export function EmployeeProfileEditDialog({
     },
   });
 
+  // IBAN faux (clé, longueur) : confirmation explicite avant d'enregistrer (04/12/2026).
+  const [ibanAConfirmer, setIbanAConfirmer] = useState<EmployeeProfileEditFormValues | null>(null);
+  const enregistrer = (values: EmployeeProfileEditFormValues) => {
+    const iban = normalizeIban(values.coordonnees_bancaires.iban);
+    const avant = normalizeIban(employee.coordonnees_bancaires?.iban ?? '');
+    // Un IBAN faux déjà sur la fiche (import) ne redemande rien : le bandeau de la fiche le dit.
+    if (iban !== avant && problemeIbanSaisi(iban, values.salary_payment_method)) {
+      setIbanAConfirmer(values);
+      return;
+    }
+    saveMutation.mutate(values);
+  };
+
   const fullName = `${employee.first_name} ${employee.last_name}`.trim();
   const title =
     variant === 'onboarding'
@@ -210,7 +233,7 @@ export function EmployeeProfileEditDialog({
           <form
             className="space-y-6"
             onSubmit={form.handleSubmit(
-              (values) => saveMutation.mutate(values),
+              enregistrer,
               // Un champ refusé peut ne pas être affiché (sections masquées en
               // mode paie) : l'enregistrement ne doit jamais échouer en silence.
               (erreurs) =>
@@ -267,6 +290,24 @@ export function EmployeeProfileEditDialog({
             </DialogFooter>
           </form>
         </Form>
+        <ConfirmationIbanDialog
+          probleme={
+            ibanAConfirmer
+              ? problemeIbanSaisi(
+                  ibanAConfirmer.coordonnees_bancaires.iban,
+                  ibanAConfirmer.salary_payment_method,
+                )
+              : null
+          }
+          onConfirmer={() => {
+            if (ibanAConfirmer) saveMutation.mutate(ibanAConfirmer);
+            setIbanAConfirmer(null);
+          }}
+          onCorriger={() => {
+            setIbanAConfirmer(null);
+            setTimeout(() => form.setFocus('coordonnees_bancaires.iban'), 0);
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

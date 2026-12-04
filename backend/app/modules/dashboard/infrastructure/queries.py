@@ -30,7 +30,8 @@ def fetch_employees_for_dashboard(company_id: str) -> List[dict]:
             "id, first_name, last_name, hire_date, date_naissance, "
             "salaire_de_base, contract_type, employment_status, "
             "contract_end_date, is_subject_to_residence_permit, "
-            "residence_permit_expiry_date, " + TRIAL_PERIOD_JOIN_LIGHT
+            "residence_permit_expiry_date, coordonnees_bancaires, salary_payment_method, "
+            + TRIAL_PERIOD_JOIN_LIGHT
         )
         .eq("company_id", company_id)
         .execute()

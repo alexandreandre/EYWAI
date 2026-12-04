@@ -23,12 +23,15 @@ export interface FormulePrevoyance {
   statut_categoriel: CategoriePrevoyance;
   lignes: LigneFormulePrevoyance[];
   is_active: boolean;
+  /** Attribuée d'office aux salariés de sa catégorie quand la société en a plusieurs (04/12/2026). */
+  par_defaut?: boolean;
 }
 
 export interface FormulePrevoyanceSaisie {
   libelle: string;
   statut_categoriel: CategoriePrevoyance;
   lignes: LigneFormulePrevoyance[];
+  par_defaut?: boolean;
 }
 
 export const CLE_FORMULES_PREVOYANCE = ['prevoyance-formules'] as const;

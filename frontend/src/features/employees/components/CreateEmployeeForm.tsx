@@ -3,6 +3,8 @@ import { PcsEseField } from "@/features/pcs-ese/PcsEseField";
 import { SUIVI_PCS_INITIAL, type SuiviPcs } from "@/features/pcs-ese/pcsEse";
 import { log } from '@/lib/logger';
 import { AvertissementIban } from '@/components/employees/AvertissementIban';
+import { ConfirmationIbanDialog } from '@/components/employees/ConfirmationIbanDialog';
+import { normalizeIban, problemeIbanSaisi } from '@/lib/iban';
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -76,6 +78,7 @@ import { MutuelleSelectionField } from "@/components/mutuelle/MutuelleSelectionF
 import { AIDE_INDEMNITE_TRAJET, LIBELLE_INDEMNITE_TRAJET } from "@/features/company/lib/reglesVariables";
 import { filterMutuellesForEmployee, isEmployeeCadre } from "@/lib/mutuelleUtils";
 import { PrevoyanceAffiliationFields } from "@/features/employees/components/PrevoyanceAffiliationFields";
+import { usePrevoyanceDOffice } from "@/features/employees/components/usePrevoyanceDOffice";
 import * as collectiveAgreementsApi from "@/api/collectiveAgreements";
 import { getTeams } from "@/api/teams";
 import {
@@ -87,7 +90,7 @@ import {
 /** Les champs sans lesquels la fiche ne se crée pas. */
 const Requis = () => <span className="text-red-500" aria-hidden> *</span>;
 import { EmployeeContractConfigFormFields } from "@/features/employees/components/EmployeeContractConfigFields";
-import { isAlternanceContract, isStageContract } from "@/constants/contracts";
+import { isAlternanceContract, isApprentissageContract, isStageContract } from "@/constants/contracts";
 import { avertissementNaissanceDsn } from "@/features/employees/utils/avertissementNaissanceDsn";
 import {
   resolveDefaultCollectiveAgreementId,
@@ -120,6 +123,9 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
   const majorationHs = useMajorationHs();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [confirmerFermeture, setConfirmerFermeture] = useState(false);
+  // IBAN faux (clé, longueur) : confirmation explicite avant d'enregistrer (04/12/2026).
+  const [ibanAConfirmer, setIbanAConfirmer] = useState<string | null>(null);
+  const ibanConfirme = useRef<string | null>(null);
   const nePasConfirmerFermeture = useRef(false);
   const [onglet, setOnglet] = useState("collaborateur");
   const [cree, setCree] = useState<NouveauSalarieCree | null>(null);
@@ -375,6 +381,14 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
   });
 
   const employeeStatut = form.watch("statut");
+  // Prévoyance de la catégorie attribuée d'office, décochable (04/12/2026).
+  usePrevoyanceDOffice({
+    form,
+    namePrefix: "specificites_paie.prevoyance",
+    statut: employeeStatut,
+    mode: "creation",
+    actif: isDialogOpen,
+  });
   // Le champ PCS-ESE vit dans l'onglet « Contrat », démonté quand on en sort : ce qu'il a
   // pré-rempli et ce que la RH a choisi restent ici.
   const [suiviPcs, setSuiviPcs] = useState<SuiviPcs>(SUIVI_PCS_INITIAL);
@@ -783,6 +797,14 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
       // On met à jour la section prévoyance avec la logique conditionnelle
       prevoyance: {
         adhesion: values.specificites_paie.prevoyance.adhesion,
+        // La formule et la marque « d'office » partent avec la fiche (04/12/2026) :
+        // sans elles, le serveur ne sait pas que la RH a gardé la formule proposée.
+        formule_id: values.specificites_paie.prevoyance.adhesion
+          ? values.specificites_paie.prevoyance.formule_id ?? null
+          : null,
+        attribuee_d_office: Boolean(
+          values.specificites_paie.prevoyance.adhesion && values.specificites_paie.prevoyance.attribuee_d_office,
+        ),
         lignes_specifiques: values.specificites_paie.prevoyance.adhesion
           ? values.specificites_paie.prevoyance.lignes_specifiques ?? []
           : [],
@@ -870,6 +892,16 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
   }
 };
 
+  const soumettre = async (values: CreateEmployeeFormValues) => {
+    const iban = normalizeIban(values.coordonnees_bancaires?.iban ?? '');
+    const probleme = problemeIbanSaisi(iban);
+    if (probleme && ibanConfirme.current !== iban) {
+      setIbanAConfirmer(probleme);
+      return;
+    }
+    await onSubmit(values);
+  };
+
   const onValidationErrors = (errors: Record<string, unknown>) => {
     const aPlat = erreursDansLOrdre(erreursAPlat(errors));
     setServerError(null);
@@ -949,7 +981,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
               </DialogDescription>
             </DialogHeader>
             <Form {...form}>
-              <form id="collab-form" noValidate onSubmit={form.handleSubmit(onSubmit, onValidationErrors)} className="flex flex-col min-h-0">
+              <form id="collab-form" noValidate onSubmit={form.handleSubmit(soumettre, onValidationErrors)} className="flex flex-col min-h-0">
                 <Tabs value={onglet} onValueChange={setOnglet} className="w-full flex-1 flex flex-col min-h-0">
                   <TabsList className="grid w-full grid-cols-5">
                     {(["collaborateur", "contrat", "remuneration", "avantages", "specifiques"] as const).map((cle) => (
@@ -1330,6 +1362,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                                   onChange={field.onChange}
                                   poste={form.watch("job_title") ?? ""}
                                   statut={employeeStatut ?? ""}
+                                  apprenti={isApprentissageContract(form.watch("contract_type"))}
                                   suivi={suiviPcs}
                                   onSuivi={setSuiviPcs}
                                 />
@@ -1878,6 +1911,19 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
           </DialogContent>
 
     </Dialog>
+    <ConfirmationIbanDialog
+      probleme={ibanAConfirmer}
+      onConfirmer={() => {
+        ibanConfirme.current = normalizeIban(form.getValues("coordonnees_bancaires.iban") ?? "");
+        setIbanAConfirmer(null);
+        void form.handleSubmit(soumettre, onValidationErrors)();
+      }}
+      onCorriger={() => {
+        setIbanAConfirmer(null);
+        setOnglet(ongletDuChamp("coordonnees_bancaires.iban"));
+        setTimeout(() => form.setFocus("coordonnees_bancaires.iban"), 0);
+      }}
+    />
     <AlertDialog open={confirmerFermeture} onOpenChange={setConfirmerFermeture}>
       <AlertDialogContent data-testid="creation-salarie-confirmer-fermeture">
         <AlertDialogHeader>

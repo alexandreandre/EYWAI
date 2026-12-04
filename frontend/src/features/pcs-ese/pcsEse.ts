@@ -29,6 +29,8 @@ export interface PropositionPcs {
   nb_collegues: number;
   candidats: CandidatPcs[];
   ecap: boolean;
+  /** Ce que la fiche doit compléter (apprenti sans niveau de diplôme préparé), sinon null. */
+  a_completer?: string | null;
 }
 
 /** L'ancien code noté par Martine quand le code a changé (bloc DSN S21.G00.41). */

@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import type { FormulePrevoyance } from '@/api/prevoyanceFormules';
 import {
+  aAttribuerDOffice,
+  decisionDOffice,
+  formuleDOffice,
   formulesPourLeStatut,
   libelleCategorie,
   lignesDeLaFormule,
   lignesModifiees,
   messageFichesAMettreAJour,
+  messageAttribueeDOffice,
   messageFichesMisesAJour,
+  messageFormuleAChoisir,
+  messageSansPrevoyance,
 } from '@/features/employees/utils/formulesPrevoyance';
 import { lignePrevoyanceSchema } from '@/features/employees/utils/prevoyanceSchema';
 
@@ -69,5 +75,66 @@ describe('formules de prévoyance sur la fiche', () => {
     expect(libelleCategorie('cadre')).toBe('Cadres');
     expect(libelleCategorie('non_cadre')).toBe('Non-cadres');
     expect(libelleCategorie('tous')).toBe('Tous les salariés');
+  });
+});
+
+describe("prévoyance attribuée d'office selon le statut (04/12/2026)", () => {
+  const nc = { ...formule('nc', 'non_cadre'), libelle: 'Prévoyance non-cadre' };
+  const ncB = formule('nc_b', 'non_cadre');
+  const ca = { ...formule('ca', 'cadre'), libelle: 'Prévoyance cadre' };
+  const tous = formule('tous', 'tous');
+  const creation = { creation: true, premierPassage: true };
+  const changement = { creation: false, premierPassage: false };
+
+  it('attribue la seule formule de la catégorie, ou celle marquée par défaut', () => {
+    expect(formuleDOffice([nc, ca], false)?.id).toBe('nc');
+    expect(formuleDOffice([nc, ca], true)?.id).toBe('ca');
+    expect(formuleDOffice([nc, ncB], false)).toBeNull();
+    expect(formuleDOffice([nc, { ...ncB, par_defaut: true }], false)?.id).toBe('nc_b');
+    expect(formuleDOffice([tous, ca], true)?.id).toBe('ca');
+    expect(formuleDOffice([tous, ca], false)?.id).toBe('tous');
+  });
+
+  it('à la création, pose la formule même si les valeurs de la société ont décoché', () => {
+    expect(decisionDOffice({ adhesion: false }, [nc, ca], false, creation)).toEqual({ poser: nc });
+    expect(decisionDOffice({ adhesion: true, lignes_specifiques: [] }, [nc, ca], false, creation)).toEqual({ poser: nc });
+  });
+
+  it('une prévoyance décochée par la RH reste décochée', () => {
+    const decochee = { adhesion: false, attribuee_d_office: false };
+    expect(decisionDOffice(decochee, [nc, ca], true, changement)).toBeNull();
+    expect(decisionDOffice(decochee, [nc, ca], false, { creation: true, premierPassage: false })).toBeNull();
+  });
+
+  it('au changement de statut, la formule de la nouvelle catégorie remplace celle posée d’office', () => {
+    const posee = { adhesion: true, formule_id: 'nc', attribuee_d_office: true, lignes_specifiques: lignesDeLaFormule(nc) };
+    expect(decisionDOffice(posee, [nc, ca], true, changement)).toEqual({ poser: ca });
+    expect(decisionDOffice(posee, [nc, ca], false, changement)).toBeNull();
+  });
+
+  it('une formule de l’autre catégorie choisie à la main est remplacée, des lignes saisies restent', () => {
+    const choisie = { adhesion: true, formule_id: 'nc', attribuee_d_office: false, lignes_specifiques: lignesDeLaFormule(nc) };
+    expect(decisionDOffice(choisie, [nc, ca], true, changement)).toEqual({ poser: ca });
+    const saisies = { adhesion: true, formule_id: null, lignes_specifiques: [TA] };
+    expect(decisionDOffice(saisies, [nc, ca], true, changement)).toBeNull();
+  });
+
+  it('sans formule pour la nouvelle catégorie, celle posée d’office pour l’ancienne s’en va', () => {
+    const posee = { adhesion: true, formule_id: 'nc', attribuee_d_office: true, lignes_specifiques: lignesDeLaFormule(nc) };
+    expect(decisionDOffice(posee, [nc], true, changement)).toEqual({ retirer: true });
+  });
+
+  it('le dit en clair sous la case', () => {
+    expect(messageAttribueeDOffice(false, nc)).toBe(
+      "Prévoyance non-cadre attribuée d'office selon le statut (formule « Prévoyance non-cadre »). Décochez si le salarié n'en relève pas.",
+    );
+    expect(messageSansPrevoyance(true, ca)).toContain('la formule « Prévoyance cadre » pour les cadres');
+    expect(messageFormuleAChoisir(false)).toContain('Plusieurs formules non-cadres');
+  });
+
+  it('aAttribuerDOffice suit la règle du serveur', () => {
+    expect(aAttribuerDOffice(undefined, [nc], false)).toBe(true);
+    expect(aAttribuerDOffice({ adhesion: false }, [nc], false)).toBe(false);
+    expect(aAttribuerDOffice({ adhesion: true, lignes_specifiques: [TA] }, [nc], false)).toBe(false);
   });
 });

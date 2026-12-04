@@ -26,11 +26,14 @@ import {
 } from "@/features/employees/components/EmployeesTableRow";
 import { salariesAvecNouveauEnTete } from "@/features/employees/utils/creationSalarie";
 import { pluriel } from '@/lib/pluriel';
+import { messageIbanAVerifier, problemeIbanSaisi } from '@/lib/iban';
 import { TITRE_ECHEANCES, lignesTitresExpires, messageEcheances } from '@/lib/libelleEcheances';
 
 export default function Employees() {
   const [searchParams, setSearchParams] = useSearchParams();
   const deadlinesFilter = searchParams.get("alert") === "deadlines";
+  // Tâche « IBAN à vérifier » du tableau de bord (04/12/2026).
+  const ibanFilter = searchParams.get("alert") === "iban";
   const trialEndingFilter = searchParams.get("filter") === "trial_ending";
 
   const employeesQuery = useEmployeesQuery();
@@ -112,7 +115,10 @@ export default function Employees() {
         !contractDeadlineIds || contractDeadlineIds.has(emp.id);
       const matchesTrialEnding =
         !trialEndingFilter || emp.trial_period_status === "ending_soon";
-      return matchesSearch && matchesStatus && matchesDeadlines && matchesTrialEnding;
+      const matchesIban =
+        !ibanFilter ||
+        problemeIbanSaisi(emp.coordonnees_bancaires?.iban, emp.salary_payment_method) !== null;
+      return matchesSearch && matchesStatus && matchesDeadlines && matchesTrialEnding && matchesIban;
     }),
   );
 
@@ -178,6 +184,33 @@ export default function Employees() {
               </Button>
             </CardTitle>
           </CardHeader>
+        </Card>
+      )}
+      {ibanFilter && (
+        <Card className="border-amber-200 bg-amber-50/50" data-testid="filtre-iban">
+          <CardHeader className="py-3">
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+              <span className="flex items-center gap-2">
+                <Landmark className="h-4 w-4 text-amber-700" />
+                IBAN à vérifier
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8"
+                onClick={() => {
+                  searchParams.delete("alert");
+                  setSearchParams(searchParams, { replace: true });
+                }}
+              >
+                Voir tous les salariés
+              </Button>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pb-3 pt-0 text-sm text-muted-foreground">
+            {messageIbanAVerifier(filteredEmployees.length)}
+          </CardContent>
         </Card>
       )}
       {deadlinesFilter && (

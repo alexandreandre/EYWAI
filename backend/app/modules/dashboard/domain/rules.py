@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any, Dict, List, Set
 from app.shared.domain.pluriel import accord
+from app.shared.utils.iban import alerte_iban
 
 
 def is_active_employee(employee: Dict[str, Any]) -> bool:
@@ -174,3 +175,12 @@ def count_absence_days_in_range(
             except (ValueError, TypeError):
                 continue
     return total
+
+
+def count_iban_a_verifier(employees: list[dict[str, Any]]) -> int:
+    """Salariés présents dont l'IBAN saisi (ou importé) est faux (04/12/2026)."""
+    return sum(
+        1
+        for e in filter_active_employees(employees)
+        if alerte_iban(e.get("coordonnees_bancaires"), e.get("salary_payment_method"))
+    )

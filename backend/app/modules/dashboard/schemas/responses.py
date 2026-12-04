@@ -54,6 +54,8 @@ class AlertItems(BaseModel):
     obsoleteRates: int
     expiringContracts: int
     endOfTrialPeriods: int
+    #: Salariés présents dont l'IBAN saisi est faux : virement bloqué (04/12/2026).
+    ibanAVerifier: int = 0
 
 
 class TeamPulseEmployee(BaseModel):

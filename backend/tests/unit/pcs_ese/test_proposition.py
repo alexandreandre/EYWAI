@@ -306,3 +306,55 @@ def test_a_la_societe_n_a_pas_besoin_de_l_insee():
         collegues_groupe=[],
     )
     assert (p.code, p.sur, p.regle) == ("543g", True, "a")
+
+
+# --- Apprentis (retour du 04/12/2026 : « apprenti boulanger ») ------------------------
+
+
+def p_apprenti(poste, contrat=False, diplome=""):
+    return proposer(
+        poste=poste, statut="Non-Cadre", collegues_societe=[], collegues_groupe=[],
+        contrat_apprentissage=contrat, diplome_prepare=diplome,
+    )
+
+
+def test_apprenti_d_un_metier_que_l_insee_nomme_est_sur():
+    for poste, code in (("Apprenti boulanger", "683a"), ("Apprentie boulangère", "683a"),
+                        ("Apprentie coiffeuse", "562b"), ("Apprenti menuisier", "681b")):
+        p = p_apprenti(poste, diplome="03")
+        assert (p.code, p.sur, p.a_completer) == (code, True, None), poste
+
+
+def test_apprenti_sinon_les_codes_du_metier_prepare_a_confirmer():
+    p = p_apprenti("Apprenti BTS mécanicien", diplome="05")
+    assert not p.sur
+    assert "métier qu'il prépare (« mécanicien »)" in p.raison
+    assert p.candidats[0].code == "682a"  # « Apprenti mécanicien auto », nommé par l'Insee, d'abord
+
+
+def test_contrat_d_apprentissage_sans_le_mot_apprenti_dans_le_poste():
+    # Le contrat dit l'apprentissage : « Boulanger » se lit « Apprenti boulanger » (683a),
+    # pas « Boulanger, ouvrier qualifié » (636c).
+    p = p_apprenti("Boulanger", contrat=True, diplome="03")
+    assert (p.code, p.sur) == ("683a", True)
+    p = p_apprenti("Apprenti CAP boulanger", diplome="03")
+    assert (p.code, p.sur) == ("683a", True)
+
+
+def test_apprenti_sans_metier_dans_l_intitule():
+    p = p_apprenti("Apprenti", diplome="03")
+    assert p.code is None and not p.candidats
+    assert "Écrivez-le (par exemple « Apprenti boulanger »)" in p.raison
+
+
+def test_diplome_prepare_manquant_signale_pour_un_apprenti_seulement():
+    assert "Niveau de diplôme préparé non renseigné" in p_apprenti("Apprenti boulanger").a_completer
+    assert p_apprenti("Boulanger").a_completer is None
+
+
+def test_metier_prepare_tel_qu_ecrit():
+    from app.modules.pcs_ese.domain.proposition import metier_prepare
+
+    assert metier_prepare("Apprentie en CAP boulangère") == "boulangère"
+    assert metier_prepare("Apprenti(e) cuisinier") == "cuisinier"
+    assert metier_prepare("App. opérateur de production") == "opérateur de production"

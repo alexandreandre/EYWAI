@@ -30,9 +30,14 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  formuleDOffice,
+  formulesDeLaCategorie,
   formulesPourLeStatut,
   lignesDeLaFormule,
   lignesModifiees,
+  messageAttribueeDOffice,
+  messageFormuleAChoisir,
+  messageSansPrevoyance,
 } from '@/features/employees/utils/formulesPrevoyance';
 import {
   aideLignesPrevoyance,
@@ -111,6 +116,12 @@ export function PrevoyanceAffiliationFields<T extends FieldValues>({
     control,
     name: `${namePrefix}.formule_id` as Path<T>,
   });
+  // Posée par Martine quand elle attribue la formule d'office (04/12/2026) ; un choix de
+  // la RH (case, formule) l'enlève : la prévoyance n'est plus « d'office ».
+  const { field: dOfficeField } = useController({
+    control,
+    name: `${namePrefix}.attribuee_d_office` as Path<T>,
+  });
   // Les formules de la société (02/11/2026) : en choisir une copie ses lignes.
   const { data: formules = [] } = useQuery({
     queryKey: CLE_FORMULES_PREVOYANCE,
@@ -122,6 +133,7 @@ export function PrevoyanceAffiliationFields<T extends FieldValues>({
   const choisie = formules.find((f) => f.id === formuleId);
   const horsListe = choisie && !proposees.includes(choisie);
   const choisirFormule = (valeur: string) => {
+    dOfficeField.onChange(false);
     if (valeur === SANS_FORMULE) {
       formuleField.onChange(null);
       return;
@@ -133,6 +145,14 @@ export function PrevoyanceAffiliationFields<T extends FieldValues>({
   };
 
   const categoryLabel = cadre ? 'cadre' : 'non-cadre';
+  // Ce que Martine dit de la prévoyance d'office (04/12/2026) : jamais d'état silencieux.
+  const dOffice = formuleDOffice(formules, cadre);
+  const deLaCategorie = formulesDeLaCategorie(formules, cadre);
+  const attribueeDOffice =
+    Boolean(adhesion && dOfficeField.value && choisie && dOffice && choisie.id === dOffice.id) &&
+    !lignesModifiees(lignes as never, choisie as NonNullable<typeof choisie>);
+  const formuleOubliee = !adhesion ? dOffice ?? deLaCategorie[0] ?? null : null;
+  const formuleAChoisir = Boolean(adhesion && !dOffice && !choisie && deLaCategorie.length > 1);
 
   return (
     <div className="space-y-4 rounded-md border p-4">
@@ -142,7 +162,13 @@ export function PrevoyanceAffiliationFields<T extends FieldValues>({
         render={({ field }) => (
           <FormItem className="flex flex-row items-center space-x-3 space-y-0">
             <FormControl>
-              <Checkbox checked={field.value} onCheckedChange={field.onChange} />
+              <Checkbox
+                checked={field.value}
+                onCheckedChange={(coche) => {
+                  dOfficeField.onChange(false);
+                  field.onChange(coche);
+                }}
+              />
             </FormControl>
             <FormLabel className="font-normal">
               Adhésion prévoyance ({categoryLabel})
@@ -151,6 +177,22 @@ export function PrevoyanceAffiliationFields<T extends FieldValues>({
           </FormItem>
         )}
       />
+
+      {attribueeDOffice && choisie ? (
+        <p className="text-sm text-sky-800" data-testid="prevoyance-d-office">
+          {messageAttribueeDOffice(cadre, choisie)}
+        </p>
+      ) : null}
+      {formuleOubliee ? (
+        <p className="text-sm text-amber-700" data-testid="prevoyance-sans-formule">
+          {messageSansPrevoyance(cadre, formuleOubliee)}
+        </p>
+      ) : null}
+      {formuleAChoisir ? (
+        <p className="text-sm text-amber-700" data-testid="prevoyance-formule-a-choisir">
+          {messageFormuleAChoisir(cadre)}
+        </p>
+      ) : null}
 
       {adhesion ? (
         <div className="ml-2 space-y-4 border-l-2 pl-6">

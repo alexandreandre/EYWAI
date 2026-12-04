@@ -27,6 +27,9 @@ export type EmployeeListItem = {
   profile_complete?: boolean | null;
   missing_payroll_fields?: string[] | null;
   payroll_eligible?: boolean | null;
+  /** Lus pour le filtre « IBAN à vérifier » (la liste porte toute la fiche). */
+  coordonnees_bancaires?: { iban?: string | null } | null;
+  salary_payment_method?: string | null;
 };
 
 export function useEmployeesQuery(enabled = true) {

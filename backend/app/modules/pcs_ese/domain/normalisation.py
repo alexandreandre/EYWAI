@@ -21,11 +21,15 @@ _ABREVIATIONS = {
     "assit": "assistant",
     "techni": "technicien",
     "app": "apprenti",
+    "apprentie": "apprenti",
     "adj": "adjoint",
     "chaufeur": "chauffeur",
 }
 #: Féminin vers masculin, comme l'Insee nomme ses métiers.
-_FEMININS = (("trice", "teur"), ("euse", "eur"), ("iere", "ier"), ("ienne", "ien"), ("ee", "e"))
+#: « ère » (boulangère, bouchère) après « ière » : apprentie boulangère = apprenti boulanger.
+_FEMININS = (
+    ("trice", "teur"), ("euse", "eur"), ("iere", "ier"), ("ere", "er"), ("ienne", "ien"), ("ee", "e"),
+)
 
 
 def _sans_accents(texte: str) -> str:

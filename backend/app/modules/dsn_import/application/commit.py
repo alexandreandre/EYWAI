@@ -1241,6 +1241,22 @@ def _commit_collective_agreement(
     client.table("companies").update({"idcc": idcc}).eq("id", company_id).execute()
 
 
+def _prevoyance_de_la_societe(
+    company_id: str, payload: dict[str, Any], existing: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Les formules de prévoyance de la société : rapprochées des lignes de la DSN, ou
+    attribuées d'office à une nouvelle fiche que la DSN laisse sans prévoyance (04/12/2026)."""
+    from app.modules.prevoyance_formules.application.d_office import (
+        prevoyance_de_l_import,
+    )
+
+    try:
+        return prevoyance_de_l_import(company_id, payload, existing)
+    except Exception:  # l'import passe ; l'alerte de la fiche le dira
+        logger.warning("Prévoyance d'office non posée à l'import.", exc_info=True)
+        return payload
+
+
 def _commit_employee(
     payload: Dict[str, Any],
     source_ref: str,
@@ -1267,6 +1283,7 @@ def _commit_employee(
         and k not in ("collective_agreement_idcc", "import_source", "ntt", "employee_key")
         and v is not None
     }
+    clean_payload = _prevoyance_de_la_societe(company_id, clean_payload, existing)
 
     # Colonnes optionnelles (état civil DSN) : on ne les envoie que si la migration
     # les a créées, sinon l'insert échouerait (column does not exist).

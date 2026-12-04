@@ -20,6 +20,9 @@ def proposition_pour(
     statut: str,
     employee_id: Optional[str] = None,
     fiches: Optional[Sequence[FicheCollegue]] = None,
+    *,
+    contrat_apprentissage: bool = False,
+    diplome_prepare: str = "",
 ) -> Proposition:
     if fiches is None:
         from app.modules.pcs_ese.infrastructure.fiches import fiches_du_groupe
@@ -29,7 +32,12 @@ def proposition_pour(
         fiches, company_id=company_id, poste=poste, statut=statut, exclure_id=employee_id
     )
     return proposer(
-        poste=poste, statut=statut, collegues_societe=societe, collegues_groupe=groupe
+        poste=poste,
+        statut=statut,
+        collegues_societe=societe,
+        collegues_groupe=groupe,
+        contrat_apprentissage=contrat_apprentissage,
+        diplome_prepare=diplome_prepare,
     )
 
 

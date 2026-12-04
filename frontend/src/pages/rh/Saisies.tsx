@@ -30,6 +30,12 @@ export default function Saisies() {
     suivant.delete('employee');
     setSearchParams(suivant, { replace: true });
   };
+  // Salarié cherché dans le filtre de la liste : le même paramètre (04/12/2026).
+  const filtrerSurSalarie = (employeeId: string) => {
+    const suivant = new URLSearchParams(searchParams);
+    suivant.set('employee', employeeId);
+    setSearchParams(suivant, { replace: true });
+  };
 
   return (
     <div className="space-y-6">
@@ -60,6 +66,7 @@ export default function Saisies() {
             onMonthChange={(month) => choisirMois({ year: selectedYear, month })}
             focusEmployeeId={employeUrl}
             onClearFocusEmployee={oublierFiltreSalarie}
+            onFocusEmployee={filtrerSurSalarie}
           />
         </TabsContent>
 

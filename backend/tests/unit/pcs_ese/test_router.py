@@ -50,7 +50,21 @@ def test_proposition_pour_la_rh():
     with patch("app.modules.pcs_ese.api.router.queries.proposition_pour", return_value=_PROPOSITION) as q:
         r = _client("rh").get("/api/pcs-ese/proposition", params={"poste": "Soudeur", "statut": "Non-Cadre"})
     assert r.status_code == 200 and r.json()["code"] == "674a"
-    q.assert_called_once_with(_SOCIETE, "Soudeur", "Non-Cadre", None)
+    q.assert_called_once_with(
+        _SOCIETE, "Soudeur", "Non-Cadre", None, contrat_apprentissage=False, diplome_prepare=""
+    )
+
+
+def test_proposition_d_un_apprenti_passe_le_contrat_et_le_diplome():
+    with patch("app.modules.pcs_ese.api.router.queries.proposition_pour", return_value=_PROPOSITION) as q:
+        r = _client("rh").get(
+            "/api/pcs-ese/proposition",
+            params={"poste": "Apprenti boulanger", "statut": "Non-Cadre", "apprenti": "true", "diplome_prepare": "03"},
+        )
+    assert r.status_code == 200
+    q.assert_called_once_with(
+        _SOCIETE, "Apprenti boulanger", "Non-Cadre", None, contrat_apprentissage=True, diplome_prepare="03"
+    )
 
 
 @pytest.mark.parametrize("role", ["collaborateur"])

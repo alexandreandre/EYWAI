@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CONTRACT_TYPES } from '@/constants/contracts';
 import { TYPES_CONTRAT, periodesPasseesVisibles } from './EmployeeContractPeriodsCard';
+import { libelleContratEnCours } from './libelleContrat';
 import type { ContractPeriod } from '@/api/contractPeriods';
 
 const periode = (debut: string, fin: string): ContractPeriod => ({
@@ -27,5 +28,14 @@ describe('periodesPasseesVisibles', () => {
 describe('types de contrat de la carte Contrats', () => {
   it('reprend la liste de référence de la fiche, sans « Alternance » ni « Autre »', () => {
     expect([...TYPES_CONTRAT]).toEqual([...CONTRACT_TYPES]);
+  });
+});
+
+describe('libellé du contrat de la fiche (04/12/2026 : « on dirait que je suis en CDD »)', () => {
+  const le4decembre = new Date(2026, 11, 4);
+  it('dit « Contrat en cours » sans fin ou avec une fin à venir, « Dernier contrat » sinon', () => {
+    expect(libelleContratEnCours(null, le4decembre)).toBe('Contrat en cours');
+    expect(libelleContratEnCours('2027-03-31', le4decembre)).toBe('Contrat en cours');
+    expect(libelleContratEnCours('2026-06-30', le4decembre)).toBe('Dernier contrat');
   });
 });

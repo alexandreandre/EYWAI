@@ -132,3 +132,35 @@ def mask_iban(iban: str) -> str:
     if len(iban_clean) < 8:
         return iban_clean
     return f"{iban_clean[:4]} **** **** {iban_clean[-4:]}"
+
+
+#: Code de l'alerte « IBAN à vérifier » (fiche, tableau de bord), 04/12/2026.
+CODE_IBAN_A_VERIFIER = "iban_a_verifier"
+_MODES_SANS_VIREMENT = frozenset({"cheque", "especes"})
+
+
+def alerte_iban(raw_coords: Any, mode_paiement: Any = None) -> dict[str, str] | None:
+    """L'IBAN de la fiche est saisi mais faux (clé, longueur, format) : `{code, message}`.
+
+    Retour d'une gestionnaire de cabinet (04/12/2026) : « je pouvais mettre FR avec
+    n'importe quel numéro et ça passait ». Un IBAN faux ne bloque ni la fiche ni le
+    bulletin, seulement le virement : il se dit sur la fiche et au tableau de bord,
+    y compris pour une fiche importée. Rien si l'IBAN est vide ou si le salarié est
+    payé sans virement.
+    """
+    mode = str(mode_paiement or "").strip().lower().replace("è", "e")
+    if mode in _MODES_SANS_VIREMENT:
+        return None
+    iban = extract_iban(raw_coords)
+    if not iban:
+        return None
+    probleme = iban_problem(iban)
+    if probleme is None:
+        return None
+    return {
+        "code": CODE_IBAN_A_VERIFIER,
+        "message": (
+            f"IBAN à vérifier ({mask_iban(iban)}) : {probleme} Le virement des salaires "
+            "reste bloqué tant qu'il n'est pas corrigé."
+        ),
+    }

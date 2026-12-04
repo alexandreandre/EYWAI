@@ -210,6 +210,43 @@ def _refuser_nir_deja_connu(company_id: str, nir: Any) -> None:
         )
 
 
+def _avec_prevoyance_d_office(company_id: str, employee_data: dict[str, Any]) -> dict[str, Any]:
+    """La formule de prévoyance de sa catégorie, d'office si la fiche n'en choisit pas
+    (04/12/2026). Ne bloque jamais la création."""
+    from app.modules.prevoyance_formules.application.d_office import (
+        prevoyance_a_la_creation,
+    )
+
+    try:
+        return prevoyance_a_la_creation(company_id, employee_data)
+    except Exception:  # la fiche se crée ; l'alerte de la fiche le dira
+        logger.warning("Prévoyance d'office non posée à la création.", exc_info=True)
+        return employee_data
+
+
+def _avec_prevoyance_du_statut(
+    employee_id: str, update_data: dict[str, Any], depuis_import: bool
+) -> dict[str, Any]:
+    """Statut changé sans que l'appelant envoie la prévoyance : la formule de la nouvelle
+    catégorie, d'office (04/12/2026). L'import DSN a sa propre règle (`_commit_employee`)."""
+    from app.modules.prevoyance_formules.application.d_office import (
+        CHAMPS_DE_LA_CATEGORIE,
+        prevoyance_au_changement_de_statut,
+    )
+
+    if depuis_import or not any(champ in update_data for champ in CHAMPS_DE_LA_CATEGORIE):
+        return update_data
+    entrantes = update_data.get("specificites_paie")
+    if isinstance(entrantes, dict) and "prevoyance" in entrantes:
+        return update_data
+    try:
+        fiche = _employee_repository.get_by_id_only(employee_id)
+        return prevoyance_au_changement_de_statut(fiche, update_data) if fiche else update_data
+    except Exception:  # l'enregistrement passe ; l'alerte de la fiche le dira
+        logger.warning("Prévoyance d'office non posée au changement de statut.", exc_info=True)
+        return update_data
+
+
 async def create_employee(
     employee_data: Dict[str, Any],
     company_id: str,
@@ -230,6 +267,7 @@ async def create_employee(
     if isinstance(classification, dict):
         _refuser_pcs_hors_liste(str(classification.get("pcs") or "").strip())
     _refuser_nir_deja_connu(company_id, employee_data.get("nir"))
+    employee_data = _avec_prevoyance_d_office(company_id, employee_data)
     new_user_id = None
     auth = get_auth_provider()
     storage = get_storage_provider()
@@ -983,6 +1021,8 @@ def update_employee(
         )
         update_data["is_temps_partiel"] = is_tp
         update_data["duree_hebdomadaire"] = duree
+
+    update_data = _avec_prevoyance_du_statut(employee_id, update_data, depuis_import)
 
     if "specificites_paie" in update_data:
         curr = _employee_repository.get_by_id_only(employee_id)

@@ -43,7 +43,8 @@ export function avecValeursDeLaSociete(
       },
       prevoyance: {
         ...base.specificites_paie.prevoyance,
-        adhesion: valeurs.prevoyance_adhesion,
+        // Une formule déjà posée d'office reste cochée (04/12/2026).
+        adhesion: base.specificites_paie.prevoyance.attribuee_d_office ? true : valeurs.prevoyance_adhesion,
       },
     },
   };

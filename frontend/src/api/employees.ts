@@ -81,6 +81,8 @@ export type UpdateEmployeePayload = {
       adhesion?: boolean;
       /** Formule de la société d'où viennent les lignes. */
       formule_id?: string | null;
+      /** Martine l'a posée d'office selon le statut (04/12/2026). */
+      attribuee_d_office?: boolean;
       lignes_specifiques?: unknown[];
     };
     [key: string]: unknown;
