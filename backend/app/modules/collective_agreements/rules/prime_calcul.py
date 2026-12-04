@@ -199,6 +199,36 @@ def calculer_montant_prime_anciennete(
     return result.base_plein_mois, result.montant_plein_mois, result.libelle
 
 
+def _pourcentage_fr(taux: float) -> str:
+    """0,038 → « 3,8 » : virgule, sans zéro de fin, pour ne pas ressembler à un montant."""
+    return f"{taux * 100:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def libelle_prime_metallurgie(
+    anciennete_annees: float,
+    classe: int,
+    taux_classe: float,
+    *,
+    majoration_forfait_jours: float | None = None,
+    au_prorata: bool = False,
+) -> str:
+    """Le libellé de la prime de la métallurgie, lisible (E1, retour d'Elsa du 03/12).
+
+    « 3.80 % » imprimé seul se lisait comme le montant de la prime : le taux de la
+    classe est dit en mots (« au taux de 3,8 % »), à la virgule, et la ligne porte
+    en base le nombre d'années, en taux la valeur d'une année, en montant la prime.
+    """
+    morceaux = [
+        f"{anciennete_annees:.0f} ans",
+        f"classe {classe} au taux de {_pourcentage_fr(taux_classe)} %",
+    ]
+    if majoration_forfait_jours:
+        morceaux.append(f"majorée de {_pourcentage_fr(majoration_forfait_jours)} % au forfait jours")
+    if au_prorata:
+        morceaux.append("au prorata du temps payé")
+    return f"Prime d'ancienneté ({', '.join(morceaux)})"
+
+
 def calculer_prime_anciennete_plein_mois(
     *,
     regles_prime: dict[str, Any],
@@ -236,11 +266,7 @@ def calculer_prime_anciennete_plein_mois(
             return None
         base_specifique = vp_f * taux * 100
         montant = base_specifique * anciennete_annees
-        libelle = (
-            f"Prime d'ancienneté métallurgie "
-            f"({anciennete_annees:.0f} ans, classe {classe}, "
-            f"{taux * 100:.2f} %)"
-        )
+        libelle = libelle_prime_metallurgie(anciennete_annees, classe, taux)
         return PrimeAncienneteResult(
             base_plein_mois=round(base_specifique, 2),
             montant_plein_mois=round(montant, 2),

@@ -296,6 +296,30 @@ def _colonne_compteur(titre: str, compteur: Any) -> Dict[str, Any]:
     }
 
 
+def _ecart_dans_acquis_ou_pris(colonne: dict[str, Any], ecart: float) -> dict[str, Any]:
+    """CP-TAB (M7, retour d'Elsa du 03/12) : l'écart d'ouverture (jours pris chez l'ancien
+    logiciel, solde repris, recalage) s'imprime dans les colonnes, comme chez Quadra : un
+    écart négatif dans « pris », un positif dans « acquis », pour que acquis − pris = solde.
+    Aucun solde ne change, et la mention « dont ajustement » reste retirée (Zone 404, 17/11)."""
+    ecart = round(float(ecart or 0.0), 2)
+    if ecart >= 0.01:
+        colonne["acquis"] = round(colonne["acquis"] + ecart, 2)
+    elif ecart <= -0.01:
+        colonne["pris"] = round(colonne["pris"] - ecart, 2)
+    return colonne
+
+
+def _colonne_conges(titre: str, compteur: Any) -> dict[str, Any]:
+    """Une colonne de congés payés : l'ajustement posé par `poser_les_ajustements_des_compteurs`
+    (solde − acquis + pris, hors dépassement) passe dans « acquis » ou « pris »."""
+    donnees = compteur if isinstance(compteur, dict) else {}
+    try:
+        ajustement = float(donnees.get("ajustement") or 0.0)
+    except (TypeError, ValueError):
+        ajustement = 0.0
+    return _ecart_dans_acquis_ou_pris(_colonne_compteur(titre, compteur), ajustement)
+
+
 def _compteur_alimente(compteur: Any) -> bool:
     donnees = compteur if isinstance(compteur, dict) else {}
     return any(float(donnees.get(cle) or 0.0) for cle in ("acquis", "pris", "solde"))
@@ -392,8 +416,8 @@ def construire_compteurs(bulletin: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     colonnes: List[Dict[str, Any]] = []
     precedente = solde.get("conges_payes_periode_precedente")
     if _compteur_alimente(precedente):
-        colonnes.append(_colonne_compteur("CP N-1", precedente))
-    colonnes.append(_colonne_compteur("CP N", solde.get("conges_payes")))
+        colonnes.append(_colonne_conges("CP N-1", precedente))
+    colonnes.append(_colonne_conges("CP N", solde.get("conges_payes")))
     if _compteur_alimente(solde.get("rtt")):
         colonnes.append(_colonne_compteur("RTT", solde.get("rtt")))
     # Compteur distinct, jamais fondu dans le total CP (note JTC, § 7).
@@ -411,14 +435,19 @@ def construire_compteurs(bulletin: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     recuperation = solde.get("recuperation")
     if isinstance(recuperation, dict):
         # Le tableau se lit en cumul, comme les congés : acquis et pris de
-        # l'année ; le détail du mois va en note.
+        # l'année ; le détail du mois va en note. Le solde repris (ancien
+        # logiciel, années passées) passe dans « acquis » ou « pris » (CP-TAB).
+        colonne_recup = {
+            "titre": "Récup. (h)",
+            "acquis": float(recuperation.get("acquis_annee", recuperation.get("acquis")) or 0.0),
+            "pris": float(recuperation.get("pris_annee", recuperation.get("pris")) or 0.0),
+            "solde": float(recuperation.get("solde") or 0.0),
+        }
         colonnes.append(
-            {
-                "titre": "Récup. (h)",
-                "acquis": float(recuperation.get("acquis_annee", recuperation.get("acquis")) or 0.0),
-                "pris": float(recuperation.get("pris_annee", recuperation.get("pris")) or 0.0),
-                "solde": float(recuperation.get("solde") or 0.0),
-            }
+            _ecart_dans_acquis_ou_pris(
+                colonne_recup,
+                colonne_recup["solde"] - colonne_recup["acquis"] + colonne_recup["pris"],
+            )
         )
 
     # Accord CET de Mont Blanc : « l'état des différents compteurs du CET figurera

@@ -43,8 +43,10 @@ def test_colonne_recuperation_et_heures_prises_avec_leur_date():
         )
     )
     # Le tableau se lit en cumul (comme les congés) ; le détail du mois en note.
+    # CP-TAB (03/12) : les 3,5 h d'écart entre le solde et « acquis − pris » de
+    # l'année (report d'avant) passent dans « pris », pour que acquis − pris = solde.
     colonne = compteurs["colonnes"][-1]
-    assert colonne == {"titre": "Récup. (h)", "acquis": 12.5, "pris": 7.0, "solde": 2.0}
+    assert colonne == {"titre": "Récup. (h)", "acquis": 12.5, "pris": 10.5, "solde": 2.0}
     assert "Récupération ce mois-ci : 9 h acquises, 7 h prises le 13/07" in compteurs["notes"]
     assert not any("deux mois" in n for n in compteurs["notes"])
 
