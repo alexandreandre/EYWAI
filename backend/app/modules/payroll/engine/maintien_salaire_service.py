@@ -440,6 +440,19 @@ def _ijss_extras_mi_temps_forfait(
     }
 
 
+def _quotite_mi_temps(arret: dict[str, Any]) -> float | None:
+    """Mi-temps thérapeutique : la part travaillée du mois (fait ÷ prévu), posée
+    par le générateur sur les jours du mi-temps (TPT-b). None hors mi-temps, ou
+    sans quotité lisible entre 0 et 1 exclus."""
+    if str(arret.get("arret_type") or "") != "mi_temps_therapeutique":
+        return None
+    try:
+        quotite = float(arret.get("quotite_mi_temps"))
+    except (TypeError, ValueError):
+        return None
+    return quotite if 0 < quotite < 1 else None
+
+
 def _perte_de_gain_journaliere_mi_temps(
     arret: Dict[str, Any], contexte: ContextePaie
 ) -> Optional[float]:
@@ -451,7 +464,10 @@ def _perte_de_gain_journaliere_mi_temps(
     if str(arret.get("arret_type") or "") != "mi_temps_therapeutique":
         return None
     salaire_mensuel = float(contexte.salaire_base_mensuel or 0.0)
-    quotite = float(arret.get("quotite_temps_partiel") or 0.5)
+    # La quotité travaillée du mois, tirée du réel (TPT-b) ; à défaut, l'ancien repli.
+    quotite = float(
+        _quotite_mi_temps(arret) or arret.get("quotite_temps_partiel") or 0.5
+    )
     if salaire_mensuel <= 0 or not 0 < quotite < 1:
         return None
     return salaire_mensuel * (1.0 - quotite) * 12.0 / 365.0
@@ -1462,6 +1478,11 @@ def _calculer_maintien_employeur(
         if qtp > 0:
             maintien_cible *= qtp
             prorat_tp = True
+    # Mi-temps thérapeutique : le temps travaillé est payé au bulletin ; le
+    # maintien ne garantit que la part non travaillée (TPT-b).
+    quotite_mi_temps = _quotite_mi_temps(arret)
+    if quotite_mi_temps is not None:
+        maintien_cible *= 1.0 - quotite_mi_temps
 
     taux_moyen = (
         (maintien_cible / (brut_journalier * nb_jours_maintien))

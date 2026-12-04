@@ -367,13 +367,10 @@ def ecarter_heures_en_conflit(
     des copies (`heures_ecartees` garde la valeur saisie) ; les autres sont
     rendues telles quelles.
 
-    Les heures d'un mi-temps thérapeutique sont écartées aussi, en attendant
-    que le moteur sache les payer : la garde les laisse passer, le bulletin
-    porte une alerte critique (`alerte_mi_temps_therapeutique`).
+    Les heures d'un mi-temps thérapeutique ne sont pas écartées : le moteur les
+    paie (`payroll.engine.mi_temps_therapeutique`, TPT-b).
     """
-    conflits = jours_en_conflit(
-        calendrier_prevu, calendrier_reel, absences_validees, avec_mi_temps_therapeutique=True
-    )
+    conflits = jours_en_conflit(calendrier_prevu, calendrier_reel, absences_validees)
     if not conflits:
         return list(calendrier_reel or []), []
     cles = {(c.annee, c.mois, c.jour) for c in conflits}
@@ -671,6 +668,10 @@ def alerte_mi_temps_therapeutique(
 ) -> dict[str, Any] | None:
     """L'alerte critique du bulletin dont la période couvre un mi-temps
     thérapeutique, ou None.
+
+    Plus posée depuis TPT-b (`payroll.engine.mi_temps_therapeutique` paie le
+    temps travaillé) : elle reste pour les bulletins calculés avant, que la
+    validation refuse tant qu'ils ne sont pas recalculés (même code).
 
     Le bulletin se génère (la garde ne refuse plus ces jours), mais Martine ne
     paie pas encore le temps travaillé pendant le mi-temps : aux heures, les

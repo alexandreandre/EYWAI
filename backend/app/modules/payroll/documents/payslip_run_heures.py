@@ -278,6 +278,11 @@ def _arret_de_jours_candidats(
             or temps_travail.get("quotite", 1.0)
             or 1.0
         ),
+        # Mi-temps thérapeutique : la quotité travaillée du mois (TPT-b).
+        "quotite_mi_temps": next(
+            (ev.get("quotite_mi_temps") for _, ev in candidats if ev.get("quotite_mi_temps")),
+            None,
+        ),
         "historique_arrets_annee": first_ev.get("historique_arrets_annee") or [],
         "date_dernier_arret": first_ev.get("date_dernier_arret"),
         "salaire_periode_reelle": float(first_ev.get("salaire_periode_reelle") or 0.0),
