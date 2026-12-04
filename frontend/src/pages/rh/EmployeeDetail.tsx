@@ -204,6 +204,15 @@ export default function EmployeeDetail() {
     );
     setActiveTab(payrollFocus ? coercePayrollFocusEmployeeTab(tab) : tab);
   }, [employeeId, ongletDeLAdresse, payrollFocus]);
+  // L'onglet choisi s'écrit dans l'adresse : un lien vers un autre onglet de
+  // la fiche (« Ouvrir le calendrier » depuis les soldes) change bien d'onglet.
+  const changerDOnglet = (valeur: string) => {
+    setActiveTab(valeur);
+    const params = new URLSearchParams(location.search);
+    if (params.get("tab") === valeur) return;
+    params.set("tab", valeur);
+    navigate({ search: `?${params.toString()}` }, { replace: true, state: location.state });
+  };
 
   const { activeCompany } = useCompany();
   const activeCompanyId = activeCompany?.company_id ?? "";
@@ -704,7 +713,7 @@ export default function EmployeeDetail() {
         />
       )}
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} defaultValue={payrollFocus ? TAB_SAISIE : "documents"} className="w-full">
+      <Tabs value={activeTab} onValueChange={changerDOnglet} defaultValue={payrollFocus ? TAB_SAISIE : "documents"} className="w-full">
         <TabsList className="flex h-auto w-full gap-0.5 p-1 max-lg:justify-start max-lg:overflow-x-auto">
           <TabsTrigger value="documents" className="min-w-0 flex-1 px-2 py-1.5 text-[13px] max-lg:flex-none max-lg:shrink-0">
             <FileText className="mr-1.5 h-4 w-4 shrink-0" />
