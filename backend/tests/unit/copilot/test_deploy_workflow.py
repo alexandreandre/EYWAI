@@ -121,15 +121,43 @@ def test_deploy_test_env_garde_les_variables_posees_dans_la_console():
 
 
 def test_deploy_test_env_pose_frontend_url():
-    """Sans FRONTEND_URL, les liens d'activation pointent vers localhost:8080."""
+    """Sans FRONTEND_URL, les liens d'activation pointent vers localhost:8080.
+
+    Elle se pose avec l'adresse réelle du frontend, jamais avant de la connaître.
+    Depuis la CI rapide (04/12), l'adresse d'un frontend déjà créé est relevée
+    avant le déploiement (job « preparer ») et posée avec le déploiement du
+    backend ; au tout premier déploiement, une étape de repli la pose après
+    celui du frontend, quand son adresse existe enfin.
+    """
     workflow = yaml.safe_load(DEPLOY_TEST_ENV_WORKFLOW.read_text(encoding="utf-8"))
-    etapes = workflow["jobs"]["deploy"]["steps"]
+    jobs = workflow["jobs"]
+    deploy = jobs["deploy"]
+    etapes = deploy["steps"]
     noms = [etape.get("name", "") for etape in etapes]
-    mise_a_jour = next(
-        (etape for etape in etapes if "FRONTEND_URL=" in str(etape.get("run", ""))),
-        None,
-    )
-    assert mise_a_jour is not None, "Aucune étape ne pose FRONTEND_URL."
-    # Posée après le déploiement du frontend : son adresse n'est connue qu'alors.
-    assert noms.index(mise_a_jour["name"]) > noms.index("Deploy frontend test")
-    assert "--update-env-vars" in mise_a_jour["run"]
+    poses = [etape for etape in etapes if "FRONTEND_URL=" in str(etape.get("run", ""))]
+    assert poses, "Aucune étape ne pose FRONTEND_URL."
+    for etape in poses:
+        assert "--update-env-vars" in etape["run"]
+
+    # 1. Adresse relevée avant : le frontend existant, lu par « preparer », dont dépend le déploiement.
+    backend = etapes[noms.index("Deploy backend test")]
+    if backend in poses:
+        assert "preparer" in deploy["needs"]
+        releve = next(
+            etape
+            for etape in jobs["preparer"]["steps"]
+            if "adresse_publique=" in str(etape.get("run", ""))
+        )
+        assert 'gcloud run services describe "$FRONTEND_SERVICE"' in releve["run"]
+        assert "needs.preparer.outputs.adresse_publique" in str(deploy["env"]["ADRESSE_PUBLIQUE"])
+        # Seulement si l'adresse a été trouvée : jamais une adresse vide.
+        assert "FRONTEND_URL=$ADRESSE_PUBLIQUE" in backend["run"]
+        assert 'if [ -n "$ORIGINES" ]' in backend["run"]
+
+    # 2. Repli : posée après le déploiement du frontend, quand l'adresse n'était pas connue avant.
+    apres_frontend = [
+        etape for etape in poses if noms.index(etape["name"]) > noms.index("Deploy frontend test")
+    ]
+    assert apres_frontend, "Aucune étape ne pose FRONTEND_URL après le déploiement du frontend."
+    if backend in poses:
+        assert all("ORIGINES == ''" in str(etape.get("if", "")) for etape in apres_frontend)
