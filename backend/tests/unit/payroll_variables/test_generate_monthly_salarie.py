@@ -148,3 +148,35 @@ def test_chaque_saisie_generee_porte_la_societe(ecritures):
     generate_monthly_variables("comp-1", 2026, 10, dry_run=False)
     assert ecritures
     assert all(e.get("company_id") == "comp-1" for e in ecritures)
+
+
+REGLE_KM = {
+    "enabled": True,
+    "rule_type": "per_astreinte_weekend_km",
+    "code": "indemnite_km_astreinte",
+    "label": "Indemnité kilométrique d'astreinte",
+    "generation_mode": "auto",
+    "conditions": {},
+}
+
+
+def test_l_indemnite_km_d_astreinte_porte_aussi_la_societe(ecritures):
+    """RG9 : la règle « indemnité km d'astreinte » écrivait sa saisie sans
+    `company_id` (NOT NULL) : l'insertion aurait échoué. Aucune règle de ce type
+    en base au 03/12, d'où un test seulement."""
+    with (
+        patch(f"{GM}.repo.list_rules", return_value=[REGLE_KM]),
+        patch(f"{GM}._fetch_baremes_km", return_value={}),
+        patch(f"{GM}._load_manual_trips", return_value=None),
+        patch(f"{GM}._load_calendrier_reel", return_value=[]),
+        patch(f"{GM}._astreinte_shift_dates", return_value=[]),
+        patch(
+            f"{GM}.evaluate_astreinte_weekend_km",
+            return_value={"amount": 42.5, "quantity": 2.0, "details": {}},
+        ),
+    ):
+        generate_monthly_variables("comp-1", 2026, 10, dry_run=False, employee_id="emp-1")
+
+    assert [(e["employee_id"], e.get("company_id"), e["amount"]) for e in ecritures] == [
+        ("emp-1", "comp-1", 42.5)
+    ]

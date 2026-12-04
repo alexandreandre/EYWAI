@@ -46,6 +46,11 @@ import { PrevoyanceAffiliationFields } from '@/features/employees/components/Pre
 import { AvertissementIban } from '@/components/employees/AvertissementIban';
 import { EmployeeContractConfigFormFields } from '@/features/employees/components/EmployeeContractConfigFields';
 import { getCollectiveAgreementLabel } from '@/lib/employeeDisplayUtils';
+import {
+  avertissementConventionDeLaFiche,
+  conventionHorsListe,
+  LIBELLE_CONVENTION_HORS_LISTE,
+} from '@/lib/companyCollectiveAgreementUtils';
 import { BrutPourDureeHint } from '@/components/employees/BrutPourDureeHint';
 import { useMajorationHs } from "@/hooks/queries/useMajorationHs";
 import { texteMajoration } from "@/lib/brutDureeHebdo";
@@ -631,6 +636,9 @@ export function EmployeeProfileEditForm({
                   </FormControl>
                   <SelectContent>
                     <SelectItem value="__none__">Aucune</SelectItem>
+                    {field.value && conventionHorsListe(companyAgreements, field.value) ? (
+                      <SelectItem value={field.value}>{LIBELLE_CONVENTION_HORS_LISTE}</SelectItem>
+                    ) : null}
                     {companyAgreements.map((a) => (
                       <SelectItem key={a.collective_agreement_id} value={a.collective_agreement_id}>
                         {getCollectiveAgreementLabel(a)}
@@ -638,6 +646,11 @@ export function EmployeeProfileEditForm({
                     ))}
                   </SelectContent>
                 </Select>
+                {avertissementConventionDeLaFiche(companyAgreements, field.value) ? (
+                  <p className="text-xs text-amber-800" data-testid="avertissement-convention">
+                    {avertissementConventionDeLaFiche(companyAgreements, field.value)}
+                  </p>
+                ) : null}
                 <FormMessage />
               </FormItem>
             )}

@@ -62,10 +62,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { isPayrollFocusActive } from "@/lib/payrollFocus";
 import { SaisieModal } from "@/components/SaisieModal";
 import { cn } from "@/lib/utils";
-import {
-  resolveDefaultCollectiveAgreementId,
-  sortAffiliatedCompanyAgreements,
-} from '@/lib/companyCollectiveAgreementUtils';
+import { sortAffiliatedCompanyAgreements } from '@/lib/companyCollectiveAgreementUtils';
 import { TAB_AUGMENTATIONS_PROMOTIONS, TAB_SAISIE, TAB_SOLDE_CONGES, coercePayrollFocusEmployeeTab, normalizeEmployeeDetailTab } from "@/features/employee-detail/utils/tabs";
 import type { Employee } from "@/features/employee-detail/types";
 import { EmployeeDetailSaisiesTab } from "@/features/employee-detail/components/EmployeeDetailSaisiesTab";
@@ -356,14 +353,12 @@ export default function EmployeeDetail() {
     [companyAgreementsRaw],
   );
 
+  // D5 : la convention de la fiche est montrée telle quelle, jamais remplacée
+  // par la 1re de la société ; l'en-tête avertit si elle n'en fait pas partie.
   useEffect(() => {
     if (employee?.collective_agreement_id === undefined) return;
-    const resolved = resolveDefaultCollectiveAgreementId(
-      companyAgreementsRaw,
-      employee.collective_agreement_id,
-    );
-    setCollectiveAgreementId(resolved);
-  }, [employee?.collective_agreement_id, companyAgreementsRaw]);
+    setCollectiveAgreementId(employee.collective_agreement_id ?? null);
+  }, [employee?.collective_agreement_id]);
 
   const handleSaveCollectiveAgreement = async () => {
     if (!employeeId) return;

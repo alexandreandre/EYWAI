@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { CompanyCollectiveAgreementWithDetails } from '@/api/collectiveAgreements';
 import {
+  avertissementConventionDeLaFiche,
+  conventionHorsListe,
   getDefaultCompanyCollectiveAgreementId,
+  MESSAGE_CONVENTION_HORS_LISTE,
+  MESSAGE_CONVENTION_NON_RENSEIGNEE,
   resolveDefaultCollectiveAgreementId,
   sortAffiliatedCompanyAgreements,
 } from '@/lib/companyCollectiveAgreementUtils';
@@ -65,5 +69,38 @@ describe('companyCollectiveAgreementUtils', () => {
 
     expect(resolveDefaultCollectiveAgreementId(agreements, 'cc-old')).toBe('cc-a');
     expect(resolveDefaultCollectiveAgreementId(agreements, null)).toBe('cc-a');
+  });
+
+  describe('D5 : la fiche existante garde sa convention et avertit', () => {
+    const agreements = [
+      agreement('cc-a', '2024-01-01T00:00:00Z'),
+      agreement('cc-b', '2024-06-01T00:00:00Z'),
+      agreement('cc-old', '2023-01-01T00:00:00Z', false),
+    ];
+
+    it('convention de la société : rien à dire', () => {
+      expect(conventionHorsListe(agreements, 'cc-b')).toBe(false);
+      expect(avertissementConventionDeLaFiche(agreements, 'cc-b')).toBeNull();
+    });
+
+    it('convention hors liste (ou désactivée) : gardée, avec un avertissement', () => {
+      expect(conventionHorsListe(agreements, 'cc-old')).toBe(true);
+      expect(conventionHorsListe(agreements, 'cc-inconnue')).toBe(true);
+      expect(avertissementConventionDeLaFiche(agreements, 'cc-old')).toBe(
+        MESSAGE_CONVENTION_HORS_LISTE,
+      );
+    });
+
+    it('fiche sans convention alors que la société en a : avertissement, rien de posé', () => {
+      expect(avertissementConventionDeLaFiche(agreements, null)).toBe(
+        MESSAGE_CONVENTION_NON_RENSEIGNEE,
+      );
+    });
+
+    it('liste de la société vide (pas encore chargée) : on ne juge pas', () => {
+      expect(conventionHorsListe([], 'cc-a')).toBe(false);
+      expect(avertissementConventionDeLaFiche([], 'cc-a')).toBeNull();
+      expect(avertissementConventionDeLaFiche([], null)).toBeNull();
+    });
   });
 });

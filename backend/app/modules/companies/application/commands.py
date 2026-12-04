@@ -25,6 +25,10 @@ from app.modules.employees.domain.trial_period_bareme import (
 from app.modules.companies.infrastructure.repository import company_repository
 from app.shared.domain.effectif_seuils import CLE_EFFECTIF_SEUILS, effectifs_avec
 
+#: Option société « compensation des heures entre semaines »
+#: (`payroll.application.compensation_semaines.CLE_REGLAGE`).
+CLE_COMPENSATION_SEMAINES = "compensation_heures_entre_semaines"
+
 
 def update_company_settings(
     company_id: str,
@@ -59,7 +63,35 @@ def update_company_settings(
             settings_delta.get("periode_essai")
         )
 
+    # D1 : la case « Compensation des heures » répondait « Enregistré » sans rien
+    # garder (seules les trois clés ci-dessus l'étaient). Elle est rangée telle
+    # que cochée ; rien d'autre ne change, et `None` (absente du PATCH) ne touche
+    # à rien. Elle change le calcul des heures sup : le changement laisse une trace.
+    compensation_avant = current_settings.get(CLE_COMPENSATION_SEMAINES)
+    if settings_delta.get(CLE_COMPENSATION_SEMAINES) is not None:
+        current_settings[CLE_COMPENSATION_SEMAINES] = bool(
+            settings_delta[CLE_COMPENSATION_SEMAINES]
+        )
+
     company_repository.update_settings(company_id, current_settings)
+    compensation_apres = current_settings.get(CLE_COMPENSATION_SEMAINES)
+    if compensation_apres != compensation_avant:
+        audit_repository.log(
+            company_id,
+            str(getattr(current_user, "id", "") or "") or None,
+            getattr(current_user, "email", None),
+            "company.update",
+            "company",
+            company_id,
+            {
+                "changements": {
+                    CLE_COMPENSATION_SEMAINES: {
+                        "avant": compensation_avant,
+                        "apres": compensation_apres,
+                    }
+                }
+            },
+        )
     return CompanySettingsResultDto(
         medical_follow_up_enabled=bool(
             current_settings.get("medical_follow_up_enabled")

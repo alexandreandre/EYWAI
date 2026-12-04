@@ -687,6 +687,9 @@ def generate_monthly_variables(
                 preview.append(entry)
                 if amount > 0 and not dry_run and rule.get("generation_mode") == "auto":
                     payload: dict[str, Any] = {
+                        # monthly_inputs.company_id est NOT NULL (RG9) : comme
+                        # `_append_generated_input`, sans quoi l'insertion échoue.
+                        "company_id": company_id,
                         "employee_id": eid,
                         "year": year,
                         "month": month,

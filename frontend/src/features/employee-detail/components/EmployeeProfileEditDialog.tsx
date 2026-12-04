@@ -41,10 +41,7 @@ import type { Employee } from '@/features/employee-detail/types';
 import { champsRefuses } from '@/features/employee-detail/components/champsRefuses';
 import { useActiveCompanyId } from '@/hooks/queries/useCompanyId';
 import { queryKeys } from '@/lib/queryKeys';
-import {
-  resolveDefaultCollectiveAgreementId,
-  sortAffiliatedCompanyAgreements,
-} from '@/lib/companyCollectiveAgreementUtils';
+import { sortAffiliatedCompanyAgreements } from '@/lib/companyCollectiveAgreementUtils';
 
 export type EmployeeProfileEditVariant = 'onboarding' | 'edit';
 
@@ -108,14 +105,9 @@ export function EmployeeProfileEditDialog({
     if (!open) return;
     collectiveAgreementsApi.getMyCompanyAgreements()
       .then((res) => {
-        const allAgreements = res.data ?? [];
-        const affiliated = sortAffiliatedCompanyAgreements(allAgreements);
-        setCompanyAgreements(affiliated);
-        const current = form.getValues('collective_agreement_id');
-        const resolved = resolveDefaultCollectiveAgreementId(allAgreements, current);
-        if (resolved !== current) {
-          form.setValue('collective_agreement_id', resolved);
-        }
+        // D5 : la convention de la fiche reste celle du salarié ; le formulaire
+        // avertit si elle n'est pas dans la liste de la société (ou s'il n'y en a pas).
+        setCompanyAgreements(sortAffiliatedCompanyAgreements(res.data ?? []));
       })
       .catch(() => setCompanyAgreements([]));
     getTeams(false)

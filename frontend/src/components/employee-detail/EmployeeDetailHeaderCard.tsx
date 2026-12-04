@@ -28,6 +28,11 @@ import { BoethBadge } from '@/features/employee-detail/components/BoethBadge';
 import { EmployeeDeleteConfirmDialog } from '@/features/employee-detail/components/EmployeeDeleteConfirmDialog';
 import type { EmployeeBoethProfile } from '@/api/oethSettings';
 import type { CompanyCollectiveAgreementWithDetails } from '@/api/collectiveAgreements';
+import {
+  avertissementConventionDeLaFiche,
+  conventionHorsListe,
+  LIBELLE_CONVENTION_HORS_LISTE,
+} from '@/lib/companyCollectiveAgreementUtils';
 import type { Team } from '@/api/teams';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -192,7 +197,9 @@ export function EmployeeDetailHeaderCard({
   );
   const ccFullLabel = selectedAgreement
     ? getCollectiveAgreementLabel(selectedAgreement)
-    : 'Aucune';
+    : collectiveAgreementId
+      ? LIBELLE_CONVENTION_HORS_LISTE
+      : 'Aucune';
   const ccDirty =
     collectiveAgreementId !== (employee.collective_agreement_id ?? null);
 
@@ -461,6 +468,12 @@ export function EmployeeDetailHeaderCard({
                           </SelectTrigger>
                           <SelectContent position="popper" className="z-[100]">
                             <SelectItem value="__aucune__">Aucune</SelectItem>
+                            {collectiveAgreementId &&
+                            conventionHorsListe(companyAgreements, collectiveAgreementId) ? (
+                              <SelectItem value={collectiveAgreementId}>
+                                {LIBELLE_CONVENTION_HORS_LISTE}
+                              </SelectItem>
+                            ) : null}
                             {companyAgreements.map((a) => (
                               <SelectItem
                                 key={a.id}
@@ -496,9 +509,10 @@ export function EmployeeDetailHeaderCard({
                   Enregistrer
                 </Button>
               </div>
-              {companyHasCollectiveAgreements && collectiveAgreementId == null ? (
-                <p className="text-xs text-amber-800">
-                  Convention collective non renseignée sur cette fiche.
+              {companyHasCollectiveAgreements &&
+              avertissementConventionDeLaFiche(companyAgreements, collectiveAgreementId) ? (
+                <p className="text-xs text-amber-800" data-testid="avertissement-convention">
+                  {avertissementConventionDeLaFiche(companyAgreements, collectiveAgreementId)}
                 </p>
               ) : null}
             </div>
