@@ -75,6 +75,7 @@ from app.shared.domain.employment_rules import payslip_employment_period_block_r
 from app.modules.payroll.documents.alertes_d_entree import alertes_d_entree
 from app.shared.domain.dispense_mutuelle import CODE_ALERTE_MUTUELLE, alerte_mutuelle
 from app.shared.domain.prevoyance_obligatoire import (
+    cochee_sans_ligne,
     dernier_jour_du_mois,
     formule_non_attribuee,
     idcc_de_la_classification,
@@ -684,6 +685,9 @@ def _alertes_d_entree(employee: dict[str, Any], year: int, month: int) -> list[d
         )
 
         prevoyance = formule_non_attribuee(employee, lecteur_de_la_formule(employee))
+    if prevoyance is None:
+        # Cochée sans ligne : barème national (non-cadre) ou rien (statut cadre), dit.
+        prevoyance = cochee_sans_ligne(employee)
     if prevoyance:
         logger.info(
             "[generation] Alerte %s pour l'employé %s (%02d/%d).",

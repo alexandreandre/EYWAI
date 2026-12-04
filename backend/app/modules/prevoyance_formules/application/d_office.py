@@ -2,8 +2,12 @@
 
 Création d'une fiche, import DSN, changement de statut : quand la société a une formule
 de prévoyance pour la catégorie du salarié (la seule, ou celle marquée « par défaut »),
-Martine la pose sur la fiche, cochée et marquée « attribuée d'office ». La RH peut la
-décocher ; une prévoyance décochée le reste (`domain.rules.a_attribuer_d_office`).
+Martine la pose sur une fiche dont la prévoyance n'est pas encore décidée, cochée et
+marquée « attribuée d'office ». La RH peut la décocher ; une prévoyance décochée le reste,
+et une formule déjà posée n'est jamais remplacée ici (`domain.rules.a_attribuer_d_office`).
+À l'import, la DSN fait foi : sans prévoyance déclarée, rien n'est attribué.
+
+La catégorie se lit toujours avec `cadre_de_la_prevoyance` (l'écran : `cadreDeLaPrevoyance`).
 
 Rien ici n'arrête une création, un import ou un enregistrement : une lecture des formules
 qui échoue laisse la fiche telle quelle, et l'alerte de la fiche le dira.
@@ -82,8 +86,10 @@ def prevoyance_au_changement_de_statut(
 ) -> dict[str, Any]:
     """La mise à jour, avec la formule de la nouvelle catégorie si le statut change.
 
-    Seulement si l'appelant n'envoie pas lui-même la prévoyance (la fiche à l'écran la
-    recalcule et la montre avant d'enregistrer) et si la catégorie change vraiment.
+    Seulement si l'appelant n'envoie pas lui-même la prévoyance (le formulaire la
+    recalcule et la montre avant d'enregistrer), si la catégorie change vraiment et si la
+    prévoyance de la fiche n'est pas décidée : une formule déjà posée reste, même de
+    l'autre catégorie (seul le formulaire la remplace, sous les yeux de la RH).
     """
     if not any(champ in update_data for champ in CHAMPS_DE_LA_CATEGORIE):
         return update_data
@@ -126,13 +132,17 @@ def prevoyance_de_l_import(
     aujourd_hui: date | None = None,
     lire_formules: Callable[[str], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """La fiche importée de la DSN, rapprochée des formules de la société.
+    """La fiche importée de la DSN, rapprochée des formules de la société. La DSN fait foi.
 
-    - La DSN déclare des lignes : elles restent (ce que le cabinet a payé) ; si ce sont
-      exactement celles d'une formule de la catégorie, la fiche la porte.
-    - La DSN ne déclare aucune prévoyance : une fiche déjà cochée garde la sienne (l'import
-      mensuel ne défait pas une formule choisie ou attribuée) ; une nouvelle fiche, encore
-      sous contrat, reçoit la formule de sa catégorie d'office. Une fiche décochée le reste.
+    - Aucune prévoyance déclarée : rien n'est attribué (plasturgie avant trois mois, salarié
+      hors du contrat : le vrai bulletin n'en a pas) ; l'alerte de la fiche le dit s'il
+      existe une formule de sa catégorie. Une fiche déjà cochée garde la sienne : l'import
+      mensuel ne défait pas une formule posée.
+    - Des lignes déclarées : elles restent (ce que le cabinet a payé) ; si ce sont exactement
+      celles d'une formule de la catégorie, la fiche la porte.
+    - Une affiliation déclarée sans montant : la fiche garde ses lignes ; sans lignes, et
+      sous contrat, elle reçoit la formule de sa catégorie (la DSN dit qu'il est couvert,
+      la formule donne les taux).
     """
     specificites = _dict(payload.get("specificites_paie"))
     if "prevoyance" not in specificites:
@@ -140,23 +150,27 @@ def prevoyance_de_l_import(
     if hors_de_la_prevoyance(payload):
         return payload
     dsn = _dict(specificites.get("prevoyance"))
+    fiche = _dict(_dict((existante or {}).get("specificites_paie")).get("prevoyance"))
+    if not dsn.get("adhesion"):
+        if fiche.get("adhesion"):
+            reste = {k: v for k, v in specificites.items() if k != "prevoyance"}
+            return {**payload, "specificites_paie": reste}
+        return payload
     formules = (lire_formules or _formules_ou_rien)(company_id)
     cadre = cadre_de_la_prevoyance(payload)
-    if dsn.get("adhesion") and dsn.get("lignes_specifiques"):
+    if dsn.get("lignes_specifiques"):
         formule = formule_identique(dsn.get("lignes_specifiques"), formules, cadre)
         if formule is None:
             return payload
         return _avec_prevoyance(payload, {**dsn, "formule_id": str(formule["id"])})
-    fiche = _dict(_dict((existante or {}).get("specificites_paie")).get("prevoyance")) if existante else None
-    if fiche and fiche.get("adhesion"):
-        reste = {k: v for k, v in specificites.items() if k != "prevoyance"}
-        return {**payload, "specificites_paie": reste}
     if _contrat_termine(payload, aujourd_hui or _aujourd_hui()):
         return payload
-    nouvelle = prevoyance_d_office(fiche if existante else None, formules, cadre)
+    # Ce que la fiche portera après l'import (les clés de la DSN posées sur les siennes).
+    apres = {**fiche, **dsn}
+    nouvelle = prevoyance_d_office(apres, formules, cadre)
     if not nouvelle:
         return payload
-    return _avec_prevoyance(payload, {**nouvelle, **({"dsn": dsn["dsn"]} if dsn.get("dsn") else {})})
+    return _avec_prevoyance(payload, nouvelle)
 
 
 def formule_de_sa_categorie(employee: Mapping[str, Any], formules: list[Mapping[str, Any]]) -> Mapping[str, Any] | None:

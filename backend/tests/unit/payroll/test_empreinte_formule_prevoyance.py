@@ -52,3 +52,13 @@ def test_la_fiche_lue_n_est_pas_modifiee():
     copie = copy.deepcopy(salarie)
     _globale(salarie)
     assert salarie == copie
+
+
+def test_la_marque_attribuee_d_office_ne_change_pas_l_empreinte():
+    """Relecture du 04/12/2026 : chaque enregistrement de la fiche envoie la marque (à faux
+    le plus souvent) ; aucun calcul ne la lit, aucun brouillon ne doit passer à recalculer."""
+    for valeur in (False, True):
+        salarie = _avec_prevoyance(attribuee_d_office=valeur)
+        assert _globale(salarie) == EMPREINTE_GLOBALE_FIGEE
+        assert _partie_fiche(salarie) == EMPREINTE_FICHE_FIGEE
+    assert _globale(_avec_prevoyance(formule_id="f1", attribuee_d_office=True)) == EMPREINTE_GLOBALE_FIGEE

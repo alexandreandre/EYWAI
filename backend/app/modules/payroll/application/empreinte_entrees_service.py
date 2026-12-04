@@ -108,9 +108,12 @@ _CLES_SAISIE = (
 #: `jtc_atelier` n'est lu que par le calcul annuel des JTC (janvier) : aucun
 #: bulletin ne le lit non plus.
 _SPECIFICITES_DSN_SEULE = frozenset({"affiliations_psc", "dsn_reprise", "jtc_atelier"})
-#: La formule de société d'où viennent les lignes de prévoyance (02/11/2026) :
-#: aucun calcul ne la lit, le moteur ne lit que `lignes_specifiques`.
-_CLE_FORMULE_PREVOYANCE = "formule_id"
+#: Clés de la prévoyance de la fiche qu'aucun calcul ne lit (le moteur ne lit que
+#: `adhesion` et `lignes_specifiques`) : la formule de société d'où viennent les lignes
+#: (02/11/2026) et la marque « attribuée d'office » (04/12/2026, envoyée à faux par
+#: chaque enregistrement de la fiche : sans l'exclure, les brouillons passaient
+#: « À recalculer » à tort).
+_CLES_PREVOYANCE_SANS_CALCUL = frozenset({"formule_id", "attribuee_d_office"})
 
 
 def _extrait(source: Mapping[str, Any] | None, cles: Sequence[str]) -> dict[str, Any]:
@@ -144,11 +147,11 @@ def _fiche(
         }
         fiche["specificites_paie"] = specificites
     prevoyance = specificites.get("prevoyance") if isinstance(specificites, Mapping) else None
-    if isinstance(prevoyance, Mapping) and _CLE_FORMULE_PREVOYANCE in prevoyance:
+    if isinstance(prevoyance, Mapping) and _CLES_PREVOYANCE_SANS_CALCUL & prevoyance.keys():
         fiche["specificites_paie"] = {
             **specificites,
             "prevoyance": {
-                cle: valeur for cle, valeur in prevoyance.items() if cle != _CLE_FORMULE_PREVOYANCE
+                cle: valeur for cle, valeur in prevoyance.items() if cle not in _CLES_PREVOYANCE_SANS_CALCUL
             },
         }
     return fiche

@@ -85,8 +85,14 @@ def formule_convient(formule: Mapping[str, Any], cadre: bool) -> bool:
 # aille dans la fiche du salarié pour dire je veux tel contrat prévoyance » ; dans son
 # logiciel, un salarié non-cadre créé reçoit d'office la prévoyance non-cadre, sinon « le
 # bulletin va passer sans votre cotisation prévoyance ». Martine attribue donc d'office la
-# formule de la catégorie du salarié (cadre / non-cadre) à la création, à l'import DSN et au
-# changement de statut ; la RH peut la décocher, et une prévoyance décochée le reste.
+# formule de la catégorie du salarié (cadre / non-cadre) à une fiche dont la prévoyance n'est
+# pas encore décidée ; la RH peut la décocher, et une prévoyance décochée le reste.
+#
+# Relecture du 04/12/2026 : la catégorie se lit d'une seule façon, partout
+# (`shared.domain.prevoyance_obligatoire.cadre_de_la_prevoyance`, recopiée à l'écran par
+# `cadreDeLaPrevoyance`) ; Martine ne remplace jamais une formule posée (seul le formulaire,
+# au changement de statut, le propose et le montre) ; à l'import, la DSN fait foi : sans
+# prévoyance déclarée, rien n'est attribué.
 
 #: Marque posée sur la prévoyance de la fiche quand Martine l'a attribuée d'office.
 CLE_D_OFFICE = "attribuee_d_office"
@@ -121,31 +127,19 @@ def _par_id(formules: Iterable[Mapping[str, Any]]) -> dict[str, Mapping[str, Any
     return {str(f.get("id")): f for f in formules or []}
 
 
-def a_attribuer_d_office(
-    prevoyance: Mapping[str, Any] | None, formules: Iterable[Mapping[str, Any]], cadre: bool
-) -> bool:
-    """La fiche attend-elle la formule d'office ?
+def a_attribuer_d_office(prevoyance: Mapping[str, Any] | None) -> bool:
+    """La prévoyance de la fiche attend-elle encore la formule d'office ?
 
-    Oui si sa prévoyance n'a jamais été choisie (absente), si elle est cochée sans ligne,
-    si elle porte une formule de l'autre catégorie (changement de statut) ou si Martine
-    l'avait attribuée d'office avec une autre formule. Non si la RH l'a décochée
-    (`adhesion` à faux) ou si elle porte des lignes choisies (formule de la catégorie,
-    lignes saisies, lignes reprises de la DSN).
+    Oui seulement si elle n'est pas décidée : jamais posée, ou cochée sans ligne. Martine
+    ne remplace JAMAIS une formule ni des lignes déjà sur la fiche (relecture du 04/12/2026 :
+    5 fiches de Mont Blanc Composite, statut cadre et classification non-cadre, auraient
+    perdu la formule cadre choisie par la RH) ; une prévoyance décochée le reste. Seul le
+    formulaire, quand la RH y change le statut, propose la formule de la nouvelle catégorie,
+    et le montre avant d'enregistrer (`formulesPrevoyance.decisionDOffice`).
     """
     if not isinstance(prevoyance, Mapping) or "adhesion" not in prevoyance:
         return True
-    if not prevoyance.get("adhesion"):
-        return False
-    if not prevoyance.get("lignes_specifiques"):
-        return True
-    formule_id = str(prevoyance.get("formule_id") or "")
-    if not formule_id:
-        return False
-    actuelle = _par_id(formules).get(formule_id)
-    if actuelle is not None and not formule_convient(actuelle, cadre):
-        return True
-    d_office = formule_d_office(formules, cadre)
-    return bool(prevoyance.get(CLE_D_OFFICE)) and d_office is not None and str(d_office["id"]) != formule_id
+    return bool(prevoyance.get("adhesion")) and not prevoyance.get("lignes_specifiques")
 
 
 def attribuer_d_office(prevoyance: Mapping[str, Any] | None, formule: Mapping[str, Any]) -> dict[str, Any]:
@@ -160,9 +154,10 @@ def prevoyance_d_office(
     prevoyance: Mapping[str, Any] | None, formules: Iterable[Mapping[str, Any]], cadre: bool
 ) -> dict[str, Any] | None:
     """La prévoyance à poser sur la fiche, ou None si rien ne change."""
-    formules = list(formules or [])
+    if not a_attribuer_d_office(prevoyance):
+        return None
     formule = formule_d_office(formules, cadre)
-    if formule is None or not a_attribuer_d_office(prevoyance, formules, cadre):
+    if formule is None:
         return None
     return attribuer_d_office(prevoyance, formule)
 

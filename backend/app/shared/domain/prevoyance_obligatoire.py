@@ -24,10 +24,16 @@ sur le bulletin.
 Qui coche la prévoyance. Jusqu'au 04/12/2026, la RH seule, jamais Martine.
 Depuis le retour d'une gestionnaire de cabinet (séance du 04/12 : « le bulletin
 va passer sans votre cotisation prévoyance »), Martine attribue d'office la
-formule de la société pour la catégorie du salarié, à la création, à l'import
-DSN et au changement de statut (`prevoyance_formules.application.d_office`) ; la
-RH peut la décocher. Une fiche sans prévoyance alors que la société a une
-formule de sa catégorie porte l'alerte `prevoyance_formule_non_attribuee`.
+formule de la société pour la catégorie du salarié à une fiche dont la
+prévoyance n'est pas décidée (`prevoyance_formules.application.d_office`) ; la
+RH peut la décocher. À l'import, la DSN fait foi : sans prévoyance déclarée,
+rien n'est attribué. Une fiche sans prévoyance alors que la société a une
+formule de sa catégorie porte l'alerte `prevoyance_formule_non_attribuee` ; une
+adhésion cochée sans ligne, l'alerte `prevoyance_cochee_sans_ligne`.
+
+La catégorie (`cadre_de_la_prevoyance`) est la même pour ce contrôle, pour
+l'attribution d'office et pour l'écran (`cadreDeLaPrevoyance`, recopiée à
+l'identique) : relecture du 04/12/2026.
 
 « Cadre » se lit comme pour l'APEC : statut de paie cadre, sauf si la
 classification de la fiche le déclare non-cadre (forfait jours non-cadre de la
@@ -61,6 +67,7 @@ CODE_CADRE_SANS_LIGNE = "prevoyance_cadre_sans_ligne"
 CODE_PLASTURGIE_SANS_PREVOYANCE = "prevoyance_plasturgie_absente"
 CODE_CADRE_SOUS_LE_MINIMUM = "prevoyance_cadre_sous_le_minimum"
 CODE_FORMULE_NON_ATTRIBUEE = "prevoyance_formule_non_attribuee"
+CODE_COCHEE_SANS_LIGNE = "prevoyance_cochee_sans_ligne"
 
 IDCC_PLASTURGIE = "0292"
 #: Accord du 29/10/2014, art. 3 : « une ancienneté d'au moins trois mois ».
@@ -193,17 +200,65 @@ def formule_non_attribuee(
     pour = "les cadres" if cadre_de_la_prevoyance(employee) else "les non-cadres"
     return PrevoyanceManquante(
         code=CODE_FORMULE_NON_ATTRIBUEE,
+        # Cocher la case ne pose pas la formule (seule la création, ou un changement de
+        # statut dans le formulaire, la propose) : le geste est dit en entier.
         fiche=(
             f"Sans prévoyance, alors que la société a la formule « {libelle} » pour {pour}. "
-            "S'il en relève, cochez « Adhésion prévoyance » : la formule se pose d'elle-même. "
+            "S'il en relève : modifiez la fiche, cochez « Adhésion prévoyance » (Paie sociale) "
+            f"puis choisissez « {libelle} » dans « Formule de la société ». "
             "D'ici là, son bulletin n'en porte aucune."
         ),
         bulletin=(
-            f"Sans prévoyance sur sa fiche, alors que la société a la formule « {libelle} » "
-            f"pour {pour} : le bulletin n'en porte aucune. S'il en relève, cochez-la sur la "
-            "fiche, puis recalculez."
+            f"Aucune prévoyance, alors que la société a la formule « {libelle} » pour {pour}. "
+            "S'il en relève : sur la fiche, cochez « Adhésion prévoyance », choisissez la "
+            "formule, puis recalculez."
         ),
     )
+
+
+_COCHEE_SANS_LIGNE_TAUX_NATIONAL = PrevoyanceManquante(
+    code=CODE_COCHEE_SANS_LIGNE,
+    fiche=(
+        "Adhésion cochée sans lignes de contrat : le bulletin applique le taux national par "
+        "défaut, pas celui du contrat de prévoyance. Choisissez la formule de la société ou "
+        "saisissez les lignes du contrat sur la fiche (Paie sociale)."
+    ),
+    bulletin=(
+        "Adhésion cochée sans lignes de contrat : le bulletin applique le taux national par "
+        "défaut. Choisissez la formule de la société ou saisissez les lignes du contrat sur "
+        "la fiche, puis recalculez."
+    ),
+)
+
+_COCHEE_SANS_LIGNE_AUCUNE = PrevoyanceManquante(
+    code=CODE_COCHEE_SANS_LIGNE,
+    fiche=(
+        "Adhésion cochée sans lignes de contrat : avec le statut cadre, le bulletin n'en "
+        "porte aucune. Choisissez la formule de la société ou saisissez les lignes du "
+        "contrat sur la fiche (Paie sociale)."
+    ),
+    bulletin=(
+        "Adhésion cochée sans lignes de contrat : avec le statut cadre, le bulletin n'en "
+        "porte aucune. Choisissez la formule de la société ou saisissez les lignes du "
+        "contrat sur la fiche, puis recalculez."
+    ),
+)
+
+
+def cochee_sans_ligne(employee: dict[str, Any]) -> PrevoyanceManquante | None:
+    """Adhésion cochée sans aucune ligne (relecture du 04/12/2026 : 8 fiches en base).
+
+    Le moteur lit alors le statut de la fiche : non-cadre, il applique le barème national
+    (`prevoyance_non_cadre`) ; cadre, il ne pose rien. Le cadre de la prévoyance a déjà sa
+    propre alerte (`prevoyance_cadre_sans_ligne`) : rien de plus pour lui.
+    """
+    prevoyance = _prevoyance(employee)
+    lignes = prevoyance.get("lignes_specifiques")
+    if not prevoyance.get("adhesion") or (isinstance(lignes, list) and lignes):
+        return None
+    if hors_de_la_prevoyance(employee) or cadre_de_la_prevoyance(employee):
+        return None
+    return _COCHEE_SANS_LIGNE_AUCUNE if is_cadre(employee.get("statut")) else _COCHEE_SANS_LIGNE_TAUX_NATIONAL
 
 
 def _prevoyance(employee: Dict[str, Any]) -> Dict[str, Any]:
@@ -348,8 +403,10 @@ def alertes_prevoyance_de_la_fiche(
     illisible) servent au contrôle du minimum des cadres ; sans eux il ne se fait pas.
     `formule_de_la_categorie` : voir `formule_non_attribuee`.
     """
-    manque = prevoyance_manquante(employee, idcc=idcc, fin_du_mois=fin_du_mois) or formule_non_attribuee(
-        employee, formule_de_la_categorie
+    manque = (
+        prevoyance_manquante(employee, idcc=idcc, fin_du_mois=fin_du_mois)
+        or formule_non_attribuee(employee, formule_de_la_categorie)
+        or cochee_sans_ligne(employee)
     )
     if manque:
         return [{"code": manque.code, "message": manque.fiche}]
