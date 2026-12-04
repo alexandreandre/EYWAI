@@ -87,6 +87,7 @@ import { RecuperationDuMoisCard } from '@/components/payslip-edit/RecuperationDu
 import NotesSection from '@/components/payslip-edit/NotesSection';
 import PayslipPreviewFrame from '@/components/payslip-edit/PayslipPreviewFrame';
 import { DetailDuBulletin } from '@/components/payslip-edit/DetailDuBulletin';
+import { CongesDuBulletinCard } from '@/components/payslip-edit/CongesDuBulletinCard';
 import { ongletDemande } from '@/features/payroll/utils/detailDuBulletin';
 import RegeneratePayslipButton from '@/components/payslip-edit/RegeneratePayslipButton';
 import { MaintenanceDetailModal } from '@/components/payslip/MaintenanceDetailModal';
@@ -776,6 +777,22 @@ export default function PayslipEdit() {
               raisonDuVerrou={payslip.manual_edit_lock_reason}
               saisiesApresCalcul={saisiesApresLeCalcul(saisiesDuMois, payslip.generated_at, etat)}
               onAller={aller}
+            />
+            <CongesDuBulletinCard
+              payslipId={payslip.id}
+              companyId={payslip.company_id}
+              version={payslip.updated_at ?? null}
+              employeeId={payslip.employee_id}
+              year={payslip.year}
+              month={payslip.month}
+              contractPeriodId={payslip.contract_period_id}
+              manuallyEdited={payslip.manually_edited}
+              modificationsNonEnregistrees={modifie}
+              employeeName={prenomDuBulletin(payslip.payslip_data)}
+              disabled={isEditLocked}
+              // Des corrections en cours : l'écran ne se relit pas (il les effacerait).
+              onRecale={() => (modifie ? invaliderListes() : void apresChangement())}
+              onRegenerated={rechargements.apresRegeneration}
             />
             <NotesSection
               pdfNotes={etat.pdfNotes}

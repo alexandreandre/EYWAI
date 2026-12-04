@@ -106,3 +106,40 @@ export function messageRecalageCp(reponse: CpRecalageResponse): string {
     `CP N ${jours(reponse.cp_n_solde)}. ${A_RECALCULER}`
   );
 }
+
+/** « 2026-11 » : la clé de la liste déroulante pour un mois donné. */
+export function valeurDuMois(year: number, month: number): string {
+  return `${year}-${deuxChiffres(month)}`;
+}
+
+/** Le mois choisi d'ouverture : celui demandé s'il est dans la liste, le plus récent sinon. */
+export function moisChoisiAOuverture(mois: MoisRecalage[], demande?: { year: number; month: number } | null): string {
+  if (demande) {
+    const valeur = valeurDuMois(demande.year, demande.month);
+    if (mois.some((m) => m.valeur === valeur)) return valeur;
+  }
+  return mois[0]?.valeur ?? '';
+}
+
+/** Un solde en jours prêt à saisir : « 9,38 » ; vide quand le bulletin n'en a pas. */
+export function saisieDeJours(valeur: number | null | undefined): string {
+  if (valeur === null || valeur === undefined || !Number.isFinite(valeur)) return '';
+  return String(Math.round(valeur * 100) / 100).replace('.', ',');
+}
+
+/** Le mois du bulletin est-il terminé (son dernier jour passé ou aujourd'hui) ? */
+export function moisTermine(year: number, month: number, aujourdhui: Date): boolean {
+  const jour = new Date(aujourdhui.getFullYear(), aujourdhui.getMonth(), aujourdhui.getDate());
+  return new Date(year, month, 0) <= jour;
+}
+
+/** Ouvert depuis un bulletin : ce que le recalage changera, dit avant d'enregistrer. */
+export function explicationDuRecalage(year: number, month: number): string {
+  const mois = `${MOIS[month - 1]} ${year}`;
+  return (
+    `Martine enregistrera les soldes CP N-1 et N saisis à la fin de ${mois}, comme un recalage ` +
+    'fait depuis la fiche du salarié. Les mois suivants partiront de ces soldes. Les bulletins ' +
+    'de l’année déjà calculés, celui-ci compris, passeront « À recalculer » : brut, cotisations ' +
+    'et net ne changent pas tant que vous ne les recalculez pas.'
+  );
+}
