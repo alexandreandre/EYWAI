@@ -154,6 +154,26 @@ describe('jours travaillés sans heure d\'arrivée (L19, 26/11)', () => {
     } as never);
     expect(r.alertes.map((a) => a.employee_id)).toEqual(['1']);
   });
+
+  it("met à part les majorations d'astreinte à vérifier", () => {
+    const r = trierLaSimulation({
+      year: 2026,
+      month: 11,
+      dry_run: true,
+      written_count: 0,
+      preview: [
+        { employee_id: '1', amount: 4.47, quantity: 1, details: { work_date: '2026-11-07' } },
+        {
+          employee_id: '2',
+          amount: 4.47,
+          quantity: 1,
+          details: { work_date: '2026-11-07', a_verifier: "Prime d'astreinte saisie sans dates : tout le mois compte" },
+        },
+      ],
+    } as never);
+    expect(r.alertes.map((a) => a.employee_id)).toEqual(['2']);
+    expect(r.lignes.map((a) => a.employee_id)).toEqual(['1']);
+  });
 });
 
 describe("encadré de Primes du mois : aucun badge du mois (L19, 27/11)", () => {

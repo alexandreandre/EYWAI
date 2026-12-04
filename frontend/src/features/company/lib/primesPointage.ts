@@ -191,10 +191,14 @@ export function phraseJoursDuSalarie(j: {
   return `${regles} : ${n} ${jours} sans heure d'arrivée (${j.dates.map(jourMois).join(', ')}) : aucun compté ${cesJours}. Importez les pointages, saisissez l'heure d'arrivée au calendrier ou posez l'absence.`;
 }
 
-/** Une ligne de simulation qui demande l'attention de la RH (prime à 0, jours sans heure d'arrivée). */
+/**
+ * Une ligne de simulation qui demande l'attention de la RH (prime à 0, jours
+ * sans heure d'arrivée, majoration d'astreinte d'une prime sans dates ou hors
+ * de la période).
+ */
 export function estUneAlerte(item: PayrollVariablePreviewItem): boolean {
   const d = item.details;
-  return Boolean(d && (d.skip_reason || d.jours_sans_heure_de_debut));
+  return Boolean(d && (d.skip_reason || d.jours_sans_heure_de_debut || d.a_verifier));
 }
 
 /** Les alertes d'abord (toutes), puis les autres lignes. */

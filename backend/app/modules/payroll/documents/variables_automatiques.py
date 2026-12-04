@@ -43,15 +43,40 @@ def variables_automatiques_avant_bulletin(
                 generate_monthly_variables,
             )
 
-            generate_monthly_variables(
+            resultat = generate_monthly_variables(
                 str(company_id),
                 year,
                 month,
                 dry_run=False,
                 employee_id=str(employee_id),
             )
+            _dire_ce_qui_est_a_verifier(resultat)
     except Exception as auto_var_exc:  # noqa: BLE001 — repli dit sur le bulletin
         logger.warning("Génération auto variables paie ignorée: %s", auto_var_exc)
         from app.modules.payroll.engine.replis import CODE_REPLI_VARIABLES_AUTO, noter_repli
 
         noter_repli(CODE_REPLI_VARIABLES_AUTO)
+
+
+CODE_ALERTE_VARIABLES_A_VERIFIER = "variables_auto_a_verifier"
+
+
+def _dire_ce_qui_est_a_verifier(resultat: object) -> None:
+    """Les lignes écrites par une règle automatique que la RH doit vérifier
+    (majoration d'astreinte d'une prime saisie sans dates, prime d'astreinte
+    hors de la période) : une alerte non bloquante sur le bulletin."""
+    from app.modules.payroll.engine.replis import noter_alerte
+
+    lignes = resultat.get("a_verifier") if isinstance(resultat, dict) else None
+    messages: list[str] = []
+    for ligne in lignes or []:
+        message = str((ligne or {}).get("message") or "").strip()
+        if message and message not in messages:
+            messages.append(message)
+    if messages:
+        noter_alerte(
+            CODE_ALERTE_VARIABLES_A_VERIFIER,
+            "Variables générées à vérifier dans les primes du mois : "
+            + " ; ".join(messages)
+            + ".",
+        )

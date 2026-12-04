@@ -96,6 +96,8 @@ export interface PayrollVariablePreviewDetails {
   heures_faites?: number;
   majoration_rate?: number;
   work_date?: string;
+  /** Ce que la RH doit vérifier (prime d'astreinte saisie sans dates, ou hors de la période). */
+  a_verifier?: string;
 }
 
 export interface PayrollVariableRule {

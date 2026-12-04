@@ -104,6 +104,37 @@ def retirer_saisie_generee(employee_id: str, year: int, month: int, name: str) -
     return True
 
 
+def retirer_saisies_generees_sauf(
+    employee_id: str,
+    year: int,
+    month: int,
+    *,
+    description: str,
+    noms_gardes: set[str],
+) -> int:
+    """Retire les saisies générées par une règle (`description` « Auto: <code> »)
+    que la génération ne donne plus : une majoration d'astreinte écrite pour un
+    week-end quand la prime était sans dates, la prime datée depuis. Une ligne
+    corrigée à la main reste : la RH a tranché. Rend le nombre de lignes retirées."""
+    resp = (
+        supabase.table("monthly_inputs")
+        .select("id, name, manual_override")
+        .eq("employee_id", employee_id)
+        .eq("year", year)
+        .eq("month", month)
+        .eq("description", description)
+        .is_("contract_period_id", "null")
+        .execute()
+    )
+    retirees = 0
+    for ligne in resp.data or []:
+        if ligne.get("manual_override") or str(ligne.get("name") or "") in noms_gardes:
+            continue
+        supabase.table("monthly_inputs").delete().eq("id", ligne["id"]).execute()
+        retirees += 1
+    return retirees
+
+
 def list_special_days(
     company_id: str, year: int, month: int
 ) -> list[dict[str, Any]]:

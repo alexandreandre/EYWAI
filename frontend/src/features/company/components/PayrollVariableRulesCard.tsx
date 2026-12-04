@@ -146,6 +146,7 @@ function formatPreviewDetail(item: PayrollVariablePreviewItem): string {
     return SKIP_REASON_LABELS[d.skip_reason] ?? d.skip_reason;
   }
   const parts: string[] = [];
+  if (d.a_verifier) parts.push(d.a_verifier);
   if (Array.isArray(d.perdue) && d.perdue.length) {
     parts.push(`prime perdue : ${d.perdue.map((p) => `${p.jour.slice(8, 10)}/${p.jour.slice(5, 7)} ${p.motif.replace(/_/g, ' ')}`).join(', ')}`);
   } else if (typeof d.perdue === 'string') {
