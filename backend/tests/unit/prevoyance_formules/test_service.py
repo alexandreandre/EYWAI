@@ -20,6 +20,13 @@ class DepotSimule:
         self.formules = {"f1": {"id": "f1", "company_id": SOCIETE, "libelle": "Cadres",
                                 "statut_categoriel": "cadre", "lignes": [LIGNE], "is_active": True}}
         self.fiches = []
+        self.par_defaut = []
+
+    def ids_par_defaut(self, company_id):
+        return list(self.par_defaut)
+
+    def poser_ids_par_defaut(self, company_id, ids):
+        self.par_defaut = list(ids)
 
     def lister(self, company_id):
         return [f for f in self.formules.values() if f["company_id"] == company_id]
@@ -114,3 +121,39 @@ def test_ecrire_reserve_aux_rh():
     with pytest.raises(HTTPException) as e:
         _societe_rh(salarie)
     assert e.value.status_code == 403
+
+
+# --- « Par défaut » (04/12/2026) : une seule formule marquée par catégorie -----------------
+
+
+def test_la_liste_dit_quelle_formule_est_par_defaut(depot):
+    depot.par_defaut = ["f1"]
+    assert [f["par_defaut"] for f in service.lister_formules(SOCIETE)] == [True]
+
+
+def test_creer_une_formule_par_defaut_retire_la_marque_de_l_autre_de_la_categorie(depot):
+    depot.par_defaut = ["f1"]
+    f = service.creer_formule(SOCIETE, "u1", FormuleCreate(libelle="Cadres B", statut_categoriel="cadre",
+                                                           lignes=[LIGNE], par_defaut=True))
+    assert f["par_defaut"] is True
+    assert depot.par_defaut == [f["id"]]
+
+
+def test_une_formule_par_defaut_d_une_autre_categorie_garde_sa_marque(depot):
+    depot.par_defaut = ["f1"]
+    f = service.creer_formule(SOCIETE, "u1", FormuleCreate(libelle="Non-cadres", statut_categoriel="non_cadre",
+                                                           lignes=[LIGNE], par_defaut=True))
+    assert sorted(depot.par_defaut) == sorted(["f1", f["id"]])
+
+
+def test_modifier_sans_dire_par_defaut_ne_touche_pas_a_la_marque(depot):
+    depot.par_defaut = ["f1"]
+    retour = service.modifier_formule("f1", SOCIETE, FormuleUpdate(libelle="Cadres 2026"))
+    assert retour["formule"]["par_defaut"] is True
+    assert depot.par_defaut == ["f1"]
+
+
+def test_retirer_une_formule_retire_sa_marque(depot):
+    depot.par_defaut = ["f1"]
+    service.retirer_formule("f1", SOCIETE)
+    assert depot.par_defaut == []

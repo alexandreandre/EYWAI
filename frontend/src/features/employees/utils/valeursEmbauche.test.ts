@@ -29,6 +29,19 @@ const BASE = {
 } as unknown as CreateEmployeeFormValues;
 
 describe('avecValeursDeLaSociete', () => {
+  it("garde cochée une prévoyance déjà posée d'office (04/12/2026)", () => {
+    const sans = { ...SOCIETE, prevoyance_adhesion: false };
+    const posee = {
+      ...BASE,
+      specificites_paie: {
+        ...BASE.specificites_paie,
+        prevoyance: { adhesion: true, formule_id: 'nc', attribuee_d_office: true, lignes_specifiques: [] },
+      },
+    } as CreateEmployeeFormValues;
+    expect(avecValeursDeLaSociete(posee, sans).specificites_paie.prevoyance).toMatchObject({ adhesion: true, formule_id: 'nc' });
+    expect(avecValeursDeLaSociete(BASE, sans).specificites_paie.prevoyance.adhesion).toBe(false);
+  });
+
   it('remplace les valeurs génériques par celles de la société', () => {
     const v = avecValeursDeLaSociete(BASE, SOCIETE);
     expect(v.duree_hebdomadaire).toBe(39);

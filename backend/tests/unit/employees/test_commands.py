@@ -761,3 +761,39 @@ def test_activate_imported_employee_account_generates_credentials_pdf(
     assert mock_store_pdf.call_args.args == ("emp-1", "company-1")
     assert mock_store_pdf.call_args.kwargs["username"] == "jean.martin"
     assert mock_store_pdf.call_args.kwargs["password"] == result["generated_password"]
+
+
+@patch("app.modules.employees.application.commands._employee_repository")
+def test_update_employee_statut_change_pose_la_prevoyance_de_la_categorie(mock_emp_repo, monkeypatch):
+    """Retour du 04/12/2026 : un non-cadre passé cadre reçoit d'office la formule cadre,
+    quand l'appelant n'envoie pas lui-même la prévoyance."""
+    from app.modules.prevoyance_formules.application import d_office
+
+    formules = [
+        {"id": "nc", "libelle": "Non-cadres", "statut_categoriel": "non_cadre", "is_active": True,
+         "lignes": [{"libelle": "Prév. NC", "salarial": 0.005, "patronal": 0.005}]},
+        {"id": "ca", "libelle": "Cadres", "statut_categoriel": "cadre", "is_active": True,
+         "lignes": [{"libelle": "Prév. cadre", "salarial": 0.0, "patronal": 0.015}]},
+    ]
+    monkeypatch.setattr(d_office, "formules_de_la_societe", lambda _societe: formules)
+    fiche = {
+        "id": "emp-1",
+        "company_id": "c1",
+        "statut": "Non-Cadre",
+        "specificites_paie": {
+            "mutuelle": {"adhesion": True},
+            "prevoyance": {"adhesion": True, "formule_id": "nc", "attribuee_d_office": True,
+                           "lignes_specifiques": [{"id": "prevoyance_1", "libelle": "Prév. NC",
+                                                   "salarial": 0.005, "patronal": 0.005}]},
+        },
+    }
+    mock_emp_repo.get_by_id_only.return_value = fiche
+    mock_emp_repo.update.return_value = {"id": "emp-1"}
+
+    update_employee("emp-1", {"statut": "Cadre"})
+
+    envoye = mock_emp_repo.update.call_args.args[1]
+    assert envoye["statut"] == "Cadre"
+    assert envoye["specificites_paie"]["mutuelle"] == {"adhesion": True}
+    assert envoye["specificites_paie"]["prevoyance"]["formule_id"] == "ca"
+    assert envoye["specificites_paie"]["prevoyance"]["lignes_specifiques"][0]["patronal"] == 0.015

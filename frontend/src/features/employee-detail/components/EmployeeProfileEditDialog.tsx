@@ -39,6 +39,7 @@ import {
 } from '@/features/employee-detail/components/employeeProfileEditSchema';
 import type { Employee } from '@/features/employee-detail/types';
 import { champsRefuses } from '@/features/employee-detail/components/champsRefuses';
+import { usePrevoyanceDOffice } from '@/features/employees/components/usePrevoyanceDOffice';
 import { useActiveCompanyId } from '@/hooks/queries/useCompanyId';
 import { queryKeys } from '@/lib/queryKeys';
 import { sortAffiliatedCompanyAgreements } from '@/lib/companyCollectiveAgreementUtils';
@@ -94,6 +95,14 @@ export function EmployeeProfileEditDialog({
   });
 
   const selectedCcId = form.watch('collective_agreement_id');
+  // Statut changé à l'écran : la prévoyance de la nouvelle catégorie, d'office (04/12/2026).
+  usePrevoyanceDOffice({
+    form,
+    namePrefix: 'specificites_paie.prevoyance',
+    statut: form.watch('statut'),
+    mode: 'edition',
+    actif: open,
+  });
 
   useEffect(() => {
     if (open) {

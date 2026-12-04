@@ -22,9 +22,13 @@ export const lignePrevoyanceSchema = z
 /** La formule de la société d'où viennent les lignes (aucun calcul ne la lit). */
 export const formulePrevoyanceIdSchema = z.string().nullable().optional();
 
+/** Martine a posé la formule d'office selon le statut (04/12/2026) ; un choix de la RH l'enlève. */
+export const attribueeDOfficeSchema = z.boolean().optional();
+
 /** La prévoyance de la fiche, telle que la modification de fiche la valide. */
 export const prevoyanceFicheSchema = z.object({
   adhesion: z.boolean(),
   formule_id: formulePrevoyanceIdSchema,
+  attribuee_d_office: attribueeDOfficeSchema,
   lignes_specifiques: z.array(lignePrevoyanceSchema).optional().default([]),
 });

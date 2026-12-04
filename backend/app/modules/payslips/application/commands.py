@@ -76,6 +76,7 @@ from app.modules.payroll.documents.alertes_d_entree import alertes_d_entree
 from app.shared.domain.dispense_mutuelle import CODE_ALERTE_MUTUELLE, alerte_mutuelle
 from app.shared.domain.prevoyance_obligatoire import (
     dernier_jour_du_mois,
+    formule_non_attribuee,
     idcc_de_la_classification,
     prevoyance_manquante,
 )
@@ -676,6 +677,13 @@ def _alertes_d_entree(employee: dict[str, Any], year: int, month: int) -> list[d
         idcc=lambda: _idcc_du_salarie(employee, dernier_jour_du_mois(year, month)),
         fin_du_mois=dernier_jour_du_mois(year, month),
     )
+    if prevoyance is None:
+        # Sans prévoyance alors qu'une formule de sa catégorie existe (04/12/2026).
+        from app.modules.prevoyance_formules.application.d_office import (
+            lecteur_de_la_formule,
+        )
+
+        prevoyance = formule_non_attribuee(employee, lecteur_de_la_formule(employee))
     if prevoyance:
         logger.info(
             "[generation] Alerte %s pour l'employé %s (%02d/%d).",

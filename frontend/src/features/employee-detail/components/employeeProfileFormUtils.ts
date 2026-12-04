@@ -180,6 +180,7 @@ export function buildDefaultValues(employee: Employee): EmployeeProfileEditFormV
   const prevoyance = spec.prevoyance as {
     adhesion?: boolean;
     formule_id?: string | null;
+    attribuee_d_office?: boolean;
     lignes_specifiques?: EmployeeProfileEditFormValues['specificites_paie']['prevoyance']['lignes_specifiques'];
   } | undefined;
   const transport = spec.transport as {
@@ -257,6 +258,7 @@ export function buildDefaultValues(employee: Employee): EmployeeProfileEditFormV
       prevoyance: {
         adhesion: prevoyance?.adhesion ?? false,
         formule_id: prevoyance?.formule_id ?? null,
+        attribuee_d_office: Boolean(prevoyance?.attribuee_d_office),
         // Un montant absent de la fiche vaut 0 : laissé vide, il devenait un
         // nombre invalide sur un champ que le formulaire n'affiche pas, et
         // l'enregistrement échouait sans un mot (7 fiches sur 8 d'une société).
@@ -475,6 +477,9 @@ export function buildUpdatePayload(
         formule_id: values.specificites_paie.prevoyance.adhesion
           ? values.specificites_paie.prevoyance.formule_id ?? null
           : null,
+        attribuee_d_office: Boolean(
+          values.specificites_paie.prevoyance.adhesion && values.specificites_paie.prevoyance.attribuee_d_office,
+        ),
         lignes_specifiques: values.specificites_paie.prevoyance.adhesion
           ? values.specificites_paie.prevoyance.lignes_specifiques ?? []
           : [],

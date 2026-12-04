@@ -286,6 +286,15 @@ def _idcc_de_la_fiche(employee: Dict[str, Any]) -> Optional[str]:
     return idcc or idcc_de_la_classification(employee) or None
 
 
+def _lecteur_de_la_formule(employee: dict[str, Any]):
+    """La formule de prévoyance de sa catégorie, lue seulement si la fiche n'en a pas."""
+    from app.modules.prevoyance_formules.application.d_office import (
+        lecteur_de_la_formule,
+    )
+
+    return lecteur_de_la_formule(employee)
+
+
 def get_employee_by_id(employee_id: str, company_id: str) -> Optional[Dict[str, Any]]:
     """
     Détail d'un employé (enrichi titre de séjour + entretien annuel).
@@ -316,6 +325,7 @@ def get_employee_by_id(employee_id: str, company_id: str) -> Optional[Dict[str, 
         fin_du_mois=dernier_jour_du_mois(aujourd_hui.year, aujourd_hui.month),
         plafond_mensuel=_plafond_mensuel_de_l_annee(aujourd_hui.year),
         sante_patronale=lambda: _part_patronale_sante_de_la_fiche(data),
+        formule_de_la_categorie=_lecteur_de_la_formule(data),
     )
     return enrich_employee_profile_completeness(data)
 

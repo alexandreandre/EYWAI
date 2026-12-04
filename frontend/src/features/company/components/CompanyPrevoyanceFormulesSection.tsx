@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -44,6 +45,8 @@ import {
   saisieDesLignes,
 } from '@/features/company/lib/formulesPrevoyanceSaisie';
 import {
+  formuleDOffice,
+  formulesDeLaCategorie,
   libelleCategorie,
   messageFichesAMettreAJour,
   messageFichesMisesAJour,
@@ -52,10 +55,16 @@ import { useToast } from '@/hooks/use-toast';
 
 const CATEGORIES: CategoriePrevoyance[] = ['non_cadre', 'cadre', 'tous'];
 
-type Edition = { id: string | null; libelle: string; categorie: CategoriePrevoyance; lignes: LigneSaisie[] };
+type Edition = {
+  id: string | null;
+  libelle: string;
+  categorie: CategoriePrevoyance;
+  lignes: LigneSaisie[];
+  parDefaut: boolean;
+};
 
 function editionVide(): Edition {
-  return { id: null, libelle: '', categorie: 'non_cadre', lignes: [ligneVide()] };
+  return { id: null, libelle: '', categorie: 'non_cadre', lignes: [ligneVide()], parDefaut: false };
 }
 
 function editionDe(formule: FormulePrevoyance): Edition {
@@ -64,6 +73,7 @@ function editionDe(formule: FormulePrevoyance): Edition {
     libelle: formule.libelle,
     categorie: formule.statut_categoriel,
     lignes: saisieDesLignes(formule.lignes),
+    parDefaut: Boolean(formule.par_defaut),
   };
 }
 
@@ -79,6 +89,8 @@ export function CompanyPrevoyanceFormulesSection({ canEdit }: { canEdit: boolean
     queryFn: prevoyanceFormulesApi.lister,
   });
   const actives = formules.filter((f) => f.is_active);
+  const estDOffice = (f: FormulePrevoyance) =>
+    [false, true].some((cadre) => formuleDOffice(actives, cadre)?.id === f.id);
   const [edition, setEdition] = useState<Edition | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [aRetirer, setARetirer] = useState<FormulePrevoyance | null>(null);
@@ -97,7 +109,12 @@ export function CompanyPrevoyanceFormulesSection({ canEdit }: { canEdit: boolean
       const { lignes, erreur: invalide } = lignesDeLaSaisie(saisie.lignes);
       if (saisie.libelle.trim().length < 2) throw new Error('Donnez un nom à la formule.');
       if (invalide) throw new Error(invalide);
-      const donnees = { libelle: saisie.libelle.trim(), statut_categoriel: saisie.categorie, lignes };
+      const donnees = {
+        libelle: saisie.libelle.trim(),
+        statut_categoriel: saisie.categorie,
+        lignes,
+        par_defaut: saisie.parDefaut,
+      };
       if (!saisie.id) {
         await prevoyanceFormulesApi.creer(donnees);
         return null;
@@ -142,9 +159,18 @@ export function CompanyPrevoyanceFormulesSection({ canEdit }: { canEdit: boolean
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Créez ici les formules de prévoyance de la société. Sur la fiche du salarié, il suffit ensuite
-        de choisir la formule : ses lignes sont copiées sur la fiche.
+        Créez ici les formules de prévoyance de la société. Martine attribue d&apos;office à chaque
+        salarié la formule de sa catégorie (cadre ou non-cadre) : à la création, à l&apos;import DSN et
+        quand son statut change. Sur la fiche, la RH peut la décocher ou en choisir une autre.
       </p>
+      {([false, true] as const).map((cadre) =>
+        formulesDeLaCategorie(actives, cadre).length > 1 && !formuleDOffice(actives, cadre) ? (
+          <p key={String(cadre)} className="text-sm text-amber-700" data-testid="formule-par-defaut-manquante">
+            Plusieurs formules {cadre ? 'cadres' : 'non-cadres'} : aucune n&apos;est attribuée d&apos;office.
+            Modifiez celle à attribuer et cochez « Attribuée d&apos;office ».
+          </p>
+        ) : null,
+      )}
 
       {aMettreAJour ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:bg-amber-950/30">
@@ -171,6 +197,7 @@ export function CompanyPrevoyanceFormulesSection({ canEdit }: { canEdit: boolean
                 <p className="text-xs text-muted-foreground">
                   {libelleCategorie(f.statut_categoriel)} ·{' '}
                   {f.lignes.length === 1 ? '1 ligne' : `${f.lignes.length} lignes`}
+                  {estDOffice(f) ? ' · attribuée d’office' : ''}
                 </p>
               </div>
               {canEdit ? (
@@ -260,6 +287,21 @@ export function CompanyPrevoyanceFormulesSection({ canEdit }: { canEdit: boolean
                     </SelectContent>
                   </Select>
                 </div>
+              </div>
+
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="formule-par-defaut"
+                  checked={edition.parDefaut}
+                  onCheckedChange={(coche) => setEdition({ ...edition, parDefaut: coche === true })}
+                />
+                <Label htmlFor="formule-par-defaut" className="font-normal leading-snug">
+                  Attribuée d&apos;office aux salariés de cette catégorie
+                  <span className="block text-xs text-muted-foreground">
+                    Utile si la société a plusieurs formules pour la même catégorie ; seule, une formule
+                    l&apos;est toujours.
+                  </span>
+                </Label>
               </div>
 
               {edition.lignes.map((ligne, index) => (

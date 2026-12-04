@@ -45,9 +45,12 @@ class FormuleCreate(BaseModel):
     libelle: str = Field(min_length=2)
     statut_categoriel: Categorie = "tous"
     lignes: list[LignePrevoyance] = Field(default_factory=list)
+    #: Attribuée d'office aux salariés de sa catégorie quand la société en a plusieurs.
+    par_defaut: bool = False
 
 
 class FormuleUpdate(BaseModel):
     libelle: str | None = Field(default=None, min_length=2)
     statut_categoriel: Categorie | None = None
     lignes: list[LignePrevoyance] | None = None
+    par_defaut: bool | None = None

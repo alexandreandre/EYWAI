@@ -19,7 +19,15 @@ dans tous les cas, un cadre sans prévoyance est une erreur.
 Le moteur ne pose pour un cadre que les lignes de prévoyance de sa fiche : sans
 adhésion, ou sans ligne, le bulletin n'en porte aucune (audit du 03/11/2026 :
 deux cadres sans prévoyance pendant des mois). D'où l'alerte, sur la fiche et
-sur le bulletin ; c'est la RH qui coche la prévoyance, jamais Martine.
+sur le bulletin.
+
+Qui coche la prévoyance. Jusqu'au 04/12/2026, la RH seule, jamais Martine.
+Depuis le retour d'une gestionnaire de cabinet (séance du 04/12 : « le bulletin
+va passer sans votre cotisation prévoyance »), Martine attribue d'office la
+formule de la société pour la catégorie du salarié, à la création, à l'import
+DSN et au changement de statut (`prevoyance_formules.application.d_office`) ; la
+RH peut la décocher. Une fiche sans prévoyance alors que la société a une
+formule de sa catégorie porte l'alerte `prevoyance_formule_non_attribuee`.
 
 « Cadre » se lit comme pour l'APEC : statut de paie cadre, sauf si la
 classification de la fiche le déclare non-cadre (forfait jours non-cadre de la
@@ -52,6 +60,7 @@ CODE_CADRE_SANS_PREVOYANCE = "prevoyance_cadre_absente"
 CODE_CADRE_SANS_LIGNE = "prevoyance_cadre_sans_ligne"
 CODE_PLASTURGIE_SANS_PREVOYANCE = "prevoyance_plasturgie_absente"
 CODE_CADRE_SOUS_LE_MINIMUM = "prevoyance_cadre_sous_le_minimum"
+CODE_FORMULE_NON_ATTRIBUEE = "prevoyance_formule_non_attribuee"
 
 IDCC_PLASTURGIE = "0292"
 #: Accord du 29/10/2014, art. 3 : « une ancienneté d'au moins trois mois ».
@@ -157,6 +166,43 @@ def cadre_de_la_prevoyance(employee: Dict[str, Any]) -> bool:
         is_cadre(employee.get("statut"))
         and not _non_cadre_a_la_classification(employee)
         and not _mandataire(employee)
+    )
+
+
+def hors_de_la_prevoyance(employee: dict[str, Any]) -> bool:
+    """Mandataire social ou stagiaire : pas un salarié des contrats de prévoyance."""
+    return _mandataire(employee) or _stagiaire(employee)
+
+
+def formule_non_attribuee(
+    employee: dict[str, Any], formule: Any = None
+) -> PrevoyanceManquante | None:
+    """Sans prévoyance alors que la société a une formule de sa catégorie (04/12/2026).
+
+    `formule` : la formule de sa catégorie (`{libelle, …}`), ou une fonction qui la lit,
+    appelée seulement pour une fiche sans prévoyance. Une fiche décochée exprès porte
+    aussi l'alerte : elle ne bloque rien, elle rappelle que le bulletin n'en aura pas.
+    """
+    if _prevoyance(employee).get("adhesion") or hors_de_la_prevoyance(employee):
+        return None
+    if callable(formule):
+        formule = formule()
+    if not isinstance(formule, dict) or not formule.get("libelle"):
+        return None
+    libelle = str(formule["libelle"]).strip()
+    pour = "les cadres" if cadre_de_la_prevoyance(employee) else "les non-cadres"
+    return PrevoyanceManquante(
+        code=CODE_FORMULE_NON_ATTRIBUEE,
+        fiche=(
+            f"Sans prévoyance, alors que la société a la formule « {libelle} » pour {pour}. "
+            "S'il en relève, cochez « Adhésion prévoyance » : la formule se pose d'elle-même. "
+            "D'ici là, son bulletin n'en porte aucune."
+        ),
+        bulletin=(
+            f"Sans prévoyance sur sa fiche, alors que la société a la formule « {libelle} » "
+            f"pour {pour} : le bulletin n'en porte aucune. S'il en relève, cochez-la sur la "
+            "fiche, puis recalculez."
+        ),
     )
 
 
@@ -294,13 +340,17 @@ def alertes_prevoyance_de_la_fiche(
     fin_du_mois: Optional[date] = None,
     plafond_mensuel: Optional[float] = None,
     sante_patronale: Any = None,
+    formule_de_la_categorie: Any = None,
 ) -> list[Dict[str, str]]:
     """Les alertes à montrer sur la fiche : `[{code, message}]`, vide si rien ne manque.
 
     `plafond_mensuel` et `sante_patronale` (montant, ou fonction qui le lit, None si
     illisible) servent au contrôle du minimum des cadres ; sans eux il ne se fait pas.
+    `formule_de_la_categorie` : voir `formule_non_attribuee`.
     """
-    manque = prevoyance_manquante(employee, idcc=idcc, fin_du_mois=fin_du_mois)
+    manque = prevoyance_manquante(employee, idcc=idcc, fin_du_mois=fin_du_mois) or formule_non_attribuee(
+        employee, formule_de_la_categorie
+    )
     if manque:
         return [{"code": manque.code, "message": manque.fiche}]
     if not plafond_mensuel or not cadre_de_la_prevoyance(employee):

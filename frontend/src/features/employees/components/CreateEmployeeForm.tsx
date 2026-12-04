@@ -76,6 +76,7 @@ import { MutuelleSelectionField } from "@/components/mutuelle/MutuelleSelectionF
 import { AIDE_INDEMNITE_TRAJET, LIBELLE_INDEMNITE_TRAJET } from "@/features/company/lib/reglesVariables";
 import { filterMutuellesForEmployee, isEmployeeCadre } from "@/lib/mutuelleUtils";
 import { PrevoyanceAffiliationFields } from "@/features/employees/components/PrevoyanceAffiliationFields";
+import { usePrevoyanceDOffice } from "@/features/employees/components/usePrevoyanceDOffice";
 import * as collectiveAgreementsApi from "@/api/collectiveAgreements";
 import { getTeams } from "@/api/teams";
 import {
@@ -375,6 +376,14 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
   });
 
   const employeeStatut = form.watch("statut");
+  // Prévoyance de la catégorie attribuée d'office, décochable (04/12/2026).
+  usePrevoyanceDOffice({
+    form,
+    namePrefix: "specificites_paie.prevoyance",
+    statut: employeeStatut,
+    mode: "creation",
+    actif: isDialogOpen,
+  });
   // Le champ PCS-ESE vit dans l'onglet « Contrat », démonté quand on en sort : ce qu'il a
   // pré-rempli et ce que la RH a choisi restent ici.
   const [suiviPcs, setSuiviPcs] = useState<SuiviPcs>(SUIVI_PCS_INITIAL);
@@ -783,6 +792,14 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
       // On met à jour la section prévoyance avec la logique conditionnelle
       prevoyance: {
         adhesion: values.specificites_paie.prevoyance.adhesion,
+        // La formule et la marque « d'office » partent avec la fiche (04/12/2026) :
+        // sans elles, le serveur ne sait pas que la RH a gardé la formule proposée.
+        formule_id: values.specificites_paie.prevoyance.adhesion
+          ? values.specificites_paie.prevoyance.formule_id ?? null
+          : null,
+        attribuee_d_office: Boolean(
+          values.specificites_paie.prevoyance.adhesion && values.specificites_paie.prevoyance.attribuee_d_office,
+        ),
         lignes_specifiques: values.specificites_paie.prevoyance.adhesion
           ? values.specificites_paie.prevoyance.lignes_specifiques ?? []
           : [],

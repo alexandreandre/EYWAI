@@ -3,7 +3,11 @@ import { titresRestaurantSchema } from '@/lib/titresRestaurant';
 import { ibanBienForme } from "@/lib/iban";
 import { bicFieldSchema } from "@/lib/ibanSchema";
 import { isEmployeeCadre } from "@/lib/mutuelleUtils";
-import { formulePrevoyanceIdSchema, lignePrevoyanceSchema } from "@/features/employees/utils/prevoyanceSchema";
+import {
+  attribueeDOfficeSchema,
+  formulePrevoyanceIdSchema,
+  lignePrevoyanceSchema,
+} from "@/features/employees/utils/prevoyanceSchema";
 import { needsContractEndDate } from "@/constants/contracts";
 import { MESSAGE_SALAIRE_TROP_ELEVE, SALAIRE_MENSUEL_MAXIMUM } from '@/lib/salaireVraisemblable';
 import {
@@ -143,6 +147,7 @@ export const createEmployeeFormSchema = z.object({
     prevoyance: z.object({
       adhesion: z.boolean(),
       formule_id: formulePrevoyanceIdSchema,
+      attribuee_d_office: attribueeDOfficeSchema,
       lignes_specifiques: z.array(lignePrevoyanceSchema).optional(),
     }),
   }),
