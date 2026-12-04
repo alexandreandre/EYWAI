@@ -59,11 +59,18 @@ COEFF_PLAFOND_SJB_SMIC = 1.4
 # la moitié du Smic mensuel net imposable, montant en vigueur au versement
 # (BOI-IR-PAS-20-20-30-10 § 260). Montants du BOI-BAREME-000037 § 30, versions
 # du 10/04/2025 (1 477,63 €), du 07/04/2026 (1 495,04 €) et du 06/07/2026
-# (1 531,12 €). (début, montant), du plus ancien au plus récent.
+# (1 531,12 €) ; 778 € au 01/12/2026 (net-entreprises.fr, « Information :
+# revalorisation du SMIC au 1er décembre 2026 », 02/12/2026, ouvert le 04/12).
+# Montants publiés, arrondis à l'euro par l'administration : ni recalculés du
+# Smic net (un euro d'écart possible), ni rangés dans le barème « pas » que la
+# synchro des taux réécrit en entier. (début, montant), du plus ancien au plus
+# récent. Un palier du Smic postérieur au dernier montant est signalé au
+# bulletin (calcul_net._montant_de_l_abattement).
 ABATTEMENT_PAS_CONTRATS_COURTS: tuple[tuple[date, float], ...] = (
     (date(2024, 11, 1), 739.0),
     (date(2026, 1, 1), 748.0),
     (date(2026, 6, 1), 766.0),
+    (date(2026, 12, 1), 778.0),
 )
 # IJ accident du travail / maladie professionnelle (CSS R433-2) : salaire
 # journalier de base retenu dans la limite d'une fraction du plafond annuel de

@@ -11,6 +11,7 @@ from .contexte import ContextePaie
 from .exoneration_alternance import contexte_exoneration_apprenti
 from .exoneration_stage import exoneration_ir_stage
 from . import legal_constants as lc
+from .smic import paliers_du_smic
 from datetime import date
 from typing import Dict, Any, List, Optional
 from app.modules.payroll.engine.mutuelles import mutuelles_du_salarie
@@ -649,32 +650,69 @@ def _date_de_contrat(valeur: Any) -> Optional[date]:
 CODE_ABATTEMENT_A_METTRE_A_JOUR = "pas_abattement_contrat_court_a_mettre_a_jour"
 
 
+def _smic_revalorise_depuis(
+    contexte: ContextePaie, fin_periode: date, depuis: date
+) -> date | None:
+    """La date d'un palier du Smic en vigueur à la paie et postérieur à `depuis`, ou None.
+
+    L'abattement est la moitié du Smic net : un Smic revalorisé après le dernier
+    montant connu annonce un nouveau montant (01/12/2026 : 766 € → 778 €).
+    """
+    baremes = getattr(contexte, "baremes", None)
+    if not isinstance(baremes, dict):
+        return None
+    paliers = [
+        debut
+        for debut, _m in paliers_du_smic({"smic": baremes.get("smic") or {}})
+        if depuis < debut <= fin_periode
+    ]
+    return max(paliers) if paliers else None
+
+
+def _signaler_abattement_a_mettre_a_jour(contexte: ContextePaie, message: str) -> None:
+    alertes = getattr(contexte, "alertes_baremes", None)
+    if not isinstance(alertes, list) or any(
+        a.get("code") == CODE_ABATTEMENT_A_METTRE_A_JOUR for a in alertes
+    ):
+        return
+    alertes.append(
+        {
+            "code": CODE_ABATTEMENT_A_METTRE_A_JOUR,
+            "critique": False,
+            "severity": "warning",
+            "message": message,
+        }
+    )
+
+
 def _montant_de_l_abattement(contexte: ContextePaie, fin_periode: date) -> float:
-    """Le montant en vigueur à la paie, le dernier connu pour une année à venir (signalé)."""
+    """Le montant en vigueur à la paie, le dernier connu pour une année à venir (signalé).
+
+    Aussi signalé, sans bloquer : un Smic revalorisé après le dernier montant
+    connu (le montant suit le Smic, il est sans doute périmé).
+    """
     montant = 0.0
+    debut_du_montant = None
     for debut, valeur in lc.ABATTEMENT_PAS_CONTRATS_COURTS:
         if fin_periode >= debut:
-            montant = valeur
+            montant, debut_du_montant = valeur, debut
     derniere_annee = lc.ABATTEMENT_PAS_CONTRATS_COURTS[-1][0].year
-    alertes = getattr(contexte, "alertes_baremes", None)
-    if (
-        montant
-        and fin_periode.year > derniere_annee
-        and isinstance(alertes, list)
-        and not any(a.get("code") == CODE_ABATTEMENT_A_METTRE_A_JOUR for a in alertes)
-    ):
-        alertes.append(
-            {
-                "code": CODE_ABATTEMENT_A_METTRE_A_JOUR,
-                "critique": False,
-                "severity": "warning",
-                "message": (
-                    f"Abattement des contrats courts : montant {derniere_annee} "
-                    f"({montant:.0f} €) appliqué en {fin_periode.year}, à mettre à jour "
-                    "dès la parution du nouveau montant."
-                ),
-            }
+    if montant and fin_periode.year > derniere_annee:
+        _signaler_abattement_a_mettre_a_jour(
+            contexte,
+            f"Abattement des contrats courts : montant {derniere_annee} "
+            f"({montant:.0f} €) appliqué en {fin_periode.year}, à mettre à jour "
+            "dès la parution du nouveau montant.",
         )
+    elif montant and debut_du_montant is not None:
+        revalorisation = _smic_revalorise_depuis(contexte, fin_periode, debut_du_montant)
+        if revalorisation is not None:
+            _signaler_abattement_a_mettre_a_jour(
+                contexte,
+                f"Abattement des contrats courts : {montant:.0f} € appliqué, alors que le "
+                f"Smic a été revalorisé le {revalorisation:%d/%m/%Y} ; montant à mettre "
+                "à jour dès sa parution.",
+            )
     return montant
 
 
