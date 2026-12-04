@@ -3,9 +3,16 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PlannedEventData } from '@/api/calendar';
 import {
+  apercuDeLaCopie,
+  cleDuMois,
   copierMoisPrecedent,
   joursTypesDeLaSemaine,
+  moisDeLaCle,
+  moisProposesPourLaCopie,
+  moisSourceParDefaut,
+  nomDuMois,
   noteJoursGardes,
+  sourceSansRythme,
 } from './copieMoisPrecedent';
 
 /** Septembre 2026 : le 1er est un mardi. Lundi 7 h, mardi à jeudi 8 h,
@@ -130,12 +137,112 @@ describe('noteJoursGardes', () => {
   });
 });
 
-describe('les deux boutons « Copier mois précédent » passent par la copie par jour de la semaine', () => {
+describe('les deux copies de mois passent par la copie par jour de la semaine', () => {
   it.each([
     '../components/schedules/CalendarBulkActionsBar.tsx',
     '../hooks/useCalendar.ts',
   ])('%s', (fichier) => {
     const source = fs.readFileSync(path.resolve(__dirname, fichier), 'utf8');
     expect(source).toContain('copierMoisPrecedent(');
+  });
+});
+
+/** Novembre 2026 : le 1er est un dimanche. Lundi et mardi 8 h, mercredi non
+ * travaillé, jeudi 7 h, vendredi 7 h, un CP le lundi 16. */
+function novembre(): PlannedEventData[] {
+  const heures: Record<number, number> = { 1: 8, 2: 8, 3: 0, 4: 7, 5: 7 };
+  const jours: PlannedEventData[] = [];
+  for (let jour = 1; jour <= 30; jour += 1) {
+    const js = new Date(2026, 10, jour).getDay();
+    if (jour === 16) {
+      jours.push({ jour, type: 'conges_payes', heures_prevues: 0, origine: 'absence' } as PlannedEventData);
+    } else if (js === 0 || js === 6 || js === 3) {
+      jours.push({ jour, type: 'weekend', heures_prevues: 0 });
+    } else {
+      jours.push({ jour, type: 'travail', heures_prevues: heures[js] });
+    }
+  }
+  return jours;
+}
+
+describe('copier un mois vers un autre, en arrière comme en avant (04/12)', () => {
+  it('novembre copié vers octobre : chaque jour reprend le même jour de la semaine de novembre', () => {
+    // Octobre 2026 : le 1er est un jeudi ; un férié posé, un arrêt gardé.
+    const cible: PlannedEventData[] = [
+      { jour: 12, type: 'arret_maladie', heures_prevues: 0 },
+    ];
+    const { jours, absencesGardees } = copierMoisPrecedent({
+      source: novembre(),
+      anneeSource: 2026,
+      moisSource: 11,
+      cible,
+      annee: 2026,
+      mois: 10,
+    });
+    expect(jourDe(jours, 1)).toEqual({ jour: 1, type: 'travail', heures_prevues: 7 }); // jeudi
+    expect(jourDe(jours, 5)).toEqual({ jour: 5, type: 'travail', heures_prevues: 8 }); // lundi
+    expect(jourDe(jours, 7)).toEqual({ jour: 7, type: 'weekend', heures_prevues: 0 }); // mercredi
+    expect(jourDe(jours, 12)?.type).toBe('arret_maladie');
+    expect(absencesGardees).toBe(1);
+    // Le CP du lundi 16 novembre n'est jamais recopié : le lundi type reste 8 h.
+    expect(jours.filter((j) => j.type === 'conges_payes')).toHaveLength(0);
+  });
+
+  it('dit ce qui sera copié avant de confirmer', () => {
+    const apercu = apercuDeLaCopie({
+      source: novembre(),
+      anneeSource: 2026,
+      moisSource: 11,
+      cible: [{ jour: 12, type: 'arret_maladie', heures_prevues: 0 }, { jour: 1, type: 'travail', heures_prevues: 7 }],
+      annee: 2026,
+      mois: 10,
+    });
+    expect(apercu.sourceVide).toBe(false);
+    expect(apercu.semaine).toEqual([
+      { jour: 'Lundi', texte: '8 h' },
+      { jour: 'Mardi', texte: '8 h' },
+      { jour: 'Mercredi', texte: 'non travaillé' },
+      { jour: 'Jeudi', texte: '7 h' },
+      { jour: 'Vendredi', texte: '7 h' },
+      { jour: 'Samedi', texte: 'non travaillé' },
+      { jour: 'Dimanche', texte: 'non travaillé' },
+    ]);
+    expect(apercu.absencesGardees).toBe(1);
+    expect(apercu.congesNonRecopies).toBe(1);
+    // 31 jours, moins l'arrêt gardé, moins le jeudi 1er déjà à 7 h.
+    expect(apercu.joursModifies).toBe(29);
+  });
+
+  it('un mois source sans planning : rien à copier, et c’est dit', () => {
+    const apercu = apercuDeLaCopie({ source: [], anneeSource: 2026, moisSource: 11, cible: [], annee: 2026, mois: 10 });
+    expect(apercu.sourceVide).toBe(true);
+    expect(apercu.joursModifies).toBe(0);
+    expect(apercu.semaine[0]).toEqual({ jour: 'Lundi', texte: 'rien d’enregistré, le jour reste tel quel' });
+    expect(sourceSansRythme([], 2026, 11)).toBe(true);
+    expect(sourceSansRythme(novembre(), 2026, 11)).toBe(false);
+  });
+
+  it('au forfait jours, un jour prévu se dit « jour travaillé »', () => {
+    const source: PlannedEventData[] = [{ jour: 2, type: 'travail', heures_prevues: 1 }];
+    const apercu = apercuDeLaCopie({ source, anneeSource: 2026, moisSource: 11, cible: [], annee: 2026, mois: 12, forfaitJours: true });
+    expect(apercu.semaine[0]).toEqual({ jour: 'Lundi', texte: 'jour travaillé' });
+  });
+
+  it('le mois source proposé : le précédent ; la liste ne propose jamais le mois copié', () => {
+    expect(moisSourceParDefaut({ year: 2026, month: 1 })).toEqual({ year: 2025, month: 12 });
+    const proposes = moisProposesPourLaCopie({ year: 2026, month: 10 });
+    expect(proposes).toHaveLength(36);
+    expect(proposes[0]).toEqual({ year: 2027, month: 10 });
+    expect(proposes).toContainEqual({ year: 2026, month: 11 });
+    expect(proposes).toContainEqual({ year: 2026, month: 9 });
+    expect(proposes).not.toContainEqual({ year: 2026, month: 10 });
+    expect(proposes[proposes.length - 1]).toEqual({ year: 2024, month: 10 });
+  });
+
+  it('clé et nom du mois', () => {
+    expect(cleDuMois({ year: 2026, month: 3 })).toBe('2026-03');
+    expect(moisDeLaCle('2026-03')).toEqual({ year: 2026, month: 3 });
+    expect(moisDeLaCle('2026-13')).toBeNull();
+    expect(nomDuMois({ year: 2026, month: 11 })).toBe('novembre 2026');
   });
 });

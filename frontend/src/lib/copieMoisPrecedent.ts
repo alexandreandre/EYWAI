@@ -140,3 +140,138 @@ export function noteJoursGardes(feries: number, absences: number): string {
   }
   return note;
 }
+
+// ─── Copier un mois vers un autre (séance du 04/12) ─────────────────────────
+//
+// N'importe quel mois vers n'importe quel autre, en avant comme en arrière
+// (novembre → octobre). La règle reste celle du mois précédent : le rythme de
+// la semaine du mois source, les fériés et les absences du mois copié gardés.
+
+export type MoisCalendrier = { year: number; month: number };
+
+/** Nom du mois en clair : « novembre 2026 ». */
+export function nomDuMois(mois: MoisCalendrier): string {
+  return new Date(mois.year, mois.month - 1, 1).toLocaleString('fr-FR', {
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function decaler(mois: MoisCalendrier, ecart: number): MoisCalendrier {
+  const index = mois.year * 12 + (mois.month - 1) + ecart;
+  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+}
+
+/** Le mois source proposé d'abord : le mois précédent du mois copié. */
+export function moisSourceParDefaut(cible: MoisCalendrier): MoisCalendrier {
+  return decaler(cible, -1);
+}
+
+/**
+ * Les mois qu'on peut copier vers `cible`, du plus récent au plus ancien :
+ * jusqu'à un an après et deux ans avant ; jamais le mois copié lui-même.
+ */
+export function moisProposesPourLaCopie(
+  cible: MoisCalendrier,
+  { avant = 24, apres = 12 }: { avant?: number; apres?: number } = {}
+): MoisCalendrier[] {
+  const mois: MoisCalendrier[] = [];
+  for (let ecart = apres; ecart >= -avant; ecart -= 1) {
+    if (ecart !== 0) mois.push(decaler(cible, ecart));
+  }
+  return mois;
+}
+
+/** « 2026-11 », clé d'un mois dans un sélecteur. */
+export function cleDuMois(mois: MoisCalendrier): string {
+  return `${mois.year}-${String(mois.month).padStart(2, '0')}`;
+}
+
+export function moisDeLaCle(cle: string): MoisCalendrier | null {
+  const m = /^(\d{4})-(\d{2})$/.exec(cle);
+  if (!m) return null;
+  const month = Number(m[2]);
+  return month >= 1 && month <= 12 ? { year: Number(m[1]), month } : null;
+}
+
+const NOMS_JOURS: { getDay: number; nom: string }[] = [
+  { getDay: 1, nom: 'Lundi' },
+  { getDay: 2, nom: 'Mardi' },
+  { getDay: 3, nom: 'Mercredi' },
+  { getDay: 4, nom: 'Jeudi' },
+  { getDay: 5, nom: 'Vendredi' },
+  { getDay: 6, nom: 'Samedi' },
+  { getDay: 0, nom: 'Dimanche' },
+];
+
+function texteDuJourType(jourType: JourType | undefined, forfaitJours: boolean): string {
+  if (!jourType) return 'rien d’enregistré, le jour reste tel quel';
+  const heures = jourType.heures_prevues;
+  if (jourType.type === 'travail') {
+    if (heures == null) return 'travaillé, heures à saisir';
+    if (heures <= 0) return 'non travaillé';
+    if (forfaitJours) return 'jour travaillé';
+    return `${heures.toLocaleString('fr-FR')} h`;
+  }
+  if (jourType.type === 'weekend' || jourType.type === 'repos') return 'non travaillé';
+  return 'jour non travaillé (type gardé)';
+}
+
+export type ApercuCopie = {
+  /** Le jour type de chaque jour de la semaine, du lundi au dimanche. */
+  semaine: { jour: string; texte: string }[];
+  /** Le mois source n'a aucun jour à recopier (rien d'enregistré). */
+  sourceVide: boolean;
+  /** Jours du mois copié dont le type ou les heures changent. */
+  joursModifies: number;
+  feriesGardes: number;
+  absencesGardees: number;
+  /** Jours de congé payé ou de RTT du mois source, jamais recopiés. */
+  congesNonRecopies: number;
+};
+
+/** Ce que la copie fera, dit avant de confirmer. */
+export function apercuDeLaCopie({
+  source,
+  anneeSource,
+  moisSource,
+  cible,
+  annee,
+  mois,
+  forfaitJours = false,
+}: {
+  source: readonly PlannedEventData[];
+  anneeSource: number;
+  moisSource: number;
+  cible: readonly PlannedEventData[];
+  annee: number;
+  mois: number;
+  forfaitJours?: boolean;
+}): ApercuCopie {
+  const types = joursTypesDeLaSemaine(source, anneeSource, moisSource);
+  const copie = copierMoisPrecedent({ source, anneeSource, moisSource, cible, annee, mois });
+  const joursModifies = copie.jours.filter((jour) => {
+    const avant = cible.find((j) => j.jour === jour.jour);
+    return !avant || avant.type !== jour.type || (avant.heures_prevues ?? null) !== (jour.heures_prevues ?? null);
+  }).length;
+  return {
+    semaine: NOMS_JOURS.map(({ getDay, nom }) => ({
+      jour: nom,
+      texte: texteDuJourType(types.get(getDay), forfaitJours),
+    })),
+    sourceVide: types.size === 0,
+    joursModifies: types.size === 0 ? 0 : joursModifies,
+    feriesGardes: copie.feriesGardes,
+    absencesGardees: copie.absencesGardees,
+    congesNonRecopies: source.filter((j) => j.type === 'conges_payes' || j.type === 'rtt').length,
+  };
+}
+
+/** La copie d'un mois source vide ne change rien : rien n'est écrit. */
+export function sourceSansRythme(
+  source: readonly PlannedEventData[],
+  anneeSource: number,
+  moisSource: number
+): boolean {
+  return joursTypesDeLaSemaine(source, anneeSource, moisSource).size === 0;
+}

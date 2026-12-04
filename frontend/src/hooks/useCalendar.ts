@@ -1,7 +1,7 @@
 // src/hooks/useCalendar.ts
 
 import { log } from '@/lib/logger';
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type SetStateAction } from 'react';
+import { createElement, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type SetStateAction } from 'react';
 import { useToast } from "@/components/ui/use-toast";
 import { useQueryClient } from '@tanstack/react-query';
 import { invaliderApresBulletin } from '@/features/payroll/utils/invalidationsBulletin';
@@ -21,7 +21,16 @@ import {
 } from '@/lib/planningAbsenceWarnings';
 import { useObservedPublicHolidays } from '@/hooks/useObservedPublicHolidays';
 import { joursAuxHeuresRetirees, messageHeuresRetirees } from '@/lib/heuresRetireesAuReel';
-import { copierMoisPrecedent, noteJoursGardes } from '@/lib/copieMoisPrecedent';
+import {
+  apercuDeLaCopie,
+  copierMoisPrecedent,
+  nomDuMois,
+  noteJoursGardes,
+  sourceSansRythme,
+  type ApercuCopie,
+  type MoisCalendrier,
+} from '@/lib/copieMoisPrecedent';
+import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 import { modeleSemaineDuSalarie } from '@/lib/modeleSemaine';
 import {
   jourPrevuDuModele,
@@ -624,40 +633,67 @@ export function useCalendar(
     [copyPlannedToActualForDays]
   );
 
-  const copyPreviousMonthPlanned = useCallback(async () => {
+  /** Ce que la copie d'un mois ferait sur le mois affiché, dit avant de confirmer. */
+  const apercuCopieDuMois = useCallback(
+    async (source: MoisCalendrier): Promise<ApercuCopie> => {
+      if (!employeeId) throw new Error('Aucun salarié.');
+      const res = await calendarApi.getPlannedCalendar(employeeId, source.year, source.month, { companyId: activeCompanyId });
+      return apercuDeLaCopie({
+        source: res.data.calendrier_prevu ?? [],
+        anneeSource: source.year,
+        moisSource: source.month,
+        cible: plannedCalendar,
+        annee: selectedDate.year,
+        mois: selectedDate.month,
+        forfaitJours: isForfaitJourMode,
+      });
+    },
+    [employeeId, activeCompanyId, plannedCalendar, selectedDate, isForfaitJourMode],
+  );
+
+  /**
+   * Copie un mois (par défaut le précédent) sur le mois affiché, en avant
+   * comme en arrière (séance du 04/12). Rien n'est enregistré avant
+   * « Enregistrer » ; le message propose d'annuler la copie.
+   */
+  const copyMonthPlanned = useCallback(async (sourceChoisie?: MoisCalendrier) => {
     if (!employeeId || !context.active || !isMonthDataReady) return;
     const request = ++copySequence.current;
     const loadAtStart = loadSequence.current;
     const revisionAtStart = editRevision.current;
     const isCurrent = () => context.active && request === copySequence.current && loadAtStart === loadSequence.current;
 
-    let prevMonth = selectedDate.month - 1;
-    let prevYear = selectedDate.year;
-    if (prevMonth < 1) {
-      prevMonth = 12;
-      prevYear -= 1;
-    }
+    const source = sourceChoisie ?? moisPrecedent(selectedDate.year, selectedDate.month);
+    const nomSource = nomDuMois(source);
 
     setIsCopyingPrevMonth(true);
     try {
-      const res = await calendarApi.getPlannedCalendar(employeeId, prevYear, prevMonth, { companyId: activeCompanyId });
+      const res = await calendarApi.getPlannedCalendar(employeeId, source.year, source.month, { companyId: activeCompanyId });
       if (!isCurrent()) return;
       if (revisionAtStart !== editRevision.current) {
         toast({ title: 'Copie non appliquée', description: 'Le calendrier a été modifié pendant le chargement. Relancez la copie si nécessaire.' });
         return;
       }
-      ++editRevision.current;
-      const prevData: PlannedEventData[] = res.data.calendrier_prevu ?? [];
+      const sourceData: PlannedEventData[] = res.data.calendrier_prevu ?? [];
+      if (sourceSansRythme(sourceData, source.year, source.month)) {
+        toast({
+          title: 'Rien à copier',
+          description: `${nomSource.charAt(0).toUpperCase()}${nomSource.slice(1)} n’a aucun planning enregistré : le calendrier n’a pas changé.`,
+        });
+        return;
+      }
+      const revisionDeLaCopie = ++editRevision.current;
       const daysInMonth = new Date(selectedDate.year, selectedDate.month, 0).getDate();
+      const avantLaCopie = plannedCalendar;
 
-      // Chaque jour reçoit le jour type du même jour de la semaine au mois
-      // précédent ; les fériés et les absences du mois affiché restent tels
+      // Chaque jour reçoit le jour type du même jour de la semaine du mois
+      // source ; les fériés et les absences du mois affiché restent tels
       // quels (les CP/RTT du mois source ne sont jamais recopiés : ce seraient
       // de NOUVELLES demandes validées).
       const copie = copierMoisPrecedent({
-        source: prevData,
-        anneeSource: prevYear,
-        moisSource: prevMonth,
+        source: sourceData,
+        anneeSource: source.year,
+        moisSource: source.month,
         cible: plannedCalendar,
         annee: selectedDate.year,
         mois: selectedDate.month,
@@ -675,18 +711,38 @@ export function useCalendar(
         })
       );
 
+      const annulerLaCopie = () => {
+        if (!isCurrent() || editRevision.current !== revisionDeLaCopie) {
+          toast({
+            title: 'Copie non annulée',
+            description: 'Le calendrier a changé depuis la copie : corrigez les jours à la main, ou rechargez le mois sans enregistrer.',
+          });
+          return;
+        }
+        ++editRevision.current;
+        setPlannedCalendar(avantLaCopie);
+        toast({ title: 'Copie annulée', description: 'Le prévu est revenu à ce qu’il était avant la copie.' });
+      };
+
       toast({
-        title: 'Mois précédent copié',
+        title: `${nomSource.charAt(0).toUpperCase()}${nomSource.slice(1)} copié`,
         description:
-          `Chaque jour reprend le même jour de la semaine de ${new Date(prevYear, prevMonth - 1).toLocaleString('fr-FR', { month: 'long', year: 'numeric' })}.` +
-          noteJoursGardes(copie.feriesGardes, copie.absencesGardees),
+          `Chaque jour reprend le même jour de la semaine de ${nomSource}.` +
+          noteJoursGardes(copie.feriesGardes, copie.absencesGardees) +
+          ' Pensez à enregistrer.',
+        // Fichier .ts : l'action du message est construite sans JSX.
+        action: createElement(
+          ToastAction,
+          { altText: 'Annuler la copie', onClick: annulerLaCopie },
+          'Annuler',
+        ) as unknown as ToastActionElement,
       });
     } catch (error) {
       if (!isCurrent()) return;
       log.error(error);
       toast({
         title: 'Erreur',
-        description: 'Impossible de charger le mois précédent.',
+        description: `Impossible de lire ${nomSource}.`,
         variant: 'destructive',
       });
     } finally {
@@ -809,7 +865,8 @@ export function useCalendar(
     premierJourMartine,
     /** Sortie dans le mois affiché : après, rien à saisir. */
     dernierJourContrat,
-    copyPreviousMonthPlanned,
+    copyMonthPlanned,
+    apercuCopieDuMois,
     copyPlannedToActualForDay,
     copyPlannedToActualForDays,
     bulkCopyPlannedToActual,

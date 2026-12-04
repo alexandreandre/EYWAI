@@ -166,7 +166,8 @@ export default function EmployeeDetail() {
     premierJourJuge,
     premierJourMartine,
     dernierJourContrat,
-    copyPreviousMonthPlanned,
+    copyMonthPlanned,
+    apercuCopieDuMois,
     copyPlannedToActualForDay,
     bulkCopyPlannedToActual,
     isCopyingPrevMonth,
@@ -906,7 +907,8 @@ export default function EmployeeDetail() {
               premierJourJuge={premierJourJuge}
               phraseBascule={premierJourMartine != null ? basculeSociete?.phrase ?? null : null}
               dernierJourContrat={dernierJourContrat}
-              copyPreviousMonthPlanned={copyPreviousMonthPlanned}
+              copyMonthPlanned={copyMonthPlanned}
+              apercuCopieDuMois={apercuCopieDuMois}
               copyPlannedToActualForDay={copyPlannedToActualForDay}
               bulkCopyPlannedToActual={bulkCopyPlannedToActual}
               isCopyingPrevMonth={isCopyingPrevMonth}

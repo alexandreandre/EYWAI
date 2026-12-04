@@ -23,8 +23,15 @@ import type { EmployeeCalendarOverviewRow } from '@/lib/schedulesOverview';
 import { restoreCalendarSnapshots, type CalendarUndoSnapshot } from '@/lib/calendarBulkUndo';
 import { calendarSaveFailureMessage } from '@/lib/calendarSaveFeedback';
 import { completerReelDepuisPrevu, messageReelDepuisPrevu } from '@/lib/reelDepuisPrevu';
-import { copierMoisPrecedent, noteJoursGardes } from '@/lib/copieMoisPrecedent';
-import { pluriel } from '@/lib/pluriel';
+import {
+  copierMoisPrecedent,
+  nomDuMois,
+  noteJoursGardes,
+  sourceSansRythme,
+  type MoisCalendrier,
+} from '@/lib/copieMoisPrecedent';
+import { accord, pluriel } from '@/lib/pluriel';
+import { CopierUnMoisDialog } from './CopierUnMoisDialog';
 
 interface CalendarBulkActionsBarProps {
   selectedCount: number;
@@ -55,6 +62,7 @@ export function CalendarBulkActionsBar({
   const companyId = activeCompany?.company_id ?? '';
   const [busy, setBusy] = useState<string | null>(null);
   const [viderOuvert, setViderOuvert] = useState(false);
+  const [copieOuverte, setCopieOuverte] = useState(false);
 
   const runUndo = async (restore: () => Promise<void>) => {
     setBusy('undo');
@@ -87,31 +95,32 @@ export function CalendarBulkActionsBar({
     </ToastAction>
   );
 
-  const copyPreviousMonth = async () => {
+  /**
+   * Copie un mois sur le mois affiché pour la sélection, en avant comme en
+   * arrière (séance du 04/12 : novembre → octobre). Un salarié dont le mois
+   * source est vide n'est pas touché, et le message le dit.
+   */
+  const copyMonth = async (source: MoisCalendrier) => {
     setBusy('copy');
-    let prevMonth = month - 1;
-    let prevYear = year;
-    if (prevMonth < 1) {
-      prevMonth = 12;
-      prevYear -= 1;
-    }
-
-    const moisSource = new Date(prevYear, prevMonth - 1).toLocaleString('fr-FR', {
-      month: 'long',
-      year: 'numeric',
-    });
+    const nomSource = nomDuMois(source);
+    const nomCible = nomDuMois({ year, month });
 
     try {
       const snapshots: CalendarUndoSnapshot[] = [];
       let feriesGardes = 0;
       let absencesGardees = 0;
       let requalifiedCount = 0;
+      let sansRien = 0;
       const tasks = selectedEmployeeIds.map((id) => async () => {
-        const [prevRes, currentPlannedRes] = await Promise.all([
-          calendarApi.getPlannedCalendar(id, prevYear, prevMonth),
+        const [sourceRes, currentPlannedRes] = await Promise.all([
+          calendarApi.getPlannedCalendar(id, source.year, source.month),
           calendarApi.getCalendarSnapshot(id, year, month, { companyId }),
         ]);
-        const prevData = prevRes.data.calendrier_prevu ?? [];
+        const sourceData = sourceRes.data.calendrier_prevu ?? [];
+        if (sourceSansRythme(sourceData, source.year, source.month)) {
+          sansRien += 1;
+          return;
+        }
         const currentData: PlannedEventData[] = currentPlannedRes.data.calendrier_prevu ?? [];
         // Le mois copié tel que l'écran le montre : les jours enregistrés, et
         // pour les autres le planning par défaut (fériés de la société compris).
@@ -125,9 +134,9 @@ export function CalendarBulkActionsBar({
         // du mois source ne sont jamais recopiés : ce seraient de NOUVELLES
         // demandes validées).
         const copie = copierMoisPrecedent({
-          source: prevData,
-          anneeSource: prevYear,
-          moisSource: prevMonth,
+          source: sourceData,
+          anneeSource: source.year,
+          moisSource: source.month,
           cible,
           annee: year,
           mois: month,
@@ -144,11 +153,22 @@ export function CalendarBulkActionsBar({
       });
 
       await runCalendarBatch(tasks);
+      setCopieOuverte(false);
       const noteGardes = noteJoursGardes(feriesGardes, absencesGardees);
-      if (requalifiedCount > 0) {
+      const copies = snapshots.length;
+      const noteSansRien =
+        sansRien > 0
+          ? ` ${pluriel(sansRien, 'salarié')} sans planning en ${nomSource} : ${accord(sansRien, 'son', 'leur')} calendrier n’a pas changé.`
+          : '';
+      if (copies === 0) {
         toast({
-          title: 'Mois précédent copié — absences requalifiées',
-          description: `Ce changement requalifie ${pluriel(requalifiedCount, 'jour')} d'absence validée.${noteGardes}`,
+          title: 'Rien à copier',
+          description: `Aucun des salariés sélectionnés n’a de planning en ${nomSource} : rien n’a changé.`,
+        });
+      } else if (requalifiedCount > 0) {
+        toast({
+          title: `${nomSource} copié — absences requalifiées`,
+          description: `Ce changement requalifie ${pluriel(requalifiedCount, 'jour')} d'absence validée.${noteGardes}${noteSansRien}`,
           variant: 'warning',
           action: undoToastAction(() =>
             restoreCalendarSnapshots(snapshots, year, month)
@@ -156,8 +176,8 @@ export function CalendarBulkActionsBar({
         });
       } else {
         toast({
-          title: 'Mois précédent copié',
-          description: `Planning copié pour ${pourEmployes(selectedEmployeeIds.length)} : chaque jour reprend le même jour de la semaine de ${moisSource}.${noteGardes}`,
+          title: `${nomSource.charAt(0).toUpperCase()}${nomSource.slice(1)} copié vers ${nomCible}`,
+          description: `Planning copié pour ${pourEmployes(copies)} : chaque jour reprend le même jour de la semaine de ${nomSource}.${noteGardes}${noteSansRien}`,
           action: undoToastAction(() =>
             restoreCalendarSnapshots(snapshots, year, month)
           ),
@@ -295,16 +315,17 @@ export function CalendarBulkActionsBar({
       <Button
         size="sm"
         variant="outline"
-        onClick={() => void copyPreviousMonth()}
+        onClick={() => setCopieOuverte(true)}
         disabled={!!busy}
         className={outlineAction}
+        title="Copier le planning d’un autre mois (le précédent, ou n’importe quel autre) sur ce mois"
       >
         {busy === 'copy' ? (
           <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
         ) : (
           <Copy className="mr-1.5 h-4 w-4" />
         )}
-        Copier mois précédent
+        Copier un mois…
       </Button>
       <Button
         size="sm"
@@ -363,6 +384,15 @@ export function CalendarBulkActionsBar({
       >
         Annuler
       </Button>
+      <CopierUnMoisDialog
+        open={copieOuverte}
+        onOpenChange={setCopieOuverte}
+        cible={{ year, month }}
+        pourQui={pourEmployes(selectedEmployeeIds.length)}
+        enregistrementImmediat
+        enCours={busy === 'copy'}
+        onConfirmer={copyMonth}
+      />
       <ViderCalendrierDialog
         open={viderOuvert}
         onOpenChange={setViderOuvert}

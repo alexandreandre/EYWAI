@@ -31,7 +31,8 @@ interface WeekTemplateFormProps {
   setTemplate: React.Dispatch<React.SetStateAction<WeekTemplate>>;
   onApply: () => void;
   onApplyAndSave: () => void;
-  onCopyPreviousMonth: () => void;
+  /** Ouvre « Copier un mois » (mois source au choix, en avant comme en arrière). */
+  onCopyMonth: () => void;
   isSaving: boolean;
   isCopyingPrevMonth?: boolean;
   isForfaitJour?: boolean;
@@ -44,7 +45,7 @@ export function WeekTemplateForm({
   setTemplate,
   onApply,
   onApplyAndSave,
-  onCopyPreviousMonth,
+  onCopyMonth,
   isSaving,
   isCopyingPrevMonth = false,
   isForfaitJour = false,
@@ -149,16 +150,17 @@ export function WeekTemplateForm({
           </AlertDialog>
           <Button
             variant="secondary"
-            onClick={onCopyPreviousMonth}
+            onClick={onCopyMonth}
             disabled={isSaving || isCopyingPrevMonth}
             className="w-full"
+            title="Copier le planning d’un autre mois (le précédent, ou n’importe quel autre) sur ce mois"
           >
             {isCopyingPrevMonth ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (
               <Copy className="mr-2 h-4 w-4" />
             )}
-            Copier le mois précédent
+            Copier un mois…
           </Button>
         </div>
       </CardContent>

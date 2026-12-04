@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getAbsencesForEmployee } from "@/api/absences";
 import { CalendarDays, ChevronLeft, ChevronRight, Grid3x3, Loader2, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import { ViderCalendrierDialog } from "@/components/schedules/ViderCalendrierDialog";
+import { CopierUnMoisDialog } from "@/components/schedules/CopierUnMoisDialog";
 import { AbsenceRequestModal } from "@/components/AbsenceRequestModal";
 import { useRecuperationAuCalendrier } from "@/hooks/useRecuperationAuCalendrier";
 import { BoutonPoserRecuperation } from "@/components/schedules/BoutonPoserRecuperation";
@@ -70,7 +71,8 @@ interface CalendarTabProps {
   phraseBascule?: string | null;
   /** Sortie dans le mois : après, les cases sont grisées. */
   dernierJourContrat?: number | null;
-  copyPreviousMonthPlanned: () => void | Promise<void>;
+  copyMonthPlanned: CalendarHook["copyMonthPlanned"];
+  apercuCopieDuMois: CalendarHook["apercuCopieDuMois"];
   copyPlannedToActualForDay: (day: number) => void;
   bulkCopyPlannedToActual: () => void;
   isCopyingPrevMonth: boolean;
@@ -112,7 +114,8 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
     premierJourJuge = null,
     phraseBascule = null,
     dernierJourContrat = null,
-    copyPreviousMonthPlanned,
+    copyMonthPlanned,
+    apercuCopieDuMois,
     copyPlannedToActualForDay,
     bulkCopyPlannedToActual,
     isCopyingPrevMonth,
@@ -120,6 +123,7 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
     calendarLoadError,
     calendarSaveError,
   } = props;
+  const [copieOuverte, setCopieOuverte] = useState(false);
   // La paie en cours, en tête du calendrier ; un autre mois affiché se voit.
   const paieEnCours = useMoisDePaieEnCours();
   const moisDePaie = phrasesMoisDePaie(selectedDate, paieEnCours);
@@ -409,7 +413,7 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
                     setTemplate={setWeekTemplate}
                     onApply={applyWeekTemplate}
                     onApplyAndSave={applyWeekTemplateAndSave}
-                    onCopyPreviousMonth={() => void copyPreviousMonthPlanned()}
+                    onCopyMonth={() => setCopieOuverte(true)}
                     isSaving={isSaving}
                     isCopyingPrevMonth={isCopyingPrevMonth}
                     isForfaitJour={isForfaitJour}
@@ -529,6 +533,19 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
         salarieInitial={employeeId}
         typeInitial="arret_maladie"
         debutArretInitial={debutArret ?? undefined}
+      />
+      <CopierUnMoisDialog
+        open={copieOuverte}
+        onOpenChange={setCopieOuverte}
+        cible={selectedDate}
+        pourQui={`le calendrier de ${employee.first_name} ${employee.last_name}`}
+        enregistrementImmediat={false}
+        chargerApercu={apercuCopieDuMois}
+        enCours={isCopyingPrevMonth}
+        onConfirmer={async (source) => {
+          setCopieOuverte(false);
+          await copyMonthPlanned(source);
+        }}
       />
       <ViderCalendrierDialog
         open={viderOuvert}
