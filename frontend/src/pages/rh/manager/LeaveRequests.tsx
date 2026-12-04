@@ -1,4 +1,5 @@
 import { RhPageHeader } from '@/components/layout';
+import { invaliderApresAbsence } from '@/lib/invalidationsAbsences';
 import { formatQuotiteJours, quotiteJoursDemande } from '@/lib/employeeAbsencesUtils';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -97,6 +98,8 @@ export default function LeaveRequests() {
       void queryClient.invalidateQueries({
         queryKey: ['absences', 'pending-manager-approval', companyId],
       });
+      // La demande passe à la RH : ses listes et les pastilles relisent.
+      void invaliderApresAbsence(queryClient);
     },
     onError: (err: unknown) => {
       const msg =

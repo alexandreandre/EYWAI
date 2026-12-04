@@ -5,6 +5,7 @@ import { createElement, useState, useEffect, useLayoutEffect, useCallback, useMe
 import { useToast } from "@/components/ui/use-toast";
 import { useQueryClient } from '@tanstack/react-query';
 import { invaliderApresBulletin } from '@/features/payroll/utils/invalidationsBulletin';
+import { invaliderApresAbsence } from '@/lib/invalidationsAbsences';
 import * as calendarApi from '@/api/calendar';
 import { DayData, type SaisieGroupee } from '@/components/ScheduleModal';
 import { isForfaitJour } from '@/utils/employeeUtils';
@@ -471,6 +472,9 @@ export function useCalendar(
       // Le serveur a marqué les bulletins touchés « à recalculer » : les écrans
       // de paie le montrent tout de suite, pas après 5 minutes de cache.
       void invaliderApresBulletin(queryClient, activeCompanyId, employeeId);
+      // Un CP ou un RTT posé (ou retiré) au calendrier crée (ou annule) sa
+      // demande : la liste des absences et les soldes relisent (04/12).
+      void invaliderApresAbsence(queryClient);
       setRevision(snapshot.revision);
       setJoursEnConflit(snapshot.jours_en_conflit ?? []);
       setOriginalPlanned(finalPlannedCalendar);

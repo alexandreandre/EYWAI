@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { invaliderApresAbsence } from '@/lib/invalidationsAbsences';
 import { useQueryClient } from '@tanstack/react-query';
 import { fr } from 'date-fns/locale';
 import { AlertCircle, Clock, Info, PlusCircle } from 'lucide-react';
@@ -143,6 +144,7 @@ export default function AbsencesPage() {
     void queryClient.invalidateQueries({
       queryKey: [...queryKeys.employeeDashboard(userId), 'absences'],
     });
+    void invaliderApresAbsence(queryClient);
   }, [queryClient, userId]);
 
   const scrollToRequests = () => {

@@ -12,6 +12,13 @@ async function fetchAbsencesByStatus(status: string) {
   return res.data ?? [];
 }
 
+/**
+ * Les demandes se relisent à chaque arrivée sur l'écran et au retour dans
+ * l'onglet : une demande posée par un salarié depuis son espace apparaît sans
+ * attendre (séance du 04/12 : « introuvable »).
+ */
+const TOUJOURS_RELUES = { refetchOnMount: 'always', refetchOnWindowFocus: true } as const;
+
 export function useAbsencesQueries(enabled = true) {
   const companyId = useActiveCompanyId();
   const baseEnabled = enabled && Boolean(companyId);
@@ -20,18 +27,21 @@ export function useAbsencesQueries(enabled = true) {
     queryKey: [...queryKeys.absences(companyId), 'pending'],
     queryFn: () => fetchAbsencesByStatus('pending'),
     enabled: baseEnabled,
+    ...TOUJOURS_RELUES,
   });
 
   const validated = useQuery({
     queryKey: [...queryKeys.absences(companyId), 'validated'],
     queryFn: () => fetchAbsencesByStatus('validated'),
     enabled: baseEnabled,
+    ...TOUJOURS_RELUES,
   });
 
   const rejected = useQuery({
     queryKey: [...queryKeys.absences(companyId), 'rejected'],
     queryFn: () => fetchAbsencesByStatus('rejected'),
     enabled: baseEnabled,
+    ...TOUJOURS_RELUES,
   });
 
   const isLoading =

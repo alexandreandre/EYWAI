@@ -13,7 +13,7 @@
  *   active lus au démarrage : un cache écrit pour un autre couple
  *   utilisateur/société est jeté à la restauration.
  *
- * Les bulletins, la paie du mois, les compteurs, les avances et prêts, et les calendriers ne sont jamais persistés
+ * Les bulletins, la paie du mois, les compteurs, les avances et prêts, les absences et les calendriers ne sont jamais persistés
  * (`isPersistableQueryKey`) : voir `SEGMENTS_NON_PERSISTES`.
  */
 
@@ -80,6 +80,10 @@ const SEGMENTS_NON_PERSISTES: ReadonlySet<string> = new Set([
   // Le tiroir d'un prêt : échéancier et remboursements, retenus eux aussi par les bulletins.
   'loan-schedule',
   'loan-repayments',
+  // Demandes d'absence (listes de la RH, du manager, du salarié) : une demande
+  // posée depuis un autre poste n'apparaissait pas, la liste restaurée étant
+  // jugée fraîche (séance du 04/12).
+  'absences',
   // Calendriers et plannings (les réglages du planning suivent : rechargés, sans risque).
   'employee-week-payroll',
   'employee-absences-calendar',

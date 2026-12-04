@@ -7,6 +7,7 @@
  * Martine verse alors le maintien.
  */
 import { useRef, useState } from 'react';
+import { invaliderApresAbsence } from '@/lib/invalidationsAbsences';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Loader2, Paperclip, Trash2 } from 'lucide-react';
 import {
@@ -456,6 +457,7 @@ function FicheArret({
     mutationFn: () => absencesApi.updateAbsenceRequestStatus(arret!.absence_id, 'cancelled'),
     onSuccess: () => {
       toast({ title: 'Arrêt annulé', description: 'Les jours sont rendus au planning.' });
+      void invaliderApresAbsence(queryClient);
       rafraichir();
       onClose();
     },

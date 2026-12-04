@@ -6,6 +6,7 @@ import { getAbsencesForEmployee } from "@/api/absences";
 import { CalendarDays, ChevronLeft, ChevronRight, Grid3x3, Loader2, Save, Sparkles, Trash2, Upload } from "lucide-react";
 import { ViderCalendrierDialog } from "@/components/schedules/ViderCalendrierDialog";
 import { CopierUnMoisDialog } from "@/components/schedules/CopierUnMoisDialog";
+import { invaliderApresAbsence } from "@/lib/invalidationsAbsences";
 import { AbsenceRequestModal } from "@/components/AbsenceRequestModal";
 import { useRecuperationAuCalendrier } from "@/hooks/useRecuperationAuCalendrier";
 import { BoutonPoserRecuperation } from "@/components/schedules/BoutonPoserRecuperation";
@@ -526,8 +527,7 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
         onSuccess={() => {
           setDebutArret(null);
           reloadCalendar();
-          void queryClient.invalidateQueries({ queryKey: ['employee-absences-calendar', employeeId] });
-          void queryClient.invalidateQueries({ queryKey: ['absences'] });
+          void invaliderApresAbsence(queryClient);
         }}
         mode="rh_arret"
         salarieInitial={employeeId}

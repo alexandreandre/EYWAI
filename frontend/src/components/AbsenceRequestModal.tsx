@@ -57,7 +57,8 @@ import {
 import { formatPeriodeArret, periodeArretEnToutesLettres } from "@/lib/arretPeriode";
 import { accord } from '@/lib/pluriel';
 import { avertissementJoursIsoles } from "@/lib/joursChoisisIsoles";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { invaliderApresAbsence } from "@/lib/invalidationsAbsences";
 import { getMaintenanceSettings } from "@/api/maintenanceSettings";
 import { useActiveCompanyId } from "@/hooks/queries/useCompanyId";
 import { phraseSubrogationDeLaSociete, type ChoixSubrogation } from "@/lib/subrogationArret";
@@ -233,6 +234,7 @@ export function AbsenceRequestModal({
   const { user } = useAuth();
   const { data: myEmployeeProfile } = useEmployeeProfileQuery(user?.id);
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
   type AbsenceTypeValue =
     | EmployeeRequestableAbsenceType
@@ -574,6 +576,9 @@ export function AbsenceRequestModal({
             })
           : await absencesApi.createAbsenceRequest(payload);
       const avertissement: string | undefined = reponse?.data?.avertissement ?? undefined;
+      // Listes, calendriers, soldes et pastilles relisent tout de suite
+      // (séance du 04/12 : « il y avait un délai »).
+      void invaliderApresAbsence(queryClient);
 
       toast({
         title: "Succès",

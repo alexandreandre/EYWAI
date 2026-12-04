@@ -1,4 +1,5 @@
 import { useMemo, useState, type ComponentProps } from 'react';
+import { invaliderApresAbsence } from '@/lib/invalidationsAbsences';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getAbsencesForEmployee, type AbsenceBalance, type AbsenceRequest } from '@/api/absences';
 import { useEmployeeAbsenceBalancesQuery } from '@/hooks/queries/useEmployeeAbsenceBalancesQuery';
@@ -308,7 +309,7 @@ export function useRecuperationAuCalendrier({
       const salarie = pose?.employeeId;
       setPose(null);
       void queryClient.invalidateQueries({ queryKey: cleAbsencesDuCalendrier(salarie) });
-      void queryClient.invalidateQueries({ queryKey: ['absences'] });
+      void invaliderApresAbsence(queryClient);
       onPosee?.();
     },
   });

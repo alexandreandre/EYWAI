@@ -5,7 +5,8 @@ import { displayNamePrenomNom } from '@/lib/employeeName';
 import { formatQuantiteFr, formatQuotiteJours, quotiteJoursDemande } from '@/lib/employeeAbsencesUtils';
 import { RhPageHeader } from '@/components/layout';
 import { useState, useEffect, useMemo } from 'react';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { invaliderApresAbsence } from '@/lib/invalidationsAbsences';
 import { useAbsencesQueries } from '@/hooks/queries/useAbsencesQuery';
 import { TableSkeleton } from '@/components/skeletons/TableSkeleton';
 import { PageFetchIndicator } from '@/components/skeletons/PageFetchIndicator';
@@ -114,6 +115,7 @@ function canShowRhNewAbsenceButton(
 
 export default function AbsencesPage() {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   // Congé validé en cours de modification (retour du 10/11).
@@ -215,6 +217,8 @@ export default function AbsencesPage() {
             ? "Absence annulée — les jours ont été rendus au planning."
             : "La demande a été mise à jour.",
       });
+      // Calendriers, soldes et pastilles relisent aussi, pas seulement la liste.
+      void invaliderApresAbsence(queryClient);
       fetchData();
     } catch (error) {
       toast({ title: "Erreur", description: "La mise à jour a échoué.", variant: "destructive" });
