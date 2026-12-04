@@ -649,3 +649,34 @@ def test_exiger_le_pdf_imprime(tmp_path):
     exiger_le_pdf_imprime(present)
     with pytest.raises(PdfNonImprime, match="n'est pas enregistré"):
         exiger_le_pdf_imprime(tmp_path / "absent.pdf")
+
+
+# --- La clé de stockage : jamais un caractère que le stockage refuse (04/12) ---
+
+
+@pytest.mark.parametrize(
+    "nom,attendu",
+    [
+        # Prénom lu de travers dans une DSN (« MatÃ©o ») : la clé refusée (400) faisait
+        # répondre 500 à la génération.
+        ("Bulletin_CANO_MatA©o_11-2026.pdf", "Bulletin_CANO_MatA_o_11-2026"),
+        ("Bulletin_DUPONT_Léo_11-2026.pdf", "Bulletin_DUPONT_Leo_11-2026"),
+        ("Bulletin_O'NEIL_Anaïs_11-2026_FORFAIT.pdf", "Bulletin_O_NEIL_Anais_11-2026_FORFAIT"),
+        ("Bulletin_CHANUT FERLIN_Thibaut_11-2026.pdf", "Bulletin_CHANUT FERLIN_Thibaut_11-2026"),
+    ],
+)
+def test_la_cle_du_pdf_reste_dans_ce_que_le_stockage_accepte(nom, attendu):
+    instant = datetime(2026, 12, 4, 8, 53, 22, 674051, tzinfo=UTC)
+    chemin = pdf.chemin_horodate("societe", "salarie", nom, maintenant=instant)
+    assert chemin == f"societe/salarie/bulletins/{attendu}_20261204T085322674051.pdf"
+    assert chemin.isascii()
+    assert pdf.rehorodater(chemin, maintenant=instant) == chemin
+
+
+def test_les_deux_generateurs_deposent_par_la_meme_cle():
+    from app.modules.payroll.documents import payslip_generator, payslip_generator_forfait
+
+    for module in (payslip_generator, payslip_generator_forfait):
+        assert "chemin_horodate(str(company_id), employee_id, pdf_name)" in Path(module.__file__).read_text(
+            encoding="utf-8"
+        ), module.__name__

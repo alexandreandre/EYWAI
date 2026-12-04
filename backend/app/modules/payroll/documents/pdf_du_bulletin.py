@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -33,9 +34,29 @@ _HORODATAGE = re.compile(r"_\d{8}T\d{12}$")
 _HORODATAGE_DU_NOM = re.compile(r"_\d{8}T\d{12}(?=(_v\d+)?\.pdf$)", re.IGNORECASE)
 
 
+#: Ce que le stockage Supabase accepte dans une clé, réduit au sûr : le reste devient « _ ».
+_HORS_CLE = re.compile(r"[^A-Za-z0-9 ._()\-]")
+
+
+def nom_pour_le_stockage(nom: str) -> str:
+    """Le nom du fichier tel que le stockage l'accepte : lettres sans accent,
+    chiffres, espace et « ._()- ».
+
+    Le 04/12, un prénom lu de travers dans une DSN (« MatÃ©o ») donnait la clé
+    « Bulletin_CANO_Mata©o_… » : le stockage la refusait (400) et la génération
+    répondait 500 « erreur interne de Martine », pour 3 salariés de la même
+    société. Les accents s'en vont (« Léo » → « Leo »), tout autre caractère
+    devient « _ ».
+    """
+    sans_accents = "".join(
+        c for c in unicodedata.normalize("NFKD", nom) if not unicodedata.combining(c)
+    )
+    return _HORS_CLE.sub("_", sans_accents)
+
+
 def _horodater(dossier: str, nom: str, maintenant: datetime | None) -> str:
     base = nom[:-4] if nom.lower().endswith(".pdf") else nom
-    base = _HORODATAGE.sub("", base)
+    base = nom_pour_le_stockage(_HORODATAGE.sub("", base))
     instant = (maintenant or datetime.now(UTC)).strftime("%Y%m%dT%H%M%S%f")
     return f"{dossier}/{base}_{instant}.pdf"
 

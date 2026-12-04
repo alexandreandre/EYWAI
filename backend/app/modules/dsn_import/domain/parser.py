@@ -214,8 +214,20 @@ _LINE_RE = re.compile(
 
 
 def decode_dsn_bytes(content: bytes) -> str:
-    """Décode le fichier DSN (ISO-8859-15 prioritaire, UTF-8 fallback)."""
-    for encoding in ("iso-8859-15", "latin-1", "cp1252", "utf-8"):
+    """Décode le fichier DSN : UTF-8 s'il en est un, ISO-8859-15 sinon (la norme).
+
+    ISO-8859-15 décode n'importe quels octets sans erreur : essayé en premier, il
+    lisait un fichier écrit en UTF-8 sans rien dire, « é » devenant « Ã© »
+    (04/12, dépôt de l'expert-comptable : 16 fiches sur 20, et 3 bulletins qui
+    ne se généraient plus). Un fichier en ISO-8859-15 avec des accents n'est
+    presque jamais de l'UTF-8 valide ; un fichier tout en ASCII se lit pareil
+    des deux façons.
+    """
+    try:
+        return content.decode("utf-8-sig")  # sans la marque d'ordre éventuelle
+    except UnicodeDecodeError:
+        pass
+    for encoding in ("iso-8859-15", "cp1252", "latin-1"):
         try:
             return content.decode(encoding)
         except UnicodeDecodeError:
