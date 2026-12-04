@@ -53,7 +53,13 @@ from app.modules.absences.application import (
     queries,
     recap_conges,
 )
+from app.modules.absences.application.bulletins_valides import note_bulletins_valides
 from app.modules.absences.domain.enums import SALARY_CERTIFICATE_ABSENCE_TYPES
+from app.modules.absences.domain.jours_deja_poses import (
+    phrase_jours_non_poses,
+    phrase_rien_a_poser,
+)
+from app.shared.domain.pluriel import pluriel
 from app.modules.absences.schemas.leave_settings import (
     EmployeeCpRecalage,
     EmployeeLeaveAdjustmentUpdate,
@@ -293,12 +299,132 @@ def get_upload_url(
 # ----- Création / mise à jour demandes -----
 
 
+class _RienAPoser(HTTPException):
+    """Tous les jours de la pose sont déjà posés (ou avant l'entrée) : rien
+    n'est créé. Une pose relancée ne débite plus deux fois le solde."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(status_code=409, detail=detail)
+
+
+class _PoseInachevee(HTTPException):
+    """La demande d'une saisie RH est créée mais sa validation a échoué.
+    `statut` dit ce qui reste en base, après la tentative d'annulation :
+    « refuse » (rien), « en_attente », ou « cree » (validée, planning à
+    vérifier)."""
+
+    def __init__(
+        self, status_code: int, detail: str, *, statut: str, absence_id: str | None
+    ) -> None:
+        super().__init__(status_code=status_code, detail=detail)
+        self.statut = statut
+        self.absence_id = absence_id
+
+
+def _phrase(texte: str) -> str:
+    texte = texte.strip()
+    return texte if texte.endswith((".", "!", "?")) else f"{texte}."
+
+
+def _pose_inachevee(absence_id: str, cause: Exception) -> _PoseInachevee:
+    """Annule la demande dont la validation a échoué, et dit ce qui reste."""
+    if isinstance(cause, HTTPException) and cause.status_code < 500 and isinstance(cause.detail, str):
+        raison, code = _phrase(cause.detail), cause.status_code
+    elif isinstance(cause, (ValueError, LookupError)) and str(cause).strip():
+        raison, code = _phrase(str(cause)), 400
+    else:
+        raison, code = "La validation n'a pas abouti.", 500
+    reste = commands.annuler_une_pose_inachevee(absence_id)
+    if reste in (None, "cancelled", "rejected"):
+        return _PoseInachevee(
+            code, f"{raison} Rien n'est posé.", statut="refuse", absence_id=None
+        )
+    if reste == "validated":
+        return _PoseInachevee(
+            code,
+            f"{raison} Le congé est validé mais son planning n'a peut-être pas été mis "
+            "à jour : vérifiez le calendrier du salarié, ou annulez ce congé puis "
+            "posez-le de nouveau.",
+            statut="cree",
+            absence_id=absence_id,
+        )
+    if reste == "pending":
+        return _PoseInachevee(
+            code,
+            f"{raison} La demande est restée en attente et n'a pas pu être annulée : "
+            "validez-la ou refusez-la dans Gestion des congés avant de la reposer.",
+            statut="en_attente",
+            absence_id=absence_id,
+        )
+    return _PoseInachevee(
+        code,
+        f"{raison} L'état de la demande n'a pas pu être relu : vérifiez-la dans "
+        "Gestion des congés avant de reposer ce congé.",
+        statut="en_attente",
+        absence_id=absence_id,
+    )
+
+
+def _sans_les_jours_deja_poses(
+    request_data: AbsenceRequestCreate,
+) -> tuple[AbsenceRequestCreate, str | None]:
+    """Retire de la pose les jours déjà posés pour ce salarié (ou d'avant son
+    entrée) et rend la phrase qui le dit. Lève `_RienAPoser` s'il ne reste
+    rien. Relecture du 04/12 : un congé posé deux fois débitait deux fois."""
+    try:
+        non_poses = commands.jours_a_ne_pas_poser(request_data)
+    except Exception:
+        logger.warning("Congés déjà posés illisibles avant une pose", exc_info=True)
+        return (
+            request_data,
+            "Les congés déjà posés de ce salarié n'ont pas pu être relus : vérifiez "
+            "qu'aucun jour n'est posé deux fois.",
+        )
+    if not non_poses:
+        return request_data, None
+    restants = [d for d in request_data.selected_days if d not in non_poses]
+    if not restants:
+        raise _RienAPoser(phrase_rien_a_poser(non_poses))
+    gardes = set(restants)
+    demi = {d: v for d, v in (request_data.demi_journees or {}).items() if d in gardes}
+    return (
+        request_data.model_copy(
+            update={"selected_days": restants, "demi_journees": demi or None}
+        ),
+        phrase_jours_non_poses(non_poses),
+    )
+
+
+def _avertissement_de_solde(request_data: AbsenceRequestCreate) -> str | None:
+    """Saisie RH au-delà du solde (RTT, congés payés) : la pose est faite,
+    l'écran le dit. Un solde illisible ne bloque pas la pose : il est dit."""
+    try:
+        if request_data.type == "rtt":
+            return queries.rtt_shortfall_message(
+                request_data.employee_id,
+                request_data.selected_days,
+                demi_journees=request_data.demi_journees,
+            )
+        if request_data.type == "conge_paye":
+            return queries.cp_shortfall_message(
+                request_data.employee_id,
+                request_data.selected_days,
+                demi_journees=request_data.demi_journees,
+            )
+    except Exception:
+        logger.warning("Solde illisible pour l'avertissement de pose", exc_info=True)
+        return "Solde non vérifié : il n'a pas pu être relu"
+    return None
+
+
 def _creer_une_demande(
     request_data: AbsenceRequestCreate, current_user: User
 ) -> dict:
     """Crée une demande d'absence : contrôles, validation immédiate d'une
     saisie RH, notifications. Partagé par la création unitaire et la création
-    pour plusieurs salariés (mêmes contrôles). Lève HTTPException au refus."""
+    pour plusieurs salariés (mêmes contrôles). Lève HTTPException au refus ;
+    `_RienAPoser` quand tout est déjà posé, `_PoseInachevee` quand la
+    validation d'une saisie RH échoue (ce qui reste est dit)."""
     try:
         company_id = current_user.active_company_id
         is_rh = current_user.is_platform_admin or (
@@ -322,13 +448,11 @@ def _creer_une_demande(
         )
         if employee_id != request_data.employee_id:
             request_data = request_data.model_copy(update={"employee_id": employee_id})
-        avertissement = None
-        if is_rh and request_data.type == "rtt":
-            avertissement = queries.rtt_shortfall_message(
-                employee_id,
-                request_data.selected_days,
-                demi_journees=request_data.demi_journees,
-            )
+        notes: list[str] = []
+        request_data, note_jours = _sans_les_jours_deja_poses(request_data)
+        if note_jours:
+            notes.append(note_jours)
+        avertissement = _avertissement_de_solde(request_data) if is_rh else None
         data = commands.create_absence_request(
             request_data,
             enforce_conge_paye_balance=not is_rh,
@@ -339,18 +463,36 @@ def _creer_une_demande(
         # la RH enregistre un fait déjà accordé, pas une demande à s'auto-approuver.
         if is_rh:
             req_before = dict(data)
-            data = commands.update_absence_request_status(
-                rid,
-                "validated",
-                current_user_id=str(current_user.id),
-                subrogation_active=(
-                    request_data.subrogation_active
-                    if request_data.type in SALARY_CERTIFICATE_ABSENCE_TYPES
-                    else None
-                ),
-            )
-            data2 = absence_router.update_absence(rid, {"workflow_step": "approved_rh"})
-            data = data2 or data
+            try:
+                data = commands.update_absence_request_status(
+                    rid,
+                    "validated",
+                    current_user_id=str(current_user.id),
+                    subrogation_active=(
+                        request_data.subrogation_active
+                        if request_data.type in SALARY_CERTIFICATE_ABSENCE_TYPES
+                        else None
+                    ),
+                )
+            except Exception as exc:
+                # Jamais de demande orpheline : celle qui vient d'être créée
+                # est annulée, et l'écran dit ce qui reste (relecture du 04/12).
+                logger.exception("Validation de la saisie RH %s échouée", rid)
+                raise _pose_inachevee(rid, exc) from exc
+            notes.extend(data.get("notes") or [])
+            try:
+                data2 = absence_router.update_absence(rid, {"workflow_step": "approved_rh"})
+                data = data2 or data
+            except Exception:
+                # La demande est validée et projetée : l'étape de circuit n'est
+                # qu'un libellé, son échec ne défait rien.
+                logger.exception("Étape « approuvée RH » non écrite pour %s", rid)
+            if not data.get("heures_par_jour"):
+                note_bulletin = note_bulletins_valides(
+                    eid, data.get("company_id"), data.get("selected_days") or []
+                )
+                if note_bulletin:
+                    notes.append(note_bulletin)
             try:
                 _notify_rh_status_change(req_before, "validated")
             except Exception:
@@ -387,6 +529,7 @@ def _creer_une_demande(
         r = _enrich_single_absence_row(dict(data))
         if avertissement:
             r["avertissement"] = avertissement
+        r["notes"] = notes
         return r
     except HTTPException:
         raise
@@ -444,12 +587,8 @@ def create_absence_requests_bulk(
     _require_rh_company_context(current_user)
     demande = payload.model_dump(exclude={"employee_ids", "employee_id"})
     resultats: list[AbsenceBulkResultat] = []
-    deja_vus: set[str] = set()
+    # Identifiants déjà nettoyés par le schéma (ni vide, ni doublon).
     for employee_id in payload.employee_ids:
-        employee_id = str(employee_id)
-        if employee_id in deja_vus:
-            continue
-        deja_vus.add(employee_id)
         try:
             unitaire = AbsenceRequestCreate(**demande, employee_id=employee_id)
             ligne = _creer_une_demande(unitaire, current_user)
@@ -459,6 +598,25 @@ def create_absence_requests_bulk(
                     statut="cree",
                     absence_id=str(ligne.get("id")) if ligne.get("id") else None,
                     avertissement=ligne.get("avertissement"),
+                    notes=list(ligne.get("notes") or []),
+                )
+            )
+        except _RienAPoser as exc:
+            resultats.append(
+                AbsenceBulkResultat(
+                    employee_id=employee_id, statut="deja_pose", raison=str(exc.detail)
+                )
+            )
+        except _PoseInachevee as exc:
+            # Le statut dit ce qui reste en base après la tentative d'annulation.
+            cree = exc.statut == "cree"
+            resultats.append(
+                AbsenceBulkResultat(
+                    employee_id=employee_id,
+                    statut=exc.statut,
+                    absence_id=exc.absence_id,
+                    raison=None if cree else str(exc.detail),
+                    avertissement=str(exc.detail) if cree else None,
                 )
             )
         except Exception as exc:  # noqa: BLE001 — un refus par salarié, jamais tout le lot
@@ -471,9 +629,21 @@ def create_absence_requests_bulk(
                     raison=_raison_du_refus(exc),
                 )
             )
-    crees = sum(1 for r in resultats if r.statut == "cree")
+    compte = {s: sum(1 for r in resultats if r.statut == s) for s in ("cree", "deja_pose", "en_attente", "refuse")}
+    notes: list[str] = []
+    demandes_creees = compte["cree"] + compte["en_attente"]
+    if payload.attachment_url and demandes_creees:
+        notes.append(
+            "Le justificatif est joint à la demande de chaque salarié "
+            f"({pluriel(demandes_creees, 'demande')})."
+        )
     return AbsenceBulkCreateResponse(
-        resultats=resultats, crees=crees, refuses=len(resultats) - crees
+        resultats=resultats,
+        crees=compte["cree"],
+        refuses=compte["refuse"],
+        deja_poses=compte["deja_pose"],
+        en_attente=compte["en_attente"],
+        notes=notes,
     )
 
 
@@ -511,6 +681,23 @@ def update_absence_request_status(
             current_user_id=str(current_user.id),
             subrogation_active=status_update.subrogation_active,
         )
+        notes = list(data.get("notes") or [])
+        planning_touche = (
+            status_update.status == "validated" and not req_before.get("heures_par_jour")
+        ) or (
+            status_update.status == "cancelled"
+            and req_before.get("status") == "validated"
+            and not req_before.get("heures_par_jour")
+        )
+        if planning_touche:
+            note_bulletin = note_bulletins_valides(
+                str(req_before.get("employee_id") or ""),
+                company_id,
+                req_before.get("selected_days") or [],
+                annulation=status_update.status == "cancelled",
+            )
+            if note_bulletin:
+                notes.append(note_bulletin)
         extra_ws: dict = {}
         if status_update.status == "validated":
             extra_ws["workflow_step"] = "approved_rh"
@@ -523,6 +710,8 @@ def update_absence_request_status(
         _notify_rh_status_change(req_before, status_update.status)
         enriched = queries.update_absence_request_signed_url_single(request_id)
         out = enriched if enriched is not None else data
+        if notes:
+            out = {**out, "notes": notes}
         cid = str((out or data).get("company_id") or "")
         if cid and status_update.status in ("validated", "rejected"):
             log_audit_event(
@@ -629,12 +818,25 @@ def modifier_jours_absence(
         )
         absence_router.update_absence(request_id, {"workflow_step": "approved_rh"})
 
+    def creer() -> dict:
+        try:
+            return create_absence_request(nouvelle, current_user)
+        except _PoseInachevee as exc:
+            if exc.statut != "cree" or not exc.absence_id:
+                raise
+            # La nouvelle demande reste validée (son planning est à vérifier) :
+            # rétablir l'ancienne poserait les deux. On la garde, et on le dit.
+            ligne = absence_router.get_absence_by_id(exc.absence_id) or {}
+            if not ligne:
+                raise
+            return {**_enrich_single_absence_row(ligne), "avertissement": str(exc.detail).rstrip(".")}
+
     try:
         resultat = remplacer_absence(
             annuler=lambda: commands.update_absence_request_status(
                 request_id, "cancelled", current_user_id=utilisateur
             ),
-            creer=lambda: create_absence_request(nouvelle, current_user),
+            creer=creer,
             retablir=retablir,
         )
     except HTTPException:

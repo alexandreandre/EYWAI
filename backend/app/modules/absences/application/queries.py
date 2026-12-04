@@ -383,6 +383,56 @@ def _parse_hire_date(employee_id: str) -> date | None:
     )
 
 
+def _jours_dates(selected_days: list) -> list[date]:
+    parsed_days: list[date] = []
+    for day in selected_days:
+        if isinstance(day, date):
+            parsed_days.append(day)
+        elif isinstance(day, str):
+            parsed_days.append(date.fromisoformat(day[:10]))
+    return parsed_days
+
+
+def cp_shortfall_message(
+    employee_id: str, selected_days: list, demi_journees: dict | None = None
+) -> str | None:
+    """Avertissement « Solde de congés payés insuffisant » d'une saisie RH :
+    même solde que le contrôle d'une demande salarié (validés et en attente,
+    CET compris), mais la pose est faite."""
+    from app.modules.absences.domain.rules import (
+        get_available_conge_paye_days,
+        message_solde_cp_insuffisant,
+        quotite_demi_journees,
+    )
+
+    hire_date = _parse_hire_date(employee_id)
+    if not hire_date:
+        return None
+    employee_requests = absence_repository.list_by_employee_id(employee_id)
+    policy, adjustment, _, cp_seniority = _leave_context(employee_id, date.today().year)
+    try:
+        from app.modules.cet.application.queries import (
+            get_cet_cp_extra_committed_for_absences,
+        )
+
+        extra_cet = get_cet_cp_extra_committed_for_absences(employee_id, date.today().year)
+    except Exception:
+        extra_cet = 0.0
+    extras = _cp_balance_extras(employee_id, date.today(), None, policy, cp_seniority)
+    disponible = get_available_conge_paye_days(
+        hire_date,
+        employee_requests,
+        date.today(),
+        policy=policy,
+        adjustment=adjustment,
+        extra_committed_days=extra_cet,
+        **extras,
+    )
+    return message_solde_cp_insuffisant(
+        disponible, quotite_demi_journees(_jours_dates(selected_days), demi_journees)
+    )
+
+
 def assert_employee_conge_paye_request_allowed(
     employee_id: str, selected_days: list, demi_journees: dict | None = None
 ) -> None:
@@ -393,12 +443,7 @@ def assert_employee_conge_paye_request_allowed(
     hire_date = _parse_hire_date(employee_id)
     if not hire_date:
         raise LookupError("Date d'embauche non trouvée pour l'employé.")
-    parsed_days: list[date] = []
-    for day in selected_days:
-        if isinstance(day, date):
-            parsed_days.append(day)
-        elif isinstance(day, str):
-            parsed_days.append(date.fromisoformat(day[:10]))
+    parsed_days = _jours_dates(selected_days)
     employee_requests = absence_repository.list_by_employee_id(employee_id)
     policy, adjustment, _, cp_seniority = _leave_context(employee_id, date.today().year)
     extra_cet = 0.0

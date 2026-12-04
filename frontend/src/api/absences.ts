@@ -53,6 +53,14 @@ export interface AbsenceRequest {
   /** Repos compensateur en heures : {"2026-09-14": 2} — la journée reste travaillée. */
   heures_par_jour?: Record<string, number> | null;
   arret_type?: ArretType | null;
+  /** Saisie RH au-delà du solde (RTT, congés payés) : posée malgré tout, à dire. */
+  avertissement?: string | null;
+  /**
+   * Ce que l'écran dit en plus, sans rien bloquer : jours non posés (déjà
+   * posés, avant l'entrée), bulletin validé qui ne change pas, jours rendus
+   * au planning sans heures, mois créé à compléter.
+   */
+  notes?: string[];
   /** Statut attestation salaire / IJSS (API module Documents). */
 }
 
@@ -158,7 +166,7 @@ export const updateAbsenceRequestStatus = (
   if (subrogationActive !== undefined) {
     body.subrogation_active = subrogationActive;
   }
-  return apiClient.patch(`/api/absences/requests/${id}/status`, body);
+  return apiClient.patch<AbsenceRequest>(`/api/absences/requests/${id}/status`, body);
 };
 
 /**
@@ -248,7 +256,7 @@ export const uploadFile = async (signedUrl: string, file: File) => {
  * (POUR L'EMPLOYÉ) Envoie une nouvelle demande d'absence au backend.
  */
 export const createAbsenceRequest = (payload: AbsenceCreationPayload) => {
-  return apiClient.post('/api/absences/requests', payload);
+  return apiClient.post<AbsenceRequest>('/api/absences/requests', payload);
 };
 
 /**
@@ -262,6 +270,9 @@ export const createAbsenceRequestsBulk = (
     resultats: ResultatPoseGroupee[];
     crees: number;
     refuses: number;
+    deja_poses: number;
+    en_attente: number;
+    notes: string[];
   }>('/api/absences/requests/bulk', payload);
 };
 
@@ -275,7 +286,7 @@ export interface AbsenceModificationPayload {
 
 /** Remplace un congé validé par ses nouveaux jours ; refusé, l'ancien est rétabli. */
 export const modifierJoursAbsence = (requestId: string, payload: AbsenceModificationPayload) => {
-  return apiClient.put<AbsenceRequest & { avertissement?: string }>(
+  return apiClient.put<AbsenceRequest>(
     `/api/absences/requests/${requestId}/jours`,
     payload,
   );

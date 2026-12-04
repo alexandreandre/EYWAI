@@ -4,6 +4,7 @@ import {
   bilanPoseGroupee,
   joursOuvresDeLaPeriode,
   phrasePeriodeAjoutee,
+  refusTropDeSalaries,
   selectionAvecPlage,
 } from './poseDeConges';
 
@@ -67,14 +68,45 @@ describe('pose groupée : le résultat salarié par salarié', () => {
       [
         { employee_id: 'a', statut: 'cree' },
         { employee_id: 'b', statut: 'refuse', raison: 'Après le dernier jour travaillé.' },
-        { employee_id: 'c', statut: 'cree', avertissement: 'Solde de RTT insuffisant' },
+        { employee_id: 'c', statut: 'cree', avertissement: 'Solde de congés payés insuffisant : 1 jour disponible pour 2 jours demandés ; le solde passe en négatif' },
       ],
       (id) => noms[id] ?? 'salarié',
     );
     expect(bilan.titre).toBe('Congé posé pour 2 salariés ; 1 refus.');
     expect(bilan.crees).toEqual(['Salarié A', 'Salarié C']);
     expect(bilan.refuses).toEqual([{ nom: 'Salarié B', raison: 'Après le dernier jour travaillé.' }]);
-    expect(bilan.avertissements).toEqual([{ nom: 'Salarié C', texte: 'Solde de RTT insuffisant' }]);
+    expect(bilan.avertissements).toEqual([
+      { nom: 'Salarié C', texte: 'Solde de congés payés insuffisant : 1 jour disponible pour 2 jours demandés ; le solde passe en négatif' },
+    ]);
+  });
+
+  it('dit l’état réel de chaque salarié : déjà posé, resté en attente, notes', () => {
+    const bilan = bilanPoseGroupee(
+      [
+        { employee_id: 'a', statut: 'cree', notes: ['Jour non posé : le 12/11/2026 (déjà posé : congé payé, demande validée).'] },
+        { employee_id: 'b', statut: 'deja_pose', raison: 'Rien n’est posé : du 12/11/2026 au 13/11/2026.' },
+        { employee_id: 'c', statut: 'en_attente', raison: 'La demande est restée en attente.' },
+      ],
+      (id) => noms[id] ?? 'salarié',
+      ['Le justificatif est joint à la demande de chaque salarié (2 demandes).'],
+    );
+    expect(bilan.titre).toBe('Congé posé pour 1 salarié ; 1 déjà posé, 1 resté en attente.');
+    expect(bilan.dejaPoses).toEqual([{ nom: 'Salarié B', raison: 'Rien n’est posé : du 12/11/2026 au 13/11/2026.' }]);
+    expect(bilan.enAttente).toEqual([{ nom: 'Salarié C', raison: 'La demande est restée en attente.' }]);
+    expect(bilan.notes).toEqual([
+      { nom: 'Salarié A', texte: 'Jour non posé : le 12/11/2026 (déjà posé : congé payé, demande validée).' },
+    ]);
+    expect(bilan.notesGenerales).toEqual(['Le justificatif est joint à la demande de chaque salarié (2 demandes).']);
+    expect(bilanPoseGroupee([{ employee_id: 'b', statut: 'deja_pose' }], () => 'X').titre).toBe(
+      'Aucun congé posé : 1 déjà posé.',
+    );
+  });
+
+  it('au-delà de 200 salariés, l’envoi est refusé avant de partir', () => {
+    expect(refusTropDeSalaries(200)).toBeNull();
+    expect(refusTropDeSalaries(201)).toBe(
+      'Au plus 200 salariés à la fois (201 cochés) : posez le congé en plusieurs fois, par équipe par exemple.',
+    );
   });
 
   it('tout posé, ou rien', () => {

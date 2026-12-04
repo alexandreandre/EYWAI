@@ -48,6 +48,8 @@ def test_le_refus_du_declencheur_arrive_en_400_avec_sa_phrase(client):
         "details": None, "hint": None,
     })
     with patch("app.modules.absences.api.router._resolve_create_absence_employee_id", return_value=_FICHE), patch(
+        "app.modules.absences.api.router.commands.jours_a_ne_pas_poser", return_value={}
+    ), patch("app.modules.absences.api.router._avertissement_de_solde", return_value=None), patch(
         "app.modules.absences.api.router.commands.create_absence_request", side_effect=refus
     ):
         reponse = client.post(

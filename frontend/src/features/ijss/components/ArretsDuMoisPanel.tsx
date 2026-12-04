@@ -455,8 +455,13 @@ function FicheArret({
 
   const annulerMut = useMutation({
     mutationFn: () => absencesApi.updateAbsenceRequestStatus(arret!.absence_id, 'cancelled'),
-    onSuccess: () => {
-      toast({ title: 'Arrêt annulé', description: 'Les jours sont rendus au planning.' });
+    onSuccess: (reponse) => {
+      // Jours rendus sans heures, bulletin déjà validé : dit sans bloquer.
+      const notes = reponse?.data?.notes ?? [];
+      toast({
+        title: 'Arrêt annulé',
+        description: ['Les jours sont rendus au planning.', ...notes].join(' '),
+      });
       void invaliderApresAbsence(queryClient);
       rafraichir();
       onClose();

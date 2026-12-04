@@ -94,43 +94,89 @@ export function selectionAvecPlage(
   return [...ensemble].sort((x, y) => x - y);
 }
 
+/** Au plus par envoi : chaque salarié passe par la création complète. */
+export const MAX_SALARIES_POSE_GROUPEE = 200;
+
+/** Le refus affiché avant l'envoi quand trop de salariés sont cochés. */
+export function refusTropDeSalaries(nombre: number): string | null {
+  if (nombre <= MAX_SALARIES_POSE_GROUPEE) return null;
+  return (
+    `Au plus ${MAX_SALARIES_POSE_GROUPEE} salariés à la fois (${nombre} cochés) : ` +
+    'posez le congé en plusieurs fois, par équipe par exemple.'
+  );
+}
+
+/**
+ * Ce qu'est devenue la demande d'un salarié, lu en base après l'envoi
+ * (relecture du 04/12) : posé, déjà posé (rien de plus), resté en attente
+ * (la validation a échoué et la demande n'a pas pu être annulée), refusé.
+ */
+export type StatutPoseGroupee = 'cree' | 'deja_pose' | 'en_attente' | 'refuse';
+
 export type ResultatPoseGroupee = {
   employee_id: string;
-  statut: 'cree' | 'refuse';
+  statut: StatutPoseGroupee;
   absence_id?: string | null;
   raison?: string | null;
   avertissement?: string | null;
+  /** Jours non posés (déjà posés, avant l'entrée), bulletin validé… */
+  notes?: string[] | null;
 };
+
+type LigneDuBilan = { nom: string; raison: string };
 
 export type BilanPoseGroupee = {
   titre: string;
   crees: string[];
-  refuses: { nom: string; raison: string }[];
+  dejaPoses: LigneDuBilan[];
+  enAttente: LigneDuBilan[];
+  refuses: LigneDuBilan[];
   avertissements: { nom: string; texte: string }[];
+  notes: { nom: string; texte: string }[];
+  /** Ce qui vaut pour tout l'envoi (le justificatif joint à chaque demande). */
+  notesGenerales: string[];
 };
 
 /** Ce que l'écran de résultat dit d'une pose groupée, salarié par salarié. */
 export function bilanPoseGroupee(
   resultats: readonly ResultatPoseGroupee[],
   nomDe: (employeeId: string) => string,
+  notesGenerales: readonly string[] = [],
 ): BilanPoseGroupee {
   const crees = resultats.filter((r) => r.statut === 'cree');
-  const refuses = resultats.filter((r) => r.statut === 'refuse');
+  const lignes = (statut: StatutPoseGroupee, parDefaut: string): LigneDuBilan[] =>
+    resultats
+      .filter((r) => r.statut === statut)
+      .map((r) => ({ nom: nomDe(r.employee_id), raison: r.raison || parDefaut }));
+  const dejaPoses = lignes('deja_pose', 'Ces jours sont déjà posés.');
+  const enAttente = lignes('en_attente', 'La demande est restée en attente.');
+  const refuses = lignes('refuse', 'La demande n’a pas été enregistrée.');
+  const autres: string[] = [];
+  if (dejaPoses.length > 0) autres.push(pluriel(dejaPoses.length, 'déjà posé', 'déjà posés'));
+  if (enAttente.length > 0) {
+    autres.push(pluriel(enAttente.length, 'resté en attente', 'restés en attente'));
+  }
+  if (refuses.length > 0) autres.push(pluriel(refuses.length, 'refus', 'refus'));
   const titre =
-    refuses.length === 0
-      ? `Congé posé pour ${pluriel(crees.length, 'salarié')}.`
-      : crees.length === 0
-        ? `Aucun congé posé : ${pluriel(refuses.length, 'refus', 'refus')}.`
-        : `Congé posé pour ${pluriel(crees.length, 'salarié')} ; ${pluriel(refuses.length, 'refus', 'refus')}.`;
+    crees.length === 0
+      ? autres.length === 0
+        ? 'Aucun congé posé.'
+        : `Aucun congé posé : ${autres.join(', ')}.`
+      : autres.length === 0
+        ? `Congé posé pour ${pluriel(crees.length, 'salarié')}.`
+        : `Congé posé pour ${pluriel(crees.length, 'salarié')} ; ${autres.join(', ')}.`;
   return {
     titre,
     crees: crees.map((r) => nomDe(r.employee_id)),
-    refuses: refuses.map((r) => ({
-      nom: nomDe(r.employee_id),
-      raison: r.raison || 'La demande n’a pas été enregistrée.',
-    })),
+    dejaPoses,
+    enAttente,
+    refuses,
     avertissements: crees
       .filter((r) => r.avertissement)
       .map((r) => ({ nom: nomDe(r.employee_id), texte: String(r.avertissement) })),
+    notes: crees.flatMap((r) =>
+      (r.notes ?? []).map((texte) => ({ nom: nomDe(r.employee_id), texte })),
+    ),
+    notesGenerales: [...notesGenerales],
   };
 }

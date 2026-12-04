@@ -36,8 +36,13 @@ class AbsenceRequest(BaseModel):
     manager_rejected_at: datetime | None = None
     manager_rejection_reason: str | None = None
     workflow_step: str | None = None
-    # Saisie directe RH acceptée malgré un solde RTT insuffisant : à afficher.
+    # Saisie directe RH acceptée malgré un solde insuffisant (RTT, congés
+    # payés) : à afficher.
     avertissement: str | None = None
+    # Ce que l'écran dit en plus, sans rien bloquer : jours non posés (déjà
+    # posés, avant l'entrée), bulletin validé qui ne change pas, jours rendus
+    # au planning sans heures, mois créé à compléter.
+    notes: List[str] = []
 
 
 class SimpleEmployee(BaseModel):
@@ -141,18 +146,30 @@ class SignedUploadURL(BaseModel):
 
 
 class AbsenceBulkResultat(BaseModel):
-    """Ce qu'est devenue la demande d'un salarié dans une pose groupée."""
+    """Ce qu'est devenue la demande d'un salarié dans une pose groupée, lu en
+    base après l'appel (relecture du 04/12) :
+    - « cree » : posé et validé ;
+    - « deja_pose » : tous les jours l'étaient déjà, rien de plus n'est posé ;
+    - « en_attente » : la validation a échoué et la demande n'a pas pu être
+      annulée, elle reste en attente (à valider ou refuser) ;
+    - « refuse » : rien n'est posé."""
 
     employee_id: str
-    statut: Literal["cree", "refuse"]
+    statut: Literal["cree", "deja_pose", "en_attente", "refuse"]
     absence_id: str | None = None
-    # Refus : la phrase que l'écran afficherait pour ce seul salarié.
+    # Hors « cree » : la phrase que l'écran afficherait pour ce seul salarié.
     raison: str | None = None
-    # Créée malgré un solde insuffisant (RH) : le dire.
+    # Créée malgré un solde insuffisant (RH), ou validée sans son planning : le dire.
     avertissement: str | None = None
+    # Jours non posés (déjà posés, avant l'entrée), bulletin validé…
+    notes: List[str] = []
 
 
 class AbsenceBulkCreateResponse(BaseModel):
     resultats: List[AbsenceBulkResultat]
     crees: int
     refuses: int
+    deja_poses: int = 0
+    en_attente: int = 0
+    # Ce qui vaut pour tout le lot (le justificatif joint à chaque demande).
+    notes: List[str] = []
