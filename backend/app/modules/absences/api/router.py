@@ -404,8 +404,6 @@ def _creer_une_demande(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-
-
 @router.post("/requests", response_model=AbsenceRequest, status_code=201)
 def create_absence_request(
     request_data: AbsenceRequestCreate,
@@ -419,11 +417,15 @@ def _raison_du_refus(exc: Exception) -> str:
     """La phrase d'un refus, telle que l'écran l'affiche pour un seul salarié."""
     if isinstance(exc, HTTPException):
         detail = exc.detail
-        if isinstance(detail, str) and detail.strip():
+        # Une panne (500) n'a pas de phrase pour l'écran : le message simple.
+        if exc.status_code < 500 and isinstance(detail, str) and detail.strip():
             return detail
         return "La demande n'a pas été enregistrée."
     if isinstance(exc, ValidationError):
-        messages = [str(err.get("msg") or "").removeprefix("Value error, ") for err in exc.errors()]
+        messages = [
+            str(err.get("msg") or "").removeprefix("Value error, ")
+            for err in exc.errors()
+        ]
         return " ".join(m for m in messages if m) or "La demande n'est pas valide."
     return "La demande n'a pas été enregistrée."
 
@@ -459,7 +461,7 @@ def create_absence_requests_bulk(
                     avertissement=ligne.get("avertissement"),
                 )
             )
-        except Exception as exc:  # un refus par salarié, jamais tout le lot
+        except Exception as exc:  # noqa: BLE001 — un refus par salarié, jamais tout le lot
             if not isinstance(exc, (HTTPException, ValidationError)):
                 logger.exception("Pose groupée : échec pour un salarié")
             resultats.append(
