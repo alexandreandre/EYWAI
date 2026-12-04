@@ -10,7 +10,8 @@ import { API_URL } from '../helpers/env';
  *    salarié aux heures, puis un au forfait jours.
  * 2. Rappel « prime à saisir » tu quand une règle automatique porte la prime ;
  *    onglet « Primes » vide qui dit quand les primes automatiques s'écrivent.
- * 3. Avances : « Modifier », « Annuler l'avance », filtre « Annulées ou refusées ».
+ * 3. Avances : « Modifier », « Annuler l'avance », « Afficher les annulées »,
+ *    sur trois avances fictives ajoutées à la liste lue (indépendant des données).
  *
  * La base est la vraie paie de clients : rien n'est écrit. Chaque écriture
  * attendue est interceptée, son corps vérifié, puis répondue à la main avec la
@@ -527,57 +528,105 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
 
   type Avance = {
     id: string;
+    company_id: string;
     employee_id: string;
     status: string;
-    advance_type?: string;
+    advance_type: string;
     requested_amount: number;
-    approved_amount?: number | null;
-    date_de_versement?: string | null;
-    nb_versements?: number | null;
-    motif_non_modifiable?: string | null;
-    motif_non_annulable?: string | null;
+    approved_amount: number;
+    remaining_amount: number;
+    requested_date: string;
+    repayment_mode: string;
+    repayment_months: number;
+    created_at: string;
+    updated_at: string;
+    date_de_versement: string;
+    nb_versements: number;
+    rejection_reason?: string | null;
+    motif_non_modifiable: string | null;
+    motif_non_annulable: string | null;
   };
 
-  // Une société avec une avance modifiable d'un salarié aux heures et une
-  // annulable d'un salarié au forfait jours ; une avance figée par un bulletin validé.
-  const libre = (a: Avance) =>
-    a.status !== 'rejected' && !a.motif_non_modifiable && !a.motif_non_annulable && Number(a.nb_versements ?? 0) <= 1;
-  const ids = await societesDuCompte(page);
-  let reelles: Avance[] = [];
-  let parId = new Map<string, Salarie>();
-  let aModifier: Avance | undefined;
-  let aAnnuler: Avance | undefined;
-  let societeFigee: string | undefined;
-  for (const id of ids) {
-    const avances = (await lireChez<Avance[]>(page, id, '/api/saisies-avances/salary-advances')) ?? [];
-    if (!societeFigee && avances.some((a) => (a.motif_non_annulable ?? '').startsWith('Déjà retenue sur le bulletin validé'))) {
-      societeFigee = id;
-    }
-    if (aModifier || !avances.some(libre)) continue;
-    const fiches = new Map(((await lireChez<Salarie[]>(page, id, '/api/employees')) ?? []).map((e) => [e.id, e]));
-    const h = avances.find((a) => libre(a) && fiches.has(a.employee_id) && !fiches.get(a.employee_id)!.is_forfait_jour);
-    const fj = avances.find((a) => libre(a) && fiches.get(a.employee_id)?.is_forfait_jour);
-    if (h && fj) {
-      [reelles, parId, aModifier, aAnnuler] = [avances, fiches, h, fj];
-      await activer(page, id);
-    }
+  // Indépendant des données (04/12 : plus aucune société n'avait d'avance libre
+  // aux heures et au forfait) : trois avances fictives sont ajoutées à la liste
+  // lue, sur de vrais salariés d'une société du compte ; les gestes sont
+  // interceptés et répondus à la main. Le vrai serveur de ces gestes est joué
+  // par la 46, dans une société de test.
+  let societe: string | undefined;
+  let heures: Salarie | undefined;
+  let forfait: Salarie | undefined;
+  for (const id of await societesDuCompte(page)) {
+    const salaries = (await lireChez<Salarie[]>(page, id, '/api/employees')) ?? [];
+    const h = salaries.find((x) => !x.is_forfait_jour && x.employment_status === 'actif' && !estAlternant(x));
+    if (!h) continue;
+    const fj = salaries.find((x) => x.is_forfait_jour && x.employment_status === 'actif');
+    if (!societe || (fj && !forfait)) [societe, heures, forfait] = [id, h, fj];
+    if (forfait) break;
   }
-  expect(aModifier, 'une avance modifiable d’un salarié aux heures').toBeTruthy();
-  expect(aAnnuler, 'une avance annulable d’un salarié au forfait jours, même société').toBeTruthy();
-  const nom = (a: Avance) => `${parId.get(a.employee_id)!.first_name} ${parId.get(a.employee_id)!.last_name}`;
+  expect(heures, 'un salarié actif aux heures').toBeTruthy();
+  if (!forfait) {
+    console.log("[lot 3] aucune société du compte n'a de salarié au forfait jours actif : l'annulation se joue aux heures");
+  }
+  await activer(page, societe!);
+  const pourAnnuler = forfait ?? heures!;
+  const nomDe = (e: Salarie) => `${e.first_name} ${e.last_name}`;
+
+  const FIGEE =
+    "Déjà retenue sur le bulletin validé d'octobre 2026 (151,37 €) : ce geste ne modifie pas un bulletin validé.";
+  const avance = (id: string, salarie: Salarie, champs: Partial<Avance>): Avance => ({
+    id,
+    company_id: societe!,
+    employee_id: salarie.id,
+    status: 'paid',
+    advance_type: 'acompte_salaire',
+    requested_amount: 250,
+    approved_amount: 250,
+    remaining_amount: 250,
+    requested_date: '2026-10-14',
+    repayment_mode: 'single',
+    repayment_months: 1,
+    created_at: '2026-12-03T09:00:00+00:00',
+    updated_at: '2026-12-03T09:00:00+00:00',
+    date_de_versement: '2026-10-14',
+    nb_versements: 1,
+    motif_non_modifiable: null,
+    motif_non_annulable: null,
+    ...champs,
+  });
+  const aModifier = avance('qa-e2e-avance-heures', heures!, { requested_amount: 237.25, approved_amount: 237.25, remaining_amount: 237.25 });
+  const aAnnuler = avance('qa-e2e-avance-annulable', pourAnnuler, {
+    status: 'approved',
+    advance_type: 'avance_salaire',
+    requested_amount: 412.4,
+    approved_amount: 412.4,
+    remaining_amount: 412.4,
+    requested_date: '2026-11-05',
+    date_de_versement: '2026-11-05',
+    nb_versements: 0,
+  });
+  const figee = avance('qa-e2e-avance-figee', heures!, {
+    requested_amount: 151.37,
+    approved_amount: 151.37,
+    remaining_amount: 0,
+    motif_non_modifiable: FIGEE,
+    motif_non_annulable: FIGEE,
+  });
+  const fictives = [aModifier, aAnnuler, figee];
 
   // Les gestes : interceptés, comptés, répondus à la main. La liste relue
   // reprend ce que le serveur aurait enregistré.
-  const changees = new Map<string, Record<string, unknown>>();
+  const changees = new Map<string, Partial<Avance>>();
   const gestes: { chemin: string; corps: unknown }[] = [];
   const AREGENERER =
     "Régénérez le bulletin d'octobre 2026 (brouillon) : il a été calculé avant ce changement, " +
     "et ne se valide plus tant qu'il n'est pas régénéré.";
+  let reelles: Avance[] = [];
   await page.route(/\/api\/saisies-avances\/salary-advances(\?.*)?$/, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const reponse = await route.fetch();
-    const liste = (await reponse.json()) as Avance[];
-    await route.fulfill({ response: reponse, json: liste.map((a) => ({ ...a, ...(changees.get(a.id) ?? {}) })) });
+    reelles = ((await reponse.json()) as Avance[]).filter((a) => !a.id.startsWith('qa-e2e-'));
+    const liste = [...reelles, ...fictives].map((a) => ({ ...a, ...(changees.get(a.id) ?? {}) }));
+    await route.fulfill({ response: reponse, json: liste });
   });
   await page.route(/\/api\/saisies-avances\/salary-advances\/[^/?]+(\/cancel)?(\?.*)?$/, async (route) => {
     const req = route.request();
@@ -586,8 +635,8 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
     const corps = req.postDataJSON() as Record<string, unknown>;
     gestes.push({ chemin: pathname, corps });
     const id = pathname.split('/salary-advances/')[1].split('/')[0];
-    const avance = reelles.find((a) => a.id === id)!;
-    const apres = pathname.endsWith('/cancel')
+    const avant = fictives.find((a) => a.id === id)!;
+    const apres: Partial<Avance> = pathname.endsWith('/cancel')
       ? {
           status: 'rejected',
           rejection_reason: `Annulée par la RH : ${String(corps.motif ?? '')}`,
@@ -595,24 +644,26 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
           motif_non_modifiable: 'Avance annulée : elle ne se modifie plus.',
           motif_non_annulable: 'Avance déjà annulée.',
         }
-      : { requested_amount: corps.requested_amount, approved_amount: corps.requested_amount };
+      : {
+          requested_amount: Number(corps.requested_amount),
+          approved_amount: Number(corps.requested_amount),
+          remaining_amount: Number(corps.requested_amount),
+        };
     changees.set(id, apres);
-    await simuler(route, { ...avance, ...apres, a_regenerer: pathname.endsWith('/cancel') ? null : AREGENERER });
+    await simuler(route, { ...avant, ...apres, a_regenerer: pathname.endsWith('/cancel') ? null : AREGENERER });
   });
 
   await page.goto('/salary-advances');
   await expect(page.getByRole('heading', { name: 'Avances & acomptes' })).toBeVisible({ timeout: 60_000 });
   const lignes = page.getByRole('row');
   const montant = (n: number) => `${Number(n).toFixed(2)}€`;
-  const ligneModifiee = () => lignes.filter({ hasText: nom(aModifier!) }).filter({ hasText: montant(aModifier!.requested_amount) });
-  await expect(ligneModifiee()).toHaveCount(1, { timeout: 60_000 });
-  const actives = reelles.filter((a) => a.status !== 'rejected').length;
-  const refusees = reelles.length - actives;
-  await expect(page.getByRole('button', { name: `Toutes (${actives})` })).toBeVisible();
-  await expect(page.getByRole('button', { name: `Annulées ou refusées (${refusees})` })).toBeVisible();
+  const ligneDe = (a: Avance, m = a.requested_amount) =>
+    lignes.filter({ hasText: nomDe(a.employee_id === heures!.id ? heures! : pourAnnuler) }).filter({ hasText: montant(m) });
+  await expect(ligneDe(aModifier)).toHaveCount(1, { timeout: 60_000 });
+  const annuleesAvant = reelles.filter((a) => a.status === 'rejected').length;
 
   // --- Modifier : montant tapé au clavier ; trois décimales refusées, puis 300,50.
-  await ligneModifiee().getByRole('button', { name: 'Modifier', exact: true }).click();
+  await ligneDe(aModifier).getByRole('button', { name: 'Modifier', exact: true }).click();
   const modifier = page.getByRole('dialog', { name: 'Modifier l’avance' });
   await expect(modifier).toBeVisible();
   const champ = modifier.locator('#avance-montant-edit');
@@ -629,68 +680,59 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
   await modifier.getByRole('button', { name: 'Enregistrer' }).click();
   await expect.poll(() => gestes.length).toBe(1);
   expect(gestes[0]).toEqual({
-    chemin: `/api/saisies-avances/salary-advances/${aModifier!.id}`,
+    chemin: `/api/saisies-avances/salary-advances/${aModifier.id}`,
     corps: { requested_amount: 300.5 },
   });
   await expect(modifier).toBeHidden();
   await expect(page.getByText('Avance modifiée').first()).toBeVisible();
   const aRegenerer = page.getByRole('alert').filter({ hasText: 'Bulletins à régénérer' });
-  await expect(aRegenerer).toContainText(`${nom(aModifier!)} : ${AREGENERER}`);
+  await expect(aRegenerer).toContainText(`${nomDe(heures!)} : ${AREGENERER}`);
   await aRegenerer.getByRole('button', { name: "C'est noté" }).click();
   await expect(aRegenerer).toHaveCount(0);
-  await expect(lignes.filter({ hasText: nom(aModifier!) }).filter({ hasText: '300.50€' })).toHaveCount(1);
+  await expect(ligneDe(aModifier, 300.5)).toHaveCount(1);
 
-  // --- Annuler l'avance : motif tapé au clavier.
-  const ligneAnnulee = () => lignes.filter({ hasText: nom(aAnnuler!) }).filter({ hasText: montant(aAnnuler!.requested_amount) });
-  await ligneAnnulee().getByRole('button', { name: "Annuler l'avance", exact: true }).click();
+  // --- Annuler l'avance (au forfait jours si la société en a un) : motif tapé au clavier.
+  await ligneDe(aAnnuler).getByRole('button', { name: "Annuler l'avance", exact: true }).click();
   const annuler = page.getByRole('dialog', { name: 'Annuler cette avance ?' });
   await expect(annuler).toBeVisible();
   await expect(annuler).toContainText('ne sera plus retenue sur aucun bulletin.');
-  if (Number(aAnnuler!.nb_versements ?? 0) === 1) {
-    await expect(annuler).toContainText("Son versement enregistré est supprimé : l'export des acomptes ne le montrera plus.");
-  }
-  await expect(annuler).toContainText('Elle reste visible avec le filtre « Annulées ou refusées ».');
+  await expect(annuler).toContainText('Elle quitte la liste et reste visible avec « Afficher les annulées ».');
   const motif = 'Saisie en double, déjà remboursée';
   await annuler.locator('#avance-motif-annulation').click();
   await page.keyboard.type(motif);
   await annuler.getByRole('button', { name: 'Annuler l’avance' }).click();
   await expect.poll(() => gestes.length).toBe(2);
   expect(gestes[1]).toEqual({
-    chemin: `/api/saisies-avances/salary-advances/${aAnnuler!.id}/cancel`,
+    chemin: `/api/saisies-avances/salary-advances/${aAnnuler.id}/cancel`,
     corps: { motif },
   });
   await expect(annuler).toBeHidden();
   await expect(page.getByText('Avance annulée').first()).toBeVisible();
 
-  // --- Filtres : « Toutes » cache l'annulée, « Annulées ou refusées » la montre.
-  await expect(page.getByRole('button', { name: `Toutes (${actives - 1})` })).toBeVisible({ timeout: 30_000 });
-  await expect(ligneAnnulee()).toHaveCount(0);
-  await page.getByRole('button', { name: `Annulées ou refusées (${refusees + 1})` }).click();
-  await expect(ligneAnnulee()).toHaveCount(1);
-  await expect(ligneAnnulee()).toContainText('Annulée');
-  await expect(ligneAnnulee()).toContainText(`Annulée par la RH : ${motif}`);
-  await expect(ligneAnnulee().getByRole('button', { name: 'Modifier (impossible : Avance annulée : elle ne se modifie plus.)' })).toBeDisabled();
-  await expect(ligneAnnulee().getByRole('button', { name: "Annuler l'avance (impossible : Avance déjà annulée.)" })).toBeDisabled();
-  await expect(ligneModifiee()).toHaveCount(0);
-  // Mois de versement : celui de l'avance modifiée.
-  await page.getByRole('button', { name: `Toutes (${actives - 1})` }).click();
-  const moisVersement = String(aModifier!.date_de_versement ?? '').slice(0, 7);
-  await page.locator('#filtre-mois-versement').fill(moisVersement);
-  await expect(lignes.filter({ hasText: nom(aModifier!) }).filter({ hasText: '300.50€' })).toHaveCount(1);
+  // --- L'annulée quitte la liste ; « Afficher les annulées » la remontre, avec son motif.
+  await expect(ligneDe(aAnnuler)).toHaveCount(0, { timeout: 30_000 });
+  await page.getByRole('button', { name: `Afficher les annulées (${annuleesAvant + 1})` }).click();
+  await expect(ligneDe(aAnnuler)).toHaveCount(1);
+  await expect(ligneDe(aAnnuler)).toContainText(`Annulée par la RH : ${motif}`);
+  await expect(ligneDe(aAnnuler).getByRole('button', { name: 'Modifier (impossible : Avance annulée : elle ne se modifie plus.)' })).toBeDisabled();
+  await expect(ligneDe(aAnnuler).getByRole('button', { name: "Annuler l'avance (impossible : Avance déjà annulée.)" })).toBeDisabled();
+  await page.getByRole('button', { name: 'Masquer les annulées' }).click();
+  await expect(ligneDe(aAnnuler)).toHaveCount(0);
+
+  // --- Mois de versement : celui de l'avance modifiée.
+  await page.locator('#filtre-mois-versement').fill('2026-10');
+  await expect(ligneDe(aModifier, 300.5)).toHaveCount(1);
   await page.getByRole('button', { name: 'Tous les mois' }).click();
 
   // --- Une avance retenue sur un bulletin validé : boutons grisés, raison du serveur.
-  expect(societeFigee, 'une avance retenue sur un bulletin validé').toBeTruthy();
-  await activer(page, societeFigee!);
-  await page.goto('/salary-advances');
-  await expect(page.getByText('Retenue sur un bulletin validé').first()).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('button', { name: /^Modifier \(impossible : Déjà retenue sur le bulletin validé/ }).first()).toBeDisabled();
-  await expect(page.getByRole('button', { name: /^Annuler l'avance \(impossible : Déjà retenue sur le bulletin validé/ }).first()).toBeDisabled();
+  await expect(ligneDe(figee)).toContainText('Retenue sur un bulletin validé');
+  await expect(ligneDe(figee).getByRole('button', { name: `Modifier (impossible : ${FIGEE})` })).toBeDisabled();
+  await expect(ligneDe(figee).getByRole('button', { name: `Annuler l'avance (impossible : ${FIGEE})` })).toBeDisabled();
 
   await verifierPageSaine(page, s);
   expect(preuve.vues.filter((v) => !v.startsWith('POST /api/client-errors'))).toEqual([
-    `PATCH /api/saisies-avances/salary-advances/${aModifier!.id}`,
-    `PATCH /api/saisies-avances/salary-advances/${aAnnuler!.id}/cancel`,
+    `PATCH /api/saisies-avances/salary-advances/${aModifier.id}`,
+    `PATCH /api/saisies-avances/salary-advances/${aAnnuler.id}/cancel`,
   ]);
   expect(preuve.venuesDuServeur, 'écritures répondues par le serveur').toEqual([]);
 });
