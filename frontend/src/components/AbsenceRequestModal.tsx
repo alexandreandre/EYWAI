@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import { type DateRange } from "react-day-picker";
-import { Calendar as CalendarIcon, Loader2 } from "lucide-react";
+import { Calendar as CalendarIcon, Loader2, X } from "lucide-react";
 import axios from "axios";
 import { cn } from "@/lib/utils";
 
@@ -57,6 +57,12 @@ import {
 import { formatPeriodeArret, periodeArretEnToutesLettres } from "@/lib/arretPeriode";
 import { accord } from '@/lib/pluriel';
 import { avertissementJoursIsoles } from "@/lib/joursChoisisIsoles";
+import {
+  joursOuvresDeLaPeriode,
+  resumeDeLaPeriode,
+  retirerUnJour,
+  seSaisitDuAu,
+} from "@/lib/congeParPeriode";
 import { useQuery } from "@tanstack/react-query";
 import { getMaintenanceSettings } from "@/api/maintenanceSettings";
 import { useActiveCompanyId } from "@/hooks/queries/useCompanyId";
@@ -210,6 +216,25 @@ function getApiErrorMessage(err: unknown): string | null {
   return null;
 }
 
+/** Croix d'une ligne de la liste des jours : retire ce jour coché par erreur (ABS-PER). */
+function BoutonRetirerJour({ jour, onRetirer }: { jour: Date; onRetirer: (jour: Date) => void }) {
+  const libelle = format(jour, 'EEEE d MMMM', { locale: fr });
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="h-6 w-6 shrink-0 text-muted-foreground hover:text-destructive"
+      aria-label={`Retirer le ${libelle}`}
+      title="Retirer ce jour"
+      data-testid="retirer-jour"
+      onClick={() => onRetirer(jour)}
+    >
+      <X className="h-3.5 w-3.5" aria-hidden />
+    </Button>
+  );
+}
+
 export function AbsenceRequestModal({
   isOpen,
   onClose,
@@ -251,6 +276,9 @@ export function AbsenceRequestModal({
   // en porter (le serveur refuse les demandes mixtes heures + journées).
   const [heuresParJour, setHeuresParJour] = useState<Record<string, string>>({});
   const [arretRange, setArretRange] = useState<DateRange | undefined>(undefined);
+  // ABS-PER : congé payé, RTT ou sans solde saisi « Du … au … » (jours ouvrés de la période).
+  const [saisieDuAu, setSaisieDuAu] = useState(false);
+  const [periodeConge, setPeriodeConge] = useState<DateRange | undefined>(undefined);
   // Congé parental d'éducation : premier jour et fin prévue (yyyy-MM-dd).
   const [parentalDebut, setParentalDebut] = useState("");
   const [parentalFin, setParentalFin] = useState("");
@@ -310,6 +338,8 @@ export function AbsenceRequestModal({
       setDemiJournees({});
       setHeuresParJour({});
       setArretRange(undefined);
+      setSaisieDuAu(false);
+      setPeriodeConge(undefined);
       setParentalDebut("");
       setParentalFin("");
       setComment("");
@@ -457,6 +487,62 @@ export function AbsenceRequestModal({
     () => getAvailableCongePayeDays(balances, pendingAbsences),
     [balances, pendingAbsences],
   );
+
+  // Les jours choisis, un par un ou par période : mêmes plafonds dans les deux cas.
+  const choisirJours = (dates: Date[] | undefined) => {
+    if (!dates) { setSelectedDays([]); setError(""); return; }
+    if (absenceType === 'evenement_familial' && eventSubtype) {
+      const ev = evenementFamilialEvents.find(e => e.code === eventSubtype);
+      if (ev && dates.length > ev.solde_restant) {
+        const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
+        setSelectedDays(sorted.slice(0, ev.solde_restant));
+        return;
+      }
+    }
+    if (
+      effectiveMode === "employee" &&
+      absenceType === "conge_paye" &&
+      dates.length > availableCongePayeDays
+    ) {
+      // ceil : un solde à 2,5 permet de cocher 3 jours dont
+      // un en demi-journée ; la quotité finale est revérifiée
+      // à la soumission (et côté serveur).
+      const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
+      const capped = sorted.slice(0, Math.max(0, Math.ceil(availableCongePayeDays)));
+      setSelectedDays(capped);
+      setError(
+        formatCongePayeInsufficientMessage(
+          availableCongePayeDays,
+          dates.length,
+        ),
+      );
+      return;
+    }
+    setError("");
+    setSelectedDays(dates);
+  };
+
+  // Retire un jour de la liste (croix « Retirer ») et sa demi-journée éventuelle.
+  const retirerJour = (jour: Date) => {
+    const iso = format(jour, 'yyyy-MM-dd');
+    setError("");
+    setSelectedDays((jours) => retirerUnJour(jours, jour));
+    setDemiJournees((prev) => {
+      if (!(iso in prev)) return prev;
+      const next = { ...prev };
+      delete next[iso];
+      return next;
+    });
+    setHeuresParJour((prev) => {
+      if (!(iso in prev)) return prev;
+      const next = { ...prev };
+      delete next[iso];
+      return next;
+    });
+  };
+
+  const periodeDuAuProposee = seSaisitDuAu(absenceType) && !isSaisiePeriode;
+  const periodeDuAuActive = periodeDuAuProposee && saisieDuAu;
 
   const cpBalanceExceeded =
     effectiveMode === "employee" &&
@@ -1139,6 +1225,33 @@ export function AbsenceRequestModal({
           {!estChoixCongeParental && (
           <div className="grid gap-2">
             <Label>{isRhArret ? "Période d'arrêt" : "Jours demandés"}</Label>
+            {periodeDuAuProposee && (
+              <div className="flex gap-2" role="group" aria-label="Façon de choisir les jours">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={saisieDuAu ? "outline" : "secondary"}
+                  aria-pressed={!saisieDuAu}
+                  data-testid="saisie-jours-un-par-un"
+                  onClick={() => {
+                    setSaisieDuAu(false);
+                    setPeriodeConge(undefined);
+                  }}
+                >
+                  Jours un par un
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={saisieDuAu ? "secondary" : "outline"}
+                  aria-pressed={saisieDuAu}
+                  data-testid="saisie-du-au"
+                  onClick={() => setSaisieDuAu(true)}
+                >
+                  Du … au …
+                </Button>
+              </div>
+            )}
             <Popover>
               <PopoverTrigger asChild>
                 <Button
@@ -1159,7 +1272,7 @@ export function AbsenceRequestModal({
                       : "Cliquez pour choisir la période"
                     : selectedDaysCount > 0
                       ? `${formatJours(quotiteSelectionnee)} jour${quotiteSelectionnee > 1 ? "s" : ""} sélectionné${quotiteSelectionnee > 1 ? "s" : ""}`
-                      : isRhArret
+                      : isRhArret || periodeDuAuActive
                         ? "Cliquez pour choisir la période"
                         : "Cliquez pour choisir les dates"}
                 </Button>
@@ -1178,42 +1291,30 @@ export function AbsenceRequestModal({
                     initialFocus
                     locale={fr}
                   />
+                ) : periodeDuAuActive ? (
+                  <Calendar
+                    mode="range"
+                    selected={periodeConge}
+                    onSelect={(range) => {
+                      setPeriodeConge(range);
+                      setDemiJournees({});
+                      choisirJours(
+                        range?.from
+                          ? joursOuvresDeLaPeriode(range.from, range.to ?? range.from)
+                          : [],
+                      );
+                    }}
+                    numberOfMonths={2}
+                    defaultMonth={periodeConge?.from}
+                    initialFocus
+                    locale={fr}
+                    disabled={effectiveMode === "employee" ? { before: new Date() } : undefined}
+                  />
                 ) : (
                 <Calendar
                   mode="multiple"
                   selected={selectedDays}
-                  onSelect={(dates) => {
-                    if (!dates) { setSelectedDays([]); setError(""); return; }
-                    if (absenceType === 'evenement_familial' && eventSubtype) {
-                      const ev = evenementFamilialEvents.find(e => e.code === eventSubtype);
-                      if (ev && dates.length > ev.solde_restant) {
-                        const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
-                        setSelectedDays(sorted.slice(0, ev.solde_restant));
-                        return;
-                      }
-                    }
-                    if (
-                      effectiveMode === "employee" &&
-                      absenceType === "conge_paye" &&
-                      dates.length > availableCongePayeDays
-                    ) {
-                      // ceil : un solde à 2,5 permet de cocher 3 jours dont
-                      // un en demi-journée ; la quotité finale est revérifiée
-                      // à la soumission (et côté serveur).
-                      const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
-                      const capped = sorted.slice(0, Math.max(0, Math.ceil(availableCongePayeDays)));
-                      setSelectedDays(capped);
-                      setError(
-                        formatCongePayeInsufficientMessage(
-                          availableCongePayeDays,
-                          dates.length,
-                        ),
-                      );
-                      return;
-                    }
-                    setError("");
-                    setSelectedDays(dates);
-                  }}
+                  onSelect={choisirJours}
                   initialFocus
                   locale={fr}
                   disabled={effectiveMode === "employee" ? { before: new Date() } : undefined}
@@ -1221,6 +1322,15 @@ export function AbsenceRequestModal({
                 )}
               </PopoverContent>
             </Popover>
+            {periodeDuAuActive && periodeConge?.from && (
+              <p role="status" data-testid="resume-periode-conge" className="text-xs text-muted-foreground">
+                {resumeDeLaPeriode(
+                  periodeConge.from,
+                  periodeConge.to ?? periodeConge.from,
+                  selectedDaysCount,
+                )}
+              </p>
+            )}
             {!isSaisiePeriode && avertissementJoursEloignes && (
               <p
                 role="status"
@@ -1255,7 +1365,8 @@ export function AbsenceRequestModal({
                         key={iso}
                         className="flex items-center justify-between gap-2"
                       >
-                        <span className="text-sm capitalize">
+                        <span className="flex items-center gap-1 text-sm capitalize">
+                          <BoutonRetirerJour jour={day} onRetirer={retirerJour} />
                           {format(day, 'EEEE d MMMM', { locale: fr })}
                         </span>
                         <Input
@@ -1299,7 +1410,8 @@ export function AbsenceRequestModal({
                         key={iso}
                         className="flex items-center justify-between gap-2"
                       >
-                        <span className="text-sm capitalize">
+                        <span className="flex items-center gap-1 text-sm capitalize">
+                          <BoutonRetirerJour jour={day} onRetirer={retirerJour} />
                           {format(day, 'EEEE d MMMM', { locale: fr })}
                         </span>
                         <Select

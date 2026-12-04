@@ -1,5 +1,7 @@
 """Le planning ne doit jamais amputer ni écraser les métadonnées d'absence."""
 
+import pytest
+
 
 def test_entree_calendrier_refuse_les_cles_serveur_du_payload():
     """Les métadonnées d'absence n'entrent jamais par le schéma d'API.
@@ -778,6 +780,49 @@ def test_validation_conge_ne_convertit_pas_les_week_ends(monkeypatch):
     jour15 = next(e for e in capture["ecrit"] if e["jour"] == 15)
     assert jour14["type"] == "conges_payes"
     assert jour15["type"] == "weekend"
+
+
+@pytest.mark.parametrize(
+    "type_absence, type_calendrier",
+    [
+        ("conge_paye", "conges_payes"),
+        ("rtt", "rtt"),
+        ("sans_solde", "absence_non_remuneree"),
+    ],
+)
+@pytest.mark.parametrize("heures_du_jour", [7.0, 1], ids=["heures", "forfait_jours"])
+def test_conge_saisi_du_au_se_pose_pareil_aux_heures_et_au_forfait(
+    monkeypatch, type_absence, type_calendrier, heures_du_jour
+):
+    """ABS-PER : « Du 09/11 au 13/11 » part comme les jours ouvrés de l'écran
+    (le 11/11, férié, n'y est pas). Même liste de jours, même pose au planning
+    pour un salarié aux heures (7 h) et au forfait jours (convention 0/1)."""
+    from datetime import date
+
+    existant = [
+        {"jour": 9, "type": "travail", "heures_prevues": heures_du_jour},
+        {"jour": 10, "type": "travail", "heures_prevues": heures_du_jour},
+        {"jour": 11, "type": "ferie", "heures_prevues": 0},
+        {"jour": 12, "type": "travail", "heures_prevues": heures_du_jour},
+        {"jour": 13, "type": "travail", "heures_prevues": heures_du_jour},
+        {"jour": 14, "type": "weekend", "heures_prevues": 0},
+    ]
+    provider, capture = _provider_avec_calendrier(monkeypatch, existant)
+    jours_de_l_ecran = [date(2026, 11, j) for j in (9, 10, 12, 13)]
+
+    provider.update_calendar_from_days("emp-1", jours_de_l_ecran, type_absence)
+
+    par_jour = {e["jour"]: e for e in capture["ecrit"]}
+    for jour in (9, 10, 12, 13):
+        assert par_jour[jour]["type"] == type_calendrier
+        assert par_jour[jour]["heures_prevues"] == 0
+        assert par_jour[jour]["origine"] == "absence"
+        assert par_jour[jour]["entree_avant_absence"] == {
+            "type": "travail",
+            "heures_prevues": heures_du_jour,
+        }
+    assert par_jour[11]["type"] == "ferie"
+    assert par_jour[14]["type"] == "weekend"
 
 
 def test_validation_arret_ne_requalifie_pas_un_conge_pose(monkeypatch):
