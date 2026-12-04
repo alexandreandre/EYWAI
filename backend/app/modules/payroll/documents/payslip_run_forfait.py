@@ -20,6 +20,7 @@ from app.modules.payroll.documents.arrets_reportes_bulletin import (
 )
 from app.modules.payroll.engine.analyser_jours_forfait import (
     analyser_jours_forfait_du_mois,
+    jours_payes_a_presenter_au_forfait,
 )
 from app.modules.payroll.engine.bulletin import creer_bulletin_final, creer_bulletin_sortie
 from app.modules.payroll.engine.calcul_brut_forfait import calculer_salaire_brut_forfait
@@ -416,6 +417,8 @@ def run_payslip_generation_forfait(
         employee_path, date_debut_periode, date_fin_periode
     )
 
+    # Congés payés et événements familiaux posés à 0 jour : imprimés à part (FJ-LIGNES).
+    jours_payes_presentes: list[dict[str, Any]] = []
     if not calendrier_etendu:
         mois_prec = month - 1 or 12
         annee_prec = year - 1 if month == 1 else year
@@ -456,6 +459,12 @@ def run_payslip_generation_forfait(
             employee_folder_name,
             date_debut_periode=date_debut_periode,
             date_fin_periode=date_fin_periode,
+        )
+        jours_payes_presentes = jours_payes_a_presenter_au_forfait(
+            planned_data_all_months,
+            actual_data_all_months,
+            date_debut_periode,
+            date_fin_periode,
         )
         calendrier_etendu = []
         for ev in evenements:
@@ -687,6 +696,7 @@ def run_payslip_generation_forfait(
         date_fin_periode=date_fin_periode,
         primes_saisies=primes_soumises,
         jours_maintien=jours_maintien,
+        jours_payes_presentes=jours_payes_presentes,
     )
     salaire_brut_calcule = resultat_brut["salaire_brut_total"]
     details_brut = resultat_brut["lignes_composants_brut"]
