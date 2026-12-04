@@ -1254,7 +1254,12 @@ def process_payslip_generation(
         )
 
         try:
-            au_compteur_reporte = est_au_compteur_reporte(company_id, employee_id)
+            au_compteur_reporte = est_au_compteur_reporte(
+                company_id,
+                employee_id,
+                float(duree_hebdo or 0.0),
+                contract_period_id=contract_period_id,
+            )
         except Exception:
             # Illisible : le bilan du compteur le redira (génération arrêtée).
             logger.warning("Règle du compteur de modulation non lue", exc_info=True)

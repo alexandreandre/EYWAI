@@ -461,6 +461,7 @@ def _soldes_recuperation(
     """Solde du compteur de récupération de chaque salarié à la fin du mois ;
     vide quand la société paie ses heures sup."""
     from app.modules.modulation.domain.compteur_reporte import (
+        au_compteur_reporte_avec_sa_regle,
         est_compteur_reporte,
         mouvements_du_compteur,
     )
@@ -475,8 +476,14 @@ def _soldes_recuperation(
         par_salarie.setdefault(str(mouvement.get("employee_id")), []).append(mouvement)
     if est_compteur_reporte(reglage):
         # Compteur de modulation reporté : sans les débits des repos pris, comme
-        # au bulletin.
-        par_salarie = {k: mouvements_du_compteur(v) for k, v in par_salarie.items()}
+        # au bulletin ; la règle propre du salarié d'abord.
+        regles = modulation_repo.list_hs_routing_overrides(company_id)
+        par_salarie = {
+            k: mouvements_du_compteur(v)
+            if au_compteur_reporte_avec_sa_regle(reglage, regles.get(k))
+            else v
+            for k, v in par_salarie.items()
+        }
     soldes: Dict[str, float] = {}
     for eid, mouvements in par_salarie.items():
         solde = solde_au(mouvements, annee, mois)

@@ -97,6 +97,17 @@ def _verifier_modulation_recovery(data: dict[str, Any]):
         raise ValueError(
             "La récupération sur compte modulation n'est pas activée pour cette entreprise."
         )
+    from app.modules.modulation.domain.compteur_reporte import est_compteur_reporte
+
+    if est_compteur_reporte(settings):
+        # Compteur de modulation reporté : la règle propre du salarié d'abord,
+        # lue ici, avant d'écrire le statut (« toujours payées » le sort du
+        # compteur reporté : son repos se débite comme avant).
+        regle = modulation_repo.get_hs_routing_override(employee_id)
+        if regle and regle != settings.hs_routing_policy:
+            from dataclasses import replace
+
+            settings = replace(settings, hs_routing_policy=regle)
     days = data.get("selected_days") or []
     jours = _heures_par_jour_de_recuperation(
         employee_id, days, data.get("heures_par_jour") or None
@@ -146,16 +157,10 @@ def _apply_modulation_recovery_on_validation(
     from app.modules.modulation.domain.compteur_reporte import est_compteur_reporte
 
     if est_compteur_reporte(settings):
-        from app.modules.modulation.infrastructure import repository as modulation_repo
-
-        # La règle propre du salarié d'abord : « toujours payées » le sort du
-        # compteur reporté, son repos se débite comme avant.
-        regle = modulation_repo.get_hs_routing_override(employee_id)
-        if not regle or regle == settings.hs_routing_policy:
-            # Compteur de modulation reporté (Cartol) : le jour de repos est un
-            # écart négatif de sa semaine au bulletin ; un débit à part le
-            # compterait deux fois.
-            return
+        # Compteur de modulation reporté (Cartol ; règle propre du salarié lue
+        # par la vérification) : le jour de repos est un écart négatif de sa
+        # semaine au bulletin ; un débit à part le compterait deux fois.
+        return
 
     # Un débit par mois : le bulletin de chaque mois imprime ses prises et son
     # solde (une demande à cheval sur juillet et août se répartit).

@@ -1323,8 +1323,15 @@ def run_payslip_generation_heures(
             alerte_periode_en_semaines,
         )
         from app.modules.modulation.domain.hour_account_rules import heures_en_texte
+        from app.modules.payroll.application.planning_apres_sortie import date_de_sortie
 
-        alerte_periode = alerte_periode_en_semaines(date_fin_variables)
+        # Mois de sortie : la période s'arrête au dernier jour du contrat.
+        alerte_periode = alerte_periode_en_semaines(
+            date_fin_variables,
+            sortie=date_de_sortie(
+                ((contexte.contrat or {}).get("contrat") or {}).get("date_sortie")
+            ),
+        )
         if alerte_periode is not None and isinstance(contexte.alertes_baremes, list):
             contexte.alertes_baremes.append(alerte_periode)
         details_brut.append(

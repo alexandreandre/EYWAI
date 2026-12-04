@@ -168,13 +168,27 @@ _TYPES_HS = ("travail_hs25", "travail_hs50")
 _TYPES_MANQUE_DE_LA_SEMAINE = ("absence_injustifiee_base", "absence_injustifiee_hs25")
 
 
-def est_au_compteur_reporte(company_id: str | None, employee_id: str | None) -> bool:
-    """Le salarié est-il au compteur de modulation reporté (réglage de la
-    société, règle propre du salarié comprise) ?"""
-    if not company_id or not employee_id:
+def est_au_compteur_reporte(
+    company_id: str | None,
+    employee_id: str | None,
+    duree_hebdo: float,
+    *,
+    contract_period_id: str | None = None,
+) -> bool:
+    """Ce bulletin a-t-il un bilan du compteur de modulation reporté ? Les mêmes
+    conditions que le bilan et le crochet : réglage de la société, règle propre
+    du salarié comprise, temps plein (un temps partiel fait des heures
+    complémentaires), et pas le bulletin du second contrat d'un mois partagé
+    (le crochet ne s'y applique pas)."""
+    if not company_id or not employee_id or contract_period_id:
         return False
     from app.modules.modulation.domain.compteur_reporte import est_compteur_reporte
+    from app.modules.payroll.application.compensation_semaines import (
+        s_applique_au_contrat,
+    )
 
+    if not s_applique_au_contrat(duree_hebdo):
+        return False
     return est_compteur_reporte(reglages_du_salarie(str(company_id), str(employee_id)))
 
 

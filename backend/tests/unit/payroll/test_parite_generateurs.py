@@ -285,6 +285,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
             "sans retenue jour par jour à rapprocher des heures du contrat"
         ),
         "saisie_paiement_solde": "paiement du solde du compteur",
+        "date_de_sortie": (
+            "mois de sortie : pas d'alerte de période du compteur de modulation reporté "
+            "(heures seulement, le forfait jours n'a pas de compteur d'heures)"
+        ),
         "alerte_periode_en_semaines": (
             "période du compteur de modulation reporté : heures seulement, le forfait "
             "jours n'a pas de compteur d'heures"

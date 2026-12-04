@@ -134,6 +134,7 @@ def get_modulation_overview(
     sans_compteur = [str(e["id"]) for e in emp_resp.data or [] if str(e["id"]) not in vus]
     mouvements: dict[str, list[dict]] = {}
     from app.modules.modulation.domain.compteur_reporte import (
+        au_compteur_reporte_avec_sa_regle,
         est_compteur_reporte,
         mouvements_du_compteur,
     )
@@ -142,8 +143,14 @@ def get_modulation_overview(
         mouvements.setdefault(str(m.get("employee_id")), []).append(m)
     if est_compteur_reporte(settings):
         # Compteur de modulation reporté : solde sans les débits des repos
-        # pris, comme au bulletin.
-        mouvements = {k: mouvements_du_compteur(v) for k, v in mouvements.items()}
+        # pris, comme au bulletin ; la règle propre du salarié d'abord.
+        regles = repo.list_hs_routing_overrides(company_id)
+        mouvements = {
+            k: mouvements_du_compteur(v)
+            if au_compteur_reporte_avec_sa_regle(settings, regles.get(k))
+            else v
+            for k, v in mouvements.items()
+        }
     for emp in emp_resp.data or []:
         if str(emp["id"]) in vus:
             continue

@@ -446,23 +446,114 @@ def test_un_repos_valide_ne_cree_aucun_debit_au_compteur_reporte():
         debit.assert_called_once()
 
 
-def test_le_repos_d_un_salarie_toujours_paye_se_debite_comme_avant():
+def _verifier_le_repos(regle: str | None):
+    """La vérification d'avant l'écriture du statut, la règle du salarié lue."""
     from app.modules.absences.application import commands
 
     data = {"company_id": "cartol", "employee_id": "apprenti", "selected_days": ["2026-10-01"]}
+    solde = type("Solde", (), {"account_balance_hours": 14.0})()
+    with (
+        patch("app.modules.modulation.infrastructure.repository.get_modulation_settings",
+              return_value=CARTOL),
+        patch("app.modules.modulation.infrastructure.repository.get_hs_routing_override",
+              return_value=regle) as lue,
+        patch.object(commands, "_heures_par_jour_de_recuperation", return_value={"2026-10-01": 7.83}),
+        patch("app.modules.modulation.application.hour_account_queries.get_employee_account_balance",
+              return_value=solde),
+    ):
+        precheck = commands._verifier_modulation_recovery(data)
+    assert lue.called
+    return data, precheck
+
+
+def test_le_repos_d_un_salarie_toujours_paye_se_debite_comme_avant():
+    """La règle propre du salarié est lue AVANT d'écrire le statut : une erreur
+    de lecture refuse la validation au lieu de laisser un repos validé sans
+    débit."""
+    from app.modules.absences.application import commands
+
     cible = "app.modules.modulation.application.hour_account_commands.create_debit_recovery_movements"
-    regle = "app.modules.modulation.infrastructure.repository.get_hs_routing_override"
-    with patch(cible) as debit, patch(regle, return_value="pay_all"):
-        commands._apply_modulation_recovery_on_validation(
-            data, "r", precheck=(7.83, CARTOL, {"2026-10-01": 7.83})
-        )
+    data, precheck = _verifier_le_repos("pay_all")
+    assert precheck[1].hs_routing_policy == "pay_all"
+    with patch(cible) as debit:
+        commands._apply_modulation_recovery_on_validation(data, "r", precheck=precheck)
     debit.assert_called_once()
     # « Toujours au compteur » reste au compteur reporté : aucun débit.
-    with patch(cible) as debit, patch(regle, return_value="account_all"):
-        commands._apply_modulation_recovery_on_validation(
-            data, "r", precheck=(7.83, CARTOL, {"2026-10-01": 7.83})
-        )
+    data, precheck = _verifier_le_repos("account_all")
+    with patch(cible) as debit:
+        commands._apply_modulation_recovery_on_validation(data, "r", precheck=precheck)
     assert not debit.called
+
+
+def test_la_regle_illisible_refuse_la_validation_du_repos():
+    from app.modules.absences.application import commands
+
+    data = {"company_id": "cartol", "employee_id": "x", "selected_days": ["2026-10-01"]}
+    with (
+        patch("app.modules.modulation.infrastructure.repository.get_modulation_settings",
+              return_value=CARTOL),
+        patch("app.modules.modulation.infrastructure.repository.get_hs_routing_override",
+              side_effect=RuntimeError("base injoignable")),
+        pytest.raises(RuntimeError),
+    ):
+        commands._verifier_modulation_recovery(data)
+
+
+@pytest.mark.parametrize(
+    "duree,contrat,attendu",
+    [(35.0, None, True), (24.0, None, False), (35.0, "second-contrat", False)],
+)
+def test_le_rattrapage_du_sans_solde_n_est_coupe_que_si_le_compteur_s_applique(duree, contrat, attendu):
+    """Temps partiel (24 h) : heures complémentaires, rien au compteur ; le sans
+    solde garde son rattrapage (sinon 19,2 h payées pour 24 h faites). Bulletin
+    du second contrat d'un mois partagé : le crochet ne s'y applique pas."""
+    from app.modules.modulation.application.payroll_hook import est_au_compteur_reporte
+
+    with (
+        patch(f"{HOOK}.repo.get_modulation_settings", return_value=CARTOL),
+        patch(f"{HOOK}.repo.get_hs_routing_override", return_value=None),
+    ):
+        assert est_au_compteur_reporte("cartol", "x", duree, contract_period_id=contrat) is attendu
+
+
+@pytest.mark.parametrize(
+    "regle,attendu", [(None, True), ("account_all", True), ("pay_all", False)]
+)
+def test_la_regle_du_salarie_d_abord(regle, attendu):
+    from app.modules.modulation.domain.compteur_reporte import (
+        au_compteur_reporte_avec_sa_regle,
+    )
+
+    assert au_compteur_reporte_avec_sa_regle(CARTOL, regle) is attendu
+
+
+def test_l_export_lit_la_regle_du_salarie():
+    from app.modules.exports.infrastructure import export_provision_cp as export
+
+    repos = {"movement_type": "debit_recovery", "hours": 7.0, "year": 2026, "month": 10,
+             "status": "validated", "source": "absence"}
+    reprise = {"movement_type": "adjustment", "hours": 14.0, "year": 2026, "month": 9,
+               "status": "validated", "source": "manual_rh"}
+    mouvements = [{**reprise, "employee_id": "a"}, {**repos, "employee_id": "a"},
+                  {**reprise, "employee_id": "p"}, {**repos, "employee_id": "p"}]
+    base = "app.modules.modulation.infrastructure.repository"
+    with (
+        patch(f"{base}.get_modulation_settings", return_value=CARTOL),
+        patch(f"{base}.list_movements_for_employees", return_value=mouvements),
+        patch(f"{base}.list_hs_routing_overrides", return_value={"p": "pay_all"}),
+    ):
+        soldes = export._soldes_recuperation("cartol", ["a", "p"], 2026, 10)
+    # Au compteur reporté : le repos n'est pas débité ; « toujours payées » : il l'est.
+    assert soldes == {"a": 14.0, "p": 7.0}
+
+
+def test_pas_d_alerte_de_periode_au_jour_de_la_sortie():
+    from app.modules.modulation.domain.compteur_reporte import (
+        alerte_periode_en_semaines,
+    )
+
+    assert alerte_periode_en_semaines(date(2026, 10, 30), sortie=date(2026, 10, 30)) is None
+    assert alerte_periode_en_semaines(date(2026, 10, 30)) is not None
 
 
 def test_l_ecran_et_le_cache_comptent_comme_le_bulletin():

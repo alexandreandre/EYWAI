@@ -26,7 +26,7 @@ Heures seulement : le forfait jours n'a pas de compteur d'heures.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, is_dataclass, replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -46,6 +46,19 @@ def est_compteur_reporte(settings: Any) -> bool:
         and getattr(settings, "account_credit_source", None) == "surplus_over_modulated"
         and isinstance(getattr(settings, "max_account_balance_hours", None), (int, float))
     )
+
+
+def au_compteur_reporte_avec_sa_regle(settings: Any, regle_propre: str | None) -> bool:
+    """Le salarié est-il au compteur reporté, sa règle propre (« toujours
+    payées », « toujours au compteur ») lue avant celle de la société ?"""
+    if (
+        regle_propre
+        and regle_propre != getattr(settings, "hs_routing_policy", None)
+        and is_dataclass(settings)
+        and getattr(settings, "hour_account_enabled", False) is True
+    ):
+        settings = replace(settings, hs_routing_policy=regle_propre)
+    return est_compteur_reporte(settings)
 
 
 def est_repos_de_modulation_pris(mouvement: Mapping[str, Any]) -> bool:
@@ -199,12 +212,14 @@ _JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche
 CODE_ALERTE_PERIODE = "modulation_periode_semaines_entieres"
 
 
-def alerte_periode_en_semaines(fin: date | None) -> dict[str, Any] | None:
+def alerte_periode_en_semaines(
+    fin: date | None, *, sortie: date | None = None
+) -> dict[str, Any] | None:
     """Le compteur compte des semaines entières (du lundi au dimanche) : une
     période de paie qui ne finit pas un dimanche coupe une semaine entre deux
     bulletins. L'alerte du bulletin le dit ; None quand la période finit un
-    dimanche."""
-    if fin is None or fin.weekday() == 6:
+    dimanche, ou au jour de la sortie (dernier bulletin : rien à couper)."""
+    if fin is None or fin.weekday() == 6 or (sortie is not None and fin == sortie):
         return None
     return {
         "code": CODE_ALERTE_PERIODE,
