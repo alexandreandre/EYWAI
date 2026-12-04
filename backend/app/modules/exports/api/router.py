@@ -175,11 +175,18 @@ def fiche_individuelle(
     employee_id: str,
     debut: Optional[str] = None,
     fin: Optional[str] = None,
+    mode: str = "simple",
+    format: str = "xlsx",
+    brouillons: bool = True,
     current_user: User = Depends(get_current_user),
     company_id: str = Depends(get_active_company_id),
 ):
-    """Fiche individuelle d'un salarié (Excel) : ses cumuls mois par mois,
-    du mois `debut` au mois `fin` (AAAA-MM), l'année civile en cours sinon.
+    """Fiche individuelle d'un salarié : ses cumuls mois par mois, du mois
+    `debut` au mois `fin` (AAAA-MM), l'année civile en cours sinon.
+
+    `mode` : « simple » ou « detaille » (chaque rubrique et chaque cotisation
+    avec base, taux et montants) ; `format` : « xlsx » ou « pdf » ;
+    `brouillons` faux : bulletins validés seulement.
 
     Mêmes droits que les autres exports RH de la société. Lecture seule : rien
     n'est enregistré, pas même dans l'historique des exports."""
@@ -190,7 +197,7 @@ def fiche_individuelle(
             current_user, company_id, "payslips.view_all", employee_id
         )
         contenu, nom = export_service.generate_fiche_individuelle(
-            company_id, employee_id, debut, fin
+            company_id, employee_id, debut, fin, mode=mode, format=format, brouillons=brouillons
         )
     except HTTPException:
         raise
@@ -201,7 +208,11 @@ def fiche_individuelle(
         raise HTTPException(status_code=500, detail=str(e))
     return Response(
         content=contenu,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        media_type=(
+            "application/pdf"
+            if nom.endswith(".pdf")
+            else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
         headers={"Content-Disposition": f'attachment; filename="{nom}"'},
     )
 

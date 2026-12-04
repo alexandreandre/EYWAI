@@ -1,9 +1,13 @@
-"""Fiche individuelle d'un salarié en Excel (lot L18, 27/11/2026).
+"""Fiche individuelle d'un salarié en Excel ou en PDF (lot L18, 27/11/2026 ;
+modes simple et détaillé, 04/12/2026).
 
 Lit la fiche du salarié et ses bulletins enregistrés, construit la fiche
 (`fiche_individuelle.construire_fiche`) et l'écrit dans un classeur : identité,
 tableau des cumuls mois par mois, salaire de référence de l'indemnité de départ
-et notes (mois non payés dans Martine).
+et notes (mois non payés dans Martine). Le mode détaillé ajoute chaque rubrique
+du brut et chaque cotisation, mois par mois, avec base, taux et montants, et
+leurs totaux sur la période (`fiche_individuelle_detail`). Le PDF met le même
+contenu en page (`export_pdf.xlsx_en_pdf`).
 """
 
 from __future__ import annotations
@@ -21,12 +25,26 @@ from openpyxl.utils import get_column_letter
 from app.core.database import supabase
 from app.modules.exports.infrastructure.fiche_individuelle import (
     MOIS_BROUILLON,
+    MOIS_BROUILLON_EXCLU,
     MOIS_NON_PAYE,
     construire_fiche,
     libelle_court,
     libelle_long,
     lire_periode,
 )
+from app.modules.exports.infrastructure.fiche_individuelle_detail import (
+    EN_TETES_BRUT,
+    EN_TETES_COTISATIONS,
+    EN_TETES_TOTAUX,
+    detail_de_la_fiche,
+)
+
+MODES = ("simple", "detaille")
+FORMATS = ("xlsx", "pdf")
+TYPES_DE_CONTENU = {
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pdf": "application/pdf",
+}
 
 _ENTETE = PatternFill(start_color="366092", end_color="366092", fill_type="solid")
 _SECTION = PatternFill(start_color="DCE6F1", end_color="DCE6F1", fill_type="solid")
@@ -56,13 +74,58 @@ def nom_complet(employe: Dict[str, Any]) -> str:
     return f"{prenom} {nom}".strip() or "Salarié"
 
 
-def nom_du_fichier(employe: Dict[str, Any], debut: Tuple[int, int], fin: Tuple[int, int]) -> str:
+def nom_du_fichier(
+    employe: Dict[str, Any],
+    debut: Tuple[int, int],
+    fin: Tuple[int, int],
+    *,
+    mode: str = "simple",
+    extension: str = "xlsx",
+) -> str:
     ascii_ = unicodedata.normalize("NFKD", nom_complet(employe)).encode("ascii", "ignore").decode("ascii")
     base = re.sub(r"[^A-Za-z0-9]+", "-", ascii_).strip("-") or "salarie"
-    return f"fiche-individuelle-{base}-{debut[0]}-{debut[1]:02d}-{fin[0]}-{fin[1]:02d}.xlsx"
+    suffixe = "-detaillee" if mode == "detaille" else ""
+    return (
+        f"fiche-individuelle{suffixe}-{base}-{debut[0]}-{debut[1]:02d}-{fin[0]}-{fin[1]:02d}.{extension}"
+    )
 
 
-def fiche_en_xlsx(fiche: Dict[str, Any]) -> bytes:
+#: Colonnes de taux : quatre décimales au plus (0,016 %), pas de format monétaire.
+_COLONNES_TAUX = {"Taux", "Taux salarial %", "Taux patronal %"}
+_COLONNES_QUANTITE = {"Quantité / base", "Mois"}
+
+
+def _feuille_de_tableau(classeur: Workbook, titre: str, en_tetes: list[str], lignes: list[dict[str, Any]]) -> None:
+    """Une feuille en tableau : en-tête figé et filtrable, nombres en nombres."""
+    feuille = classeur.create_sheet(titre)
+    for colonne, texte in enumerate(en_tetes, start=1):
+        cellule = feuille.cell(row=1, column=colonne, value=texte)
+        cellule.fill = _ENTETE
+        cellule.font = Font(bold=True, color="FFFFFF")
+    for numero, donnees in enumerate(lignes, start=2):
+        for colonne, cle in enumerate(en_tetes, start=1):
+            valeur = donnees.get(cle)
+            cellule = feuille.cell(row=numero, column=colonne, value=valeur)
+            if isinstance(valeur, float):
+                if cle in _COLONNES_TAUX:
+                    cellule.number_format = "0.####"
+                elif cle not in _COLONNES_QUANTITE:
+                    cellule.number_format = _EUROS
+    feuille.freeze_panes = "A2"
+    if lignes:
+        feuille.auto_filter.ref = f"A1:{get_column_letter(len(en_tetes))}{len(lignes) + 1}"
+    for colonne, cle in enumerate(en_tetes, start=1):
+        largeur = 46 if cle in ("Libellé",) else 30 if cle in ("Rubrique", "Bulletin", "Partie") else 15
+        feuille.column_dimensions[get_column_letter(colonne)].width = largeur
+
+
+def _ajouter_le_detail(classeur: Workbook, detail: dict[str, list[dict[str, Any]]]) -> None:
+    _feuille_de_tableau(classeur, "Brut mois par mois", EN_TETES_BRUT, detail["brut"])
+    _feuille_de_tableau(classeur, "Cotisations mois par mois", EN_TETES_COTISATIONS, detail["cotisations"])
+    _feuille_de_tableau(classeur, "Totaux de la période", EN_TETES_TOTAUX, detail["totaux"])
+
+
+def fiche_en_xlsx(fiche: Dict[str, Any], detail: dict[str, list[dict[str, Any]]] | None = None) -> bytes:
     employe = fiche["employe"]
     mois = fiche["mois"]
     classeur = Workbook()
@@ -78,6 +141,7 @@ def fiche_en_xlsx(fiche: Dict[str, Any]) -> bytes:
         ("Statut", employe.get("statut") or "non renseigné"),
         ("Contrat", employe.get("contract_type") or "non renseigné"),
         ("Période", f"de {libelle_long(fiche['debut'])} à {libelle_long(fiche['fin'])}"),
+        ("Bulletins comptés", fiche.get("bulletins_comptes") or "validés et brouillons"),
     ]
     ligne = 2
     for libelle, valeur in identite:
@@ -116,7 +180,7 @@ def fiche_en_xlsx(fiche: Dict[str, Any]) -> bytes:
             etat = str(fiche["lignes"][0]["valeurs"].get(m) or "")
             if etat == MOIS_NON_PAYE:
                 cellule.fill = _NON_PAYE
-            elif etat.startswith(MOIS_BROUILLON):
+            elif etat.startswith((MOIS_BROUILLON, MOIS_BROUILLON_EXCLU)):
                 cellule.fill = _BROUILLON
         total = feuille.cell(row=ligne, column=len(entetes), value=donnees["total"])
         total.font = gras
@@ -170,9 +234,76 @@ def fiche_en_xlsx(fiche: Dict[str, Any]) -> bytes:
     for colonne in range(2, len(entetes) + 1):
         feuille.column_dimensions[get_column_letter(colonne)].width = 14
 
+    if detail is not None:
+        _ajouter_le_detail(classeur, detail)
+
     sortie = io.BytesIO()
     classeur.save(sortie)
     return sortie.getvalue()
+
+
+def fiche_en_pdf(fiche: dict[str, Any], detail: dict[str, list[dict[str, Any]]] | None = None) -> bytes:
+    """Le même contenu que l'Excel, mis en page : le tableau des mois d'abord,
+    l'identité, le salaire de référence et les notes ensuite, puis le détail."""
+    from app.shared.utils.export_pdf import xlsx_en_pdf
+
+    employe = fiche["employe"]
+    mois = fiche["mois"]
+    classeur = Workbook()
+    tableau = classeur.active
+    tableau.title = "Mois par mois"
+    tableau.append(["Rubrique", *(libelle_court(m) for m in mois), "Total"])
+    section_precedente = None
+    for donnees in fiche["lignes"]:
+        if donnees["section"] != section_precedente and donnees["section"] in ("brut", "synthese"):
+            tableau.append(["Éléments du brut" if donnees["section"] == "brut" else "Synthèse du mois"])
+        section_precedente = donnees["section"]
+        tableau.append([donnees["libelle"], *(donnees["valeurs"].get(m) for m in mois), donnees["total"]])
+
+    infos = classeur.create_sheet("Identité, référence et notes")
+    infos.append(["Rubrique", "Valeur"])
+    for libelle, valeur in (
+        ("Salarié", nom_complet(employe)),
+        ("Matricule", employe.get("matricule") or "non renseigné"),
+        ("Date d'entrée", _date_fr(employe.get("hire_date"))),
+        ("Emploi", employe.get("job_title") or "non renseigné"),
+        ("Période", f"de {libelle_long(fiche['debut'])} à {libelle_long(fiche['fin'])}"),
+        ("Bulletins comptés", fiche.get("bulletins_comptes") or "validés et brouillons"),
+    ):
+        infos.append([libelle, str(valeur)])
+    reference = fiche["reference"]
+    if reference.formule == "contrat":
+        infos.append(["Salaire de référence retenu", reference.retenu])
+        infos.append(["Calcul", reference.phrase()])
+    else:
+        infos.append(["Moyenne des 12 derniers mois", reference.moyenne_douze_mois])
+        infos.append(["Tiers des 3 derniers mois", reference.tiers_trois_mois])
+        infos.append(["Salaire de référence retenu (R1234-4)", reference.retenu])
+    if fiche.get("mois_reference"):
+        infos.append(["Mois du salaire de référence", fiche["mois_reference"]])
+    for alerte in reference.alertes:
+        infos.append(["À vérifier", alerte])
+    for note in [*fiche.get("notes_reference", []), *fiche["notes"]]:
+        infos.append(["Note", note])
+
+    if detail is not None:
+        for titre, en_tetes, lignes in (
+            ("Brut mois par mois", EN_TETES_BRUT, detail["brut"]),
+            ("Cotisations mois par mois", EN_TETES_COTISATIONS, detail["cotisations"]),
+            ("Totaux de la période", EN_TETES_TOTAUX, detail["totaux"]),
+        ):
+            feuille = classeur.create_sheet(titre)
+            feuille.append(en_tetes)
+            for donnees in lignes:
+                feuille.append([donnees.get(cle) for cle in en_tetes])
+
+    sortie = io.BytesIO()
+    classeur.save(sortie)
+    titre = "Fiche individuelle détaillée" if detail is not None else "Fiche individuelle"
+    return xlsx_en_pdf(
+        sortie.getvalue(),
+        f"{titre} — {nom_complet(employe)} — de {libelle_long(fiche['debut'])} à {libelle_long(fiche['fin'])}",
+    )
 
 
 _COLONNES_EMPLOYE = (
@@ -187,10 +318,21 @@ def generer_fiche_individuelle(
     debut: Optional[str] = None,
     fin: Optional[str] = None,
     *,
+    mode: str = "simple",
+    format: str = "xlsx",
+    brouillons: bool = True,
     aujourd_hui: Optional[date] = None,
 ) -> Tuple[bytes, str]:
-    """(contenu du classeur, nom du fichier). ValueError si le salarié n'est
-    pas de la société ou si la période est illisible."""
+    """(contenu du fichier, nom du fichier). ValueError si le salarié n'est
+    pas de la société, si la période, le mode ou le format est illisible.
+
+    `mode` : « simple » (cumuls mois par mois) ou « detaille » (en plus, chaque
+    rubrique et chaque cotisation avec base, taux et montants). `brouillons`
+    faux : seuls les bulletins validés sont comptés."""
+    if mode not in MODES:
+        raise ValueError("Mode illisible : « simple » ou « detaille ».")
+    if format not in FORMATS:
+        raise ValueError("Format illisible : « xlsx » ou « pdf ».")
     aujourd_hui = aujourd_hui or date.today()
     premier, dernier = lire_periode(debut, fin, aujourd_hui)
     employes = (
@@ -217,5 +359,7 @@ def generer_fiche_individuelle(
         .execute()
         .data
     ) or []
-    fiche = construire_fiche(employe, bulletins, premier, dernier, aujourd_hui=aujourd_hui)
-    return fiche_en_xlsx(fiche), nom_du_fichier(employe, premier, dernier)
+    fiche = construire_fiche(employe, bulletins, premier, dernier, aujourd_hui=aujourd_hui, brouillons=brouillons)
+    detail = detail_de_la_fiche(fiche) if mode == "detaille" else None
+    contenu = fiche_en_pdf(fiche, detail) if format == "pdf" else fiche_en_xlsx(fiche, detail)
+    return contenu, nom_du_fichier(employe, premier, dernier, mode=mode, extension=format)

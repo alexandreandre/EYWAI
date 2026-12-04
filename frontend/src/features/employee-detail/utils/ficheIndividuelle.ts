@@ -10,9 +10,50 @@ export interface PeriodeFiche {
 
 export const MOIS_MAXIMUM_FICHE = 36;
 
-export function periodeParDefaut(aujourdHui: Date = new Date()): PeriodeFiche {
+function mois(annee: number, numero: number): string {
+  return `${annee}-${String(numero).padStart(2, '0')}`;
+}
+
+/** L'année civile en cours. */
+export function anneeCivile(aujourdHui: Date = new Date()): PeriodeFiche {
   const annee = aujourdHui.getFullYear();
   return { debut: `${annee}-01`, fin: `${annee}-12` };
+}
+
+/** Les 12 derniers mois, le mois en cours compris (fiche de Silae, 04/12/2026). */
+export function douzeDerniersMois(aujourdHui: Date = new Date()): PeriodeFiche {
+  const fin = new Date(aujourdHui.getFullYear(), aujourdHui.getMonth(), 1);
+  const debut = new Date(fin.getFullYear(), fin.getMonth() - 11, 1);
+  return {
+    debut: mois(debut.getFullYear(), debut.getMonth() + 1),
+    fin: mois(fin.getFullYear(), fin.getMonth() + 1),
+  };
+}
+
+/** Par défaut, les 12 derniers mois. */
+export function periodeParDefaut(aujourdHui: Date = new Date()): PeriodeFiche {
+  return douzeDerniersMois(aujourdHui);
+}
+
+/** Simple : cumuls mois par mois. Détaillé : chaque rubrique et chaque cotisation, base, taux, montants. */
+export type ModeFiche = 'simple' | 'detaille';
+export type FormatFiche = 'xlsx' | 'pdf';
+
+export interface OptionsFiche extends PeriodeFiche {
+  mode: ModeFiche;
+  format: FormatFiche;
+  /** Vrai : les bulletins en brouillon sont comptés (et signalés) ; faux : validés seulement. */
+  brouillons: boolean;
+}
+
+export function optionsParDefaut(aujourdHui: Date = new Date()): OptionsFiche {
+  return { ...periodeParDefaut(aujourdHui), mode: 'simple', format: 'xlsx', brouillons: true };
+}
+
+/** Nom de repli du fichier, si le serveur n'en donne pas. */
+export function nomDeRepli(options: OptionsFiche): string {
+  const suffixe = options.mode === 'detaille' ? '-detaillee' : '';
+  return `fiche-individuelle${suffixe}-${options.debut}-${options.fin}.${options.format}`;
 }
 
 const MOIS = /^(\d{4})-(0[1-9]|1[0-2])$/;

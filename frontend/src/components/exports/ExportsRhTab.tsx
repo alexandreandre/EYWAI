@@ -8,10 +8,12 @@ import { Users, Calendar, Receipt, FileSpreadsheet, History } from "lucide-react
 import { ExportCommonModel } from "./ExportCommonModel";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ExportHistoryModal } from "./ExportHistoryModal";
+import { FicheIndividuelleDialog } from "@/features/employee-detail/components/FicheIndividuelleDialog";
 
 export function ExportsRhTab() {
   const [selectedExport, setSelectedExport] = useState<string | null>(null);
   const [historyModal, setHistoryModal] = useState<{ exportType: string; exportName: string } | null>(null);
+  const [ficheOuverte, setFicheOuverte] = useState(false);
 
   // Mapping entre les IDs des cartes et les types d'export de l'API
   const exportTypeMapping: Record<string, string> = {
@@ -102,6 +104,31 @@ export function ExportsRhTab() {
           );
         })}
       </div>
+
+      {/* Éditions lues sur les bulletins : un fichier tout de suite, rien d'enregistré. */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-primary/10">
+                <FileSpreadsheet className="h-5 w-5 text-primary" />
+              </div>
+              <CardTitle className="text-lg">Fiche individuelle d&apos;un salarié</CardTitle>
+            </div>
+            <CardDescription className="mt-2">
+              Ses bulletins mois par mois sur 12 mois ou une période choisie : simple ou détaillée (bases, taux,
+              montants de chaque cotisation), en Excel ou en PDF.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button onClick={() => setFicheOuverte(true)} className="w-full" data-testid="exports-fiche-individuelle">
+              Choisir le salarié
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+
+      <FicheIndividuelleDialog open={ficheOuverte} onOpenChange={setFicheOuverte} />
 
       {/* Modal d'export */}
       {selectedExport && (

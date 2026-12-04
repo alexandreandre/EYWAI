@@ -1837,10 +1837,17 @@ def generate_fiche_individuelle(
     employee_id: str,
     debut: Optional[str] = None,
     fin: Optional[str] = None,
+    *,
+    mode: str = "simple",
+    format: str = "xlsx",
+    brouillons: bool = True,
 ) -> tuple:
-    """Fiche individuelle d'un salarié en Excel : (contenu, nom du fichier)."""
+    """Fiche individuelle d'un salarié, Excel ou PDF, simple ou détaillée :
+    (contenu, nom du fichier)."""
     from app.modules.exports.infrastructure.export_fiche_individuelle import (
         generer_fiche_individuelle,
     )
 
-    return generer_fiche_individuelle(company_id, employee_id, debut, fin)
+    return generer_fiche_individuelle(
+        company_id, employee_id, debut, fin, mode=mode, format=format, brouillons=brouillons
+    )
