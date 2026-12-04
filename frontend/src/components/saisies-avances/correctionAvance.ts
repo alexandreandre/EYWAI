@@ -90,9 +90,12 @@ export function anneeEtMois(jour: string): { year: number; month: number } {
 }
 
 /** La date proposée pour enregistrer un versement : celle de l'avance (son
- * versement prévu ou demandé), sinon le jour, en date locale. */
+ * versement prévu ou demandé) si elle est passée, sinon le jour, en date locale. */
 export function dateProposeeDuVersement(avance: SalaryAdvance, maintenant: Date = new Date()): string {
-  return dateDeVersement(avance)?.slice(0, 10) || dateLocaleDuJour(maintenant);
+  const aujourdhui = dateLocaleDuJour(maintenant);
+  const date = dateDeVersement(avance)?.slice(0, 10);
+  // Une avance datée de demain ne se propose pas « versée demain » : au plus tard aujourd'hui.
+  return date && date < aujourdhui ? date : aujourdhui;
 }
 
 /** « Retenu sur le bulletin d'octobre 2026. » pour un versement de ce jour. */

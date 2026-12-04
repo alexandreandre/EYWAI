@@ -19,8 +19,9 @@ from app.modules.saisies_avances.domain.enums import DEFAULT_ACCOUNTING_ACCOUNTS
 from app.modules.saisies_avances.domain.rules import (
     MAX_ADVANCE_DAYS,
     MAX_ADVANCE_NET_RATIO,
-    attendue_sur_un_brouillon_anterieur,
     avance_retenable_sur_le_mois,
+    brouillon_qui_l_attend,
+    brouillons_calcules,
     compute_available_by_advance_type,
     compute_max_advance_from_net,
     date_de_versement_de_l_avance,
@@ -374,7 +375,7 @@ def get_advances_to_repay(
     au plus tard dans le mois du bulletin : une avance versée en octobre ne se
     retient pas sur septembre (`avance_retenable_sur_le_mois`). Ni sur décembre
     tant que le brouillon d'octobre ne l'a pas retenue : c'est lui qui la
-    retiendra (`attendue_sur_un_brouillon_anterieur`).
+    retiendra (`brouillon_qui_l_attend`) ; elle revient alors marquée `attendue_sur`, pour que le bulletin le dise.
 
     Chaque avance porte `total_verse`, la somme de ses versements enregistrés :
     une avance « À verser » versée en partie ne se retient que de ce qui a été
@@ -414,32 +415,43 @@ def get_advances_to_repay(
         ):
             if brouillons is None:
                 brouillons = _brouillons_du_salarie(employee_id)
-            if brouillons and attendue_sur_un_brouillon_anterieur(
-                versement,
-                year,
-                month,
-                brouillons,
-                _bulletins_qui_retiennent(str(advance_id)),
-                advance.get("repayment_mode"),
-            ):
+            attendue_sur = (
+                brouillon_qui_l_attend(
+                    versement,
+                    year,
+                    month,
+                    brouillons,
+                    _bulletins_qui_retiennent(str(advance_id)),
+                    advance.get("repayment_mode"),
+                )
+                if brouillons
+                else None
+            )
+            if attendue_sur is not None:
+                # Pas retenue ici ; le bulletin le dit (`enrich_payslip`).
+                advance["attendue_sur"] = attendue_sur
+                advance["date_de_versement"] = versement
+                result.append(advance)
                 continue
         advance["total_verse"] = sum(
             (Decimal(str(v.get("payment_amount") or 0)) for v in versements), Decimal("0")
         )
+        advance["date_de_versement"] = versement
         result.append(advance)
     return result
 
 
 def _brouillons_du_salarie(employee_id: str) -> List[Dict[str, Any]]:
-    """Les bulletins en brouillon du salarié (id, année, mois)."""
+    """Les bulletins en brouillon du salarié (id, année, mois), calculés par
+    Martine : un brouillon repris de l'ancien logiciel ne garde jamais une avance."""
     r = (
         supabase.table("payslips")
-        .select("id, year, month, status")
+        .select("id, year, month, status, origine")
         .eq("employee_id", employee_id)
         .eq("status", "brouillon")
         .execute()
     )
-    return list((r.data if r else None) or [])
+    return brouillons_calcules(list((r.data if r else None) or []))
 
 
 def _bulletins_qui_retiennent(advance_id: str) -> set:

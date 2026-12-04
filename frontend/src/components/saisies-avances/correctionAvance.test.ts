@@ -307,6 +307,13 @@ describe('l’argent d’un mois passé (retours d’Elsa du 03/12)', () => {
     expect(dateProposeeDuVersement(avance({ requested_date: '', date_de_versement: null, payment_date: undefined }), maintenant)).toBe('2026-12-03');
   });
 
+  it('une avance datée de demain se propose versée au plus tard aujourd’hui (date locale)', () => {
+    const maintenant = new Date(2026, 11, 3, 23, 30);
+    expect(dateProposeeDuVersement(avance({ requested_date: '2026-12-20', date_de_versement: null, payment_date: undefined }), maintenant)).toBe('2026-12-03');
+    expect(dateProposeeDuVersement(avance({ date_de_versement: '2026-12-04' }), maintenant)).toBe('2026-12-03');
+    expect(dateProposeeDuVersement(avance({ date_de_versement: '2026-12-03' }), maintenant)).toBe('2026-12-03');
+  });
+
   it('« Déjà versé » se coche d’office pour un mois passé', () => {
     const maintenant = new Date(2026, 11, 3, 10, 0);
     expect(estDUnMoisPasse('2026-10-14', maintenant)).toBe(true);

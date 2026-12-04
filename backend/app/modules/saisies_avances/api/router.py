@@ -546,7 +546,7 @@ def update_salary_advance(
         _require_advance_scope(
             current_user, company_id, advance_id, _ADVANCES_MUTATE
         )
-        return commands.update_salary_advance(advance_id, update_data)
+        return commands.update_salary_advance(advance_id, update_data, current_user.id)
     except SaisiesAvancesError as e:
         _handle_error(e)
     except Exception as e:
@@ -571,7 +571,7 @@ def cancel_salary_advance(
             current_user, company_id, advance_id, _ADVANCES_MUTATE
         )
         return commands.cancel_salary_advance(
-            advance_id, cancel_data.motif if cancel_data else None
+            advance_id, cancel_data.motif if cancel_data else None, current_user.id
         )
     except SaisiesAvancesError as e:
         _handle_error(e)
@@ -760,7 +760,7 @@ def delete_advance_payment(
         _require_payment_scope(
             current_user, company_id, payment_id, _ADVANCES_MUTATE
         )
-        return commands.delete_advance_payment(payment_id)
+        return commands.delete_advance_payment(payment_id, current_user.id)
     except SaisiesAvancesError as e:
         _handle_error(e)
     except Exception as e:

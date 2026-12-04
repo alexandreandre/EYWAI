@@ -166,10 +166,10 @@ def test_chaque_geste_regenere(base, monkeypatch, geste):
 
     if geste == "modification":
         reponse = commands.update_salary_advance(
-            creee["id"], SimpleNamespace(requested_amount=Decimal("350"), date_de_versement=None)
+            creee["id"], SimpleNamespace(requested_amount=Decimal("350"), date_de_versement=None), RH
         )
     elif geste == "annulation":
-        reponse = commands.cancel_salary_advance(creee["id"], "Saisie en double")
+        reponse = commands.cancel_salary_advance(creee["id"], "Saisie en double", RH)
     elif geste == "versement":
         base.ligne("salary_advances", id=creee["id"]).update({"requested_amount": 500.0, "approved_amount": 500.0})
         reponse = commands.create_advance_payment(
@@ -187,9 +187,11 @@ def test_chaque_geste_regenere(base, monkeypatch, geste):
         )
     else:
         versement = base.lignes("salary_advance_payments")[0]
-        reponse = commands.delete_advance_payment(str(versement["id"]))
+        reponse = commands.delete_advance_payment(str(versement["id"]), RH)
 
     assert [a[:2] for a in generation.appels] == [(2026, 10)], geste
+    # Régénéré au nom de l'auteur du geste, jamais sans auteur.
+    assert generation.appels[0][3] == RH, geste
     assert reponse["bulletins_recalcules"].startswith("Bulletin d'octobre 2026"), geste
     assert reponse["a_regenerer"] is None
 

@@ -21,6 +21,7 @@ from typing import Any
 from app.core.logging import get_logger
 from app.modules.saisies_avances.domain.rules import (
     STATUT_BULLETIN_BROUILLON,
+    bulletin_importe,
     phrase_bulletins_recalcules,
     phrase_recalcul_echoue,
 )
@@ -36,7 +37,7 @@ def _lire_le_bulletin(payslip_id: str) -> dict[str, Any] | None:
 
     r = (
         supabase.table("payslips")
-        .select("id, employee_id, year, month, status, contract_period_id")
+        .select("id, employee_id, year, month, status, contract_period_id, origine")
         .eq("id", payslip_id)
         .maybe_single()
         .execute()
@@ -78,7 +79,11 @@ def regenerer_les_brouillons(
         except Exception:  # il garde sa marque, l'écran le dit
             logger.warning("Bulletin %s illisible avant sa régénération", payslip_id, exc_info=True)
             continue
-        if not bulletin or bulletin.get("status") != STATUT_BULLETIN_BROUILLON:
+        if (
+            not bulletin
+            or bulletin.get("status") != STATUT_BULLETIN_BROUILLON
+            or bulletin_importe(bulletin)
+        ):
             continue
         mois = (int(bulletin["year"]), int(bulletin["month"]))
         try:

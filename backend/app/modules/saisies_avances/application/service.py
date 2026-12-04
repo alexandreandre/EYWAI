@@ -1368,6 +1368,21 @@ def enrich_payslip(
         remaining = Decimal(str(advance.get("remaining_amount", 0)))
         if remaining <= 0:
             continue
+        versee_le = advance.get("date_de_versement") or domain_rules.date_de_versement_de_l_avance(advance)
+        if advance.get("attendue_sur"):
+            # Rattachée au brouillon du mois de son versement, qui ne la retient
+            # pas (point 6) : pas retenue ici, mais jamais sans un mot.
+            payslip_json_data.setdefault("alertes_baremes", []).append(
+                {
+                    "code": "avance_attendue_sur_un_autre_brouillon",
+                    "severity": "warning",
+                    "critique": False,
+                    "message": domain_rules.message_avance_attendue_ailleurs(
+                        advance, versee_le, tuple(advance["attendue_sur"])
+                    ),
+                }
+            )
+            continue
         adv_type = advance.get("advance_type", "avance_salaire")
         compte = advance.get("accounting_account") or "425"
         prime_label = advance.get("prime_label")
@@ -1417,8 +1432,10 @@ def enrich_payslip(
         # pas encore retenu (AV5 : 1 000 € accordés, 300 € versés, 1 000 € retenus).
         repayment_to_use = min(repayment_to_use, domain_rules.plafond_de_retenue(advance))
         # Le reste dû baisse de ce qui est réellement retenu : ce que le net ne
-        # permet pas reste dû pour les bulletins suivants.
+        # permet pas reste dû pour les bulletins suivants, et le bulletin le dit.
+        voulu = repayment_to_use
         repayment_to_use = min(repayment_to_use, net_disponible)
+        faute_de_net = repayment_to_use < voulu
         if adv_type == "avance_salaire":
             au_dixieme = min(repayment_to_use, dixieme_restant)
             if au_dixieme < repayment_to_use:
@@ -1427,6 +1444,17 @@ def enrich_payslip(
             dixieme_restant -= au_dixieme
             retenu_sur_le_dixieme += au_dixieme
         remaining_after_to_use = remaining - repayment_to_use
+        if faute_de_net:
+            payslip_json_data.setdefault("alertes_baremes", []).append(
+                {
+                    "code": "avance_retenue_faute_de_net",
+                    "severity": "warning",
+                    "critique": False,
+                    "message": domain_rules.message_avance_faute_de_net(
+                        advance, versee_le, max(Decimal("0"), repayment_to_use), voulu
+                    ),
+                }
+            )
         if repayment_to_use > 0:
             net_disponible -= repayment_to_use
             total_repayments += repayment_to_use

@@ -43,16 +43,16 @@ def reject_salary_advance(advance_id: str, rejection_reason: str) -> Any:
     return service.reject_salary_advance(advance_id, rejection_reason)
 
 
-def update_salary_advance(advance_id: str, update_data: Any) -> Any:
+def update_salary_advance(advance_id: str, update_data: Any, demande_par: Any = None) -> Any:
     """Corrige le montant ou la date de versement d'une avance ; les brouillons
-    concernés sont régénérés juste après (S1b)."""
-    return apres_le_geste(service.update_salary_advance(advance_id, update_data))
+    concernés sont régénérés juste après (S1b), au nom de l'auteur du geste."""
+    return apres_le_geste(service.update_salary_advance(advance_id, update_data), demande_par)
 
 
-def cancel_salary_advance(advance_id: str, motif: Any = None) -> Any:
+def cancel_salary_advance(advance_id: str, motif: Any = None, demande_par: Any = None) -> Any:
     """Annule une avance, quel que soit son statut ; les brouillons qui la
-    retenaient sont régénérés juste après (S1b)."""
-    return apres_le_geste(service.cancel_salary_advance(advance_id, motif))
+    retenaient sont régénérés juste après (S1b), au nom de l'auteur du geste."""
+    return apres_le_geste(service.cancel_salary_advance(advance_id, motif), demande_par)
 
 
 def get_payment_upload_url(filename: str, user_id: Any) -> Any:
@@ -65,9 +65,10 @@ def create_advance_payment(payment_data: Any, created_by_id: Any) -> Any:
     return apres_le_geste(service.create_advance_payment(payment_data, created_by_id), created_by_id)
 
 
-def delete_advance_payment(payment_id: str) -> Any:
-    """Supprime un paiement d'avance ; le brouillon concerné est régénéré juste après (S1b)."""
-    return apres_le_geste(service.delete_advance_payment(payment_id))
+def delete_advance_payment(payment_id: str, demande_par: Any = None) -> Any:
+    """Supprime un paiement d'avance ; le brouillon concerné est régénéré juste
+    après (S1b), au nom de l'auteur du geste."""
+    return apres_le_geste(service.delete_advance_payment(payment_id), demande_par)
 
 
 def reconcile_acompte_prime(advance_id: str, reconcile_data: Any) -> Any:

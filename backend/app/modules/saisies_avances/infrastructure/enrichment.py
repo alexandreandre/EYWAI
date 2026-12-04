@@ -9,7 +9,11 @@ services.saisies_avances_integration pour les écritures et vérifications d'exi
 from typing import Any, Dict, Optional
 
 from app.core.database import supabase
-from app.modules.saisies_avances.domain.rules import CLE_RECALCUL_EN_ATTENTE
+from app.modules.saisies_avances.domain.rules import (
+    CLE_RECALCUL_EN_ATTENTE,
+    bulletin_importe,
+    brouillons_calcules,
+)
 
 
 def get_existing_deduction(
@@ -117,22 +121,24 @@ def insert_advance_repayment(
 
 
 def brouillons_du_mois(employee_id: str, year: int, month: int) -> list[Dict[str, Any]]:
-    """Les bulletins encore en brouillon du salarié pour ce mois (un par contrat)."""
+    """Les bulletins encore en brouillon du salarié pour ce mois (un par contrat),
+    calculés par Martine : un bulletin repris de l'ancien logiciel n'est jamais marqué."""
     r = (
         supabase.table("payslips")
-        .select("id, year, month, status")
+        .select("id, year, month, status, origine")
         .match({"employee_id": employee_id, "year": int(year), "month": int(month)})
         .eq("status", "brouillon")
         .execute()
     )
-    return list((r.data if r else None) or [])
+    return brouillons_calcules(list((r.data if r else None) or []))
 
 
 def brouillons_a_partir_du_mois(employee_id: str, year: int, month: int) -> list[Dict[str, Any]]:
-    """Les bulletins en brouillon du salarié, de ce mois et des mois suivants."""
+    """Les bulletins en brouillon du salarié, de ce mois et des mois suivants,
+    calculés par Martine (les repris de l'ancien logiciel écartés)."""
     r = (
         supabase.table("payslips")
-        .select("id, year, month, status")
+        .select("id, year, month, status, origine")
         .eq("employee_id", employee_id)
         .eq("status", "brouillon")
         .gte("year", int(year))
@@ -140,7 +146,7 @@ def brouillons_a_partir_du_mois(employee_id: str, year: int, month: int) -> list
     )
     return [
         b
-        for b in ((r.data if r else None) or [])
+        for b in brouillons_calcules(list((r.data if r else None) or []))
         if (int(b.get("year") or 0), int(b.get("month") or 0)) >= (int(year), int(month))
     ]
 
@@ -151,13 +157,13 @@ def marquer_recalcul_en_attente(payslip_id: str, marque: Dict[str, Any]) -> bool
     Rend False si le bulletin n'est plus un brouillon : rien n'est écrit."""
     r = (
         supabase.table("payslips")
-        .select("id, status, payslip_data")
+        .select("id, status, origine, payslip_data")
         .eq("id", payslip_id)
         .maybe_single()
         .execute()
     )
     bulletin = r.data if r and r.data else None
-    if not bulletin or bulletin.get("status") != "brouillon":
+    if not bulletin or bulletin.get("status") != "brouillon" or bulletin_importe(bulletin):
         return False
     donnees = dict(bulletin.get("payslip_data") or {})
     donnees[CLE_RECALCUL_EN_ATTENTE] = dict(marque)

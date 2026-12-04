@@ -516,18 +516,77 @@ def attendue_sur_un_brouillon_anterieur(
     retenu une partie (dixième, net insuffisant), le mois-ci la retient. Une
     avance remboursée en plusieurs mois n'est pas concernée.
     """
+    return (
+        brouillon_qui_l_attend(
+            versement, annee, mois, brouillons, bulletins_qui_la_retiennent, repayment_mode
+        )
+        is not None
+    )
+
+
+def brouillon_qui_l_attend(
+    versement: date | None,
+    annee: int,
+    mois: int,
+    brouillons: List[Dict[str, Any]],
+    bulletins_qui_la_retiennent: set,
+    repayment_mode: str | None = "single",
+) -> Tuple[int, int] | None:
+    """Le mois du premier brouillon, entre le versement et ce mois-ci, qui doit
+    retenir l'avance et ne l'a pas encore retenue ; None sans. Un bulletin
+    repris de l'ancien logiciel n'en garde jamais une."""
     if versement is None or repayment_mode == "multiple":
-        return False
+        return None
     debut = (versement.year, versement.month)
     if debut >= (int(annee), int(mois)):
-        return False
-    for bulletin in brouillons:
-        mois_du_bulletin = (int(bulletin.get("year") or 0), int(bulletin.get("month") or 0))
-        if debut <= mois_du_bulletin < (int(annee), int(mois)) and str(
-            bulletin.get("id")
-        ) not in bulletins_qui_la_retiennent:
-            return True
-    return False
+        return None
+    attente = sorted(
+        (int(b.get("year") or 0), int(b.get("month") or 0))
+        for b in brouillons
+        if not bulletin_importe(b)
+        and debut <= (int(b.get("year") or 0), int(b.get("month") or 0)) < (int(annee), int(mois))
+        and str(b.get("id")) not in bulletins_qui_la_retiennent
+    )
+    return attente[0] if attente else None
+
+
+def _date_fr(jour: date | None) -> str:
+    return jour.strftime("%d/%m/%Y") if jour else "?"
+
+
+def message_avance_attendue_ailleurs(
+    advance: Dict[str, Any], versement: date | None, attendue_sur: Tuple[int, int]
+) -> str:
+    """Ce que dit le bulletin d'un mois plus récent qui laisse l'avance au
+    brouillon du mois de son versement (point 6) : rien ne se perd sans un mot."""
+    libelle = advance_type_label(str(advance.get("advance_type") or "avance_salaire"), advance.get("prime_label"))
+    reste = _euros_signes(Decimal(str(advance.get("remaining_amount") or 0)))
+    return (
+        f"{libelle} de {reste} (versement du {_date_fr(versement)}) : à retenir sur le bulletin "
+        f"{_de_mois(*attendue_sur)}, encore en brouillon, qui n'en retient rien aujourd'hui. "
+        "À vérifier : régénérez ce bulletin, ou vérifiez son net ; s'il est validé ainsi, "
+        "la retenue se fera sur le bulletin suivant."
+    )
+
+
+def message_avance_faute_de_net(
+    advance: Dict[str, Any], versement: date | None, retenu: Decimal, voulu: Decimal
+) -> str:
+    """Ce que dit le bulletin qui ne retient pas tout ce qu'il devait, faute de net."""
+    libelle = advance_type_label(str(advance.get("advance_type") or "avance_salaire"), advance.get("prime_label"))
+    debut = f"{libelle} de {_euros_signes(voulu)} (versement du {_date_fr(versement)}) : "
+    if retenu <= 0 and advance.get("repayment_mode") == "multiple":
+        return debut + "rien n'est retenu ce mois-ci, faute de net ; la retenue se fera sur les bulletins suivants."
+    if retenu <= 0:
+        return (
+            debut + "rien n'est retenu ce mois-ci, faute de net. Les mois suivants n'en retiennent "
+            "rien tant que ce bulletin reste en brouillon : vérifiez son net ; s'il est validé "
+            "ainsi, la retenue se fera sur le bulletin suivant."
+        )
+    return (
+        debut + f"{_euros_signes(retenu)} seulement retenus ce mois-ci, faute de net ; le reste "
+        f"({_euros_signes(voulu - retenu)}) sera retenu sur le bulletin suivant."
+    )
 
 
 def plafond_de_retenue(advance: Dict[str, Any]) -> Decimal:
@@ -776,6 +835,21 @@ def _euros_signes(montant: Decimal) -> str:
 
 def avance_annulee(avance: Dict[str, Any]) -> bool:
     return str(avance.get("status") or "") == STATUT_ANNULEE
+
+
+#: Origine d'un bulletin repris de l'ancien logiciel (Quadra…) : intouchable.
+ORIGINE_IMPORTE = "importe"
+
+
+def bulletin_importe(bulletin: Dict[str, Any]) -> bool:
+    """Bulletin repris de l'ancien logiciel : jamais marqué, jamais régénéré, et
+    il ne « garde » jamais une avance (point 6)."""
+    return str(bulletin.get("origine") or "") == ORIGINE_IMPORTE
+
+
+def brouillons_calcules(bulletins: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Les brouillons calculés par Martine (les repris de l'ancien logiciel écartés)."""
+    return [b for b in bulletins if not bulletin_importe(b)]
 
 
 def retenue_de_brouillon(retenue: Dict[str, Any]) -> bool:

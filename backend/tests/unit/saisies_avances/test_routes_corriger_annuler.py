@@ -176,3 +176,24 @@ def test_collaborateur_refuse(base):
     client = _client(role="collaborateur")
     assert client.patch(f"{BASE}/avance-1", json={"requested_amount": 300}).status_code == 403
     assert client.patch(f"{BASE}/avance-1/cancel").status_code == 403
+
+
+@pytest.mark.parametrize("geste", ["modifier", "annuler"])
+def test_la_regeneration_part_au_nom_de_l_auteur_du_geste(base, monkeypatch, geste):
+    """Relecture du 04/12 : après « Modifier » ou « Annuler », la régénération
+    partait sans auteur (`requested_by` vide)."""
+    from app.modules.saisies_avances.application import regeneration
+
+    auteurs: list = []
+    monkeypatch.setattr(
+        regeneration, "_generer", lambda bulletin, demande_par: (auteurs.append(demande_par), (True, ""))[1]
+    )
+    _calculer(10)  # octobre retient l'avance : le geste le change
+    client = _client()
+    if geste == "modifier":
+        reponse = client.patch(f"{BASE}/avance-1", json={"requested_amount": 300})
+    else:
+        reponse = client.patch(f"{BASE}/avance-1/cancel", json={"motif": "Saisie en double"})
+
+    assert reponse.status_code == 200, reponse.text
+    assert auteurs == ["dddddddd-4444-4444-4444-444444444444"]
