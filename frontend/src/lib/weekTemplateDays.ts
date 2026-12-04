@@ -1,4 +1,5 @@
 import type { WeekTemplate } from '@/hooks/useCalendar';
+import { estAvantLEntree } from '@/lib/joursHorsContrat';
 
 /** Jours du modèle de semaine type. Clés 1 à 7, le dimanche portant la clé 7. */
 export const JOURS_MODELE_SEMAINE = [
@@ -31,8 +32,11 @@ export function valeurModelePourLeJour(
   return valeur !== undefined && valeur.trim() !== '' ? valeur : undefined;
 }
 
-/** Heures d'une case du modèle : vide ou illisible = 0 (jamais une valeur par défaut). */
-function heuresDeLaCase(valeur: string | undefined): number {
+/**
+ * Heures d'une case du modèle : vide ou illisible = 0 (jamais une valeur par
+ * défaut). La virgule vaut le point (« 7,5 »).
+ */
+export function heuresDeLaCase(valeur: string | number | undefined | null): number {
   const n = Number.parseFloat(String(valeur ?? '').trim().replace(',', '.'));
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -95,4 +99,93 @@ export function semaineDuModele(template: WeekTemplate): SemaineDuModele {
     semaine[cle] = heures > 0 ? { type: 'travail', hours: heures } : { type: 'weekend', hours: 0 };
   });
   return semaine;
+}
+
+/**
+ * Saisie d'heures dans un champ texte : chiffres, virgule et point seulement.
+ * Les champs « nombre » du navigateur rendaient vide un « 7,5 » tapé à la
+ * française, et le jour passait en non travaillé sans rien dire (04/12).
+ */
+export function nettoyerSaisieHeures(texte: string): string {
+  return texte.replace(/[^\d.,]/g, '');
+}
+
+/** Un modèle sans aucune heure : l'appliquer passerait tout le mois en non travaillé. */
+export function modeleVide(template: WeekTemplate): boolean {
+  return [1, 2, 3, 4, 5, 6, 7].every((cle) => heuresDeLaCase(template[cle]) <= 0);
+}
+
+/** Message d'un modèle vide : dit quoi faire, rien n'est appliqué. */
+export const MESSAGE_MODELE_VIDE =
+  'Le modèle est vide : saisissez les heures de chaque jour travaillé (par exemple 7 le lundi, 8 le mercredi), puis appliquez. Rien n’a été changé.';
+
+type JourDuPrevu = {
+  jour: number;
+  type: string;
+  heures_prevues?: number | null;
+  origine?: string | null;
+};
+
+/**
+ * Le prévu du mois avec le modèle de semaine : chaque jour reçoit la case de
+ * son jour de la semaine (case vide ou 0 = jour non travaillé). Une absence
+ * validée, un férié, un congé ou un arrêt restent tels quels ; rien n'est posé
+ * avant l'entrée ; après la sortie, 0 h. Un modèle vide ne change rien
+ * (`vide`) : avant, tous les jours ouvrés passaient en « Week-end » (04/12).
+ */
+export function prevuAvecLeModele<T extends JourDuPrevu>({
+  prevu,
+  template,
+  year,
+  month,
+  forfaitJours,
+  dernierJourContrat = null,
+  premierJourContrat = null,
+}: {
+  prevu: readonly T[];
+  template: WeekTemplate;
+  year: number;
+  month: number;
+  forfaitJours: boolean;
+  dernierJourContrat?: number | null;
+  premierJourContrat?: number | null;
+}): { prevu: T[]; vide: boolean } {
+  if (modeleVide(template)) return { prevu: [...prevu], vide: true };
+  const jours = prevu.map((day) => {
+    // Après la sortie : jour à 0 h, rien du modèle (retour du 10/11).
+    if (dernierJourContrat != null && day.jour > dernierJourContrat && day.origine !== 'absence') {
+      return { ...day, type: 'repos', heures_prevues: 0 };
+    }
+    // Avant l'entrée : hors contrat, le modèle ne pose rien.
+    if (estAvantLEntree(day.jour, premierJourContrat)) return day;
+    const dayOfWeek = new Date(year, month - 1, day.jour).getDay();
+    // Un jour issu d'une absence validée (origine "absence") est préservé,
+    // comme les types ferie/conge/arret_maladie. Le week-end n'est touché que
+    // si le modèle y dit quelque chose.
+    const templateValue = valeurModelePourLeJour(template, dayOfWeek);
+    if (
+      templateValue !== undefined &&
+      day.origine !== 'absence' &&
+      !['ferie', 'conge', 'arret_maladie'].includes(day.type)
+    ) {
+      // Case vide = 0 h, jour non travaillé (retour du 10/11).
+      return { ...day, ...jourPrevuDuModele(templateValue, forfaitJours) };
+    }
+    return day;
+  });
+  return { prevu: jours, vide: false };
+}
+
+/**
+ * Un jour du dialogue « Appliquer un modèle » après une saisie d'heures : des
+ * heures font un jour travaillé, même s'il était « Week-end » (un modèle de la
+ * bibliothèque sans mercredi le mettait en week-end, et la case d'heures était
+ * grisée : impossible d'y mettre 8, 04/12) ; 0 en fait un jour non travaillé.
+ */
+export function jourDuModeleAvecHeures(
+  jour: { type: string; hours: number },
+  heures: number,
+): { type: string; hours: number } {
+  if (heures > 0) return { type: 'travail', hours: heures };
+  return jour.type === 'travail' ? { type: 'weekend', hours: 0 } : { ...jour, hours: 0 };
 }

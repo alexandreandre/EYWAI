@@ -44,4 +44,12 @@ describe('modeleSemaineDuSalarie', () => {
       1: '1', 2: '1', 3: '1', 4: '1', 5: '1',
     });
   });
+
+  it('un samedi travaillé est repris dans le modèle (04/12)', () => {
+    // Octobre 2026 : samedi 3, dimanche 4, lundi 5.
+    const prevu = [jour(3, 'travail', 4), jour(4, 'weekend', 0), jour(5, 'travail', 7)];
+    expect(modeleSemaineDuSalarie({ prevu, year: 2026, month: 10, dureeHebdo: 35, forfaitJour: false })).toEqual({
+      1: '7', 2: '', 3: '', 4: '', 5: '', 6: '4',
+    });
+  });
 });

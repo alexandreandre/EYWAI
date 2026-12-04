@@ -41,97 +41,21 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { queryKeys } from '@/lib/queryKeys';
 import {
-  resolveBreaks,
   syncLegacyBreakFields,
   aUnDetailDePauses,
   breaksFromLegacy,
   libellePausesPayees,
-  type DayBreak,
 } from '@/lib/breakPolicy';
 import { DayBreaksEditor } from '@/features/company/components/DayBreaksEditor';
-
-// ─── Modèle d'édition jour par jour (lundi=1 … dimanche=7) ──────────────
-
-const DAY_LABELS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
-
-type EditDay = {
-  day: number;
-  worked: boolean;
-  hours: number;
-  start: string;
-  end: string;
-  break_minutes: number;
-  break_paid: boolean;
-  breaks: DayBreak[];
-  comment: string;
-};
-
-type RawDay = {
-  day?: number;
-  type?: string;
-  hours?: number;
-  start?: string | null;
-  end?: string | null;
-  break_minutes?: number;
-  break_paid?: boolean;
-  breaks?: DayBreak[];
-  comment?: string | null;
-};
-
-function buildEditDays(dayConfigs: Record<string, unknown>[]): EditDay[] {
-  const byDay = new Map<number, RawDay>();
-  for (const raw of (dayConfigs ?? []) as RawDay[]) {
-    if (raw && typeof raw.day === 'number') byDay.set(raw.day, raw);
-  }
-  return [1, 2, 3, 4, 5, 6, 7].map((day) => {
-    const r = byDay.get(day);
-    const worked = Boolean(r) && (r?.type ?? 'travail') === 'travail';
-    const breaks = resolveBreaks({
-      breaks: r?.breaks,
-      break_minutes: r?.break_minutes,
-      break_paid: r?.break_paid,
-    });
-    const legacy = syncLegacyBreakFields(breaks);
-    return {
-      day,
-      worked,
-      hours: r?.hours ?? (day <= 5 ? 7 : 0),
-      start: r?.start ?? '',
-      end: r?.end ?? '',
-      break_minutes: legacy.break_minutes,
-      break_paid: legacy.break_paid,
-      breaks,
-      comment: r?.comment ?? '',
-    };
-  });
-}
-
-function serializeDays(days: EditDay[]): Record<string, unknown>[] {
-  return days
-    .filter((d) => d.worked)
-    .map((d) => {
-      const legacy = syncLegacyBreakFields(d.breaks);
-      const row: Record<string, unknown> = {
-        day: d.day,
-        type: 'travail',
-        hours: Number(d.hours) || 0,
-        start: d.start || null,
-        end: d.end || null,
-        break_minutes: legacy.break_minutes,
-        break_paid: legacy.break_paid,
-        comment: d.comment || null,
-      };
-      if (d.breaks.length > 0) {
-        row.breaks = d.breaks;
-      }
-      return row;
-    });
-}
-
-function weeklyTotal(days: EditDay[]): number {
-  const total = days.reduce((s, d) => (d.worked ? s + (Number(d.hours) || 0) : s), 0);
-  return Math.round(total * 100) / 100;
-}
+import { ChampHeuresNombre } from '@/components/schedules/ChampHeures';
+import {
+  DAY_LABELS,
+  buildEditDays,
+  serializeDays,
+  weeklyTotal,
+  jourAvecHeures,
+  type EditDay,
+} from '@/features/company/utils/semaineTypeEdition';
 
 type FormState = {
   id?: string;
@@ -365,14 +289,12 @@ export default function WeekTemplatesSettingsCard() {
                             />
                           </td>
                           <td className="px-2 py-1">
-                            <Input
-                              type="number"
+                            {/* Toujours saisissable : des heures cochent « Travaillé » (04/12). */}
+                            <ChampHeuresNombre
                               aria-label={`Heures du ${DAY_LABELS[d.day - 1].toLowerCase()}`}
-                              step={0.05}
                               className="h-8 w-20"
-                              disabled={!d.worked}
-                              value={d.hours}
-                              onChange={(e) => setDay(idx, { hours: Number(e.target.value) || 0 })}
+                              heures={d.worked ? d.hours : 0}
+                              onHeures={(heures) => setDay(idx, jourAvecHeures(d, heures))}
                             />
                           </td>
                           <td className="px-2 py-1">

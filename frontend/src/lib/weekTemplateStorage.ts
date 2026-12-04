@@ -1,4 +1,5 @@
 import type { WeekTemplate } from '@/hooks/useCalendar';
+import { heuresDeLaCase } from '@/lib/weekTemplateDays';
 import {
   createWeekTemplate,
   deleteWeekTemplate as deleteWeekTemplateApi,
@@ -16,14 +17,15 @@ export interface SavedWeekTemplate {
 
 const MAX_TEMPLATES = 50;
 
-function weekTemplateToDayConfigs(template: WeekTemplate): Record<string, unknown>[] {
+/** Les jours d'un modèle de la fiche, pour la bibliothèque (« 7,5 » compris). */
+export function weekTemplateToDayConfigs(template: WeekTemplate): Record<string, unknown>[] {
   // Le week-end n'est enregistré que s'il est rempli.
   const jours = [1, 2, 3, 4, 5, 6, 7].filter(
     (day) => day <= 5 || String(template[day] ?? '').trim() !== '',
   );
   return jours.map((day) => {
     const raw = template[day];
-    const hours = raw === '1' ? 1 : parseFloat(String(raw || '0')) || 0;
+    const hours = raw === '1' ? 1 : heuresDeLaCase(raw);
     return {
       day,
       hours,
@@ -32,7 +34,7 @@ function weekTemplateToDayConfigs(template: WeekTemplate): Record<string, unknow
   });
 }
 
-function dayConfigsToWeekTemplate(
+export function dayConfigsToWeekTemplate(
   configs: Record<string, unknown>[] | undefined,
 ): WeekTemplate {
   const tpl: WeekTemplate = {};
@@ -85,7 +87,7 @@ export async function saveWeekTemplate(
   const weeklyHours = [1, 2, 3, 4, 5, 6, 7].reduce((sum, day) => {
     const raw = template[day];
     if (raw === '1') return sum + 1;
-    return sum + (parseFloat(String(raw || '0')) || 0);
+    return sum + heuresDeLaCase(raw);
   }, 0);
 
   await createWeekTemplate({

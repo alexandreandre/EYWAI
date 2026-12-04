@@ -1,11 +1,11 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2, Save, ArrowRight } from 'lucide-react';
 import type { WeekTemplate } from '@/hooks/useCalendar';
-import { JOURS_MODELE_SEMAINE } from '@/lib/weekTemplateDays';
+import { JOURS_MODELE_SEMAINE, MESSAGE_MODELE_VIDE, modeleVide } from '@/lib/weekTemplateDays';
+import { ChampHeuresTexte } from '@/components/schedules/ChampHeures';
 
 interface WeekTemplateFormProps {
   template: WeekTemplate;
@@ -25,6 +25,9 @@ export function WeekTemplateForm({
   isForfaitJour = false,
 }: WeekTemplateFormProps) {
   const days = JOURS_MODELE_SEMAINE;
+  // Un modèle vide passait tout le mois en « Week-end » (04/12) : il ne
+  // s'applique pas, et l'écran dit quoi faire.
+  const vide = modeleVide(template);
 
   const handleInputChange = (dayKey: number, value: string) => {
     setTemplate((prev) => ({ ...prev, [dayKey]: value }));
@@ -69,12 +72,12 @@ export function WeekTemplateForm({
                   </label>
                 </div>
               ) : (
-                <Input
+                <ChampHeuresTexte
                   id={`template-day-${day.key}`}
-                  type="number"
                   placeholder="h"
-                  value={template[day.key] || ''}
-                  onChange={(e) => handleInputChange(day.key, e.target.value)}
+                  aria-label={`Heures du ${day.label.toLowerCase()}`}
+                  valeur={template[day.key] || ''}
+                  onValeur={(texte) => handleInputChange(day.key, texte)}
                   className="h-9"
                 />
               )}
@@ -82,9 +85,14 @@ export function WeekTemplateForm({
           ))}
         </div>
 
+        {vide && (
+          <p className="max-w-[16rem] text-xs text-amber-800 dark:text-amber-200" data-testid="modele-vide">
+            {MESSAGE_MODELE_VIDE.replace(' Rien n’a été changé.', '')}
+          </p>
+        )}
         <Button
           onClick={onApplyAndSave}
-          disabled={isSaving}
+          disabled={isSaving || vide}
           className="w-full md:w-auto mt-4 md:mt-0"
         >
           {isSaving ? (
@@ -96,7 +104,7 @@ export function WeekTemplateForm({
         </Button>
         <Button
           onClick={onApply}
-          disabled={isSaving}
+          disabled={isSaving || vide}
           variant="outline"
           className="w-full md:w-auto mt-4 md:mt-0"
         >

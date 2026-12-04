@@ -42,7 +42,8 @@ import { loadSavedWeekTemplates, saveWeekTemplate, type SavedWeekTemplate } from
 import { useCompany } from '@/contexts/CompanyContext';
 import type { WeekTemplate } from '@/hooks/useCalendar';
 import type { DayConfig, WeekConfig } from './types';
-import { semaineDuModele } from '@/lib/weekTemplateDays';
+import { MESSAGE_MODELE_VIDE, jourDuModeleAvecHeures, semaineDuModele } from '@/lib/weekTemplateDays';
+import { ChampHeuresNombre } from './ChampHeures';
 import { calendarSaveFailureMessage } from '@/lib/calendarSaveFeedback';
 import { typesDUnModeleDeSemaine } from '@/lib/calendarTypes';
 import { accord, pluriel } from '@/lib/pluriel';
@@ -114,7 +115,9 @@ export function ApplyModelDialog({
   const clampedViewWeek = Math.min(Math.max(viewWeekIndex, 0), Math.max(weeks.length - 1, 0));
 
   const [weekConfig, setWeekConfig] = useState<WeekConfig>(createInitialWeek);
-  const [applyScope, setApplyScope] = useState(`week-${clampedViewWeek}`);
+  // Le mois entier par défaut (séance du 04/12) : « cette semaine » obligeait
+  // à repasser semaine par semaine.
+  const [applyScope, setApplyScope] = useState(MONTH_SCOPE);
   const [isApplying, setIsApplying] = useState(false);
   const [applyTarget, setApplyTarget] = useState<ApplyModelTarget>('planned');
   const [savedTemplates, setSavedTemplates] = useState<SavedWeekTemplateWithConfig[]>([]);
@@ -125,8 +128,8 @@ export function ApplyModelDialog({
 
   useEffect(() => {
     if (!open) return;
-    setApplyScope(`week-${clampedViewWeek}`);
-  }, [open, clampedViewWeek]);
+    setApplyScope(MONTH_SCOPE);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -173,10 +176,16 @@ export function ApplyModelDialog({
   ) => {
     setWeekConfig((prev) => ({
       ...prev,
-      [day]: { ...prev[day], [field]: value },
+      // Des heures font un jour travaillé ; 0, un jour non travaillé (04/12 :
+      // la case d'un jour « Week-end » était grisée, impossible d'y mettre 8).
+      [day]:
+        field === 'hours'
+          ? jourDuModeleAvecHeures(prev[day], Number(value) || 0)
+          : { ...prev[day], type: String(value) },
     }));
     setModeleChoisi(null);
   };
+  const semaineVide = totalSemaine(weekConfig) <= 0;
 
   const restoreModel = async (snapshots: CalendarUndoSnapshot[]) => {
     try {
@@ -373,8 +382,13 @@ export function ApplyModelDialog({
               ? `Modèle « ${savedTemplates.find((t) => (t.id ?? t.name) === modeleChoisi)?.name ?? ''} »`
               : 'Semaine saisie ci-dessous'}{' '}
             : {totalSemaine(weekConfig).toLocaleString('fr-FR')} h par semaine. Une case à 0 est un
-            jour non travaillé.
+            jour non travaillé ; des heures dans une case en font un jour travaillé.
           </p>
+          {semaineVide && (
+            <p className="text-xs font-medium text-amber-800 dark:text-amber-200" data-testid="modele-vide">
+              {MESSAGE_MODELE_VIDE.replace(' Rien n’a été changé.', '')}
+            </p>
+          )}
 
           <div className="space-y-2 max-h-[40vh] overflow-y-auto pr-1">
             {dayKeys.map((day) => {
@@ -400,16 +414,10 @@ export function ApplyModelDialog({
                       ))}
                     </SelectContent>
                   </Select>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={24}
-                    step={0.5}
-                    value={conf.hours}
-                    onChange={(e) =>
-                      updateDayConfig(day, 'hours', Number(e.target.value))
-                    }
-                    disabled={conf.type !== 'travail'}
+                  <ChampHeuresNombre
+                    aria-label={`Heures du ${dayLabels[day].toLowerCase()}`}
+                    heures={conf.type === 'travail' ? conf.hours : 0}
+                    onHeures={(heures) => updateDayConfig(day, 'hours', heures)}
                     className="h-8"
                   />
                 </div>
@@ -465,7 +473,7 @@ export function ApplyModelDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isApplying}>
             Annuler
           </Button>
-          <Button onClick={() => void handleApply()} disabled={isApplying}>
+          <Button onClick={() => void handleApply()} disabled={isApplying || semaineVide}>
             {isApplying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {isMonthScope ? 'Appliquer au mois' : 'Appliquer à la semaine'}
           </Button>

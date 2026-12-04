@@ -39,6 +39,8 @@ interface EmployeeCalendarPanelProps {
   employeeName: string;
   employeeStatut?: string;
   employeeIsForfaitJour?: boolean | null;
+  /** Durée hebdomadaire du contrat : le modèle de semaine en part quand rien n'est prévu. */
+  employeeDureeHebdomadaire?: number | null;
   /** Sortie du salarié : après, les cases sont grisées et rien n'est attendu. */
   employeeSortie?: { exit_last_working_day?: string | null; hire_date?: string | null };
   initialYear?: number;
@@ -55,6 +57,7 @@ export function EmployeeCalendarPanel({
   employeeName,
   employeeStatut,
   employeeIsForfaitJour,
+  employeeDureeHebdomadaire = null,
   employeeSortie,
   initialYear,
   initialMonth,
@@ -98,6 +101,9 @@ export function EmployeeCalendarPanel({
     refetch,
   } = useCalendar(employeeId, employeeStatut, {
     isForfaitJour: employeeIsForfaitJour,
+    // Comme la fiche : sans prévu, le modèle part du contrat (35 h → 7 h par
+    // jour) au lieu de cases vides qui passaient tout en « Week-end » (04/12).
+    dureeHebdomadaire: employeeDureeHebdomadaire,
     sortie: employeeSortie ?? null,
   });
 

@@ -19,7 +19,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "@/components/ui/use-toast";
 import { WeekTemplate } from "@/hooks/useCalendar";
-import { JOURS_MODELE_SEMAINE } from "@/lib/weekTemplateDays";
+import { JOURS_MODELE_SEMAINE, MESSAGE_MODELE_VIDE, modeleVide } from "@/lib/weekTemplateDays";
+import { ChampHeuresTexte } from "@/components/schedules/ChampHeures";
 import {
   loadSavedWeekTemplates,
   saveWeekTemplate,
@@ -65,6 +66,9 @@ export function WeekTemplateForm({
     };
   }, [companyId]);
   const days = JOURS_MODELE_SEMAINE;
+  // Un modèle vide passait tout le mois en « Week-end » (04/12) : il ne
+  // s'applique pas, et l'écran dit quoi faire.
+  const vide = modeleVide(template);
   const modelesProposes = modelesSemaineProposes(savedTemplates, isForfaitJour);
 
   const handleInputChange = (dayKey: number, value: string) => {
@@ -109,12 +113,12 @@ export function WeekTemplateForm({
                 </div>
               ) : (
                 // Mode normal : Input numérique pour les heures
-                <Input
-                  id={`template-day-${day.key}`} 
-                  type="number" 
+                <ChampHeuresTexte
+                  id={`template-day-${day.key}`}
                   placeholder="h"
-                  value={template[day.key] || ''}
-                  onChange={(e) => handleInputChange(day.key, e.target.value)}
+                  aria-label={`Heures du ${day.label.toLowerCase()}`}
+                  valeur={template[day.key] || ''}
+                  onValeur={(texte) => handleInputChange(day.key, texte)}
                   className="h-9"
                 />
               )}
@@ -123,13 +127,18 @@ export function WeekTemplateForm({
         </div>
         
         <div className="flex flex-col gap-2 w-full md:w-auto mt-4 md:mt-0">
-          <Button onClick={onApply} disabled={isSaving} className="w-full">
+          {vide && (
+            <p className="max-w-[16rem] text-xs text-amber-800 dark:text-amber-200" data-testid="modele-vide">
+              {MESSAGE_MODELE_VIDE.replace(' Rien n’a été changé.', '')}
+            </p>
+          )}
+          <Button onClick={onApply} disabled={isSaving || vide} className="w-full">
             <ArrowRight className="mr-2 h-4 w-4" />
             Appliquer au mois
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="outline" disabled={isSaving} className="w-full">
+              <Button variant="outline" disabled={isSaving || vide} className="w-full">
                 {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
                 Appliquer et enregistrer
               </Button>
@@ -138,8 +147,10 @@ export function WeekTemplateForm({
               <AlertDialogHeader>
                 <AlertDialogTitle>Appliquer le modèle et enregistrer ?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Cela écrasera les valeurs prévues des jours ouvrés du mois ({daysInMonth} jours)
-                  et lancera immédiatement l&apos;enregistrement et le calcul paie.
+                  Cela écrasera les heures prévues du mois ({daysInMonth} jours) : chaque jour reçoit la
+                  case de son jour de la semaine (case vide = jour non travaillé ; samedi et dimanche
+                  seulement s&apos;ils sont remplis). Congés, arrêts, fériés et absences restent. Puis
+                  l&apos;enregistrement et le calcul paie sont lancés.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>

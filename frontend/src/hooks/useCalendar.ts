@@ -33,14 +33,14 @@ import {
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 import { modeleSemaineDuSalarie } from '@/lib/modeleSemaine';
 import {
-  jourPrevuDuModele,
+  MESSAGE_MODELE_VIDE,
+  prevuAvecLeModele,
   prevuDuModeleEnRepassantEnTravail,
-  valeurModelePourLeJour,
 } from '@/lib/weekTemplateDays';
 import { calendarSaveFailureMessage } from '@/lib/calendarSaveFeedback';
 import { horairesAEnvoyer } from '@/lib/horairesDuJour';
 import { dernierJourDuContratDansLeMois } from '@/lib/employmentStatus';
-import { estAvantLEntree, premierJourDansLeMois, premierJourDuContratDansLeMois } from '@/lib/joursHorsContrat';
+import { premierJourDansLeMois, premierJourDuContratDansLeMois } from '@/lib/joursHorsContrat';
 
 type PlannedEventData = calendarApi.PlannedEventData;
 type ActualHoursData = calendarApi.ActualHoursData;
@@ -418,44 +418,32 @@ export function useCalendar(
     }
   }, [plannedCalendar, actualHours, originalPlanned, originalActual, isMonthDataReady]);
 
-  const applyWeekTemplate = useCallback(() => {
-    if (!context.active || !isMonthDataReady) return;
-    ++editRevision.current;
-    const newPlannedCalendar = plannedCalendar.map((day) => {
-      // Après la sortie : jour à 0 h, rien du modèle (retour du 10/11).
-      if (dernierJourContrat != null && day.jour > dernierJourContrat && day.origine !== 'absence') {
-        return { ...day, type: 'repos', heures_prevues: 0 };
-      }
-      // Avant l'entrée : hors contrat, le modèle ne pose rien.
-      if (estAvantLEntree(day.jour, premierJourContrat)) return day;
-      const date = new Date(selectedDate.year, selectedDate.month - 1, day.jour);
-      const dayOfWeek = date.getDay();
-
-      // Un jour issu d'une absence validée (origine "absence") est préservé,
-      // comme les types ferie/conge/arret_maladie déjà exclus du modèle.
-      // Le week-end n'est touché que si le modèle y dit quelque chose.
-      const templateValue = valeurModelePourLeJour(weekTemplate, dayOfWeek);
-      if (
-        templateValue !== undefined &&
-        day.origine !== 'absence' &&
-        !['ferie', 'conge', 'arret_maladie'].includes(day.type)
-      ) {
-
-        // Case vide = 0 h, jour non travaillé (retour du 10/11) : jamais un
-        // jour laissé « à saisir » ni une valeur par défaut.
-        return { ...day, ...jourPrevuDuModele(templateValue, isForfaitJourMode) };
-      }
-
-      return day;
+  /** Applique le modèle au mois affiché ; `false` si rien n'a été appliqué (modèle vide). */
+  const applyWeekTemplate = useCallback((): boolean => {
+    if (!context.active || !isMonthDataReady) return false;
+    const { prevu, vide } = prevuAvecLeModele({
+      prevu: plannedCalendar,
+      template: weekTemplate,
+      year: selectedDate.year,
+      month: selectedDate.month,
+      forfaitJours: isForfaitJourMode,
+      dernierJourContrat,
+      premierJourContrat,
     });
-
-    setPlannedCalendar(newPlannedCalendar);
+    if (vide) {
+      // Un modèle vide passait tous les jours ouvrés en « Week-end » (04/12).
+      toast({ title: 'Modèle vide', description: MESSAGE_MODELE_VIDE });
+      return false;
+    }
+    ++editRevision.current;
+    setPlannedCalendar(prevu);
     toast({
       title: 'Modèle appliqué',
       description: isForfaitJourMode
-        ? 'Le calendrier prévisionnel a été mis à jour (mode forfait jour).'
-        : 'Le calendrier prévisionnel a été mis à jour.',
+        ? 'Le calendrier prévisionnel a été mis à jour (mode forfait jour). Pensez à enregistrer.'
+        : 'Le calendrier prévisionnel a été mis à jour. Pensez à enregistrer.',
     });
+    return true;
   }, [plannedCalendar, selectedDate, weekTemplate, isForfaitJourMode, toast, dernierJourContrat, premierJourContrat, context, isMonthDataReady]);
 
   const queryClient = useQueryClient();
@@ -809,7 +797,7 @@ export function useCalendar(
 
   const applyWeekTemplateAndSave = () => {
     if (!context.active || !isMonthDataReady || saveInFlight.current) return;
-    applyWeekTemplate();
+    if (!applyWeekTemplate()) return;
     applySavePending.current = true;
     setIsSavingAfterApply(true);
   };

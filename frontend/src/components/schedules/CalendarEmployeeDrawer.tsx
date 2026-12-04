@@ -146,6 +146,7 @@ export function CalendarEmployeeDrawer({
             employeeName={employeeName}
             employeeStatut={employee.statut ?? undefined}
             employeeIsForfaitJour={employee.is_forfait_jour}
+            employeeDureeHebdomadaire={employee.duree_hebdomadaire ?? null}
             employeeSortie={{
               exit_last_working_day: employee.exit_last_working_day,
               hire_date: employee.hire_date,

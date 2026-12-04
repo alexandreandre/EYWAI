@@ -54,6 +54,8 @@ export interface SchedulesEmployeeInput {
   /** Dernier jour travaillé (sortie la plus récente), même après archivage. */
   exit_last_working_day?: string | null;
   hire_date?: string | null;
+  /** Durée hebdomadaire du contrat : pré-remplit le modèle de semaine du tiroir. */
+  duree_hebdomadaire?: number | null;
 }
 
 export interface EmployeeCalendarOverviewRow {
