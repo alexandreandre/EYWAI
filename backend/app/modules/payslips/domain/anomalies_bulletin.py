@@ -65,9 +65,12 @@ def alertes_critiques_du_moteur(payslip_data: dict | None) -> list[str]:
     Le niveau est celui que le moteur pose aujourd'hui : ``"critique": True``
     dans ``alertes_baremes`` (lu « bloquant » par la revue du mois, niveau
     « CRITIQUE »). Le moteur le pose sur un bulletin qu'il sait faux (activité
-    partielle non payée faute de taux, barème manquant…). Une telle alerte
-    écarte le bulletin de « Valider les bulletins prêts » (VALID-PRETS, 03/12) ;
-    un simple avertissement ne l'écarte plus. Un bulletin repris n'en a pas.
+    partielle non payée faute de taux, barème manquant…). Une alerte de repli
+    (``"repli": True`` : retenues mal enregistrées, prêts illisibles…) compte
+    de même : le bulletin peut être faux, et le valider en lot ferait retenir
+    une avance deux fois (relecture du 04/12). Une telle alerte écarte le
+    bulletin de « Valider les bulletins prêts » (VALID-PRETS, 03/12) ; un simple
+    avertissement ne l'écarte plus. Un bulletin repris n'en a pas.
     """
     if not isinstance(payslip_data, dict) or "reprise" in payslip_data:
         return []
@@ -87,7 +90,7 @@ def alertes_critiques_du_moteur(payslip_data: dict | None) -> list[str]:
             delta_pct=0.0,
         )
         for brute in extraire_alertes_rh_depuis_bulletin(payslip_data)
-        if brute.get("severite") == "bloquant"
+        if brute.get("severite") == "bloquant" or brute.get("repli") is True
     ]
     _apply_alerts_status_from_bulletin(alertes, payslip_data.get("alerts_status"))
     messages: list[str] = []

@@ -1014,9 +1014,14 @@ def message_net_negatif_du_bulletin(payslip_data: Dict[str, Any]) -> Optional[st
 
 def extraire_alertes_rh_depuis_bulletin(
     payslip_data: Dict[str, Any],
-) -> List[Dict[str, str]]:
-    """Agrège les alertes moteur paie pour affichage RH (API / anomalies)."""
-    out: List[Dict[str, str]] = []
+) -> List[Dict[str, Any]]:
+    """Agrège les alertes moteur paie pour affichage RH (API / anomalies).
+
+    Une alerte de repli (``replis.alerte_de_repli`` : une lecture ou une écriture
+    a échoué, le bulletin peut être faux) garde ``"repli": True`` : la validation
+    groupée l'écarte comme une alerte critique (VALID-PRETS, relecture du 04/12).
+    """
+    out: List[Dict[str, Any]] = []
 
     for raw in payslip_data.get("alertes_baremes") or []:
         if not isinstance(raw, dict):
@@ -1026,14 +1031,15 @@ def extraire_alertes_rh_depuis_bulletin(
         msg = _rh_alert_message(raw)
         if not msg:
             continue
-        out.append(
-            {
-                "source": "moteur_paie",
-                "code": str(raw.get("code") or "alerte_paie"),
-                "severite": "bloquant" if raw.get("critique") else "avertissement",
-                "message": msg,
-            }
-        )
+        alerte: dict[str, Any] = {
+            "source": "moteur_paie",
+            "code": str(raw.get("code") or "alerte_paie"),
+            "severite": "bloquant" if raw.get("critique") else "avertissement",
+            "message": msg,
+        }
+        if raw.get("repli") is True:
+            alerte["repli"] = True
+        out.append(alerte)
 
     synthese = payslip_data.get("synthese_net") or {}
     if isinstance(synthese, dict):

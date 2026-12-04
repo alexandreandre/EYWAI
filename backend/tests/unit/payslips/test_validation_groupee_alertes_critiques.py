@@ -32,6 +32,16 @@ SIMPLE = {
 }
 
 
+# Relecture du 04/12 : une alerte de repli (``replis.alerte_de_repli``) n'a pas
+# « critique », mais le bulletin peut être faux (retenue d'avance non enregistrée :
+# validé en lot, l'avance serait retenue une seconde fois le mois suivant).
+REPLI = {
+    "code": "repli_retenues_a_recalculer",
+    "message": "Retenues du bulletin mal enregistrées : à vérifier avant de le valider.",
+    "repli": True,
+}
+
+
 def _bulletin(*alertes: dict) -> dict:
     return {"salaire_brut": 2000.0, "net_a_payer": 1500.0, "alertes_baremes": list(alertes)}
 
@@ -172,3 +182,24 @@ def test_le_mi_temps_therapeutique_n_est_dit_qu_une_fois():
     texte = str(exc.value)
     assert texte.count("Mi-temps thérapeutique") == 1
     assert f"{REFUS_ALERTE_CRITIQUE} {CRITIQUE['message']}" in texte
+
+
+def test_une_alerte_de_repli_compte_comme_critique():
+    from app.modules.payroll.engine.replis import CODE_REPLI_PRETS, alerte_de_repli
+
+    assert alertes_critiques_du_moteur(_bulletin(SIMPLE, REPLI)) == [REPLI["message"]]
+    prets = alerte_de_repli(CODE_REPLI_PRETS)
+    assert alertes_critiques_du_moteur(_bulletin(prets)) == [prets["message"]]
+    assert payslip_list_meta(_bulletin(REPLI))["alertes_critiques"] == [REPLI["message"]]
+
+
+def test_le_lot_refuse_un_bulletin_en_repli_avec_sa_raison():
+    from app.modules.payslips.application.comparison_service import (
+        REFUS_ALERTE_CRITIQUE,
+    )
+    from app.modules.payslips.application.dto import PayslipBadRequestError
+
+    with pytest.raises(PayslipBadRequestError) as exc:
+        _valider(_bulletin(REPLI), ecarter_alertes_critiques=True)
+    assert REFUS_ALERTE_CRITIQUE in str(exc.value)
+    assert "Retenues du bulletin mal enregistrées" in str(exc.value)
