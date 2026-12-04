@@ -392,7 +392,8 @@ def get_franchise_consumed_in_period(
 def supprimer_credits_de_paie(employee_id: str, year: int, month: int) -> list[dict[str, Any]]:
     """Retire les heures sup que la paie du mois a créditées au compte.
 
-    Seule la paie crée des crédits `payroll_auto` : ceux saisis à la main par
+    Seule la paie crée des mouvements `payroll_auto` (crédit d'heures sup, ou
+    variation du compteur de modulation reporté) : ceux saisis à la main par
     les RH (`manual_rh`) et les récupérations (`absence`) restent.
     """
     resp = (
@@ -401,7 +402,7 @@ def supprimer_credits_de_paie(employee_id: str, year: int, month: int) -> list[d
         .eq("employee_id", employee_id)
         .eq("year", year)
         .eq("month", month)
-        .eq("movement_type", "credit_hs")
+        .in_("movement_type", ["credit_hs", "adjustment"])
         .eq("source", "payroll_auto")
         .execute()
     )

@@ -1417,6 +1417,36 @@ def process_payslip_generation(
             payroll_events_M_minus_1["calendrier_analyse"] = payroll_events_prev_list
             saisies_data["compensation_semaines"] = compensation_semaines.resume()
 
+        # Compteur de modulation reporté (réglage de la société, Cartol) : le
+        # bilan des semaines de la fenêtre, lu par le compteur du moteur. Rien
+        # pour les autres sociétés, ni pour un temps partiel.
+        from app.modules.modulation.application.payroll_hook import (
+            bilan_du_compteur_reporte,
+        )
+        from app.modules.modulation.domain.compteur_reporte import (
+            CLE_BILAN_DES_SEMAINES,
+        )
+
+        try:
+            bilan_modulation = bilan_du_compteur_reporte(
+                company_id,
+                employee_id,
+                planned_data_all_months,
+                actual_data_all_months,
+                (fenetre_variables.debut, fenetre_variables.fin),
+                float(duree_hebdo or 0.0),
+                contrat=bornes_du_contrat(
+                    debut_du_contrat_en_cours(employee_data), resolve_date_sortie(employee_data)
+                ),
+            )
+        except Exception:
+            # Réglage illisible : le compteur du moteur le relit ; s'il est au
+            # compteur reporté, il refuse de calculer sans son bilan (réessayer).
+            logger.warning("Bilan du compteur de modulation non calculé", exc_info=True)
+            bilan_modulation = {"non_lu": True}
+        if bilan_modulation is not None:
+            saisies_data[CLE_BILAN_DES_SEMAINES] = bilan_modulation
+
         # Arrêt arrivé après la validation du bulletin précédent : il passe sur
         # ce bulletin, avec ses vraies dates, comme chez Quadra et au cabinet
         # (retour d'Elsa du 26/11). Et l'inverse : un jour déjà repris par le

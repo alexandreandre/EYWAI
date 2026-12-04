@@ -875,6 +875,7 @@ def run_payslip_generation_heures(
             apply_modulation_hour_account_to_calendar,
         )
 
+        from app.modules.modulation.domain.compteur_reporte import CLE_BILAN_DES_SEMAINES
         from app.modules.payroll.engine.calcul_brut import _taux_majoration_hs
 
         # Heures de récupération : la fenêtre où la paie compte les heures sup,
@@ -898,6 +899,7 @@ def run_payslip_generation_heures(
                 bornes_variables=(date_debut_variables, date_fin_variables),
                 majorations=majorations_hs,
                 heures_declarees=heures_sup_saisies(saisie_du_mois),
+                bilan_des_semaines=saisie_du_mois.get(CLE_BILAN_DES_SEMAINES),
             )
         )
         if modulation_result and modulation_result.declaration_restante is not None:
@@ -1309,6 +1311,24 @@ def run_payslip_generation_heures(
                 )
                 salaire_brut_calcule = round(salaire_brut_calcule + gain_pause, 2)
 
+    if modulation_result and modulation_result.compteur_reporte is not None:
+        # Comme l'ancien logiciel (« SOLDE MODUL. au 20/09 = 14h ») : le solde du
+        # compteur de modulation à la fin de la fenêtre, en ligne d'information.
+        from app.modules.modulation.domain.hour_account_rules import heures_en_texte
+
+        details_brut.append(
+            {
+                "libelle": (
+                    f"Solde modulation au {date_fin_variables:%d/%m} : "
+                    f"{heures_en_texte(modulation_result.compteur_reporte['solde_apres'])}"
+                ),
+                "quantite": None,
+                "taux": None,
+                "gain": None,
+                "perte": None,
+                "is_informative": True,
+            }
+        )
     if modulation_result and modulation_result.hs_credited > 0:
         details_brut.append(
             {
@@ -1815,6 +1835,10 @@ def run_payslip_generation_heures(
             "hs_credited": modulation_result.hs_credited,
             "hs_paid": modulation_result.hs_paid,
         }
+        if modulation_result.compteur_reporte is not None:
+            bulletin_final["modulation_account"]["compteur_reporte"] = (
+                modulation_result.compteur_reporte
+            )
         if modulation_result.regle:
             # Compteur ouvert : ce que la carte du bulletin lit. Rien de plus pour
             # une société sans compteur, dont le bulletin ne change pas.

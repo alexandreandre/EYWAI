@@ -330,7 +330,8 @@ def _notes_recuperation(recuperation: Dict[str, Any]) -> List[str]:
     if paye > 0:
         morceaux.append(f"{heures_en_texte(paye)} payées")
     if morceaux:
-        notes.append("Récupération ce mois-ci : " + ", ".join(morceaux))
+        titre = "Modulation" if recuperation.get("modulation") else "Récupération"
+        notes.append(f"{titre} ce mois-ci : " + ", ".join(morceaux))
     return notes
 
 
@@ -363,6 +364,10 @@ def _note_droit_a_repos(
     solde_recup = (
         float(recuperation.get("solde") or 0.0) if isinstance(recuperation, dict) else 0.0
     )
+    if isinstance(recuperation, dict) and recuperation.get("modulation"):
+        # Compteur de modulation (accord de Cartol) : ni repos compensateur de
+        # remplacement ni délai de deux mois ; l'accord règle le compteur.
+        solde_recup = 0.0
     solde_obligatoire = (
         float(obligatoire.get("solde") or 0.0) if isinstance(obligatoire, dict) else 0.0
     )
@@ -414,7 +419,7 @@ def construire_compteurs(bulletin: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         # l'année ; le détail du mois va en note.
         colonnes.append(
             {
-                "titre": "Récup. (h)",
+                "titre": "Modul. (h)" if recuperation.get("modulation") else "Récup. (h)",
                 "acquis": float(recuperation.get("acquis_annee", recuperation.get("acquis")) or 0.0),
                 "pris": float(recuperation.get("pris_annee", recuperation.get("pris")) or 0.0),
                 "solde": float(recuperation.get("solde") or 0.0),
