@@ -31,6 +31,10 @@ from app.modules.employees.domain.rules import (
 )
 from app.modules.employees.infrastructure.queries import allocate_collaborator_username
 from app.modules.employees.domain.salary_timeline import est_augmentation_planifiee
+from app.modules.pas_rates.domain.saisie_manuelle import (
+    REFUS_TAUX_SAISI_A_LA_MAIN,
+    taux_change,
+)
 from app.modules.onboarding.domain.profile import (
     enrich_employee_profile_completeness,
     fiche_suffit_au_bulletin,
@@ -1052,6 +1056,21 @@ MESSAGE_SALAIRE_DATE = (
     "d'effet (bouton « Changer le salaire », rubrique Rémunération). Rien n'a été "
     "enregistré."
 )
+
+
+def refus_taux_pas_a_la_main(employee_id: str, update_data: dict[str, Any]) -> str | None:
+    """Refus d'un taux d'impôt changé à la main sur la fiche (PAS-MANUEL, 03/12).
+
+    Le taux vient de la DGFiP (DSN, CRM) ou de la grille. Le même taux renvoyé par
+    un formulaire passe. L'import d'une DSN n'appelle pas ce refus.
+    """
+    entrantes = update_data.get("specificites_paie")
+    if not isinstance(entrantes, dict) or "prelevement_a_la_source" not in entrantes:
+        return None
+    fiche = _employee_repository.get_by_id_only(employee_id) or {}
+    if taux_change(fiche.get("specificites_paie"), entrantes):
+        return REFUS_TAUX_SAISI_A_LA_MAIN
+    return None
 
 
 def refus_salaire_sans_date(

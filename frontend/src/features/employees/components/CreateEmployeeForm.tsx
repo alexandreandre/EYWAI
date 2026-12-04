@@ -55,7 +55,6 @@ import {
   pastillesParOnglet,
   raisonEchecCreation,
   saisieNonEnregistree,
-  prelevementPourEnvoi,
   texteDuBoutonCreation,
   dureeHebdoPourEnvoi,
   DUREE_HEBDO_TECHNIQUE_FORFAIT,
@@ -772,8 +771,8 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
     periode_essai: values.has_periode_essai ? values.periode_essai : null,
     specificites_paie: {
       ...values.specificites_paie,
-      // Case décochée : aucun bloc, le bulletin applique la grille par défaut.
-      prelevement_a_la_source: prelevementPourEnvoi(values.specificites_paie.prelevement_a_la_source),
+      // PAS-MANUEL (03/12) : aucun taux à la création ; la DGFiP l'enverra, la grille s'applique d'ici là.
+      prelevement_a_la_source: undefined,
       // On met à jour la section mutuelle pour inclure "adhesion"
       mutuelle: {
         adhesion: (values.specificites_paie.mutuelle.mutuelle_type_ids?.length || 0) > 0 || (values.specificites_paie.mutuelle.lignes_specifiques?.length || 0) > 0,
@@ -1657,29 +1656,12 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                           />
                         </div>
                         <div>
-                          <h3 className="font-semibold mb-2">Prélèvement à la Source (PAS)</h3>
-                          <FormField
-                            control={form.control}
-                            name="specificites_paie.prelevement_a_la_source.is_personnalise"
-                            render={({ field }) => (
-                              <FormItem className="flex flex-row items-center space-x-3 space-y-0">
-                                <FormControl><Checkbox checked={field.value} onCheckedChange={field.onChange} /></FormControl>
-                                <FormLabel>Appliquer un taux personnalisé</FormLabel>
-                              </FormItem>
-                            )}
-                          />
-                          {form.watch("specificites_paie.prelevement_a_la_source.is_personnalise") && (
-                            <FormField
-                              control={form.control}
-                              name="specificites_paie.prelevement_a_la_source.taux"
-                              render={({ field }) => (
-                                <FormItem className="mt-2 ml-7">
-                                  <FormLabel>Taux personnalisé (%)</FormLabel>
-                                  <FormControl><Input type="number" step="any" {...field} /></FormControl>
-                                </FormItem>
-                              )}
-                            />
-                          )}
+                          <h3 className="font-semibold mb-2">Prélèvement à la source (impôt)</h3>
+                          {/* PAS-MANUEL (03/12) : plus de taux saisi à la main ; il vient de la DGFiP. */}
+                          <p className="text-sm text-muted-foreground" data-testid="pas-sans-saisie">
+                            Le taux vient de la DGFiP, après la déclaration (DSN) ou par le fichier CRM
+                            (page « Taux PAS »). En attendant, la grille s&apos;applique.
+                          </p>
                         </div>
                         <div>
                           <h3 className="font-semibold mb-2">Indemnités & Avantages</h3>

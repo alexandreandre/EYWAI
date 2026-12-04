@@ -88,6 +88,8 @@ test('panier et assiduité liés aux pointages, sans rien enregistrer', async ({
   expect(envoyees[0]).toMatchObject({
     rule_type: 'per_worked_day',
     amount: 7.6,
+    // RG-MODE : « Automatique » = règle active qui écrit les saisies (les deux champs).
+    enabled: true,
     generation_mode: 'auto',
     conditions: {
       plages_debut: [

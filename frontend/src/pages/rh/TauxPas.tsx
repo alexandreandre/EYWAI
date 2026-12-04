@@ -40,7 +40,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 import { useCompany } from "@/contexts/CompanyContext";
+import { isPlatformAdmin } from "@/lib/platformAdmin";
 import { PasImportDialog } from "@/features/pas-rates/components/PasImportDialog";
 import { PasStatutBadge } from "@/features/pas-rates/components/PasStatutBadge";
 import { resumeCompteursPas } from "@/features/pas-rates/lib/statutsPas";
@@ -89,6 +91,10 @@ export default function TauxPas() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const { activeCompany } = useCompany();
+  const { user } = useAuth();
+  // PAS-MANUEL (03/12) : la RH ne saisit plus de taux ; seule une porte reste à
+  // l'administrateur de la plateforme (le serveur refuse les autres en 403).
+  const saisieManuellePermise = isPlatformAdmin(user);
   const activeCompanyId = activeCompany?.company_id ?? "";
 
   const [recherche, setRecherche] = useState("");
@@ -184,7 +190,7 @@ export default function TauxPas() {
         title="Taux de prélèvement à la source"
         description={`Le taux appliqué sur les bulletins vient de la DGFiP, qui le renvoie après le dépôt de chaque déclaration${
           activeCompany?.company_name ? ` — ${activeCompany.company_name}` : ""
-        }.`}
+        }. Il ne se saisit pas à la main : « Mettre à jour les taux » importe la DSN ou le fichier CRM ; sans taux reçu, la grille s'applique.`}
       />
 
       <Card>
@@ -299,18 +305,21 @@ export default function TauxPas() {
                     </TableCell>
                     <TableCell className="text-right">
                       <span className="inline-flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          title="Modifier le taux"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            ouvrirEdition(ligne);
-                          }}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
+                        {saisieManuellePermise ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title="Modifier le taux (administrateur de la plateforme)"
+                            data-testid="taux-pas-saisie-admin"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              ouvrirEdition(ligne);
+                            }}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                        ) : null}
                         <ChevronRight className="h-4 w-4 text-muted-foreground" />
                       </span>
                     </TableCell>
@@ -328,15 +337,16 @@ export default function TauxPas() {
         onApplied={() => void refetch()}
       />
 
-      <Dialog open={!!edition} onOpenChange={(open) => !open && setEdition(null)}>
+      <Dialog open={saisieManuellePermise && !!edition} onOpenChange={(open) => !open && setEdition(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>
               Taux de {edition?.prenom} {edition?.nom}
             </DialogTitle>
             <p className="text-sm text-muted-foreground">
-              Saisie manuelle, appliquée aux prochains bulletins jusqu'au prochain
-              retour DGFiP.
+              Porte réservée à l'administrateur de la plateforme, pour une urgence : la
+              RH ne saisit plus de taux. Appliqué aux prochains bulletins jusqu'au
+              prochain retour de la DGFiP.
             </p>
           </DialogHeader>
           <div className="grid gap-2 py-2">
