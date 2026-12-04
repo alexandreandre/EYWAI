@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   enregistrerReglageActivitePartielle,
   lireReglageActivitePartielle,
+  type PeriodeBulletinActivitePartielle,
   type ReglageActivitePartielle,
 } from '@/api/activitePartielle';
 import { Button } from '@/components/ui/button';
@@ -169,6 +170,24 @@ export default function ActivitePartielleSettingsCard() {
               (service-public, vérifié le 13/08/2026). Un accord ou une décision de l’employeur peut
               prévoir plus : changez le pourcentage. L’indemnité ne dépasse jamais le salaire horaire.
             </p>
+            <div className="grid gap-1" data-testid="ap-periode-bulletin">
+              <Label htmlFor="ap-periode">Jours payés sur le bulletin du mois</Label>
+              <select
+                id="ap-periode"
+                className="h-8 w-80 rounded-md border bg-background px-2 text-sm"
+                value={r.periode_bulletin ?? 'mois_civil'}
+                onChange={(e) =>
+                  setR({ ...r, periode_bulletin: e.target.value as PeriodeBulletinActivitePartielle })
+                }
+              >
+                <option value="mois_civil">Le mois civil, du 1er au dernier jour (par défaut)</option>
+                <option value="periode_des_variables">La période des variables (heures sup, paniers)</option>
+              </select>
+              <p className="text-xs text-muted-foreground">
+                Le bulletin l’imprime sous « Variables du … » : « Activité partielle : du 01/10 au 31/10
+                (mois civil) ». La loi liquide l’allocation au mois (R5122-14).
+              </p>
+            </div>
             <div className="grid gap-1">
               <Label htmlFor="ap-note">Note (facultatif)</Label>
               <Textarea

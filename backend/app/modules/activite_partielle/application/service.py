@@ -21,6 +21,14 @@ from app.modules.activite_partielle.domain.calendrier import (
     heures_chomees,
     jours_chomes,
 )
+from app.modules.activite_partielle.domain.periode import (
+    CLE_PERIODE,
+    LIBELLES_PERIODE,
+    PERIODE_MOIS_CIVIL,
+    PERIODE_VARIABLES,
+    PERIODES,
+    periode_reglee,
+)
 from app.modules.activite_partielle.domain.calcul import (
     CLE_CALCUL_INDEMNITE,
     LIBELLE_INDEMNITE,
@@ -119,6 +127,19 @@ def enregistrer_reglage(
         ligne, on_conflict="company_id"
     ).execute()
     return lire_reglage(company_id)
+
+
+def enregistrer_periode(company_id: str, periode: str) -> str:
+    """Pose la période d'activité partielle de la société dans ses réglages
+    (`companies.settings`), sans toucher aux autres clés."""
+    if periode not in PERIODES:
+        raise ValueError("Période d'activité partielle inconnue.")
+    settings = _settings_de_la_societe(company_id)
+    if settings.get(CLE_PERIODE) != periode:
+        _db().table("companies").update({"settings": {**settings, CLE_PERIODE: periode}}).eq(
+            "id", company_id
+        ).execute()
+    return periode
 
 
 def _salaries_du_mois(company_id: str, year: int, month: int) -> list[dict[str, Any]]:
@@ -617,7 +638,65 @@ def _jours_du_calendrier(
     )
 
 
-def bornes_du_bulletin(year: int, month: int, *, sortie: Any = None) -> tuple[date, date]:
+def _settings_de_la_societe(company_id: str) -> dict[str, Any]:
+    rows = _db().table("companies").select("settings").eq("id", company_id).execute().data or []
+    settings = rows[0].get("settings") if rows and isinstance(rows[0], dict) else None
+    return settings if isinstance(settings, dict) else {}
+
+
+def periode_de_la_societe(company_id: str, societe: dict[str, Any] | None = None) -> str:
+    """La période réglée, lue sur la fiche société donnée ou en base."""
+    if societe is not None:
+        return periode_reglee(societe.get("settings"))
+    return periode_reglee(_settings_de_la_societe(company_id))
+
+
+def bornes_de_la_societe(
+    company_id: str,
+    year: int,
+    month: int,
+    *,
+    sortie: Any = None,
+    societe: dict[str, Any] | None = None,
+    fenetre: tuple[date, date] | None = None,
+) -> tuple[date, date, str]:
+    """(début, fin, période) des jours d'activité partielle que le bulletin du
+    mois paie, selon le réglage de la société : le mois civil (défaut) ou la
+    période des variables (`fenetre`, lue si elle n'est pas donnée). Une seule
+    source pour les deux générateurs, l'écran « Activité partielle » et la DSN."""
+    periode = periode_de_la_societe(company_id, societe)
+    if periode == PERIODE_VARIABLES:
+        if fenetre is None:
+            from app.modules.payroll.application.periode_variables_service import (
+                resoudre_fenetre_variables,
+            )
+
+            f = resoudre_fenetre_variables(company_id, year, month, societe=societe)
+            fenetre = (f.debut, f.fin)
+        debut, fin = bornes_du_bulletin(year, month, sortie=sortie, fenetre=fenetre)
+    else:
+        debut, fin = bornes_du_bulletin(year, month, sortie=sortie)
+    return debut, fin, periode
+
+
+def libelle_de_la_periode(debut: date, fin: date, periode: str) -> dict[str, str]:
+    """Ce que le bulletin imprime sous « Variables du … » : « Activité
+    partielle : du 01/10/2026 au 31/10/2026 (mois civil) »."""
+    return {
+        "debut": debut.isoformat(),
+        "fin": fin.isoformat(),
+        "periode": periode,
+        "libelle": LIBELLES_PERIODE.get(periode, LIBELLES_PERIODE[PERIODE_MOIS_CIVIL]),
+    }
+
+
+def bornes_du_bulletin(
+    year: int,
+    month: int,
+    *,
+    sortie: Any = None,
+    fenetre: tuple[date, date] | None = None,
+) -> tuple[date, date]:
     """Les jours d'activité partielle que le bulletin du mois paie : ceux de son
     mois civil, du 1er au dernier jour, aux heures comme au forfait jours. Une
     seule source pour les deux générateurs, l'écran « Activité partielle » et
@@ -630,6 +709,9 @@ def bornes_du_bulletin(year: int, month: int, *, sortie: Any = None) -> tuple[da
     glissait en novembre. Les heures sup, les paniers et les absences non
     rémunérées gardent la fenêtre des variables.
 
+    `fenetre` (début, fin) : la période des variables, pour une société qui
+    l'a réglée (`bornes_de_la_societe`) ; sinon le mois civil.
+
     `sortie` (date ou texte ISO) : au mois de sortie, la période s'arrête au
     dernier jour du contrat. Les jours d'avant la reprise (`_apres_la_reprise`)
     et d'avant l'embauche (`_pas_avant_l_embauche`) en sont retirés par
@@ -637,8 +719,11 @@ def bornes_du_bulletin(year: int, month: int, *, sortie: Any = None) -> tuple[da
     """
     from app.modules.payroll.application.planning_apres_sortie import date_de_sortie
 
-    debut = date(year, month, 1)
-    fin = date(year, month, calendar.monthrange(year, month)[1])
+    if fenetre is not None:
+        debut, fin = fenetre
+    else:
+        debut = date(year, month, 1)
+        fin = date(year, month, calendar.monthrange(year, month)[1])
     depart = date_de_sortie(sortie)
     return debut, (min(fin, depart) if depart is not None else fin)
 
@@ -863,7 +948,7 @@ def _pas_avant_l_embauche(e: dict[str, Any], debut: date) -> date:
 
 
 def _avant_la_sortie(
-    e: dict[str, Any], prevu: list, reel: list, year: int, month: int
+    e: dict[str, Any], prevu: list, reel: list, fin_periode: date
 ) -> tuple[list, list, date]:
     """La sortie lue comme les deux générateurs la lisent : jours d'après la
     sortie écartés, période jusqu'au jour de sortie (`bornes_du_bulletin`).
@@ -872,7 +957,7 @@ def _avant_la_sortie(
     from app.modules.payroll.application import planning_apres_sortie
 
     sortie = planning_apres_sortie.date_de_sortie(_sortie(e))
-    _, fin = bornes_du_bulletin(year, month, sortie=sortie)
+    fin = min(fin_periode, sortie) if sortie is not None else fin_periode
     if sortie is not None:
         prevu, reel, _ = planning_apres_sortie.ecarter_apres_la_sortie(prevu, reel, sortie)
     return prevu, reel, fin
@@ -932,6 +1017,7 @@ def _jours_et_plafonds(
     reglage: dict[str, Any] | None = None,
 ) -> dict[str, tuple[list[tuple[date, float]], dict[str, Any]]]:
     debut_du_mois: date | None = None
+    fin_du_mois: date | None = None
     resultat: dict[
         str, tuple[list[tuple[date, float]], dict[str, Any]]
     ] = {}
@@ -942,11 +1028,11 @@ def _jours_et_plafonds(
             continue
         if reglage is None:
             reglage = lire_reglage(company_id)
-        if debut_du_mois is None:
-            debut, _ = bornes_du_bulletin(year, month)
+        if debut_du_mois is None or fin_du_mois is None:
+            debut, fin_du_mois, _periode = bornes_de_la_societe(company_id, year, month)
             debut_du_mois = _apres_la_reprise(company_id, year, month, debut)
         debut = _pas_avant_l_embauche(e, debut_du_mois)
-        prevu, reel, fin = _avant_la_sortie(e, prevu, reel, year, month)
+        prevu, reel, fin = _avant_la_sortie(e, prevu, reel, fin_du_mois)
         prevu_p = dans_la_periode(prevu, debut, fin, annee=year, mois=month)
         reel_p = dans_la_periode(reel, debut, fin, annee=year, mois=month)
         jours = _jours_du_calendrier(e, reglage, prevu_p, reel_p)

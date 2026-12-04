@@ -320,7 +320,8 @@ def process_payslip_generation_forfait(
         # (retenue, indemnité), calculées comme en heures (mêmes fonctions), un
         # jour chômé valant 7 h. En mémoire seulement : le calendrier fait foi.
         from app.modules.activite_partielle.application.service import (
-            bornes_du_bulletin,
+            bornes_de_la_societe,
+            libelle_de_la_periode,
             lignes_du_calendrier,
         )
 
@@ -347,6 +348,9 @@ def process_payslip_generation_forfait(
         # base : hachées, elles rendaient le bulletin « à recalculer » dès sa
         # génération (24/11/2026). Le calendrier, d'où elles sont tirées, est
         # déjà haché. Sans jour d'activité partielle, la liste est la même.
+        debut_ap, fin_ap, periode_ap = bornes_de_la_societe(
+            str(company_id), year, month, sortie=sortie_du_contrat, societe=company_data
+        )
         saisies_lues = list(saisies_res.data or [])
         saisies_res.data, alerte_activite_partielle = lignes_du_calendrier(
             str(company_id),
@@ -356,10 +360,11 @@ def process_payslip_generation_forfait(
             prevu_ap,
             reel_ap,
             list(saisies_res.data or []),
-            # Les jours du mois civil, comme aux heures, pas la période de paie
-            # du forfait (R5122-14) ; hors jours payés avant la reprise ; au
-            # mois de sortie, jusqu'au dernier jour du contrat.
-            bornes=bornes_du_bulletin(year, month, sortie=sortie_du_contrat),
+            # Les jours de la période réglée par la société (le mois civil par
+            # défaut, R5122-14), comme aux heures, pas la période de paie du
+            # forfait ; hors jours payés avant la reprise ; au mois de sortie,
+            # jusqu'au dernier jour du contrat.
+            bornes=(debut_ap, fin_ap),
         )
 
         last_day = calendar.monthrange(year, month)[1]
@@ -392,7 +397,11 @@ def process_payslip_generation_forfait(
             .execute()
         )
 
-        saisies_data = {"periode": {"mois": month, "annee": year}, "primes": []}
+        saisies_data = {
+            "periode": {"mois": month, "annee": year},
+            "primes": [],
+            "periode_activite_partielle": libelle_de_la_periode(debut_ap, fin_ap, periode_ap),
+        }
         # Suspensions non indemnisées validées (sans solde, congé parental…) : le
         # moteur en tire la mutuelle du mois (métallurgie, annexe 9, art. 9.2.b).
         suspensions = periodes_de_suspension(absences_rows)

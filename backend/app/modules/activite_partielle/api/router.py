@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -34,6 +35,8 @@ class ReglageBody(BaseModel):
     heures_par_jour: float | None = Field(None, gt=0, le=24)
     reference_decision: str | None = Field(None, max_length=200)
     note: str | None = Field(None, max_length=2000)
+    #: Période payée par le bulletin : le mois civil (défaut) ou celle des variables.
+    periode_bulletin: Literal["mois_civil", "periode_des_variables"] | None = None
 
 
 class SaisieHeures(BaseModel):
@@ -49,16 +52,22 @@ class HeuresDuMoisBody(BaseModel):
 
 @router.get("/reglage")
 def get_reglage(current_user: User = Depends(get_current_user)):
-    return service.lire_reglage(_require_rh(current_user))
+    cid = _require_rh(current_user)
+    return {**service.lire_reglage(cid), "periode_bulletin": service.periode_de_la_societe(cid)}
 
 
 @router.put("/reglage")
 def put_reglage(body: ReglageBody, current_user: User = Depends(get_current_user)):
     cid = _require_rh(current_user)
     try:
-        return service.enregistrer_reglage(cid, body.model_dump(), str(current_user.id))
+        reglage = service.enregistrer_reglage(
+            cid, body.model_dump(exclude={"periode_bulletin"}), str(current_user.id)
+        )
+        if body.periode_bulletin is not None:
+            service.enregistrer_periode(cid, body.periode_bulletin)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    return {**reglage, "periode_bulletin": service.periode_de_la_societe(cid)}
 
 
 @router.get("/mois")

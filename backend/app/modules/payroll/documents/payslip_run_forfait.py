@@ -635,6 +635,9 @@ def run_payslip_generation_forfait(
 
     for indemnite in indemnites_remplacement:
         indemnite.update(heures_et_taux(indemnite["montant"], heures_activite_partielle))
+    if indemnites_remplacement or heures_activite_partielle > 0:
+        # La période d'activité partielle payée, imprimée sous « Variables du … ».
+        contexte.periode_activite_partielle = saisie_du_mois.get("periode_activite_partielle")
 
     # --- Participation / intéressement (part numéraire) : régime CSG 9,7 % seule ---
     # Exonéré de cotisations sociales, soumis à CSG/CRDS (6,8 % déductible + 2,9 %

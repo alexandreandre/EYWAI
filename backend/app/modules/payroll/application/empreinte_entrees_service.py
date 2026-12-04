@@ -322,6 +322,15 @@ def parametres_societe_pour_empreinte(
     # bulletins déjà générés.
     if reglages.get("taux_assurance_chomage") is not None:
         parametres["taux_assurance_chomage"] = reglages.get("taux_assurance_chomage")
+    # Période d'activité partielle : seulement hors du mois civil (défaut).
+    from app.modules.activite_partielle.domain.periode import (
+        CLE_PERIODE,
+        PERIODE_MOIS_CIVIL,
+        periode_reglee,
+    )
+
+    if periode_reglee(reglages) != PERIODE_MOIS_CIVIL:
+        parametres[CLE_PERIODE] = periode_reglee(reglages)
     return parametres
 
 

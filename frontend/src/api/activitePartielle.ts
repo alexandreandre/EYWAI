@@ -16,7 +16,11 @@ export interface ReglageActivitePartielle {
   reference_decision: string | null;
   note: string | null;
   updated_at?: string | null;
+  /** Période payée par le bulletin : le mois civil (défaut) ou celle des variables. */
+  periode_bulletin?: PeriodeBulletinActivitePartielle;
 }
+
+export type PeriodeBulletinActivitePartielle = 'mois_civil' | 'periode_des_variables';
 
 export interface SalarieActivitePartielle {
   employee_id: string;

@@ -921,6 +921,7 @@ def creer_bulletin_final(
     date_fin_periode = getattr(contexte, "date_fin_periode", None)
     date_debut_variables = getattr(contexte, "date_debut_variables", None)
     date_fin_variables = getattr(contexte, "date_fin_variables", None)
+    periode_activite_partielle = getattr(contexte, "periode_activite_partielle", None)
 
     solde_conges = build_solde_conges_pied_de_page(
         _extraire_employee_id(contexte), annee, mois, date_fin_variables
@@ -994,6 +995,13 @@ def creer_bulletin_final(
             ),
             "date_fin_variables": (
                 date_fin_variables.isoformat() if date_fin_variables else None
+            ),
+            # Activité partielle du mois : sa période (mois civil par défaut,
+            # réglée par société), imprimée sous « Variables du … ».
+            **(
+                {"periode_activite_partielle": dict(periode_activite_partielle)}
+                if isinstance(periode_activite_partielle, dict)
+                else {}
             ),
             # Bulletin de sortie : le dernier jour du contrat, qui borne la
             # période imprimée (R3243-1 5°).

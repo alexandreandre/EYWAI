@@ -1334,8 +1334,24 @@ def process_payslip_generation(
         # reprise ; pas la fenêtre des variables, qui reste celle des heures
         # sup, des paniers et des absences non rémunérées.
         from app.modules.activite_partielle.application.service import (
-            bornes_du_bulletin,
+            bornes_de_la_societe,
+            libelle_de_la_periode,
             lignes_du_calendrier,
+        )
+
+        # Période réglée par la société : le mois civil (défaut) ou celle des
+        # variables ; imprimée sous « Variables du … » quand le bulletin a de
+        # l'activité partielle.
+        debut_ap, fin_ap, periode_ap = bornes_de_la_societe(
+            str(company_id),
+            year,
+            month,
+            sortie=sortie_du_contrat,
+            societe=company_data,
+            fenetre=(fenetre_societe.debut, fenetre_societe.fin),
+        )
+        saisies_data["periode_activite_partielle"] = libelle_de_la_periode(
+            debut_ap, fin_ap, periode_ap
         )
 
         # Les saisies telles que lues (base, et bac à sable s'il y en a un) :
@@ -1353,7 +1369,7 @@ def process_payslip_generation(
             planned_data_all_months,
             actual_data_all_months,
             list(saisies_res.data or []),
-            bornes=bornes_du_bulletin(year, month, sortie=sortie_du_contrat),
+            bornes=(debut_ap, fin_ap),
         )
         alerte_apres_sortie = planning_apres_sortie.alerte_planning_apres_sortie(
             jours_apres_sortie, sortie_du_contrat, year, month, fenetre_variables.fin

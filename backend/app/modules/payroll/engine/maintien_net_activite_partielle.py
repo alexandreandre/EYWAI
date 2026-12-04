@@ -23,7 +23,9 @@ from typing import Any, Callable
 
 from app.modules.payroll.engine.activite_partielle import est_l_indemnite
 
-LIBELLE_COMPLEMENT = "Complément employeur activité partielle"
+#: Libellé précisé le 03/12 (Elsa, L5) : c'est un maintien de salaire.
+LIBELLE_COMPLEMENT = "Complément employeur activité partielle (maintien de salaire)"
+PRIME_ID_COMPLEMENT = "complement_activite_partielle"
 IDCC_METALLURGIE = "3248"
 
 #: Première estimation des retenues salariales sur le complément (cadre, sous
@@ -59,9 +61,13 @@ def s_applique(idcc: object, primes: list[dict[str, Any]]) -> bool:
     return any(_est_l_indemnite(p) and float(p.get("montant") or 0) > 0 for p in primes)
 
 
+def _est_le_complement(p: dict[str, Any]) -> bool:
+    return p.get("prime_id") == PRIME_ID_COMPLEMENT or str(p.get("libelle") or "") == LIBELLE_COMPLEMENT
+
+
 def _est_de_l_activite_partielle(p: dict[str, Any]) -> bool:
     return (
-        str(p.get("libelle") or "") == LIBELLE_COMPLEMENT
+        _est_le_complement(p)
         or _est_l_indemnite(p)
         or _est_la_retenue(p)
     )
@@ -74,13 +80,13 @@ def sans_activite_partielle(primes: list[dict[str, Any]]) -> list[dict[str, Any]
 
 def avec_complement(primes: list[dict[str, Any]], montant: float) -> list[dict[str, Any]]:
     """Les primes du mois, complément remplacé par `montant` (rien s'il est nul)."""
-    gardees = [p for p in primes if str(p.get("libelle") or "") != LIBELLE_COMPLEMENT]
+    gardees = [p for p in primes if not _est_le_complement(p)]
     if montant <= 0:
         return gardees
     return [
         *gardees,
         {
-            "prime_id": "complement_activite_partielle",
+            "prime_id": PRIME_ID_COMPLEMENT,
             "libelle": LIBELLE_COMPLEMENT,
             "montant": round(montant, 2),
             "soumise_a_cotisations": True,

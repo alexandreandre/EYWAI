@@ -193,6 +193,15 @@ def construire_bandeau(bulletin: Dict[str, Any]) -> Dict[str, Any]:
         and (debut_variables, fin_variables) != (du, au)
     ):
         variables = f"du {debut_variables} au {fin_variables}"
+    # Activité partielle : sa période, mois civil par défaut (Elsa, 03/12 :
+    # « Activité partielle : du 01/10 au 31/10 (mois civil) »).
+    activite_partielle = ""
+    ap = en_tete.get("periode_activite_partielle")
+    if isinstance(ap, dict) and ap.get("debut") and ap.get("fin"):
+        activite_partielle = (
+            f"du {_date_fr(ap['debut'])} au {_date_fr(ap['fin'])}"
+            + (f" ({ap['libelle']})" if ap.get("libelle") else "")
+        )
     return {
         "raison_sociale": entreprise.get("raison_sociale") or "",
         "adresse": _lignes_adresse(entreprise.get("adresse")),
@@ -204,6 +213,7 @@ def construire_bandeau(bulletin: Dict[str, Any]) -> Dict[str, Any]:
         "du": du,
         "au": au,
         "variables": variables,
+        "activite_partielle": activite_partielle,
         "sortie": sortie,
     }
 

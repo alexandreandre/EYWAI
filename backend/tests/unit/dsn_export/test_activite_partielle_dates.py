@@ -304,6 +304,8 @@ def periode_du_bulletin(monkeypatch):
     bascule de reprise."""
     monkeypatch.setattr(ap_service, "_apres_la_reprise", lambda c, y, m, debut: debut)
     monkeypatch.setattr(ap_service, "lire_reglage", lambda c: {"heures_par_jour": None})
+    # Réglage de la société : le mois civil (défaut), sans lecture en base.
+    monkeypatch.setattr(ap_service, "_settings_de_la_societe", lambda c: {})
 
 
 def test_jours_lus_dans_la_periode_du_bulletin(periode_du_bulletin):
