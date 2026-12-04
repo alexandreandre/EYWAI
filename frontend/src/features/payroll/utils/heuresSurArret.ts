@@ -10,6 +10,7 @@ import type { QueryKey } from '@tanstack/react-query';
 
 import { TAB_CALENDRIER } from '@/features/employee-detail/utils/tabs';
 import { clesDeLaPaieDuMois } from '@/features/payroll/utils/invalidationsBulletin';
+import { periodeDuMois } from '@/features/payroll/utils/moisDePaie';
 import { extractDetail, getApiErrorStatus, sanitizeBackendMessage } from '@/lib/errorMessages';
 import { queryKeys } from '@/lib/queryKeys';
 
@@ -183,13 +184,17 @@ export function moisDuPremierJour(
   return m ? { year: Number(m[1]), month: Number(m[2]) } : moisDePaie;
 }
 
-/** Onglet Calendrier de la fiche du salarié : là où se corrige ce qui a été saisi au planning. */
+/**
+ * Onglet Calendrier de la fiche du salarié : là où se corrige ce qui a été
+ * saisi au planning. Le mois s'écrit comme sur les autres écrans
+ * (`month=AAAA-MM`) ; sans mois, la fiche reprend le mois de paie affiché.
+ */
 export function lienCalendrierDuSalarie(
   employeeId: string,
   mois?: { year: number; month: number }
 ): string {
   const lien = `/employees/${encodeURIComponent(employeeId)}?tab=${TAB_CALENDRIER}`;
-  return mois ? `${lien}&year=${mois.year}&month=${mois.month}` : lien;
+  return mois ? `${lien}&month=${periodeDuMois(mois)}` : lien;
 }
 
 const MOTS_DE_LA_NATURE: Record<

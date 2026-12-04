@@ -59,14 +59,14 @@ test('générer la paie d’octobre : la phrase nomme le mois, « Vérifier » o
     expect(mm, 'un jour à compléter dans la phrase').toBeTruthy();
     const carte = phrase.locator('xpath=ancestor::*[.//button[normalize-space()="Vérifier"]][1]');
     await carte.getByRole('button', { name: 'Vérifier', exact: true }).first().click();
-    await expect(page).toHaveURL(new RegExp(`tab=calendrier&year=2026&month=${Number(mm)}(&|$)`), {
+    await expect(page).toHaveURL(new RegExp(`tab=calendrier&month=2026-${mm}(&|$)`), {
       timeout: 30_000,
     });
   } else {
     // Calendriers d'octobre tous remplis (cas depuis le 27/11) : n'importe quelle
     // anomalie ouvre un mois de la fenêtre d'octobre (21/09 → 25/10), jamais novembre.
     await fenetre.getByRole('button', { name: 'Vérifier', exact: true }).first().click();
-    await expect(page).toHaveURL(/tab=calendrier&year=2026&month=(9|10)(&|$)/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/tab=calendrier&month=2026-(09|10)(&|$)/, { timeout: 30_000 });
   }
   await verifierPageSaine(page, s);
 });

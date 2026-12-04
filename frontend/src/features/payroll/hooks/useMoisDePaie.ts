@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   EVENEMENT_MOIS_DE_PAIE,
   paieEnCours,
@@ -18,6 +18,9 @@ import {
  */
 export function useMoisDePaie(): { mois: MoisDePaie; choisir: (mois: MoisDePaie) => void } {
   const [searchParams, setSearchParams] = useSearchParams();
+  // L'état de navigation (aperçu d'une fiche ouverte depuis la liste) est gardé
+  // quand le mois s'écrit dans l'adresse.
+  const etat: unknown = useLocation().state;
   const mois = useMemo(
     () => moisDePaieAffiche(searchParams, moisDePaieRetenu(), new Date()),
     [searchParams],
@@ -26,15 +29,15 @@ export function useMoisDePaie(): { mois: MoisDePaie; choisir: (mois: MoisDePaie)
   useEffect(() => {
     retenirMoisDePaie(mois);
     const ecrit = searchParams.get('month') === periodeDuMois(mois) && !searchParams.has('year');
-    if (!ecrit) setSearchParams((prev) => avecMoisDePaie(prev, mois), { replace: true });
-  }, [mois, searchParams, setSearchParams]);
+    if (!ecrit) setSearchParams((prev) => avecMoisDePaie(prev, mois), { replace: true, state: etat });
+  }, [mois, searchParams, setSearchParams, etat]);
 
   const choisir = useCallback(
     (suivant: MoisDePaie) => {
       retenirMoisDePaie(suivant);
-      setSearchParams((prev) => avecMoisDePaie(prev, suivant), { replace: true });
+      setSearchParams((prev) => avecMoisDePaie(prev, suivant), { replace: true, state: etat });
     },
-    [setSearchParams],
+    [setSearchParams, etat],
   );
 
   return { mois, choisir };

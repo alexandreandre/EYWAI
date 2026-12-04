@@ -168,9 +168,13 @@ export function EmployeeDetailLeaveBalancesTab({
     },
   });
 
+  // Le calendrier s'ouvre sur le mois affiché dans la fiche (?month=AAAA-MM).
+  const moisAffiche = new URLSearchParams(location.search).get('month');
   const calendarHref = {
     pathname: location.pathname,
-    search: '?tab=calendrier',
+    search: moisAffiche
+      ? `?tab=calendrier&month=${encodeURIComponent(moisAffiche)}`
+      : '?tab=calendrier',
   };
 
   const parsedSolde = Number.parseFloat(adjustSolde.replace(',', '.'));

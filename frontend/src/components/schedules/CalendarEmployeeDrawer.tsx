@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { EmployeeCalendarPanel } from '@/components/schedules/EmployeeCalendarPanel';
 import type { SchedulesEmployeeInput } from '@/lib/schedulesOverview';
+import { lienCalendrierDuSalarie } from '@/features/payroll/utils/heuresSurArret';
 
 interface CalendarEmployeeDrawerProps {
   open: boolean;
@@ -53,6 +54,11 @@ export function CalendarEmployeeDrawer({
   }, [entete]);
   const hasNext =
     currentIndex >= 0 && currentIndex < orderedEmployees.length - 1;
+  // Le mois affiché dans le tiroir : la fiche s'ouvre dessus (séance du 04/12).
+  const [moisAffiche, setMoisAffiche] = useState({ year, month });
+  useEffect(() => {
+    setMoisAffiche({ year, month });
+  }, [year, month]);
 
   const goPrev = useCallback(() => {
     if (hasPrev) onNavigate(orderedEmployees[currentIndex - 1].id);
@@ -119,7 +125,7 @@ export function CalendarEmployeeDrawer({
                 <ChevronRight className="h-4 w-4" />
               </Button>
               <Button variant="outline" size="sm" className="h-8 gap-1.5" asChild>
-                <Link to={`/employees/${employee.id}?tab=calendrier`}>
+                <Link to={lienCalendrierDuSalarie(employee.id, moisAffiche)}>
                   <ExternalLink className="h-3.5 w-3.5" />
                   Fiche
                 </Link>
@@ -148,6 +154,7 @@ export function CalendarEmployeeDrawer({
             initialMonth={month}
             onSaved={onSaved}
             debutMartine={debutMartine}
+            onMoisChange={setMoisAffiche}
           />
         </div>
       </SheetContent>

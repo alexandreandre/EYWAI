@@ -55,6 +55,14 @@ export function useCalendar(
     sortie?: { exit_last_working_day?: string | null; hire_date?: string | null } | null;
     /** Premier jour de la paie Martine (bascule) : avant, rien n'est compté. */
     debutMartine?: string | null;
+    /**
+     * Mois tenu par l'écran (fiche salarié : le mois de paie partagé, lu dans
+     * l'adresse). Absent : le calendrier s'ouvre sur le mois civil en cours
+     * (espace salarié, tiroir des plannings).
+     */
+    mois?: { year: number; month: number };
+    /** Appelé quand le calendrier change de mois, si l'écran tient le mois. */
+    choisirMois?: (mois: { year: number; month: number }) => void;
   },
 ) {
   const fetchEnabled = options?.enabled !== false;
@@ -82,10 +90,39 @@ export function useCalendar(
 
   const { toast } = useToast();
 
-  const [selectedDate, setSelectedDate] = useState({
-    month: new Date().getMonth() + 1,
-    year: new Date().getFullYear(),
+  const [moisInterne, setMoisInterne] = useState({
+    month: options?.mois?.month ?? new Date().getMonth() + 1,
+    year: options?.mois?.year ?? new Date().getFullYear(),
   });
+  const moisTenu = options?.mois;
+  const choisirMois = options?.choisirMois;
+  const anneeAffichee = moisTenu?.year ?? moisInterne.year;
+  const moisAffiche = moisTenu?.month ?? moisInterne.month;
+  const selectedDate = useMemo(
+    () => ({ year: anneeAffichee, month: moisAffiche }),
+    [anneeAffichee, moisAffiche],
+  );
+  // Identité stable : des écrans s'en servent dans leurs dépendances (le
+  // tiroir des plannings repose son mois initial quand elle change).
+  const moisCourant = useRef(selectedDate);
+  moisCourant.current = selectedDate;
+  const choisirMoisRef = useRef(moisTenu ? choisirMois : undefined);
+  choisirMoisRef.current = moisTenu ? choisirMois : undefined;
+  const setSelectedDate = useCallback(
+    (valeur: SetStateAction<{ month: number; year: number }>) => {
+      const choisir = choisirMoisRef.current;
+      if (!choisir) {
+        setMoisInterne(valeur);
+        return;
+      }
+      const avant = moisCourant.current;
+      const suivant = typeof valeur === 'function' ? valeur(avant) : valeur;
+      if (suivant.year !== avant.year || suivant.month !== avant.month) {
+        choisir({ year: suivant.year, month: suivant.month });
+      }
+    },
+    [],
+  );
 
   const [plannedCalendar, setPlannedCalendar] = useState<PlannedEventData[]>([]);
   const [actualHours, setActualHours] = useState<ActualHoursData[]>([]);

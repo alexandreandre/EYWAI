@@ -16,6 +16,7 @@ import { ouvreLaModification } from "@/features/employee-detail/utils/lienModifi
 import { isProfileIncomplete } from "@/features/employee-detail/components/employeeProfileFormUtils";
 import * as saisiesApi from "@/api/saisies";
 import { useCalendar } from "@/hooks/useCalendar";
+import { useMoisDePaie } from "@/features/payroll/hooks/useMoisDePaie";
 import { useBasculeDeLaSociete } from "@/hooks/useBasculeDeLaSociete";
 import { toast } from "@/components/ui/use-toast";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -133,6 +134,11 @@ export default function EmployeeDetail() {
   const [isDeletingEmployee, setIsDeletingEmployee] = useState(false);
 
   const basculeSociete = useBasculeDeLaSociete(activeTab === "calendrier");
+  // Le mois de paie partagé avec les Plannings, les Primes et la Paie : lu dans
+  // l'adresse (?month=AAAA-MM, ou l'ancien ?year=&month=), sinon le dernier mois
+  // affiché, sinon le mois de paie (jusqu'au 15, le mois précédent). La fiche
+  // s'ouvrait sur le mois civil (séance du 04/12 : décembre au lieu de novembre).
+  const { mois: moisDePaie, choisir: choisirMoisDePaie } = useMoisDePaie();
   const {
     selectedDate,
     setSelectedDate,
@@ -169,6 +175,8 @@ export default function EmployeeDetail() {
     saveError: calendarSaveError,
   } = useCalendar(employeeId, employeeStatut, {
     enabled: activeTab === "calendrier",
+    mois: moisDePaie,
+    choisirMois: choisirMoisDePaie,
     // Bascule de reprise : avant la première paie Martine, rien n'est compté.
     debutMartine: basculeSociete?.debutMartine ?? null,
     isForfaitJour: employee?.is_forfait_jour,
@@ -185,14 +193,16 @@ export default function EmployeeDetail() {
   const [employeeSaisies, setEmployeeSaisies] = useState<any[]>([]);
   const [calendarView, setCalendarView] = useState<'month' | 'year'>('month');
 
+  // L'onglet suit le seul paramètre `tab` : changer de mois (qui réécrit
+  // l'adresse) ne ramène pas sur l'onglet de l'adresse.
+  const ongletDeLAdresse = new URLSearchParams(location.search).get("tab");
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
     const tab = normalizeEmployeeDetailTab(
-      params.get("tab"),
+      ongletDeLAdresse,
       payrollFocus ? TAB_SAISIE : "documents",
     );
     setActiveTab(payrollFocus ? coercePayrollFocusEmployeeTab(tab) : tab);
-  }, [employeeId, location.search, payrollFocus]);
+  }, [employeeId, ongletDeLAdresse, payrollFocus]);
 
   const { activeCompany } = useCompany();
   const activeCompanyId = activeCompany?.company_id ?? "";
@@ -378,15 +388,9 @@ export default function EmployeeDetail() {
     }
   };
 
-  // Un lien peut ouvrir le calendrier sur un mois précis (?year=2026&month=10),
-  // par exemple depuis un bulletin.
+  // Un lien peut ouvrir le calendrier sur un mois précis (?month=2026-10, ou
+  // l'ancien ?year=2026&month=10) : `useMoisDePaie` le lit.
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const year = Number(params.get("year"));
-    const month = Number(params.get("month"));
-    if (Number.isInteger(year) && year >= 2000 && Number.isInteger(month) && month >= 1 && month <= 12) {
-      setSelectedDate({ year, month });
-    }
     // La revue pré-paie ouvre la fiche à compléter (?modifier=fiche).
     if (ouvreLaModification(location.search)) setProfileEditOpen(true);
     // Une seule fois, à l'arrivée sur la fiche.

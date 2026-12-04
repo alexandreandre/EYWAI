@@ -64,13 +64,13 @@ describe('« Vérifier » ouvre le bon mois (Elsa, 26/11)', () => {
   it('heures non saisies : le mois du premier jour manquant', () => {
     const a = { ...anomalie('heures_non_saisies'), jours_manquants: ['2026-10-05', '2026-09-24'] };
     expect(verifyPathForAnomaly(a, { year: 2026, month: 10 })).toBe(
-      '/employees/e1?tab=calendrier&year=2026&month=9',
+      '/employees/e1?tab=calendrier&month=2026-09',
     );
   });
 
   it('écart d’heures : le calendrier du salarié sur le mois de paie contrôlé', () => {
     expect(verifyPathForAnomaly(anomalie('ecart_heures'), { year: 2026, month: 10 })).toBe(
-      '/employees/e1?tab=calendrier&year=2026&month=10',
+      '/employees/e1?tab=calendrier&month=2026-10',
     );
   });
 

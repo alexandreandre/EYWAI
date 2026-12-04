@@ -187,9 +187,12 @@ describe('lienCalendrierDuSalarie', () => {
 });
 
 describe('lienCalendrierDuSalarie : mois précis', () => {
-  it('ajoute l’année et le mois du bulletin', () => {
+  it('ajoute le mois du bulletin, sous la forme des autres écrans', () => {
     expect(lienCalendrierDuSalarie('e1', { year: 2026, month: 10 })).toBe(
-      '/employees/e1?tab=calendrier&year=2026&month=10'
+      '/employees/e1?tab=calendrier&month=2026-10'
+    );
+    expect(lienCalendrierDuSalarie('e1', { year: 2026, month: 9 })).toBe(
+      '/employees/e1?tab=calendrier&month=2026-09'
     );
   });
 });

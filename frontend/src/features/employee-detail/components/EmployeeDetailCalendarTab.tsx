@@ -27,6 +27,8 @@ import { usePointageImportJobs, type PointageImportJob } from "@/hooks/usePointa
 import type { Employee } from "@/features/employee-detail/types";
 import type { WeekTemplate, useCalendar } from "@/hooks/useCalendar";
 import type { SaisieGroupee } from "@/components/ScheduleModal";
+import { useMoisDePaieEnCours } from "@/features/payroll/hooks/useMoisDePaie";
+import { phrasesMoisDePaie } from "@/features/payroll/utils/ecartMoisDePaie";
 
 /** Valeurs fournies par useCalendar, relayées telles quelles par la fiche salarié. */
 type CalendarHook = ReturnType<typeof useCalendar>;
@@ -118,6 +120,10 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
     calendarLoadError,
     calendarSaveError,
   } = props;
+  // La paie en cours, en tête du calendrier ; un autre mois affiché se voit.
+  const paieEnCours = useMoisDePaieEnCours();
+  const moisDePaie = phrasesMoisDePaie(selectedDate, paieEnCours);
+
   const casesVoisines = useCasesVoisines({
     employeeId,
     annee: selectedDate.year,
@@ -217,6 +223,24 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
                         </Badge>
                       )}
                     </CardTitle>
+                    {calendarView === 'month' && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2" data-testid="mois-de-paie-fiche">
+                        <Badge className="text-xs font-semibold">{moisDePaie.etiquette}</Badge>
+                        {moisDePaie.ecart && (
+                          <span className="flex flex-wrap items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100" data-testid="autre-mois-que-la-paie">
+                            {moisDePaie.ecart}
+                            <Button
+                              variant="link"
+                              size="sm"
+                              className="h-auto p-0 text-xs"
+                              onClick={() => setSelectedDate(paieEnCours)}
+                            >
+                              {moisDePaie.revenir}
+                            </Button>
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {calendarView === 'month' && (
                       <LignePeriodeDuBulletin year={selectedDate.year} month={selectedDate.month} />
                     )}

@@ -46,6 +46,8 @@ interface EmployeeCalendarPanelProps {
   onSaved?: () => void;
   /** Début de la première paie Martine (bascule) : avant, rien n'est compté. */
   debutMartine?: string | null;
+  /** Le mois affiché : le lien « Fiche » du tiroir l'emporte. */
+  onMoisChange?: (mois: { year: number; month: number }) => void;
 }
 
 export function EmployeeCalendarPanel({
@@ -58,6 +60,7 @@ export function EmployeeCalendarPanel({
   initialMonth,
   onSaved,
   debutMartine = null,
+  onMoisChange,
 }: EmployeeCalendarPanelProps) {
   const [calendarView, setCalendarView] = useState<'month' | 'year'>('month');
   const [viderOuvert, setViderOuvert] = useState(false);
@@ -161,6 +164,10 @@ export function EmployeeCalendarPanel({
       setSelectedDate({ year: initialYear, month: initialMonth });
     }
   }, [employeeId, initialYear, initialMonth, setSelectedDate]);
+
+  useEffect(() => {
+    onMoisChange?.({ year: selectedDate.year, month: selectedDate.month });
+  }, [selectedDate.year, selectedDate.month, onMoisChange]);
 
   const handlePrevious = () => {
     if (calendarView === 'month') {
