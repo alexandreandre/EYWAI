@@ -16,6 +16,9 @@
     "POST /api/saisies-avances/advance-payments": "46-ecritures-reelles-avances.spec.ts",
     "PATCH /api/saisies-avances/salary-advances/{id}": "46-ecritures-reelles-avances.spec.ts",
     "PATCH /api/saisies-avances/salary-advances/{id}/cancel": "46-ecritures-reelles-avances.spec.ts",
+    "POST /api/actions/generate-payslip": [
+      "46-ecritures-reelles-avances.spec.ts"
+    ],
     "POST /api/dsn-import/societes/{id}/reinitialiser": [
       "46-ecritures-reelles-avances.spec.ts"
     ],

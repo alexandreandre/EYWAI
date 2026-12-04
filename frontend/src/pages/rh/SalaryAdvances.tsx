@@ -71,6 +71,8 @@ export default function SalaryAdvances() {
   // annulée : la phrase reste à l'écran jusqu'à ce que la RH la ferme.
   const [aRegenerer, setARegenerer] = useState<string[]>([]);
   const [filterStatus, setFilterStatus] = useState<FiltreStatutAvance>('all');
+  // Les annulées quittent la liste ; elles restent en base, avec leur motif.
+  const [afficherAnnulees, setAfficherAnnulees] = useState(false);
   const [filterType, setFilterType] = useState<AdvanceType | 'all'>('all');
   const [filterMonth, setFilterMonth] = useState('');
   const [exportPeriod, setExportPeriod] = useState(currentPeriod);
@@ -117,12 +119,14 @@ export default function SalaryAdvances() {
     }
   };
 
+  const noterARegenerer = (phrase: string | null | undefined, nom?: string | null) => {
+    if (!phrase) return;
+    setARegenerer((avant) => [...avant, nom ? `${nom} : ${phrase}` : phrase]);
+  };
+
   const apresCorrection = (resultat: SalaryAdvance, titre: string) => {
     const nom = resultat.employee_name ?? modifyAdvance?.employee_name ?? cancelAdvance?.employee_name;
-    if (resultat.a_regenerer) {
-      const phrase = nom ? `${nom} : ${resultat.a_regenerer}` : resultat.a_regenerer;
-      setARegenerer((avant) => [...avant, phrase]);
-    }
+    noterARegenerer(resultat.a_regenerer, nom);
     toast({ title: titre, description: resultat.a_regenerer ?? undefined });
     setModifyAdvance(null);
     setCancelAdvance(null);
@@ -133,6 +137,7 @@ export default function SalaryAdvances() {
     statut: filterStatus,
     nature: filterType,
     mois: filterMonth,
+    afficherAnnulees,
   });
 
   const stats = {
@@ -330,11 +335,16 @@ export default function SalaryAdvances() {
             Versées ({stats.paid})
           </Button>
           <Button
-            variant={filterStatus === 'rejected' ? 'default' : 'outline'}
+            variant={afficherAnnulees ? 'secondary' : 'ghost'}
             size="sm"
-            onClick={() => setFilterStatus('rejected')}
+            aria-pressed={afficherAnnulees}
+            onClick={() => {
+              setAfficherAnnulees((avant) => !avant);
+              if (filterStatus === 'rejected') setFilterStatus('all');
+            }}
+            title="Les avances annulées ou refusées restent gardées : ce bouton les remontre dans la liste."
           >
-            Annulées ou refusées ({stats.rejected})
+            {afficherAnnulees ? 'Masquer les annulées' : `Afficher les annulées (${stats.rejected})`}
           </Button>
         </div>
         <div className="flex items-end gap-2">
@@ -421,7 +431,9 @@ export default function SalaryAdvances() {
                     <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
                       {filterMonth || filterStatus !== 'all' || filterType !== 'all'
                         ? 'Aucune avance pour ces filtres.'
-                        : 'Aucune avance ni acompte.'}
+                        : !afficherAnnulees && stats.rejected > 0
+                          ? 'Aucune avance en cours. Les annulées se voient avec « Afficher les annulées ».'
+                          : 'Aucune avance ni acompte.'}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -569,8 +581,9 @@ export default function SalaryAdvances() {
       {showForm && (
         <SalaryAdvanceRequestForm
           onClose={() => setShowForm(false)}
-          onSuccess={() => {
+          onSuccess={(creee) => {
             setShowForm(false);
+            noterARegenerer(creee?.a_regenerer, creee?.employee_name);
             fetchAdvances();
           }}
         />
@@ -581,7 +594,10 @@ export default function SalaryAdvances() {
         <SalaryAdvanceDetail
           advance={selectedAdvance}
           onClose={() => setSelectedAdvance(null)}
-          onUpdate={fetchAdvances}
+          onUpdate={(phrase) => {
+            noterARegenerer(phrase, selectedAdvance.employee_name);
+            fetchAdvances();
+          }}
         />
       )}
 
@@ -589,7 +605,8 @@ export default function SalaryAdvances() {
         <AdvancePaymentModal
           advance={paymentAdvance}
           onClose={() => setPaymentAdvance(null)}
-          onSuccess={() => {
+          onSuccess={(paiement) => {
+            noterARegenerer(paiement?.a_regenerer, paymentAdvance.employee_name);
             setPaymentAdvance(null);
             fetchAdvances();
           }}

@@ -396,6 +396,15 @@ class TestGetPaymentUploadUrl:
         storage.create_signed_upload_url.assert_called_once()
 
 
+@pytest.fixture
+def sans_brouillon():
+    """Aucun brouillon à marquer : la marque est éprouvée dans
+    test_avance_deja_versee.py, sur une base en mémoire."""
+    with patch(f"{SERVICE_MODULE}._brouillons_touches_par_les_versements", return_value={}):
+        yield
+
+
+@pytest.mark.usefixtures("sans_brouillon")
 class TestCreateAdvancePayment:
     """Commande create_advance_payment."""
 
@@ -446,6 +455,7 @@ class TestCreateAdvancePayment:
                 )
 
 
+@pytest.mark.usefixtures("sans_brouillon")
 class TestDeleteAdvancePayment:
     """Commande delete_advance_payment."""
 
@@ -463,7 +473,7 @@ class TestDeleteAdvancePayment:
                 with patch(f"{SERVICE_MODULE}.advance_repository"):
                     pay_repo.get_total_paid_by_advance_id.return_value = Decimal("0")
                     result = commands.delete_advance_payment("pay-1")
-        assert result == {"success": True}
+        assert result == {"success": True, "a_regenerer": None}
         pay_repo.delete.assert_called_once_with("pay-1")
 
     def test_delete_retire_la_preuve_et_remet_l_avance_a_verser(self):

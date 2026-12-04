@@ -30,6 +30,11 @@ import {
   moisDeVersement,
   phraseBrouillons,
   refusMontant,
+  dateLocaleDuJour,
+  dateProposeeDuVersement,
+  estDUnMoisPasse,
+  anneeEtMois,
+  phraseBulletinDuVersement,
 } from './correctionAvance';
 
 const FIGEE =
@@ -99,12 +104,14 @@ describe('statut et filtres', () => {
     expect(html).not.toContain('Rejetée');
   });
 
-  it('« Toutes » cache les annulées ou refusées ; leur filtre ne montre qu’elles', () => {
+  it('les annulées quittent la liste ; « Afficher les annulées » les remontre (retour d’Elsa du 03/12)', () => {
     const liste = [avance({ id: 'a' }), avance({ id: 'b', status: 'rejected' })];
-    const ids = (statut: 'all' | 'rejected') =>
-      filtrerAvances(liste, { statut, nature: 'all', mois: '' }).map((a) => a.id);
+    const ids = (statut: 'all' | 'rejected', afficherAnnulees = false) =>
+      filtrerAvances(liste, { statut, nature: 'all', mois: '', afficherAnnulees }).map((a) => a.id);
     expect(ids('all')).toEqual(['a']);
-    expect(ids('rejected')).toEqual(['b']);
+    expect(ids('rejected')).toEqual([]);
+    expect(ids('all', true)).toEqual(['a', 'b']);
+    expect(ids('rejected', true)).toEqual(['b']);
   });
 
   it('le mois de versement est celui du versement, pas celui de la demande', () => {
@@ -163,7 +170,7 @@ describe('boutons « Modifier » et « Annuler l’avance »', () => {
     const lignes = descriptionAnnulation(interrompue);
     expect(lignes[0]).toContain("est déjà annulée, mais son annulation n'est pas allée au bout");
     expect(lignes).toContain("Son versement enregistré est supprimé : l'export des acomptes ne le montrera plus.");
-    expect(lignes).not.toContain('Elle reste visible avec le filtre « Annulées ou refusées ».');
+    expect(lignes).not.toContain('Elle quitte la liste et reste visible avec « Afficher les annulées ».');
   });
 });
 
@@ -243,7 +250,7 @@ describe('Annuler l’avance', () => {
     expect(lignes).toContain(
       "Le bulletin d'octobre 2026 (brouillon) retient déjà cette avance : après l'annulation, il ne se validera plus avant d'être régénéré."
     );
-    expect(lignes[lignes.length - 1]).toBe('Elle reste visible avec le filtre « Annulées ou refusées ».');
+    expect(lignes[lignes.length - 1]).toBe('Elle quitte la liste et reste visible avec « Afficher les annulées ».');
   });
 
   it('avance de reprise sans versement : rien sur les versements', () => {
@@ -283,5 +290,33 @@ describe('Annuler l’avance', () => {
   it('le refus du serveur est montré tel quel', () => {
     expect(messageDErreur({ response: { data: { detail: FIGEE } } }, 'repli')).toBe(FIGEE);
     expect(messageDErreur(new Error('réseau'), 'repli')).toBe('repli');
+  });
+});
+
+describe('l’argent d’un mois passé (retours d’Elsa du 03/12)', () => {
+  it('la date du jour est la date locale, pas celle de Greenwich', () => {
+    // 1 h 30 à Paris le 1er novembre : la veille en UTC.
+    expect(dateLocaleDuJour(new Date(2026, 10, 1, 1, 30))).toBe('2026-11-01');
+  });
+
+  it('le versement est proposé à la date de l’avance, sinon au jour', () => {
+    const maintenant = new Date(2026, 11, 3, 10, 0);
+    expect(dateProposeeDuVersement(avance({ requested_date: '2026-10-14', date_de_versement: null, payment_date: undefined }), maintenant)).toBe('2026-10-14');
+    expect(dateProposeeDuVersement(avance({ date_de_versement: '2026-10-20' }), maintenant)).toBe('2026-10-20');
+    expect(dateProposeeDuVersement(avance({ requested_date: '', date_de_versement: null, payment_date: undefined }), maintenant)).toBe('2026-12-03');
+  });
+
+  it('« Déjà versé » se coche d’office pour un mois passé', () => {
+    const maintenant = new Date(2026, 11, 3, 10, 0);
+    expect(estDUnMoisPasse('2026-10-14', maintenant)).toBe(true);
+    expect(estDUnMoisPasse('2026-12-01', maintenant)).toBe(false);
+    expect(estDUnMoisPasse('', maintenant)).toBe(false);
+  });
+
+  it('le mois se lit dans le texte de la date, sans fuseau', () => {
+    expect(anneeEtMois('2026-10-01')).toEqual({ year: 2026, month: 10 });
+    expect(phraseBulletinDuVersement('2026-10-14')).toBe(
+      'Retenu sur le bulletin d’octobre 2026 (ou le suivant, si celui-ci est déjà validé).'.replace('’', "'")
+    );
   });
 });

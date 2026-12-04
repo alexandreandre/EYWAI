@@ -71,6 +71,11 @@ class SalaryAdvanceCreate(BaseModel):
     prime_expected_amount: Optional[Decimal] = Field(default=None, gt=0)
     plafond_net_override: bool = False
     plafond_net_override_reason: Optional[str] = None
+    # Saisie par la RH d'une avance déjà versée (case « Déjà versé le … ») : le
+    # versement est créé à cette date, et l'avance se retient sur le bulletin
+    # de ce mois.
+    deja_verse_le: Optional[date] = None
+    mode_de_versement: Optional[PaymentMethod] = None
 
 
 class SalaryAdvanceUpdate(BaseModel):

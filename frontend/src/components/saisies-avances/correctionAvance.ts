@@ -15,7 +15,7 @@ import { libelleStatutAvance } from '@/lib/employeeSalaryAdvancesUtils';
 
 export { libelleStatutAvance };
 
-/** « Toutes » : toutes sauf les annulées, qui ont leur propre filtre. */
+/** « Toutes » : toutes sauf les annulées, montrées seulement avec « Afficher les annulées ». */
 export type FiltreStatutAvance = SalaryAdvanceStatus | 'all';
 
 export interface FiltresAvances {
@@ -70,11 +70,47 @@ export function moisDeVersement(avance: SalaryAdvance): string | null {
   return jour ? jour.slice(0, 7) : null;
 }
 
-export function filtrerAvances(avances: SalaryAdvance[], filtres: FiltresAvances): SalaryAdvance[] {
+/** AAAA-MM-JJ du jour, en date locale (`toISOString` donne la veille avant 1 h
+ * ou 2 h du matin à Paris). */
+export function dateLocaleDuJour(maintenant: Date = new Date()): string {
+  const mois = String(maintenant.getMonth() + 1).padStart(2, '0');
+  const jour = String(maintenant.getDate()).padStart(2, '0');
+  return `${maintenant.getFullYear()}-${mois}-${jour}`;
+}
+
+/** AAAA-MM-JJ d'un mois entièrement passé (comparé au mois local du jour). */
+export function estDUnMoisPasse(jour: string | null | undefined, maintenant: Date = new Date()): boolean {
+  if (!jour || jour.length < 7) return false;
+  return jour.slice(0, 7) < dateLocaleDuJour(maintenant).slice(0, 7);
+}
+
+/** Année et mois d'une date AAAA-MM-JJ, lus dans le texte (sans fuseau). */
+export function anneeEtMois(jour: string): { year: number; month: number } {
+  return { year: Number(jour.slice(0, 4)), month: Number(jour.slice(5, 7)) };
+}
+
+/** La date proposée pour enregistrer un versement : celle de l'avance (son
+ * versement prévu ou demandé), sinon le jour, en date locale. */
+export function dateProposeeDuVersement(avance: SalaryAdvance, maintenant: Date = new Date()): string {
+  return dateDeVersement(avance)?.slice(0, 10) || dateLocaleDuJour(maintenant);
+}
+
+/** « Retenu sur le bulletin d'octobre 2026. » pour un versement de ce jour. */
+export function phraseBulletinDuVersement(jour: string): string {
+  const { year, month } = anneeEtMois(jour);
+  if (!year || !month) return '';
+  return `Retenu sur le bulletin ${deMois(year, month)} (ou le suivant, si celui-ci est déjà validé).`;
+}
+
+export function filtrerAvances(
+  avances: SalaryAdvance[],
+  filtres: FiltresAvances & { afficherAnnulees?: boolean }
+): SalaryAdvance[] {
   return avances.filter((a) => {
-    if (filtres.statut === 'all') {
-      if (estAnnulee(a)) return false;
-    } else if (a.status !== filtres.statut) {
+    // Les annulées ne se montrent que sur demande (« Afficher les annulées ») :
+    // elles restent en base, avec leur motif, et réapparaissent avec le bouton.
+    if (estAnnulee(a) && !filtres.afficherAnnulees) return false;
+    if (filtres.statut !== 'all' && a.status !== filtres.statut) {
       return false;
     }
     if (filtres.nature !== 'all' && (a.advance_type ?? 'avance_salaire') !== filtres.nature) return false;
@@ -157,7 +193,7 @@ export function descriptionAnnulation(avance: SalaryAdvance): string[] {
   }
   const brouillons = phraseBrouillons(avance.retenues_brouillon, "l'annulation");
   if (brouillons) lignes.push(brouillons);
-  if (!estAnnulee(avance)) lignes.push('Elle reste visible avec le filtre « Annulées ou refusées ».');
+  if (!estAnnulee(avance)) lignes.push('Elle quitte la liste et reste visible avec « Afficher les annulées ».');
   return lignes;
 }
 
