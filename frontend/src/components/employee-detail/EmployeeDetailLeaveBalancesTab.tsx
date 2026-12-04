@@ -37,6 +37,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Chargement } from '@/components/Chargement';
+import { phraseDateDesSoldes } from '@/features/employee-detail/utils/dateDesSoldes';
+import { dateDuJourAParis } from '@/features/payroll/utils/remiseALaValidation';
 import { useToast } from '@/hooks/use-toast';
 import { companyQueryKey, queryKeys } from '@/lib/queryKeys';
 import {
@@ -190,10 +192,14 @@ export function EmployeeDetailLeaveBalancesTab({
               <Palmtree className="h-5 w-5 shrink-0 text-primary" aria-hidden />
               Soldes de congés
             </CardTitle>
+            {/* SOLDES-DATE (retour d'Elsa du 03/12, M20) : la date des soldes, en rouge et en gras. */}
+            <p className="text-sm font-bold text-red-600 dark:text-red-400" data-testid="soldes-date">
+              {phraseDateDesSoldes(dateDuJourAParis())}
+            </p>
             <CardDescription>
-              Droits acquis, jours pris et soldes restants au jour d’aujourd’hui.
-              Le crayon d’une ligne corrige son solde : congés payés (N-1 et N à
-              la fin d’un mois), RTT, JTC, repos compensateur.
+              Droits acquis, jours pris et soldes restants. Le crayon d’une ligne
+              corrige son solde : congés payés (N-1 et N à la fin d’un mois), RTT,
+              JTC, repos compensateur.
             </CardDescription>
           </div>
           <Button variant="outline" size="sm" asChild className="shrink-0">

@@ -57,6 +57,13 @@ import { queryKeys } from '@/lib/queryKeys';
 import { accord, pluriel } from '@/lib/pluriel';
 import { REGLES_SANS_MONTANT, RULE_TYPE_LABELS } from '@/features/company/lib/reglesVariables';
 import { conditionsDuType, panierEnMontantFixe } from '@/features/company/lib/conditionsDuType';
+import {
+  AIDE_MODE_REGLE,
+  champsDuMode,
+  LIBELLES_MODE_REGLE,
+  modeDeLaRegle,
+  type ModeRegle,
+} from '@/features/company/utils/modeRegleVariable';
 import { useEmployeesSummaryQuery } from '@/hooks/queries/useEmployeesQuery';
 import { SITUATIONS_REPAS, SITUATION_REPAS_PAR_DEFAUT } from '@/lib/situationsRepas';
 import {
@@ -131,10 +138,6 @@ const SKIP_REASON_LABELS: Record<string, string> = {
   taux_horaire_inconnu: 'Taux horaire inconnu sur la fiche : prime non calculée',
 };
 
-const GENERATION_MODE_LABELS: Record<string, string> = {
-  auto: 'Automatique (écrit les saisies)',
-  suggest: 'Suggestion uniquement (aperçu)',
-};
 
 function formatPreviewDetail(item: PayrollVariablePreviewItem): string {
   const d = item.details;
@@ -410,7 +413,8 @@ export default function PayrollVariableRulesCard() {
       const regle = {
         code: draft.code || codeDepuisLibelle(draft.label || ''),
         label: draft.label || 'Nouvelle règle',
-        enabled: true,
+        // RG-MODE : « Désactivée » se choisit dans la fenêtre, à la création comme au crayon.
+        enabled: draft.enabled !== false,
         rule_type: draft.rule_type || 'fixed_monthly',
         amount: ruleAmount,
         bonus_type_id: draft.bonus_type_id ?? null,
@@ -421,7 +425,7 @@ export default function PayrollVariableRulesCard() {
         sort_order: enModification?.sort_order ?? rules.length,
       };
       return enModification?.id
-        ? updatePayrollVariableRule(enModification.id, { ...regle, enabled: enModification.enabled })
+        ? updatePayrollVariableRule(enModification.id, regle)
         : createPayrollVariableRule(regle);
     },
     onSuccess: () => {
@@ -555,11 +559,11 @@ export default function PayrollVariableRulesCard() {
                       : 'Tous'}
                   </TableCell>
                   <TableCell>
-                    {r.enabled ? (
-                      GENERATION_MODE_LABELS[r.generation_mode] ?? r.generation_mode
-                    ) : (
+                    {modeDeLaRegle(r) === 'desactivee' ? (
                       // Une règle désactivée n'écrit rien : l'écran le dit (01/12, écran sans état silencieux).
-                      <span className="text-muted-foreground">Désactivée : n&apos;écrit rien</span>
+                      <span className="text-muted-foreground">{LIBELLES_MODE_REGLE.desactivee}</span>
+                    ) : (
+                      LIBELLES_MODE_REGLE[modeDeLaRegle(r)]
                     )}
                   </TableCell>
                   {canEdit && r.id && (
@@ -832,26 +836,23 @@ export default function PayrollVariableRulesCard() {
               </p>
             </div>
             <div className="space-y-2">
-              <Label>Mode génération</Label>
+              <Label htmlFor="mode-regle">Mode</Label>
+              {/* RG-MODE (retour d'Elsa du 03/12, n° 10) : un seul choix, branché sur
+                  `enabled` et `generation_mode` ; la fenêtre dit le même mode que la liste. */}
               <Select
-                value={draft.generation_mode ?? 'auto'}
+                value={modeDeLaRegle(draft)}
                 onValueChange={(v) =>
-                  setDraft({
-                    ...draft,
-                    generation_mode: v as PayrollVariableRule['generation_mode'],
-                  })
+                  setDraft({ ...draft, ...champsDuMode(v as ModeRegle, draft.generation_mode) })
                 }
               >
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="mode-regle" data-testid="mode-regle"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {Object.entries(GENERATION_MODE_LABELS).map(([k, label]) => (
+                  {(Object.entries(LIBELLES_MODE_REGLE) as Array<[ModeRegle, string]>).map(([k, label]) => (
                     <SelectItem key={k} value={k}>{label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                Auto : écrit dans les saisies mensuelles. Suggest : visible uniquement en simulation.
-              </p>
+              <p className="text-xs text-muted-foreground">{AIDE_MODE_REGLE}</p>
             </div>
               </div>
             </details>
