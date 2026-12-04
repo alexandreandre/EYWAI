@@ -35,6 +35,7 @@ import {
   estDUnMoisPasse,
   anneeEtMois,
   phraseBulletinDuVersement,
+  phraseApresLeGeste,
 } from './correctionAvance';
 
 const FIGEE =
@@ -318,5 +319,17 @@ describe('l’argent d’un mois passé (retours d’Elsa du 03/12)', () => {
     expect(phraseBulletinDuVersement('2026-10-14')).toBe(
       'Retenu sur le bulletin d’octobre 2026 (ou le suivant, si celui-ci est déjà validé).'.replace('’', "'")
     );
+  });
+});
+
+describe('le brouillon recalculé tout seul (S1b)', () => {
+  it('dit les recalculés, puis ceux à régénérer', () => {
+    expect(phraseApresLeGeste({ bulletins_recalcules: 'Bulletin d’octobre recalculé.', a_regenerer: null })).toBe(
+      'Bulletin d’octobre recalculé.'
+    );
+    expect(phraseApresLeGeste({ bulletins_recalcules: null, a_regenerer: 'Régénérez octobre.' })).toBe('Régénérez octobre.');
+    expect(phraseApresLeGeste({ bulletins_recalcules: 'A.', a_regenerer: 'B.' })).toBe('A. B.');
+    expect(phraseApresLeGeste({})).toBeNull();
+    expect(phraseApresLeGeste(null)).toBeNull();
   });
 });

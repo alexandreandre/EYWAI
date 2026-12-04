@@ -18,8 +18,8 @@ import { ecrireDans, expect, lireDans, test, type SocieteDeTest } from '../helpe
  * (helpers/societeDeTest.ts), même si le test échoue :
  * 1. le bulletin d'octobre (brouillon) est calculé avant les acomptes ;
  * 2. un acompte d'octobre est créé à l'écran, « Déjà versé le 14/10 » coché
- *    d'office (mois passé) : versé à cette date, il est retenu sur octobre une
- *    fois le brouillon régénéré (ou tout de suite, s'il l'est seul) ;
+ *    d'office (mois passé) : versé à cette date, le brouillon d'octobre est
+ *    recalculé tout seul juste après et le retient (S1b), une fois ;
  * 3. une avance versée en deux fois, corrigée à l'écran au-delà de ses
  *    versements, reste « Versée » ;
  * 4. annulée, elle quitte la liste ; « Afficher les annulées » la remontre.
@@ -128,7 +128,22 @@ test('avances : acompte d’un mois passé déjà versé, retenu sur son mois ; 
     [300, '2026-10-14'],
   ]);
 
-  // Octobre, régénéré, retient l'acompte, une fois.
+  // Le brouillon d'octobre est recalculé tout seul juste après la création
+  // (S1b) : il retient déjà l'acompte, sans régénération à la main.
+  await expect(page.getByText(/octobre 2026 \(brouillon\) recalculé avec ce changement/).first()).toBeVisible();
+  const bulletinsDOctobre = (await lireDans<{ id: string; year: number; month: number }[]>(
+    page,
+    societe,
+    `/api/employees/${salarie.id}/payslips`,
+  )).filter((b) => b.year === 2026 && b.month === 10);
+  expect(bulletinsDOctobre, 'un seul bulletin d’octobre').toHaveLength(1);
+  expect(
+    (await lireDans<Retenue[]>(page, societe, `/api/saisies-avances/payslips/${bulletinsDOctobre[0].id}/advance-repayments`))
+      .filter((r) => r.advance_id === acompte!.id)
+      .map((r) => Number(r.repayment_amount)),
+  ).toEqual([300]);
+
+  // Octobre, régénéré encore, retient l'acompte une fois, pas deux.
   const octobre = await calculerOctobre(page, societe, salarie.id);
   const retenuesDOctobre = () =>
     lireDans<Retenue[]>(page, societe, `/api/saisies-avances/payslips/${octobre}/advance-repayments`);

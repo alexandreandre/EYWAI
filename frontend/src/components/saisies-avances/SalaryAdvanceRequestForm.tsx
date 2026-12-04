@@ -14,7 +14,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { Info, Loader2 } from "lucide-react";
 import { createSalaryAdvance, getEmployeeAdvanceAvailable, getMyAdvanceAvailable } from '@/api/saisiesAvances';
 import type { AdvanceAvailableAmount, AdvanceType, SalaryAdvance, SalaryAdvanceCreate } from '@/api/saisiesAvances';
-import { anneeEtMois, estDUnMoisPasse, phraseBulletinDuVersement } from './correctionAvance';
+import { anneeEtMois, estDUnMoisPasse, phraseApresLeGeste, phraseBulletinDuVersement } from './correctionAvance';
 import { useAuth } from '@/contexts/AuthContext';
 import apiClient from '@/api/apiClient';
 import { AdvanceAvailableSummary } from '@/components/saisies-avances/AdvanceAvailableSummary';
@@ -243,7 +243,7 @@ export function SalaryAdvanceRequestForm({
           : versementDeclare
             ? [
                 `Avance enregistrée, versée le ${dateDuVersement.split('-').reverse().join('/')}.`,
-                creee?.a_regenerer ?? phraseBulletinDuVersement(dateDuVersement),
+                phraseApresLeGeste(creee) ?? phraseBulletinDuVersement(dateDuVersement),
               ].join(' ')
             : "Avance enregistrée et approuvée. Elle sera retenue sur un bulletin une fois son versement enregistré.",
       });

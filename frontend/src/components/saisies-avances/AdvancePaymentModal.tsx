@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/use-toast";
 import { Loader2, Upload, FileText, X } from "lucide-react";
 import { createAdvancePayment, getPaymentUploadUrl, uploadPaymentFile } from '@/api/saisiesAvances';
 import type { SalaryAdvance, SalaryAdvancePayment, SalaryAdvancePaymentCreate } from '@/api/saisiesAvances';
-import { dateProposeeDuVersement, phraseBulletinDuVersement } from './correctionAvance';
+import { dateProposeeDuVersement, phraseApresLeGeste, phraseBulletinDuVersement } from './correctionAvance';
 
 interface AdvancePaymentModalProps {
   advance: SalaryAdvance;
@@ -142,7 +142,7 @@ export function AdvancePaymentModal({ advance, onClose, onSuccess }: AdvancePaym
 
       toast({
         title: "Paiement enregistré",
-        description: paiement?.a_regenerer ?? undefined,
+        description: phraseApresLeGeste(paiement) ?? undefined,
       });
 
       // Délai pour s'assurer que la base de données est synchronisée

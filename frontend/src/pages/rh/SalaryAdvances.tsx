@@ -33,6 +33,7 @@ import {
   dateDeVersement,
   estAnnulee,
   filtrerAvances,
+  phraseApresLeGeste,
   indiceVerrou,
   libelleStatutAvance,
   type FiltreStatutAvance,
@@ -127,7 +128,7 @@ export default function SalaryAdvances() {
   const apresCorrection = (resultat: SalaryAdvance, titre: string) => {
     const nom = resultat.employee_name ?? modifyAdvance?.employee_name ?? cancelAdvance?.employee_name;
     noterARegenerer(resultat.a_regenerer, nom);
-    toast({ title: titre, description: resultat.a_regenerer ?? undefined });
+    toast({ title: titre, description: phraseApresLeGeste(resultat) ?? undefined });
     setModifyAdvance(null);
     setCancelAdvance(null);
     fetchAdvances();

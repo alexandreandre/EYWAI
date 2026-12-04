@@ -78,8 +78,15 @@ def test_modifier_le_montant(base):
     assert corps["requested_amount"] == 300.0
     assert corps["remaining_amount"] == 300.0
     assert corps["date_de_versement"] == "2026-10-14"
-    # Le brouillon d'octobre, calculé avant, est à régénérer.
-    assert corps["a_regenerer"].startswith("Régénérez le bulletin d'octobre 2026")
+    # Le brouillon d'octobre, calculé avant, est régénéré tout de suite (S1b) ;
+    # ici la vraie génération le refuse (fiche de test incomplète) : il garde
+    # sa marque, et la réponse dit lequel et pourquoi.
+    assert corps["bulletins_recalcules"] is None
+    assert corps["a_regenerer"].startswith(
+        "Le bulletin d'octobre 2026 (brouillon) n'a pas pu être recalculé tout seul (Impossible de générer"
+    )
+    assert corps["a_regenerer"].endswith(": régénérez-le, il ne se valide pas avant.")
+    assert base.ligne("payslips", id="bulletin-10")["payslip_data"]["recalcul_en_attente"]
 
 
 def test_modifier_dit_le_brouillon_a_regenerer(base):

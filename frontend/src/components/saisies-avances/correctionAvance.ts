@@ -102,6 +102,17 @@ export function phraseBulletinDuVersement(jour: string): string {
   return `Retenu sur le bulletin ${deMois(year, month)} (ou le suivant, si celui-ci est déjà validé).`;
 }
 
+/** Ce que la RH lit après un geste : les brouillons recalculés tout seuls, puis
+ * ceux qui restent à régénérer (la régénération a échoué) ; null sans rien. */
+export function phraseApresLeGeste(
+  resultat: { a_regenerer?: string | null; bulletins_recalcules?: string | null } | null | undefined
+): string | null {
+  const phrases = [resultat?.bulletins_recalcules, resultat?.a_regenerer].filter(
+    (p): p is string => Boolean(p && p.trim())
+  );
+  return phrases.length ? phrases.join(' ') : null;
+}
+
 export function filtrerAvances(
   avances: SalaryAdvance[],
   filtres: FiltresAvances & { afficherAnnulees?: boolean }
