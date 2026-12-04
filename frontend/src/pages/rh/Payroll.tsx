@@ -104,6 +104,7 @@ import {
 } from '@/features/payroll/utils/bulletinDuMois';
 import { avertissementMoisPrecedentGroupe } from '@/features/payroll/utils/validationMoisPrecedent';
 import { ValiderBulletinsPrets } from '@/features/payroll/components/ValiderBulletinsPrets';
+import { EtatRecapitulatifBouton } from '@/features/payroll/components/EtatRecapitulatif';
 import {
   ecartAvecMoisPrecedent,
   entreEnCoursDeMois,
@@ -1175,6 +1176,13 @@ export default function Payroll() {
                 void ouvrirPdfDuMois();
               }}
               pdfDuMoisEnCours={pdfDuMoisEnCours}
+              actionEtatRecapitulatif={
+                <EtatRecapitulatifBouton
+                  annee={selectedYear}
+                  mois={selectedMonth}
+                  disabled={loadingMonthData}
+                />
+              }
               actionValider={
                 <ValiderBulletinsPrets
                   idsPrets={loadingMonthData ? [] : idsPretsAValider}

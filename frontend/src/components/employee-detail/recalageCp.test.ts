@@ -3,9 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   erreursRecalageCp,
   estLigneCp,
+  explicationDuRecalage,
   lireJours,
   messageRecalageCp,
+  moisChoisiAOuverture,
   moisDeRecalage,
+  moisTermine,
+  saisieDeJours,
 } from './recalageCp';
 
 describe('estLigneCp', () => {
@@ -104,5 +108,36 @@ describe('messageRecalageCp', () => {
       'Soldes enregistrés au 30/09/2026. Le bulletin de ce mois n’imprime pas de ' +
         'compteur de congés. Les bulletins concernés passent « À recalculer ».',
     );
+  });
+});
+
+describe('recalage ouvert depuis un bulletin', () => {
+  it('ouvre sur le mois du bulletin quand il est écoulé, le plus récent sinon', () => {
+    const mois = moisDeRecalage(new Date(2026, 11, 4), 12);
+    expect(moisChoisiAOuverture(mois, { year: 2026, month: 10 })).toBe('2026-10');
+    expect(moisChoisiAOuverture(mois, { year: 2026, month: 12 })).toBe('2026-11');
+    expect(moisChoisiAOuverture(mois, null)).toBe('2026-11');
+  });
+
+  it('préremplit les soldes du bulletin, vide quand il n’en a pas', () => {
+    expect(saisieDeJours(9.38)).toBe('9,38');
+    expect(saisieDeJours(0)).toBe('0');
+    expect(saisieDeJours(12.5)).toBe('12,5');
+    expect(saisieDeJours(null)).toBe('');
+  });
+
+  it('un mois se recale une fois terminé', () => {
+    expect(moisTermine(2026, 11, new Date(2026, 11, 4))).toBe(true);
+    expect(moisTermine(2026, 12, new Date(2026, 11, 4))).toBe(false);
+    expect(moisTermine(2026, 12, new Date(2026, 11, 31))).toBe(true);
+  });
+});
+
+describe('explicationDuRecalage', () => {
+  it('dit le mois, la suite et ce qui ne change pas', () => {
+    const texte = explicationDuRecalage(2026, 11);
+    expect(texte).toContain('à la fin de novembre 2026');
+    expect(texte).toContain('« À recalculer »');
+    expect(texte).toContain('ne changent pas tant que vous ne les recalculez pas');
   });
 });

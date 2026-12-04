@@ -820,3 +820,121 @@ export const validatePayslip = async (
   );
   return response.data;
 };
+
+// =====================================================
+// DÉTAIL LIGNE PAR LIGNE (onglet « Détail », 04/12/2026)
+// =====================================================
+
+/** Une ligne de brut telle qu'enregistrée ; `null` : le bulletin n'a pas la valeur. */
+export interface DetailLigneBrut {
+  libelle: string;
+  quantite: number | null;
+  taux: number | null;
+  gain: number | null;
+  retenue: number | null;
+  explication: string | null;
+  /** Ligne d'information sans montant (« Heures sup mises au compteur »). */
+  information: boolean;
+  sous_total: boolean;
+  /** Corrigée à la main (astérisque sur le bulletin). */
+  corrigee: boolean;
+  origine: 'brut' | 'conges' | 'absences' | string;
+}
+
+/** Une cotisation : base, taux en pourcentage, montants. */
+export interface DetailLigneCotisation {
+  libelle: string;
+  coti_id: string | null;
+  base: number | null;
+  taux_salarial: number | null;
+  montant_salarial: number | null;
+  taux_patronal: number | null;
+  montant_patronal: number | null;
+  corrigee: boolean;
+}
+
+export interface DetailRubriqueCotisation {
+  code: string | null;
+  libelle: string;
+  lignes: DetailLigneCotisation[];
+  total_salarial: number | null;
+  total_patronal: number | null;
+}
+
+export interface DetailColonneCompteur {
+  titre: string;
+  acquis: number | null;
+  pris: number | null;
+  solde: number | null;
+  periode: string | null;
+  unite: 'j' | 'h' | string;
+}
+
+export interface DetailValeur {
+  libelle: string;
+  valeur: number | null;
+  unite: string;
+  aide?: string | null;
+}
+
+/** GET /api/payslips/{id}/detail : le bulletin enregistré, tout détaillé, sans recalcul. */
+export interface DetailDuBulletin {
+  bulletin: { id: string; annee: number; mois: number; statut: string };
+  entete: {
+    periode: string;
+    salarie: string | null;
+    matricule: string | null;
+    emploi: string | null;
+    statut: string | null;
+    type_contrat: string | null;
+    entreprise: string | null;
+    du: string | null;
+    au: string | null;
+    paiement: string | null;
+  };
+  brut: { lignes: DetailLigneBrut[]; total: number | null };
+  cotisations: {
+    rubriques: DetailRubriqueCotisation[];
+    total_salarial: number | null;
+    total_patronal: number | null;
+  };
+  net: {
+    lignes: { libelle: string; montant: number | null }[];
+    apres_cotisations: { libelle: string; quantite: number | null; taux: number | null; montant: number | null }[];
+    impot: { base: number | null; taux: number | null; montant: number | null };
+    net_a_payer: number | null;
+    cout_employeur: number | null;
+    allegements: number | null;
+  };
+  compteurs: { date_reference: string | null; colonnes: DetailColonneCompteur[]; notes: string[] } | null;
+  heures: DetailValeur[];
+  aide_heures: string;
+  cumuls: DetailValeur[] | null;
+}
+
+export async function getDetailDuBulletin(
+  payslipId: string,
+  companyId?: string | null,
+): Promise<DetailDuBulletin> {
+  const response = await apiClient.get<DetailDuBulletin>(
+    `/api/payslips/${encodeURIComponent(payslipId)}/detail`,
+    { ...enTeteSociete(companyId) },
+  );
+  return response.data;
+}
+
+/** Impression détaillée : le tableau de l'onglet « Détail », en PDF. */
+export async function telechargerDetailPdf(
+  payslipId: string,
+  companyId?: string | null,
+): Promise<void> {
+  const response = await apiClient.get<Blob>(
+    `/api/payslips/${encodeURIComponent(payslipId)}/detail/pdf`,
+    { ...enTeteSociete(companyId), responseType: 'blob' },
+  );
+  const nom = parseContentDispositionFilename(
+    response.headers['content-disposition'],
+    'bulletin-detaille.pdf',
+  );
+  downloadBlob(response.data, nom);
+}

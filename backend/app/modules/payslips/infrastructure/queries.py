@@ -395,6 +395,21 @@ def get_payslip_for_preview(payslip_id: str) -> dict[str, Any] | None:
     return {**row, "cumuls": _cumuls_du_mois(row)}
 
 
+def get_payslip_for_detail(payslip_id: str) -> dict[str, Any] | None:
+    """Le bulletin enregistré, son statut et ses cumuls, pour l'onglet « Détail »."""
+    r = (
+        supabase.table("payslips")
+        .select("id, employee_id, year, month, status, payslip_data, contract_period_id")
+        .eq("id", payslip_id)
+        .maybe_single()
+        .execute()
+    )
+    row = r.data if r else None
+    if not row:
+        return None
+    return {**row, "cumuls": _cumuls_du_mois(row)}
+
+
 def get_payslip_details(payslip_id: str) -> dict[str, Any] | None:
     """Détail complet d'un bulletin (dont cumuls, url signée). Utilise le mapper pour la structure."""
     # `maybe_single` : un bulletin inconnu rend None (404), pas une erreur 500.

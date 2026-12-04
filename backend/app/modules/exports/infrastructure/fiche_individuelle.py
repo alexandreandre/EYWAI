@@ -45,6 +45,9 @@ MOIS_NON_PAYE = "mois non payé dans Martine"
 MOIS_AVANT_ENTREE = "avant l'entrée"
 MOIS_A_VENIR = "mois à venir"
 MOIS_BROUILLON = "brouillon, non validé"
+#: Fiche « validés seulement » : le brouillon du mois n'est pas compté.
+MOIS_BROUILLON_EXCLU = "brouillon, non compté"
+BULLETINS_COMPTES = {True: "validés et brouillons", False: "validés seulement"}
 MOIS_REPRIS = "repris de l'ancien logiciel"
 MOIS_PAYE = "payé"
 #: Au-delà, le tableau devient illisible : trois ans au plus.
@@ -260,7 +263,11 @@ def _total(valeurs: Iterable[Any]) -> Optional[float]:
 
 
 def _etat_du_mois(
-    mois: Mois, bulletins: Sequence[Dict[str, Any]], entree: Optional[Mois], courant: Mois
+    mois: Mois,
+    bulletins: Sequence[Dict[str, Any]],
+    entree: Optional[Mois],
+    courant: Mois,
+    exclus: Sequence[Dict[str, Any]] = (),
 ) -> str:
     nombre = len(bulletins)
     if nombre:
@@ -271,6 +278,8 @@ def _etat_du_mois(
         else:
             etat = MOIS_PAYE
         return f"{etat} ({nombre} bulletins)" if nombre > 1 else etat
+    if exclus:
+        return MOIS_BROUILLON_EXCLU
     if entree and mois < entree:
         return MOIS_AVANT_ENTREE
     if mois > courant:
@@ -355,16 +364,26 @@ def construire_fiche(
     fin: Mois,
     *,
     aujourd_hui: date,
+    brouillons: bool = True,
 ) -> Dict[str, Any]:
     """La fiche : identité, mois, lignes (rubrique, valeur de chaque mois, total),
     notes et salaire de référence.
 
     `bulletins` : lignes de `payslips` (year, month, payslip_data), y compris
-    celles d'avant la période, qui servent au salaire de référence."""
+    celles d'avant la période, qui servent au salaire de référence.
+    `brouillons` faux : seuls les bulletins validés (ou repris) sont comptés,
+    dans les mois comme dans le salaire de référence ; un mois en brouillon le
+    dit (« brouillon, non compté »)."""
     mois = mois_de_la_periode(debut, fin)
     valides = [
         b for b in bulletins if isinstance(b.get("payslip_data"), dict) and b.get("year") and b.get("month")
     ]
+    exclus_du_mois: Dict[Mois, List[Dict[str, Any]]] = defaultdict(list)
+    if not brouillons:
+        for bulletin in valides:
+            if est_brouillon(bulletin):
+                exclus_du_mois[(int(bulletin["year"]), int(bulletin["month"]))].append(bulletin)
+        valides = [b for b in valides if not est_brouillon(b)]
     rubriques: Dict[Mois, Dict[str, Any]] = {m: {} for m in mois}
     synthese: Dict[Mois, Dict[str, Any]] = {m: {} for m in mois}
     du_mois: Dict[Mois, List[Dict[str, Any]]] = defaultdict(list)
@@ -385,7 +404,7 @@ def construire_fiche(
     entree_date = _date(employe.get("hire_date"))
     entree = (entree_date.year, entree_date.month) if entree_date else None
     courant = (aujourd_hui.year, aujourd_hui.month)
-    etats = {m: _etat_du_mois(m, du_mois[m], entree, courant) for m in mois}
+    etats = {m: _etat_du_mois(m, du_mois[m], entree, courant, exclus_du_mois.get(m, ())) for m in mois}
     avec_bulletin = sum(1 for m in mois if du_mois[m])
 
     def ligne(libelle: str, section: str, source: Dict[Mois, Dict[str, Any]]) -> Dict[str, Any]:
@@ -417,6 +436,14 @@ def construire_fiche(
             f"Brouillon, non validé ({len(brouillons)}) : "
             + ", ".join(libelle_long(m) for m in brouillons)
             + ". Leurs montants peuvent encore changer jusqu'à la validation du bulletin."
+        )
+    non_comptes = [m for m in mois if exclus_du_mois.get(m)]
+    if non_comptes:
+        notes.append(
+            f"Brouillon non compté ({len(non_comptes)}) : "
+            + ", ".join(libelle_long(m) for m in non_comptes)
+            + ". La fiche ne compte que les bulletins validés : validez-les, ou demandez la fiche "
+            "avec les brouillons."
         )
     repris = [m for m in mois if etats[m].startswith(MOIS_REPRIS)]
     if repris:
@@ -456,6 +483,10 @@ def construire_fiche(
         "debut": debut,
         "fin": fin,
         "mois": mois,
+        "brouillons": brouillons,
+        "bulletins_comptes": BULLETINS_COMPTES[bool(brouillons)],
+        # Les bulletins comptés de chaque mois : la fiche détaillée les relit.
+        "bulletins_par_mois": {m: list(du_mois[m]) for m in mois},
         "lignes": lignes,
         "notes": notes,
         "reference": reference,

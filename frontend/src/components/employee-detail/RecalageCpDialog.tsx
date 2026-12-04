@@ -25,7 +25,13 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { getUserErrorMessage } from '@/lib/errorMessages';
 
-import { erreursRecalageCp, lireJours, moisDeRecalage } from './recalageCp';
+import {
+  erreursRecalageCp,
+  lireJours,
+  moisChoisiAOuverture,
+  moisDeRecalage,
+  saisieDeJours,
+} from './recalageCp';
 
 interface RecalageCpDialogProps {
   open: boolean;
@@ -34,6 +40,12 @@ interface RecalageCpDialogProps {
   /** Congés payés repris d'un bulletin importé : le recalage à la main est refusé. */
   suitBulletin?: boolean;
   onRecale: (reponse: CpRecalageResponse) => void;
+  /** Ouvert depuis un bulletin : son mois, choisi d'emblée s'il est écoulé. */
+  moisInitial?: { year: number; month: number } | null;
+  /** Ouvert depuis un bulletin : ses soldes CP N-1 et N, à corriger. */
+  soldesInitiaux?: { n1: number | null; n: number | null } | null;
+  /** Ce que le recalage changera, dit avant d'enregistrer. */
+  explication?: string | null;
 }
 
 /**
@@ -42,7 +54,16 @@ interface RecalageCpDialogProps {
  * aussi, car le mois choisi n'est pas aujourd'hui (le tableau, lui, montre le
  * solde du jour, acquisition du mois en cours comprise).
  */
-export function RecalageCpDialog({ open, onOpenChange, employeeId, suitBulletin = false, onRecale }: RecalageCpDialogProps) {
+export function RecalageCpDialog({
+  open,
+  onOpenChange,
+  employeeId,
+  suitBulletin = false,
+  onRecale,
+  moisInitial = null,
+  soldesInitiaux = null,
+  explication = null,
+}: RecalageCpDialogProps) {
   const mois = useMemo(() => moisDeRecalage(new Date()), []);
   const [moisChoisi, setMoisChoisi] = useState(mois[0].valeur);
   const [n1, setN1] = useState('');
@@ -68,15 +89,24 @@ export function RecalageCpDialog({ open, onOpenChange, employeeId, suitBulletin 
   });
   const { reset } = recalage;
 
+  const n1Initial = saisieDeJours(soldesInitiaux?.n1);
+  const nInitial = saisieDeJours(soldesInitiaux?.n);
+  const anneeInitiale = moisInitial?.year;
+  const moisDuBulletin = moisInitial?.month;
   useEffect(() => {
     if (!open) return;
-    setMoisChoisi(mois[0].valeur);
-    setN1('');
-    setN('');
+    setMoisChoisi(
+      moisChoisiAOuverture(
+        mois,
+        anneeInitiale && moisDuBulletin ? { year: anneeInitiale, month: moisDuBulletin } : null,
+      ),
+    );
+    setN1(n1Initial);
+    setN(nInitial);
     setNote('');
     setTente(false);
     reset();
-  }, [open, mois, reset]);
+  }, [open, mois, reset, n1Initial, nInitial, anneeInitiale, moisDuBulletin]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -97,6 +127,13 @@ export function RecalageCpDialog({ open, onOpenChange, employeeId, suitBulletin 
               compris). Les mois suivants partiront de ces soldes.
             </DialogDescription>
           </DialogHeader>
+
+          {explication ? (
+            <Alert data-testid="recalage-cp-explication">
+              <AlertCircle className="h-4 w-4" />
+              <AlertDescription>{explication}</AlertDescription>
+            </Alert>
+          ) : null}
 
           {suitBulletin ? (
             <Alert>

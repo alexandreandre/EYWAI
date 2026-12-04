@@ -29,6 +29,10 @@ from app.modules.payslips.application.anomalies_report import (
 from app.modules.payslips.application.pdf_du_mois import rendre_pdf_du_mois
 from app.modules.payslips.application.revue_du_mois import lire_revue_du_mois
 from app.modules.payslips.application.lignes_corrigeables import lire_lignes_corrigeables
+from app.modules.payslips.application.detail_du_bulletin import (
+    lire_detail_du_bulletin,
+    pdf_du_detail,
+)
 from app.shared.employee_resolution import resolve_employee_id_for_user_account
 from app.modules.payslips.application import (
     PayslipBadRequestError,
@@ -849,6 +853,49 @@ def get_lignes_corrigeables_route(
     except Exception as e:
         logger.exception("Échec de get_lignes_corrigeables_route")
         raise HTTPException(status_code=500, detail=MESSAGE_ERREUR_INTERNE)
+
+
+# --- Détail ligne par ligne (onglet « Détail ») et son impression ---
+@router.get("/api/payslips/{payslip_id}/detail")
+def get_detail_du_bulletin_route(
+    payslip_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Le bulletin enregistré, tout détaillé : brut, cotisations (bases, taux),
+    net, impôt, compteurs, heures et cumuls. Lecture seule, rien n'est recalculé."""
+    try:
+        _require_payslip_scope(current_user, payslip_id, "payslips.view_all")
+        return lire_detail_du_bulletin(payslip_id)
+    except _PAYSLIP_APP_ERRORS as e:
+        _map_app_errors(e)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Échec de get_detail_du_bulletin_route")
+        raise HTTPException(status_code=500, detail=MESSAGE_ERREUR_INTERNE)
+
+
+@router.get("/api/payslips/{payslip_id}/detail/pdf")
+def get_detail_du_bulletin_pdf_route(
+    payslip_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Impression détaillée : le tableau de l'onglet « Détail », en PDF."""
+    try:
+        _require_payslip_scope(current_user, payslip_id, "payslips.view_all")
+        contenu, nom = pdf_du_detail(payslip_id)
+    except _PAYSLIP_APP_ERRORS as e:
+        _map_app_errors(e)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Échec de get_detail_du_bulletin_pdf_route")
+        raise HTTPException(status_code=500, detail=MESSAGE_ERREUR_INTERNE)
+    return Response(
+        content=contenu,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="{nom}"'},
+    )
 
 
 # --- Historique ---

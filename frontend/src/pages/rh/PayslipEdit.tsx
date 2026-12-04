@@ -14,9 +14,9 @@ import { useConfirmation } from '@/hooks/useConfirmation';
 import { dateEnClair, dateHeureEnClair } from '@/components/payslip/comparaisonAffichage';
 import { pageTitleClassName } from '@/components/layout';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Eye, History, Loader2 } from 'lucide-react';
+import { ArrowLeft, Eye, History, Loader2, TableProperties } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -86,6 +86,9 @@ import { ONGLET_D_OUVERTURE } from '@/components/payslip-edit/ongletsBulletin';
 import { RecuperationDuMoisCard } from '@/components/payslip-edit/RecuperationDuMoisCard';
 import NotesSection from '@/components/payslip-edit/NotesSection';
 import PayslipPreviewFrame from '@/components/payslip-edit/PayslipPreviewFrame';
+import { DetailDuBulletin } from '@/components/payslip-edit/DetailDuBulletin';
+import { CongesDuBulletinCard } from '@/components/payslip-edit/CongesDuBulletinCard';
+import { ongletDemande } from '@/features/payroll/utils/detailDuBulletin';
 import RegeneratePayslipButton from '@/components/payslip-edit/RegeneratePayslipButton';
 import { MaintenanceDetailModal } from '@/components/payslip/MaintenanceDetailModal';
 import { PayslipAlertsBanner } from '@/components/payslip/PayslipAlertsBanner';
@@ -156,6 +159,7 @@ function dateCourte(iso: string): string {
 
 export default function PayslipEdit() {
   const { payslipId } = useParams<{ payslipId: string }>();
+  const [parametres] = useSearchParams();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -186,7 +190,8 @@ export default function PayslipEdit() {
   // « Tout annuler » remonte l'onglet : les lignes ouvertes se ferment.
   const [remontage, setRemontage] = useState(0);
   const [lignesSansMotif, setLignesSansMotif] = useState(0);
-  const [activeTab, setActiveTab] = useState(ONGLET_D_OUVERTURE);
+  // `?onglet=detail` (liste des bulletins) ou un autre onglet ; « Détail » sinon.
+  const [activeTab, setActiveTab] = useState(() => ongletDemande(parametres.get('onglet'), ONGLET_D_OUVERTURE));
   // Un geste de l'onglet « Bulletin » : la carte de l'onglet « Corriger » à ouvrir, pré-remplie.
   const [demande, setDemande] = useState<DemandeDeCorrection | null>(null);
   const demandeTraitee = useCallback(() => setDemande(null), []);
@@ -712,6 +717,10 @@ export default function PayslipEdit() {
             companyId={payslip.company_id}
             onRegenerated={rechargements.apresRegeneration}
           />
+          <Button variant="outline" onClick={() => setActiveTab('detail')}>
+            <TableProperties className="h-4 w-4 mr-2" />
+            Détail
+          </Button>
           <Button variant="outline" onClick={() => setActiveTab('bulletin')}>
             <Eye className="h-4 w-4 mr-2" />
             Bulletin
@@ -724,13 +733,22 @@ export default function PayslipEdit() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className={cn('grid h-auto w-full gap-1 p-1', 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5')}>
+        <TabsList className={cn('grid h-auto w-full gap-1 p-1', 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6')}>
+          <TabsTrigger value="detail">Détail</TabsTrigger>
           <TabsTrigger value="corriger">Corriger</TabsTrigger>
           <TabsTrigger value="bulletin">Bulletin</TabsTrigger>
           <TabsTrigger value="historique">Historique</TabsTrigger>
           <TabsTrigger value="comparaison">Comparaison N-1</TabsTrigger>
           <TabsTrigger value="tendance">Tendance</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="detail" className="mt-6">
+          <DetailDuBulletin
+            payslipId={payslip.id}
+            companyId={payslip.company_id}
+            version={payslip.updated_at ?? null}
+          />
+        </TabsContent>
 
         <TabsContent value="corriger" className="space-y-6 mt-6">
           <fieldset disabled={isEditLocked} className="space-y-6 border-0 p-0 m-0 min-w-0">
@@ -759,6 +777,22 @@ export default function PayslipEdit() {
               raisonDuVerrou={payslip.manual_edit_lock_reason}
               saisiesApresCalcul={saisiesApresLeCalcul(saisiesDuMois, payslip.generated_at, etat)}
               onAller={aller}
+            />
+            <CongesDuBulletinCard
+              payslipId={payslip.id}
+              companyId={payslip.company_id}
+              version={payslip.updated_at ?? null}
+              employeeId={payslip.employee_id}
+              year={payslip.year}
+              month={payslip.month}
+              contractPeriodId={payslip.contract_period_id}
+              manuallyEdited={payslip.manually_edited}
+              modificationsNonEnregistrees={modifie}
+              employeeName={prenomDuBulletin(payslip.payslip_data)}
+              disabled={isEditLocked}
+              // Des corrections en cours : l'écran ne se relit pas (il les effacerait).
+              onRecale={() => (modifie ? invaliderListes() : void apresChangement())}
+              onRegenerated={rechargements.apresRegeneration}
             />
             <NotesSection
               pdfNotes={etat.pdfNotes}

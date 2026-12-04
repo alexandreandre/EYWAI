@@ -153,7 +153,8 @@ test('compteur de récupération : réglage, bulletin, choix du mois', async ({ 
     await route.fulfill({ json: { status: 'success', warnings: [] } });
   });
 
-  await page.goto(`/payslips/${idBulletin}/edit`);
+  // La carte de récupération est dans l'onglet « Bulletin » (le bulletin s'ouvre sur « Détail »).
+  await page.goto(`/payslips/${idBulletin}/edit?onglet=bulletin`);
   const recup = page.getByTestId('carte-recuperation');
   await expect(recup).toBeVisible({ timeout: 40_000 });
   await expect(recup.getByText(/4 h d’heures sup mises au compteur ce mois-ci, soit 5 h de repos/)).toBeVisible();

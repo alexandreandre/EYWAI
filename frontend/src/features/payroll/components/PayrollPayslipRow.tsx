@@ -31,7 +31,8 @@ import { libelleDuBlocage } from '@/features/payroll/utils/employmentPeriod';
 import { motifsDesAlertes as motifsDesAlertesDeLaLigne } from '@/features/payroll/utils/motifsAlertes';
 import { messageCorrectionsEnAttente } from '@/features/payroll/utils/correctionsEnAttente';
 import { useGenerationEnCours } from '@/features/payroll/components/GenerationEnCoursContext';
-import { Edit, Loader2, Trash2, AlertTriangle, RefreshCw } from 'lucide-react';
+import { lienDuDetail } from '@/features/payroll/utils/detailDuBulletin';
+import { Edit, Loader2, Trash2, AlertTriangle, RefreshCw, TableProperties } from 'lucide-react';
 
 export type PayslipRowStatus = 'idle' | 'loading' | 'success' | 'error' | 'unavailable';
 
@@ -244,6 +245,13 @@ export function PayrollPayslipRow({
     actions = (
       <>
         <ViewLinkButton href={payslip.preview_url ?? payslip.url ?? ''} title="Visualiser le bulletin" downloadUrl={payslip.url} downloadName={payslip.name} />
+        {/* Tout le bulletin ligne par ligne, bases et taux, avant validation (04/12). */}
+        <Button variant="outline" size="sm" asChild>
+          <Link to={lienDuDetail(payslip.id)} data-testid="ouvrir-detail-bulletin" title="Toutes les lignes, bases, taux, compteurs et heures">
+            <TableProperties className="mr-2 h-4 w-4" />
+            Détail
+          </Link>
+        </Button>
         {importe || generationEnCours ? (
           <Button variant="outline" size="sm" disabled title={importe ? MOTIF_BULLETIN_IMPORTE : motifGeneration}>
             <Edit className="mr-2 h-4 w-4" />

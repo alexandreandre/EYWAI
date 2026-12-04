@@ -41,12 +41,64 @@ const LIGNES_CORRIGEABLES = {
 type Options = {
   verrouille?: boolean;
   /** Onglet laissé ouvert : « Corriger » par défaut. */
-  onglet?: 'Corriger' | 'Bulletin';
+  onglet?: 'Corriger' | 'Détail';
   /** Lignes que le serveur dit corrigeables (`GET .../lignes-corrigeables`). */
   lignes?: unknown;
   statut?: 'brouillon' | 'valide';
   /** Réponse du serveur à l'enregistrement (statut HTTP et corps). */
   repondre?: (corps: Corps) => { status?: number; json: unknown };
+};
+
+/** Détail ligne par ligne du bulletin fictif (`GET .../detail`). */
+const DETAIL_FICTIF = {
+  bulletin: { id: BULLETIN_ID, annee: 2026, mois: 7, statut: 'brouillon' },
+  entete: {
+    periode: 'juillet 2026', salarie: 'Jeanne Essai', matricule: null, emploi: null, statut: null,
+    type_contrat: null, entreprise: null, du: '01/07/2026', au: '31/07/2026', paiement: null,
+  },
+  brut: {
+    lignes: [
+      {
+        libelle: 'Salaire de base', quantite: 151.67, taux: 13.2, gain: 2002.04, retenue: null,
+        explication: null, information: false, sous_total: false, corrigee: false, origine: 'brut',
+      },
+    ],
+    total: 2002.04,
+  },
+  cotisations: {
+    rubriques: [
+      {
+        code: 'retraite', libelle: 'RETRAITE', total_salarial: 138.14, total_patronal: 171.17,
+        lignes: [
+          {
+            libelle: 'Sécurité sociale Vieillesse plafonnée', coti_id: 'retraite_secu_plafond', base: 2002.04,
+            taux_salarial: 6.9, montant_salarial: 138.14, taux_patronal: 8.55, montant_patronal: 171.17, corrigee: false,
+          },
+        ],
+      },
+    ],
+    total_salarial: 138.14,
+    total_patronal: 171.17,
+  },
+  net: {
+    lignes: [{ libelle: 'Net imposable', montant: 1863.9 }],
+    apres_cotisations: [],
+    impot: { base: 1863.9, taux: 1.1, montant: 20.95 },
+    net_a_payer: 1842.95,
+    cout_employeur: 2173.21,
+    allegements: null,
+  },
+  compteurs: {
+    date_reference: '31/07/2026',
+    colonnes: [
+      { titre: 'CP N-1', acquis: null, pris: null, solde: null, periode: null, unite: 'j' },
+      { titre: 'CP N', acquis: 2.08, pris: 0, solde: 9.38, periode: null, unite: 'j' },
+    ],
+    notes: [],
+  },
+  heures: [{ libelle: 'Heures du contrat (salaire de base)', valeur: 151.67, unite: 'h', aide: null }],
+  aide_heures: 'Heures lues sur les lignes du bulletin.',
+  cumuls: null,
 };
 
 function bulletinFictif(options: Options) {
@@ -110,6 +162,8 @@ async function preparerBulletin(page: Page, options: Options = {}) {
       await route.fulfill({ json: options.lignes ?? LIGNES_CORRIGEABLES });
     } else if (request.method() === 'GET' && url.pathname.endsWith('/history')) {
       await route.fulfill({ json: [] });
+    } else if (request.method() === 'GET' && url.pathname.endsWith('/detail')) {
+      await route.fulfill({ json: DETAIL_FICTIF });
     } else if (request.method() === 'GET' && url.pathname.endsWith(BULLETIN_ID)) {
       await route.fulfill({ json: bulletin });
     } else {
@@ -133,9 +187,9 @@ async function preparerBulletin(page: Page, options: Options = {}) {
   await page.goto(chemin);
   await expect(page.getByRole('heading', { name: 'Bulletin de juillet 2026 — Jeanne Essai' }))
     .toBeVisible({ timeout: 30_000 });
-  // Le bulletin s'ouvre sur son onglet « Bulletin » (lecture) ; les
-  // corrections se font dans l'onglet « Corriger ».
-  if (options.onglet !== 'Bulletin') {
+  // Le bulletin s'ouvre sur son onglet « Détail » (lecture ligne par ligne) ;
+  // les corrections se font dans l'onglet « Corriger ».
+  if (options.onglet !== 'Détail') {
     await page.getByRole('tab', { name: 'Corriger', exact: true }).click();
     await expect(page.getByTestId('bandeau-etapes').or(page.getByTestId('verrou-corriger'))).toBeVisible();
   }
@@ -303,9 +357,14 @@ test.describe('Corriger un bulletin par ses variables du mois (données fictives
 });
 
 test.describe('Corriger une ligne (théorème de la correction à la main)', () => {
-  test('le bulletin s’ouvre sur l’onglet Bulletin, les corrections sont dans l’onglet Corriger', async ({ page }) => {
-    await preparerBulletin(page, { onglet: 'Bulletin' });
-    await expect(page.getByRole('tab', { name: 'Bulletin', exact: true })).toHaveAttribute('data-state', 'active');
+  test('le bulletin s’ouvre sur l’onglet Détail, les corrections sont dans l’onglet Corriger', async ({ page }) => {
+    await preparerBulletin(page, { onglet: 'Détail' });
+    await expect(page.getByRole('tab', { name: 'Détail', exact: true })).toHaveAttribute('data-state', 'active');
+    // Tout le bulletin ligne par ligne : bases, taux salarial et patronal, net, compteurs.
+    await expect(page.getByTestId('detail-cotisation:retraite_secu_plafond')).toContainText('8,55');
+    await expect(page.getByTestId('detail-net-a-payer')).toContainText('1 842,95');
+    await expect(page.getByTestId('detail-compteur:CP N-1:solde')).toHaveText('—');
+    await expect(page.getByTestId('detail-compteur:CP N:solde')).toHaveText('9,38 j');
     await expect(page.getByTestId('heures-sup-25')).toBeHidden();
     await page.getByRole('tab', { name: 'Corriger', exact: true }).click();
     await expect(page.getByTestId('ajouter-une-ligne')).toBeVisible();

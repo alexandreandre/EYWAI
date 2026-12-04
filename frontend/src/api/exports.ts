@@ -751,20 +751,50 @@ export async function runDispatchScheduleNow(
 }
 
 /**
- * Fiche individuelle d'un salarié (Excel) : ses cumuls mois par mois, de
- * `debut` à `fin` (AAAA-MM). Lecture seule, rien n'est enregistré.
+ * Fiche individuelle d'un salarié : ses cumuls mois par mois, de `debut` à
+ * `fin` (AAAA-MM), simple ou détaillée, en Excel ou en PDF, brouillons comptés
+ * ou non. Lecture seule, rien n'est enregistré.
  */
 export async function telechargerFicheIndividuelle(
   employeeId: string,
-  periode: { debut: string; fin: string },
+  options: {
+    debut: string;
+    fin: string;
+    mode?: 'simple' | 'detaille';
+    format?: 'xlsx' | 'pdf';
+    brouillons?: boolean;
+  },
 ): Promise<void> {
+  const { debut, fin, mode = 'simple', format = 'xlsx', brouillons = true } = options;
   const res = await apiClient.get<Blob>(
     `/api/exports/fiche-individuelle/${encodeURIComponent(employeeId)}`,
-    { params: periode, responseType: 'blob' },
+    { params: { debut, fin, mode, format, brouillons }, responseType: 'blob' },
   );
+  const suffixe = mode === 'detaille' ? '-detaillee' : '';
   const nom = parseContentDispositionFilename(
     res.headers['content-disposition'],
-    `fiche-individuelle-${periode.debut}-${periode.fin}.xlsx`,
+    `fiche-individuelle${suffixe}-${debut}-${fin}.${format}`,
+  );
+  downloadBlob(res.data as Blob, nom);
+}
+
+/**
+ * État récapitulatif du mois (AAAA-MM) : une ligne par salarié avec ses heures,
+ * son salaire de base, chaque prime, le brut, les cotisations, le net
+ * imposable, l'impôt et le net à payer. Lecture seule, rien n'est enregistré.
+ */
+export async function telechargerEtatRecapitulatif(
+  period: string,
+  options: { format?: 'xlsx' | 'pdf'; brouillons?: boolean } = {},
+): Promise<void> {
+  const { format = 'xlsx', brouillons = true } = options;
+  const res = await apiClient.get<Blob>('/api/exports/etat-recapitulatif', {
+    params: { period, format, brouillons },
+    responseType: 'blob',
+  });
+  const nom = parseContentDispositionFilename(
+    res.headers['content-disposition'],
+    `etat-recapitulatif-${period}.${format}`,
   );
   downloadBlob(res.data as Blob, nom);
 }
