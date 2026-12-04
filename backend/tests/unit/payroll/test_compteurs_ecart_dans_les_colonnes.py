@@ -94,3 +94,11 @@ def test_aucun_solde_ne_change_et_pas_de_mention():
     assert solde_conges["conges_payes_periode_precedente"] == {
         "acquis": 11.0, "pris": 0.0, "solde": 0.0, "ajustement": -11.0
     }
+
+
+def test_un_ecart_d_arrondi_reste_dans_acquis():
+    """12,41 acquis pour un solde de 12,40 (arrondi de l'acquisition) : jamais « 0,01 pris »."""
+    soldes = poser_les_ajustements_des_compteurs(
+        {"conges_payes": {"acquis": 12.41, "pris": 0.0, "solde": 12.4}}
+    )
+    assert _colonnes(soldes)["CP N"] == (12.4, 0.0, 12.4)
