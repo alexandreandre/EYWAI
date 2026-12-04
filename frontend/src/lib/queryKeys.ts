@@ -35,6 +35,9 @@ export const queryKeys = {
   relectureIaEtat: () => ['relecture-ia', 'etat'] as const,
   relectureIaARegarder: (companyId: string | undefined, year: number, month: number) =>
     companyQueryKey(companyId, 'relecture-ia', 'a-regarder', year, month),
+  /** Onglet « Détail » d'un bulletin (segment « payslips » : jamais persisté). */
+  detailDuBulletin: (companyId: string | undefined, payslipId: string, version: string | null | undefined) =>
+    companyQueryKey(companyId, 'payslips', 'detail', payslipId, version ?? ''),
   lignesCorrigeables: (companyId: string | undefined, payslipId: string, version: string | null | undefined) =>
     companyQueryKey(companyId, 'payslips', 'lignes-corrigeables', payslipId, version ?? ''),
   reportNetNegatifTous: (companyId: string | undefined) =>
