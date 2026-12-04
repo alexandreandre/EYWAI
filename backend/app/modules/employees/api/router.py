@@ -33,7 +33,7 @@ from app.modules.employees.application.dto import EmployeeCreateValidationError
 from app.modules.employees.schemas.requests import NewFullEmployee, UpdateEmployee
 from app.modules.pas_rates.domain.saisie_manuelle import (
     REFUS_TAUX_SAISI_A_LA_MAIN,
-    taux_personnalise_demande,
+    taux_fourni_a_la_creation,
 )
 from app.modules.documents.application.commands import generate_document
 from app.modules.documents.schemas.requests import GenerateDocumentRequest
@@ -472,7 +472,7 @@ async def create_employee(
 
     # PAS-MANUEL (03/12) : plus de taux d'impôt saisi à la création, hors
     # administrateur de la plateforme ; il viendra de la DGFiP (DSN, CRM) ou de la grille.
-    if not getattr(current_user, "is_platform_admin", False) and taux_personnalise_demande(
+    if not getattr(current_user, "is_platform_admin", False) and taux_fourni_a_la_creation(
         employee_data.specificites_paie
     ):
         raise HTTPException(status_code=403, detail=REFUS_TAUX_SAISI_A_LA_MAIN)

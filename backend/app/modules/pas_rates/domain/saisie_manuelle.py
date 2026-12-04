@@ -25,30 +25,49 @@ def _taux(valeur: Any) -> float | None:
         return None
 
 
-def taux_personnalise_demande(specificites: Any) -> bool:
-    """La création demande un taux personnalisé (case « Appliquer un taux personnalisé »)."""
+def _bloc(specificites: Any) -> dict | None:
     if not isinstance(specificites, dict):
-        return False
+        return None
     bloc = specificites.get("prelevement_a_la_source")
-    return isinstance(bloc, dict) and bloc.get("is_personnalise") is True
+    return bloc if isinstance(bloc, dict) else None
 
 
-def taux_change(specificites_courantes: Any, specificites_entrantes: Any) -> bool:
-    """La fiche envoyée change le taux d'impôt (le même taux renvoyé ne change rien)."""
-    if not isinstance(specificites_entrantes, dict):
+def taux_fourni_a_la_creation(specificites: Any) -> bool:
+    """La création apporte un taux : case « personnalisé » cochée, ou un taux tout court.
+
+    À la création, aucun taux ne vient de la DGFiP : un taux fourni, même à 0 %
+    ou daté (« periode »), serait lu comme un taux reçu. Seul un bloc vide ou
+    « non personnalisé, sans taux » passe (relecture du 04/12).
+    """
+    bloc = _bloc(specificites)
+    if bloc is None:
         return False
-    entrant = specificites_entrantes.get("prelevement_a_la_source")
-    if not isinstance(entrant, dict) or "taux" not in entrant:
-        return False
-    courant = (
-        specificites_courantes.get("prelevement_a_la_source")
-        if isinstance(specificites_courantes, dict)
-        else None
-    )
-    avant = _taux(courant.get("taux")) if isinstance(courant, dict) else None
-    apres = _taux(entrant.get("taux"))
-    if avant is None and apres is None:
-        return False
-    if avant is None or apres is None:
+    if bloc.get("is_personnalise") is True:
         return True
-    return abs(avant - apres) >= 0.0005
+    return any(bloc.get(cle) not in (None, "") for cle in ("taux", "periode", "type_taux"))
+
+
+def _egaux(cle: str, avant: Any, apres: Any) -> bool:
+    if cle == "taux":
+        a, b = _taux(avant), _taux(apres)
+        if a is None or b is None:
+            return a is None and b is None
+        return abs(a - b) < 0.0005
+    if cle == "is_personnalise":
+        return (avant is True) == (apres is True)
+    return avant == apres
+
+
+def bloc_pas_change(specificites_courantes: Any, specificites_entrantes: Any) -> bool:
+    """La fiche envoyée change le bloc du prélèvement à la source.
+
+    Toute clé envoyée doit redire la valeur de la fiche : le taux (au millième),
+    la case « personnalisé » (passer à « oui » sans changer le taux, c'est déjà
+    imposer ce taux : 0 % compris), la période ou le type. Le même bloc
+    renvoyé ne change rien (relecture du 04/12).
+    """
+    entrant = _bloc(specificites_entrantes)
+    if entrant is None:
+        return False
+    courant = _bloc(specificites_courantes) or {}
+    return any(not _egaux(cle, courant.get(cle), valeur) for cle, valeur in entrant.items())

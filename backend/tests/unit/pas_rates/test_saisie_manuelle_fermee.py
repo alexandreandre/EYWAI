@@ -16,8 +16,8 @@ from app.core.security import get_current_user
 from app.main import app
 from app.modules.pas_rates.domain.saisie_manuelle import (
     REFUS_TAUX_SAISI_A_LA_MAIN,
-    taux_change,
-    taux_personnalise_demande,
+    bloc_pas_change,
+    taux_fourni_a_la_creation,
 )
 from app.modules.users.schemas.responses import CompanyAccess, User
 
@@ -52,21 +52,35 @@ def teardown_function():
 # --- La règle ------------------------------------------------------------------
 
 
-def test_la_creation_demande_un_taux_seulement_case_cochee():
-    assert taux_personnalise_demande({"prelevement_a_la_source": {"is_personnalise": True, "taux": 4.2}})
-    assert not taux_personnalise_demande({"prelevement_a_la_source": {"is_personnalise": False, "taux": 0}})
-    assert not taux_personnalise_demande({})
-    assert not taux_personnalise_demande(None)
+def test_la_creation_n_apporte_aucun_taux():
+    assert taux_fourni_a_la_creation({"prelevement_a_la_source": {"is_personnalise": True, "taux": 4.2}})
+    # Relecture du 04/12 : un taux sans la case, même à 0 % ou daté, se lirait comme un taux reçu.
+    assert taux_fourni_a_la_creation({"prelevement_a_la_source": {"taux": 0, "periode": "2026-11"}})
+    assert taux_fourni_a_la_creation({"prelevement_a_la_source": {"is_personnalise": False, "taux": 0}})
+    assert taux_fourni_a_la_creation({"prelevement_a_la_source": {"periode": "2026-11"}})
+    assert not taux_fourni_a_la_creation({"prelevement_a_la_source": {"is_personnalise": False}})
+    assert not taux_fourni_a_la_creation({"prelevement_a_la_source": {}})
+    assert not taux_fourni_a_la_creation({})
+    assert not taux_fourni_a_la_creation(None)
 
 
-def test_le_meme_taux_renvoye_ne_change_rien():
+def test_le_meme_bloc_renvoye_ne_change_rien():
+    courant = {"prelevement_a_la_source": {"taux": 4.2, "periode": "2026-10", "is_personnalise": False}}
+    assert not bloc_pas_change(courant, {"prelevement_a_la_source": {"taux": 4.2}})
+    assert not bloc_pas_change(courant, {"prelevement_a_la_source": {"taux": "4.20"}})
+    assert not bloc_pas_change(courant, {"prelevement_a_la_source": dict(courant["prelevement_a_la_source"])})
+    assert not bloc_pas_change(courant, {"transport": {}})
+    assert not bloc_pas_change({"prelevement_a_la_source": {"taux": 2}}, {"prelevement_a_la_source": {"is_personnalise": False}})
+
+
+def test_tout_changement_du_bloc_est_vu():
     courant = {"prelevement_a_la_source": {"taux": 4.2, "periode": "2026-10"}}
-    assert not taux_change(courant, {"prelevement_a_la_source": {"taux": 4.2}})
-    assert not taux_change(courant, {"prelevement_a_la_source": {"taux": "4.20"}})
-    assert not taux_change(courant, {"transport": {}})
-    assert not taux_change(courant, {"prelevement_a_la_source": {"is_personnalise": True}})
-    assert taux_change(courant, {"prelevement_a_la_source": {"taux": 7.5}})
-    assert taux_change({}, {"prelevement_a_la_source": {"taux": 7.5}})
+    assert bloc_pas_change(courant, {"prelevement_a_la_source": {"taux": 7.5}})
+    assert bloc_pas_change({}, {"prelevement_a_la_source": {"taux": 7.5}})
+    assert bloc_pas_change(courant, {"prelevement_a_la_source": {"periode": "2026-12"}})
+    # Relecture du 04/12 : cocher « personnalisé » sans changer le taux impose ce taux (0 % compris).
+    zero = {"prelevement_a_la_source": {"is_personnalise": False, "taux": 0}}
+    assert bloc_pas_change(zero, {"prelevement_a_la_source": {"is_personnalise": True, "taux": 0}})
 
 
 # --- La page « Taux PAS » --------------------------------------------------------
@@ -127,8 +141,20 @@ def test_la_creation_refuse_un_taux_personnalise_hors_administrateur():
     creer.assert_not_called()
 
 
+def test_la_creation_refuse_un_taux_date_sans_la_case():
+    reponse, creer = _creer({"prelevement_a_la_source": {"taux": 0, "periode": "2026-11"}}, admin=False)
+    assert reponse.status_code == 403
+    creer.assert_not_called()
+
+
 def test_la_creation_sans_taux_passe():
     reponse, creer = _creer({}, admin=False)
+    assert reponse.status_code == 201, reponse.text
+    creer.assert_called_once()
+
+
+def test_l_administrateur_cree_avec_un_taux():
+    reponse, creer = _creer({"prelevement_a_la_source": {"is_personnalise": True, "taux": 4.2}}, admin=True)
     assert reponse.status_code == 201, reponse.text
     creer.assert_called_once()
 
@@ -154,6 +180,15 @@ def test_la_fiche_refuse_un_taux_change_a_la_main():
     reponse, modifier = _modifier({"prelevement_a_la_source": {"taux": 9.9}}, fiche, admin=False)
     assert reponse.status_code == 403
     assert reponse.json()["detail"] == REFUS_TAUX_SAISI_A_LA_MAIN
+    modifier.assert_not_called()
+
+
+def test_la_fiche_refuse_de_passer_un_taux_a_personnalise():
+    fiche = {"specificites_paie": {"prelevement_a_la_source": {"is_personnalise": False, "taux": 0}}}
+    reponse, modifier = _modifier(
+        {"prelevement_a_la_source": {"is_personnalise": True, "taux": 0}}, fiche, admin=False
+    )
+    assert reponse.status_code == 403
     modifier.assert_not_called()
 
 
