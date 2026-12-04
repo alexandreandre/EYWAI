@@ -246,6 +246,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
         "aggregate_shift_payroll_metrics": "heures de nuit et pauses du planning d'équipe",
         "est_declaration_bulletin": "heures sup déclarées depuis le bulletin",
         "enrich_payroll_events_metadata": "compteur de modulation",
+        "est_au_compteur_reporte": (
+            "sans solde retenu en entier au compteur de modulation reporté : heures "
+            "seulement, le forfait jours n'a pas de compteur d'heures"
+        ),
         "bilan_du_compteur_reporte": (
             "compteur de modulation reporté : heures seulement, le forfait jours "
             "n'a pas de compteur d'heures"
@@ -281,6 +285,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
             "sans retenue jour par jour à rapprocher des heures du contrat"
         ),
         "saisie_paiement_solde": "paiement du solde du compteur",
+        "alerte_periode_en_semaines": (
+            "période du compteur de modulation reporté : heures seulement, le forfait "
+            "jours n'a pas de compteur d'heures"
+        ),
         "heures_en_texte": (
             "solde du compteur de modulation reporté : heures seulement, le forfait "
             "jours n'a pas de compteur d'heures"

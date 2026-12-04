@@ -146,9 +146,16 @@ def _apply_modulation_recovery_on_validation(
     from app.modules.modulation.domain.compteur_reporte import est_compteur_reporte
 
     if est_compteur_reporte(settings):
-        # Compteur de modulation reporté (Cartol) : le jour de repos est un écart
-        # négatif de sa semaine au bulletin ; un débit à part le compterait deux fois.
-        return
+        from app.modules.modulation.infrastructure import repository as modulation_repo
+
+        # La règle propre du salarié d'abord : « toujours payées » le sort du
+        # compteur reporté, son repos se débite comme avant.
+        regle = modulation_repo.get_hs_routing_override(employee_id)
+        if not regle or regle == settings.hs_routing_policy:
+            # Compteur de modulation reporté (Cartol) : le jour de repos est un
+            # écart négatif de sa semaine au bulletin ; un débit à part le
+            # compterait deux fois.
+            return
 
     # Un débit par mois : le bulletin de chaque mois imprime ses prises et son
     # solde (une demande à cheval sur juillet et août se répartit).

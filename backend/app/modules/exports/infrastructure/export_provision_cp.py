@@ -460,6 +460,10 @@ def _soldes_recuperation(
 ) -> Dict[str, float]:
     """Solde du compteur de récupération de chaque salarié à la fin du mois ;
     vide quand la société paie ses heures sup."""
+    from app.modules.modulation.domain.compteur_reporte import (
+        est_compteur_reporte,
+        mouvements_du_compteur,
+    )
     from app.modules.modulation.domain.hour_account_rules import solde_au
     from app.modules.modulation.infrastructure import repository as modulation_repo
 
@@ -469,6 +473,10 @@ def _soldes_recuperation(
     par_salarie: Dict[str, List[Dict[str, Any]]] = {}
     for mouvement in modulation_repo.list_movements_for_employees(employee_ids):
         par_salarie.setdefault(str(mouvement.get("employee_id")), []).append(mouvement)
+    if est_compteur_reporte(reglage):
+        # Compteur de modulation reporté : sans les débits des repos pris, comme
+        # au bulletin.
+        par_salarie = {k: mouvements_du_compteur(v) for k, v in par_salarie.items()}
     soldes: Dict[str, float] = {}
     for eid, mouvements in par_salarie.items():
         solde = solde_au(mouvements, annee, mois)

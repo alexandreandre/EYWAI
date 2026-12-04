@@ -1247,6 +1247,19 @@ def process_payslip_generation(
 
                 noter_repli(CODE_REPLI_MODULATION)
 
+        # Compteur de modulation reporté (Cartol) : un sans solde est retenu en
+        # entier, les heures faites en plus dans sa semaine vont au compteur.
+        from app.modules.modulation.application.payroll_hook import (
+            est_au_compteur_reporte,
+        )
+
+        try:
+            au_compteur_reporte = est_au_compteur_reporte(company_id, employee_id)
+        except Exception:
+            # Illisible : le bilan du compteur le redira (génération arrêtée).
+            logger.warning("Règle du compteur de modulation non lue", exc_info=True)
+            au_compteur_reporte = False
+
         payroll_events_list = payroll_analyzer_analyser(
             planned_data_all_months,
             actual_data_all_months,
@@ -1255,6 +1268,7 @@ def process_payslip_generation(
             month,
             employee_folder_name,
             modulation_weekly_hours=weekly_map,
+            rattraper_les_sans_solde=not au_compteur_reporte,
         )
         # Régularisations antérieures (absence/arrêt d'un mois précédent dont la
         # retenue n'est rattachée qu'au bulletin du mois courant, cf. DSN
@@ -1280,6 +1294,7 @@ def process_payslip_generation(
             prev_month,
             employee_folder_name,
             modulation_weekly_hours=weekly_map,
+            rattraper_les_sans_solde=not au_compteur_reporte,
         )
         payroll_events_M_minus_1 = {
             "periode": {"annee": prev_year, "mois": prev_month},

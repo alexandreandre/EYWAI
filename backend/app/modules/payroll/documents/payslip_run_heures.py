@@ -1319,8 +1319,14 @@ def run_payslip_generation_heures(
     if modulation_result and modulation_result.compteur_reporte is not None:
         # Comme l'ancien logiciel (« SOLDE MODUL. au 20/09 = 14h ») : le solde du
         # compteur de modulation à la fin de la fenêtre, en ligne d'information.
+        from app.modules.modulation.domain.compteur_reporte import (
+            alerte_periode_en_semaines,
+        )
         from app.modules.modulation.domain.hour_account_rules import heures_en_texte
 
+        alerte_periode = alerte_periode_en_semaines(date_fin_variables)
+        if alerte_periode is not None and isinstance(contexte.alertes_baremes, list):
+            contexte.alertes_baremes.append(alerte_periode)
         details_brut.append(
             {
                 "libelle": (

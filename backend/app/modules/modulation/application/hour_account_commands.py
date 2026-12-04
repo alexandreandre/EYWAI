@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 
 from app.modules.modulation.application.hour_account_queries import (
+    mouvements_qui_font_le_compteur,
     sync_account_balance_cache,
     _movement_row_to_schema,
 )
@@ -168,7 +169,7 @@ def payer_le_solde(
     heures = round(float(heures), 2)
     if heures <= 0:
         raise ValueError("Indiquez un nombre d'heures à payer.")
-    solde = solde_payable(repo.list_movements_for_employee(employee_id), year, month)
+    solde = solde_payable(mouvements_qui_font_le_compteur(company_id, employee_id), year, month)
     if heures > solde:
         raise ValueError(
             f"Il n'y a que {heures_en_texte(solde)} à payer comme solde sur ce bulletin : les heures "

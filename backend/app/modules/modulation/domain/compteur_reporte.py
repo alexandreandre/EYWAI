@@ -195,6 +195,30 @@ def ecarts_des_semaines(
     return dict(sorted(ecarts.items()))
 
 
+_JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+CODE_ALERTE_PERIODE = "modulation_periode_semaines_entieres"
+
+
+def alerte_periode_en_semaines(fin: date | None) -> dict[str, Any] | None:
+    """Le compteur compte des semaines entières (du lundi au dimanche) : une
+    période de paie qui ne finit pas un dimanche coupe une semaine entre deux
+    bulletins. L'alerte du bulletin le dit ; None quand la période finit un
+    dimanche."""
+    if fin is None or fin.weekday() == 6:
+        return None
+    return {
+        "code": CODE_ALERTE_PERIODE,
+        "critique": False,
+        "severity": "warning",
+        "message": (
+            f"Compteur de modulation : la période de paie finit le {_JOURS[fin.weekday()]} "
+            f"{fin:%d/%m}, pas un dimanche. Période à régler en semaines entières "
+            "(du lundi au dimanche), puis recalculer le bulletin."
+        ),
+        "donnee_non_officielle": False,
+    }
+
+
 def repartir_la_semaine(total: float, duree_hebdo: float) -> tuple[float, float]:
     """(25 %, 50 %) d'une semaine : 25 % = min(total, 43 − contrat), négatif
     compris ; 50 % = ce qui dépasse."""

@@ -133,8 +133,17 @@ def get_modulation_overview(
         )
     sans_compteur = [str(e["id"]) for e in emp_resp.data or [] if str(e["id"]) not in vus]
     mouvements: dict[str, list[dict]] = {}
+    from app.modules.modulation.domain.compteur_reporte import (
+        est_compteur_reporte,
+        mouvements_du_compteur,
+    )
+
     for m in repo.list_movements_for_employees(sans_compteur):
         mouvements.setdefault(str(m.get("employee_id")), []).append(m)
+    if est_compteur_reporte(settings):
+        # Compteur de modulation reporté : solde sans les débits des repos
+        # pris, comme au bulletin.
+        mouvements = {k: mouvements_du_compteur(v) for k, v in mouvements.items()}
     for emp in emp_resp.data or []:
         if str(emp["id"]) in vus:
             continue

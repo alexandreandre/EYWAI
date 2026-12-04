@@ -168,6 +168,16 @@ _TYPES_HS = ("travail_hs25", "travail_hs50")
 _TYPES_MANQUE_DE_LA_SEMAINE = ("absence_injustifiee_base", "absence_injustifiee_hs25")
 
 
+def est_au_compteur_reporte(company_id: str | None, employee_id: str | None) -> bool:
+    """Le salarié est-il au compteur de modulation reporté (réglage de la
+    société, règle propre du salarié comprise) ?"""
+    if not company_id or not employee_id:
+        return False
+    from app.modules.modulation.domain.compteur_reporte import est_compteur_reporte
+
+    return est_compteur_reporte(reglages_du_salarie(str(company_id), str(employee_id)))
+
+
 def bilan_du_compteur_reporte(
     company_id: str | None,
     employee_id: str | None,

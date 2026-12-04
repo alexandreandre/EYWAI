@@ -315,10 +315,16 @@ def analyser_horaires_du_mois(
     employee_name: str,
     *,
     modulation_weekly_hours: Dict[tuple[int, int], float] | None = None,
+    rattraper_les_sans_solde: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Analyse les horaires et produit les événements de paie.
     La logique est robuste aux valeurs 'None' venant de la BDD.
+
+    `rattraper_les_sans_solde` False : un jour d'absence non rémunérée est
+    retenu en entier, sans être réduit des heures faites en plus dans la
+    semaine (compteur de modulation reporté : ces heures-là vont au compteur ;
+    les deux à la fois les paieraient deux fois).
     """
     log_payroll_debug(logger, f'INFO: Analyse des horaires pour {employee_name} - {mois:02d}/{annee}...')
 
@@ -498,9 +504,10 @@ def analyser_horaires_du_mois(
                 data, reel_data, annee, duree_hebdo_semaine
             )
         )
-        evenements_finaux[debut_semaine:] = _sans_solde_rattrape_dans_la_semaine(
-            evenements_finaux[debut_semaine:], data, duree_hebdo_contrat
-        )
+        if rattraper_les_sans_solde:
+            evenements_finaux[debut_semaine:] = _sans_solde_rattrape_dans_la_semaine(
+                evenements_finaux[debut_semaine:], data, duree_hebdo_contrat
+            )
 
     # Étape 3 : Agréger et filtrer uniquement le mois demandé
     agregats = defaultdict(float)

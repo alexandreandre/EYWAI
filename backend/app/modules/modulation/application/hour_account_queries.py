@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
+from typing import Any
 
+from app.modules.modulation.domain.compteur_reporte import (
+    est_compteur_reporte,
+    mouvements_du_compteur,
+)
 from app.modules.modulation.domain.hour_account_rules import (
     compute_acquired_and_taken,
     compute_balance_from_movements,
@@ -14,6 +20,28 @@ from app.modules.modulation.schemas.requests import (
     ModulationBalanceResponse,
     ModulationMovementSchema,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def mouvements_qui_font_le_compteur(
+    company_id: str, employee_id: str, mouvements: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
+    """Les mouvements qui font le solde du salarié, comme au bulletin.
+
+    Au compteur de modulation reporté, les débits des repos pris n'en sont pas
+    (le repos est un écart négatif de sa semaine) : l'écran, le cache, « payer
+    le solde » et l'export les écartent aussi. Les autres sociétés : tous."""
+    tous = repo.list_movements_for_employee(employee_id) if mouvements is None else mouvements
+    try:
+        from app.modules.modulation.application.payroll_hook import reglages_du_salarie
+
+        au_compteur_reporte = est_compteur_reporte(reglages_du_salarie(company_id, employee_id))
+    except Exception:
+        logger.warning("Règle du compteur non lue : solde sur tous les mouvements", exc_info=True)
+        return tous
+    return mouvements_du_compteur(tous) if au_compteur_reporte else tous
+
 
 
 def get_employee_account_balance(
@@ -26,7 +54,7 @@ def get_employee_account_balance(
     ref_year = year or date.today().year
     # Le solde se reporte d'une année sur l'autre (repos non pris = dû) ;
     # acquis et pris restent ceux de l'année demandée.
-    tous = repo.list_movements_for_employee(employee_id)
+    tous = mouvements_qui_font_le_compteur(company_id, employee_id)
     balance = compute_balance_from_movements(tous)
     acquired, taken = compute_acquired_and_taken(
         [m for m in tous if int(m.get("year") or 0) == ref_year]
@@ -105,7 +133,7 @@ def sync_account_balance_cache(
 
     Solde à la fin de l'année `year`, reports des années précédentes compris. Le
     solde se reportant, les lignes des années suivantes se recalent aussi."""
-    mouvements = repo.list_movements_for_employee(employee_id)
+    mouvements = mouvements_qui_font_le_compteur(company_id, employee_id)
     balance = solde_au(mouvements, year, 12)
     _poser_le_solde_en_cache(company_id, employee_id, year, balance)
     for suivante in repo.annees_de_compteur(employee_id):

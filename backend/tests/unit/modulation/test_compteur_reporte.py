@@ -8,6 +8,7 @@ d'essai (salariés sous initiales) sont repris ici au centième.
 from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -150,6 +151,57 @@ def test_seules_les_semaines_dont_le_lundi_est_dans_la_fenetre():
     planning = _semaine_type(LUNDI) + _semaine_type(LUNDI + timedelta(days=7))
     ecarts = ecarts_des_semaines(planning, reel, (LUNDI, LUNDI + timedelta(days=6)), 35.0)
     assert list(ecarts) == [LUNDI]
+
+
+def _semaine_sans_solde_le_lundi():
+    """Lundi en sans solde (7,83 h), 10 h faites du mardi au vendredi."""
+    planning = _semaine_type(LUNDI)
+    planning[0] = _jour(LUNDI, "absence_non_remuneree", 7.83)
+    reel = [_reel(LUNDI + timedelta(days=k), 10.0) for k in range(1, 5)]
+    return planning, reel
+
+
+def _heures_par_type(evenements: list[dict]) -> dict[str, float]:
+    totaux: dict[str, float] = {}
+    for ev in evenements:
+        totaux[ev["type"]] = round(totaux.get(ev["type"], 0.0) + float(ev.get("heures") or 0.0), 2)
+    return totaux
+
+
+def test_un_sans_solde_n_est_pas_paye_deux_fois():
+    """Relecture du 04/12 : l'analyse réduisait la retenue du sans solde des
+    heures faites en plus (0,08 h retenue) et le compteur les créditait aussi
+    (+12,76 h) : 7,75 h payées deux fois. Au compteur reporté, la retenue est
+    entière et les heures en plus vont au compteur, une seule fois."""
+    from app.modules.payroll.application.analyzer import analyser_horaires_du_mois
+
+    planning, reel = _semaine_sans_solde_le_lundi()
+    ailleurs = analyser_horaires_du_mois(planning, reel, 35.0, 2026, 9, "x")
+    au_compteur = analyser_horaires_du_mois(
+        planning, reel, 35.0, 2026, 9, "x", rattraper_les_sans_solde=False
+    )
+    assert _heures_par_type(ailleurs)["absence_non_remuneree"] == 0.08
+    assert _heures_par_type(au_compteur)["absence_non_remuneree"] == 7.83
+    ecarts = ecarts_des_semaines(planning, reel, (LUNDI, LUNDI + timedelta(days=6)), 35.0)
+    assert ecarts == {LUNDI: 12.76}
+
+
+def test_le_generateur_ne_rattrape_pas_le_sans_solde_au_compteur_reporte():
+    from app.modules.payroll.documents import payslip_generator
+
+    source = Path(payslip_generator.__file__).read_text(encoding="utf-8")
+    assert source.count("rattraper_les_sans_solde=not au_compteur_reporte") == 2
+
+
+def test_une_periode_qui_ne_finit_pas_un_dimanche_est_signalee():
+    from app.modules.modulation.domain.compteur_reporte import (
+        alerte_periode_en_semaines,
+    )
+
+    assert alerte_periode_en_semaines(date(2026, 10, 25)) is None  # dimanche
+    alerte = alerte_periode_en_semaines(date(2026, 10, 23))  # vendredi
+    assert alerte["severity"] == "warning" and not alerte["critique"]
+    assert "vendredi 23/10" in alerte["message"] and "semaines entières" in alerte["message"]
 
 
 # --- Le réglage : seul le triple réglé ouvre le mode ---
@@ -380,7 +432,8 @@ def test_un_repos_valide_ne_cree_aucun_debit_au_compteur_reporte():
 
     data = {"company_id": "cartol", "employee_id": "x", "selected_days": ["2026-10-01"]}
     cible = "app.modules.modulation.application.hour_account_commands.create_debit_recovery_movements"
-    with patch(cible) as debit:
+    regle = "app.modules.modulation.infrastructure.repository.get_hs_routing_override"
+    with patch(cible) as debit, patch(regle, return_value=None):
         commands._apply_modulation_recovery_on_validation(
             data, "r", precheck=(7.83, CARTOL, {"2026-10-01": 7.83})
         )
@@ -391,6 +444,55 @@ def test_un_repos_valide_ne_cree_aucun_debit_au_compteur_reporte():
             data, "r", precheck=(7.83, franchise, {"2026-10-01": 7.83})
         )
         debit.assert_called_once()
+
+
+def test_le_repos_d_un_salarie_toujours_paye_se_debite_comme_avant():
+    from app.modules.absences.application import commands
+
+    data = {"company_id": "cartol", "employee_id": "apprenti", "selected_days": ["2026-10-01"]}
+    cible = "app.modules.modulation.application.hour_account_commands.create_debit_recovery_movements"
+    regle = "app.modules.modulation.infrastructure.repository.get_hs_routing_override"
+    with patch(cible) as debit, patch(regle, return_value="pay_all"):
+        commands._apply_modulation_recovery_on_validation(
+            data, "r", precheck=(7.83, CARTOL, {"2026-10-01": 7.83})
+        )
+    debit.assert_called_once()
+    # « Toujours au compteur » reste au compteur reporté : aucun débit.
+    with patch(cible) as debit, patch(regle, return_value="account_all"):
+        commands._apply_modulation_recovery_on_validation(
+            data, "r", precheck=(7.83, CARTOL, {"2026-10-01": 7.83})
+        )
+    assert not debit.called
+
+
+def test_l_ecran_et_le_cache_comptent_comme_le_bulletin():
+    from app.modules.modulation.application import hour_account_queries as q
+
+    mouvements = [
+        {"movement_type": "adjustment", "hours": 14.0, "year": 2026, "month": 9,
+         "status": "validated", "source": "manual_rh"},
+        {"movement_type": "debit_recovery", "hours": 7.0, "year": 2026, "month": 10,
+         "status": "validated", "source": "absence"},
+    ]
+    with (
+        patch(f"{HOOK}.repo.get_modulation_settings", return_value=CARTOL),
+        patch(f"{HOOK}.repo.get_hs_routing_override", return_value=None),
+        patch.object(q.repo, "list_movements_for_employee", return_value=list(mouvements)),
+        patch.object(q, "_poser_le_solde_en_cache") as cache,
+        patch.object(q.repo, "annees_de_compteur", return_value=[]),
+    ):
+        assert q.get_employee_account_balance("cartol", "x", 2026).account_balance_hours == 14.0
+        assert q.sync_account_balance_cache("cartol", "x", 2026) == 14.0
+        cache.assert_called_once_with("cartol", "x", 2026, 14.0)
+    # Hors de ce mode, le repos se débite comme avant.
+    from dataclasses import replace
+
+    with (
+        patch(f"{HOOK}.repo.get_modulation_settings", return_value=replace(CARTOL, hs_routing_policy="franchise")),
+        patch(f"{HOOK}.repo.get_hs_routing_override", return_value=None),
+        patch.object(q.repo, "list_movements_for_employee", return_value=list(mouvements)),
+    ):
+        assert q.get_employee_account_balance("cartol", "x", 2026).account_balance_hours == 7.0
 
 
 def test_un_bilan_non_lu_ne_calcule_pas_un_bulletin_faux(cartol):
