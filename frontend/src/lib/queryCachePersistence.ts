@@ -13,7 +13,7 @@
  *   active lus au démarrage : un cache écrit pour un autre couple
  *   utilisateur/société est jeté à la restauration.
  *
- * Les bulletins, la paie du mois, les compteurs et les calendriers ne sont jamais persistés
+ * Les bulletins, la paie du mois, les compteurs, les avances et prêts, et les calendriers ne sont jamais persistés
  * (`isPersistableQueryKey`) : voir `SEGMENTS_NON_PERSISTES`.
  */
 
@@ -72,6 +72,11 @@ const SEGMENTS_NON_PERSISTES: ReadonlySet<string> = new Set([
   'rtt-year-end-overview',
   'overtime-contingent',
   'cet',
+  // Avances, acomptes et prêts : retenus par les bulletins, créés ou versés depuis
+  // une autre session ; restaurés, ils cachaient une avance après un
+  // rechargement (QA du 04/12, e2e 46).
+  'salary-advances',
+  'employee-loans',
   // Calendriers et plannings (les réglages du planning suivent : rechargés, sans risque).
   'employee-week-payroll',
   'employee-absences-calendar',

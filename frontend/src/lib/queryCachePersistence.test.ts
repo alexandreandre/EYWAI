@@ -234,6 +234,13 @@ describe('requêtes de la paie : jamais persistées', () => {
     'contingent d’heures sup d’un salarié': queryKeys.overtimeContingentDetail('co-1', 'e1', 2026, '2026-09-30'),
     'compte épargne-temps (salarié)': queryKeys.employeeCetSummary('u1', 2026, 9),
     'compte épargne-temps (RH)': queryKeys.employeeCetRhSummary('co-1', 'e1', 2026, 9),
+    // QA du 04/12 (e2e 46) : une avance créée et versée ailleurs (autre session,
+    // autre onglet) n'apparaissait pas après un rechargement, la liste restaurée
+    // du cache étant jugée fraîche. Retenues par les bulletins, comme les prêts.
+    'avances et acomptes (RH)': queryKeys.salaryAdvances('co-1'),
+    'mes avances (espace salarié)': queryKeys.employeeSalaryAdvances('u1'),
+    'prêts (RH)': queryKeys.employeeLoans('co-1'),
+    'mes prêts (espace salarié)': queryKeys.employeeLoansSelf('u1'),
   };
   const PERSISTEES: Record<string, QueryKey> = {
     'tableau de bord salarié': queryKeys.employeeDashboard('u1'),
