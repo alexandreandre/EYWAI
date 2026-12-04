@@ -16,6 +16,9 @@ from app.modules.payroll.domain.empreinte_entrees import (  # noqa: F401 — ré
 )
 from app.modules.payroll.engine.corrections_manuelles import CLE_CORRECTIONS_EN_ATTENTE
 from app.modules.payslips.domain.anomalies_bulletin import anomalies_critiques_actives
+from app.modules.schedules.domain.conflits_arret import (
+    CODE_ALERTE_MI_TEMPS_THERAPEUTIQUE,
+)
 
 _TOLERANCE = 0.011
 
@@ -41,6 +44,29 @@ MESSAGE_VERIFICATION_EN_COURS = (
 )
 
 
+#: Alertes critiques du moteur qui disent un bulletin faux, pas un point à
+#: relire : la validation les refuse tant que le bulletin les porte. Elles ne
+#: s'acquittent pas ; c'est le calcul qui les lève. Mi-temps thérapeutique :
+#: heures faites pas encore payées (TPT-b).
+CODES_QUI_INTERDISENT_LA_VALIDATION = frozenset({CODE_ALERTE_MI_TEMPS_THERAPEUTIQUE})
+
+
+def alertes_du_moteur_qui_interdisent(payslip_data: dict[str, Any] | None) -> list[str]:
+    """Les messages des alertes critiques du moteur qui interdisent la validation."""
+    if not isinstance(payslip_data, dict):
+        return []
+    messages: list[str] = []
+    for alerte in payslip_data.get("alertes_baremes") or []:
+        if not isinstance(alerte, dict) or not alerte.get("critique"):
+            continue
+        if str(alerte.get("code") or "") not in CODES_QUI_INTERDISENT_LA_VALIDATION:
+            continue
+        message = str(alerte.get("message") or "").strip()
+        if message and message not in messages:
+            messages.append(message)
+    return messages
+
+
 def raisons_de_ne_pas_valider(
     payslip_data: dict[str, Any] | None,
     raison_a_recalculer: str | None = None,
@@ -48,8 +74,9 @@ def raisons_de_ne_pas_valider(
     verification_en_cours: bool = False,
 ) -> list[str]:
     """Recalcul en attente, entrées changées depuis le calcul (`raison_a_recalculer`,
-    la phrase qui dit quoi — None quand rien n'a changé ou qu'on ne sait pas), ou
-    vérification au bac à sable en cours."""
+    la phrase qui dit quoi — None quand rien n'a changé ou qu'on ne sait pas),
+    vérification au bac à sable en cours, ou alerte critique du moteur qui dit
+    le bulletin faux (`CODES_QUI_INTERDISENT_LA_VALIDATION`)."""
     raisons: list[str] = []
     if isinstance(payslip_data, dict) and payslip_data.get("recalcul_en_attente"):
         marque = payslip_data["recalcul_en_attente"]
@@ -62,6 +89,7 @@ def raisons_de_ne_pas_valider(
         raisons.append(raison_a_recalculer)
     if verification_en_cours:
         raisons.append(MESSAGE_VERIFICATION_EN_COURS)
+    raisons.extend(alertes_du_moteur_qui_interdisent(payslip_data))
     raisons.extend(
         f"{alerte.message} {CONSIGNE_ANOMALIE}" for alerte in anomalies_critiques_actives(payslip_data)
     )

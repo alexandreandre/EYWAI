@@ -64,6 +64,7 @@ from app.modules.payroll.application.heures_sur_arret import (
 from app.modules.schedules.domain.conflits_arret import (
     alerte_arret_sans_demande,
     alerte_arrets_contradictoires,
+    alerte_mi_temps_therapeutique,
     est_un_arret,
 )
 from app.modules.payroll.domain.report_nap_negatif import (
@@ -1365,6 +1366,16 @@ def process_payslip_generation(
         alerte_subrogation = alerte_arrets_contradictoires(
             absences_rows, date(year, month, 1), date(year, month, last_day)
         )
+        # Mi-temps thérapeutique : la garde laisse générer, mais les heures
+        # faites sont écartées (pas encore payées, TPT-b) ; le bulletin est faux,
+        # l'alerte est critique et la validation la refuse.
+        alerte_mi_temps = alerte_mi_temps_therapeutique(
+            planned_data_all_months,
+            absences_rows,
+            min(date(year, month, 1), fenetre_variables.debut),
+            max(date(year, month, last_day), fenetre_variables.fin),
+            heures_sur_arret.jours,
+        )
         # Un « Arrêt maladie » posé au calendrier sans demande est retenu sans
         # maintien ni IJSS : on le dit, sans créer la demande à sa place.
         alerte_arret_sans_type = alerte_arret_sans_demande(
@@ -1942,6 +1953,12 @@ def process_payslip_generation(
             payslip_json_data["alertes_baremes"] = [
                 *(payslip_json_data.get("alertes_baremes") or []),
                 alerte_subrogation,
+            ]
+        if alerte_mi_temps and isinstance(payslip_json_data, dict):
+            payslip_json_data = dict(payslip_json_data)
+            payslip_json_data["alertes_baremes"] = [
+                *(payslip_json_data.get("alertes_baremes") or []),
+                alerte_mi_temps,
             ]
         if alerte_arret_sans_type and isinstance(payslip_json_data, dict):
             payslip_json_data = dict(payslip_json_data)

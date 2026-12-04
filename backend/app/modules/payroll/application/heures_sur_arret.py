@@ -101,10 +101,20 @@ def alerte_heures_ecartees(
     des variables), du lundi de son premier jour au dimanche de son dernier : les
     heures sup se comptent par semaine, ce sont les seuls jours qui peuvent
     changer ce bulletin.
+
+    Les jours d'un mi-temps thérapeutique n'y sont pas : leurs heures ne sont
+    pas à effacer, et l'alerte critique du mi-temps les compte
+    (`conflits_arret.alerte_mi_temps_therapeutique`).
     """
     lundi = debut_periode - timedelta(days=debut_periode.weekday())
     dimanche = fin_periode + timedelta(days=6 - fin_periode.weekday())
-    retenus = [j for j in jours if (d := _date(j)) is not None and lundi <= d <= dimanche]
+    retenus = [
+        j
+        for j in jours
+        if not j.mi_temps_therapeutique
+        and (d := _date(j)) is not None
+        and lundi <= d <= dimanche
+    ]
     if not retenus:
         return None
     return {

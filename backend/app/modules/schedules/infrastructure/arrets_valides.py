@@ -32,7 +32,7 @@ class ArretsValidesReader:
     def par_salarie(
         self, employee_ids: Sequence[str], debut: date, fin: date
     ) -> Dict[str, List[Dict[str, Any]]]:
-        """`{employee_id: [{employee_id, type, status, selected_days}]}` : les arrêts
+        """`{employee_id: [{employee_id, type, arret_type, status, selected_days}]}` : les arrêts
         validés dont un jour tombe dans [debut, fin].
 
         Le type se trie ici, en Python : filtrer sur l'enum PostgreSQL
@@ -44,7 +44,7 @@ class ArretsValidesReader:
             return {}
         resp = (
             supabase.table("absence_requests")
-            .select("employee_id, type, status, selected_days")
+            .select("employee_id, type, arret_type, status, selected_days")
             .in_("employee_id", ids)
             .eq("status", "validated")
             .execute()

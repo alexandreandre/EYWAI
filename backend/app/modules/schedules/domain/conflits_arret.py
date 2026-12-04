@@ -43,6 +43,16 @@ TYPES_NON_OUVRES_D_UN_ARRET: frozenset[str] = frozenset({"weekend", "repos", "fe
 #: Statut d'une demande d'absence validée (`absences.domain.enums.AbsenceStatus`).
 _STATUT_VALIDE = "validated"
 
+#: Type d'arrêt du mi-temps thérapeutique (`absences.domain.nature_arret`) : le
+#: salarié travaille une partie du jour d'arrêt. Ses heures ne sont pas en
+#: conflit : la garde, l'écran et l'import ne les refusent pas. Le moteur ne
+#: sait pas encore les payer (TPT-b) : il les écarte et le bulletin porte une
+#: alerte critique (`alerte_mi_temps_therapeutique`).
+TYPE_MI_TEMPS_THERAPEUTIQUE = "mi_temps_therapeutique"
+
+#: Code de l'alerte critique du bulletin qui couvre un mi-temps thérapeutique.
+CODE_ALERTE_MI_TEMPS_THERAPEUTIQUE = "mi_temps_therapeutique_non_paye"
+
 _MOIS = (
     "janvier",
     "février",
@@ -76,6 +86,9 @@ class JourEnConflit:
     heures_saisies: float
     annee: int | None = None
     mois: int | None = None
+    #: Jour d'un mi-temps thérapeutique : seul le moteur le relève (heures
+    #: écartées tant qu'il ne sait pas les payer), jamais la garde ni l'écran.
+    mi_temps_therapeutique: bool = False
 
     def en_detail(self) -> dict[str, Any]:
         """Le jour tel que l'API le rend : `{annee, mois, jour, heures, type_prevu}`.
@@ -158,6 +171,57 @@ def _jours_d_arret_valides(
     return jours
 
 
+def _est_mi_temps_therapeutique(arret_type: Any) -> bool:
+    return str(arret_type or "") == TYPE_MI_TEMPS_THERAPEUTIQUE
+
+
+def _jours_de_mi_temps_valides(
+    absences_validees: Iterable[Mapping[str, Any]] | None,
+) -> set[tuple[int, int, int]]:
+    """(année, mois, jour) des arrêts validés de type mi-temps thérapeutique."""
+    jours: set[tuple[int, int, int]] = set()
+    for absence in absences_validees or []:
+        if not est_un_arret(str(absence.get("type") or "")):
+            continue
+        if not _est_mi_temps_therapeutique(absence.get("arret_type")):
+            continue
+        if str(absence.get("status") or _STATUT_VALIDE) != _STATUT_VALIDE:
+            continue
+        for brut in absence.get("selected_days") or []:
+            try:
+                d = date.fromisoformat(str(brut)[:10])
+            except ValueError:
+                continue
+            jours.add((d.year, d.month, d.day))
+    return jours
+
+
+def jours_de_mi_temps_therapeutique(
+    calendrier_prevu: list[dict],
+    absences_validees: list[dict] | None = None,
+) -> set[tuple[int | None, int | None, int]]:
+    """Les jours prévus d'un mi-temps thérapeutique : `(annee, mois, jour)`.
+
+    Le jour d'arrêt porte le type d'arrêt posé par la validation
+    (`arret_type`) ; une demande validée de ce type le dit aussi, pour un jour
+    dont le planning a perdu ses métadonnées (il faut alors des entrées datées).
+    Seul un jour prévu en arrêt (ou week-end, repos, férié de l'arrêt) compte :
+    un congé posé depuis sur ce jour reste un congé.
+    """
+    valides = _jours_de_mi_temps_valides(absences_validees)
+    jours: set[tuple[int | None, int | None, int]] = set()
+    for cle, entree in derniere_entree_par_jour(calendrier_prevu).items():
+        type_jour = str(entree.get("type") or "")
+        if not (est_un_arret(type_jour) or type_jour in TYPES_NON_OUVRES_D_UN_ARRET):
+            continue
+        annee, mois, jour = cle
+        if _est_mi_temps_therapeutique(entree.get("arret_type")) or (
+            annee is not None and mois is not None and (annee, mois, jour) in valides
+        ):
+            jours.add(cle)
+    return jours
+
+
 def derniere_entree_par_jour(
     calendrier_prevu: list[dict],
 ) -> dict[tuple[int | None, int | None, int], dict]:
@@ -177,6 +241,8 @@ def derniere_entree_par_jour(
 def jours_sans_heures(
     calendrier_prevu: list[dict],
     absences_validees: list[dict] | None = None,
+    *,
+    avec_mi_temps_therapeutique: bool = False,
 ) -> dict[tuple[int | None, int | None, int], str]:
     """Les jours prévus qui ne peuvent porter aucune heure réelle :
     `(annee, mois, jour)` → type d'absence en cause.
@@ -190,6 +256,10 @@ def jours_sans_heures(
       planning : seule la demande validée dit qu'ils sont couverts. Il faut
       des entrées datées (`annee`, `mois`) pour les rapprocher.
     Les congés payés et les autres absences suivent le seul type prévu.
+
+    Un jour de mi-temps thérapeutique (`jours_de_mi_temps_therapeutique`) n'en
+    est pas : le salarié y travaille une partie du jour. Seul le moteur, qui ne
+    sait pas encore payer ces heures, le demande (`avec_mi_temps_therapeutique`).
     """
     arrets = _jours_d_arret_valides(absences_validees)
     interdits: dict[tuple[int | None, int | None, int], str] = {}
@@ -205,6 +275,9 @@ def jours_sans_heures(
             and (annee, mois, jour) in arrets
         ):
             interdits[cle] = arrets[(annee, mois, jour)]
+    if not avec_mi_temps_therapeutique and interdits:
+        for cle in jours_de_mi_temps_therapeutique(calendrier_prevu, absences_validees):
+            interdits.pop(cle, None)
     return interdits
 
 
@@ -226,17 +299,37 @@ def jours_en_conflit(
     calendrier_prevu: list[dict],
     calendrier_reel: list[dict],
     absences_validees: list[dict] | None = None,
+    *,
+    avec_mi_temps_therapeutique: bool = False,
 ) -> list[JourEnConflit]:
     """Les jours de `jours_sans_heures` dont le réel porte des heures (> 0),
     triés par date. `type_prevu` est le type d'absence en cause : pour un
-    week-end d'arrêt, le type de l'arrêt validé."""
-    interdits = jours_sans_heures(calendrier_prevu, absences_validees)
+    week-end d'arrêt, le type de l'arrêt validé. Les jours de mi-temps
+    thérapeutique n'y sont que pour le moteur (`avec_mi_temps_therapeutique`),
+    marqués `mi_temps_therapeutique`."""
+    interdits = jours_sans_heures(
+        calendrier_prevu, absences_validees, avec_mi_temps_therapeutique=True
+    )
+    mi_temps = (
+        jours_de_mi_temps_therapeutique(calendrier_prevu, absences_validees)
+        if interdits
+        else set()
+    )
     heures_par_cle = _heures_par_jour(calendrier_reel)
 
     conflits = [
-        JourEnConflit(cle[2], interdits[cle], heures, annee=cle[0], mois=cle[1])
+        JourEnConflit(
+            cle[2],
+            interdits[cle],
+            heures,
+            annee=cle[0],
+            mois=cle[1],
+            mi_temps_therapeutique=cle in mi_temps,
+        )
         for cle, heures in heures_par_cle.items()
-        if heures > 0 and cle in interdits
+        if heures > 0
+        and cle in interdits
+        and (avec_mi_temps_therapeutique or cle not in mi_temps)
     ]
     return sorted(conflits, key=lambda c: (c.annee or 0, c.mois or 0, c.jour))
 
@@ -273,8 +366,14 @@ def ecarter_heures_en_conflit(
     si les heures avaient été effacées du calendrier. Les entrées touchées sont
     des copies (`heures_ecartees` garde la valeur saisie) ; les autres sont
     rendues telles quelles.
+
+    Les heures d'un mi-temps thérapeutique sont écartées aussi, en attendant
+    que le moteur sache les payer : la garde les laisse passer, le bulletin
+    porte une alerte critique (`alerte_mi_temps_therapeutique`).
     """
-    conflits = jours_en_conflit(calendrier_prevu, calendrier_reel, absences_validees)
+    conflits = jours_en_conflit(
+        calendrier_prevu, calendrier_reel, absences_validees, avec_mi_temps_therapeutique=True
+    )
     if not conflits:
         return list(calendrier_reel or []), []
     cles = {(c.annee, c.mois, c.jour) for c in conflits}
@@ -377,7 +476,10 @@ def message_de_refus(prenom: str, conflits: Sequence[JourEnConflit]) -> str:
 
 
 __all__ = [
+    "CODE_ALERTE_MI_TEMPS_THERAPEUTIQUE",
     "JourEnConflit",
+    "TYPE_MI_TEMPS_THERAPEUTIQUE",
+    "alerte_mi_temps_therapeutique",
     "alerte_arret_sans_demande",
     "TYPES_ABSENCE_NON_TRAVAILLEE",
     "TYPES_NON_OUVRES_D_UN_ARRET",
@@ -386,6 +488,7 @@ __all__ = [
     "ecarter_heures_en_conflit",
     "est_absence_non_travaillee",
     "est_un_arret",
+    "jours_de_mi_temps_therapeutique",
     "jours_en_conflit",
     "jours_sans_heures",
     "libelle_absence",
@@ -552,3 +655,83 @@ def alerte_arret_sans_demande(
         "message": " ".join(phrases),
     }
 
+
+
+# --- Mi-temps thérapeutique : bulletin calculé, pas encore juste ---
+
+
+def alerte_mi_temps_therapeutique(
+    calendrier_prevu: Iterable[Mapping[str, Any]] | None,
+    absences_validees: Iterable[Mapping[str, Any]] | None,
+    debut: date,
+    fin: date,
+    jours_ecartes: Sequence[JourEnConflit] = (),
+    *,
+    forfait: bool = False,
+) -> dict[str, Any] | None:
+    """L'alerte critique du bulletin dont la période couvre un mi-temps
+    thérapeutique, ou None.
+
+    Le bulletin se génère (la garde ne refuse plus ces jours), mais Martine ne
+    paie pas encore le temps travaillé pendant le mi-temps : aux heures, les
+    heures saisies sont écartées du calcul ; au forfait jours, chaque jour
+    compte comme un arrêt complet. Le bulletin est faux : l'alerte est
+    critique (`critique`), elle l'écarte de « Valider les bulletins prêts » et
+    la validation la refuse (`payslips.domain.coherence`).
+
+    Les jours viennent du planning (type d'arrêt posé par la validation) et des
+    demandes validées ; `jours_ecartes` (le filet du moteur) donne les heures.
+    """
+    prevu = [dict(e) for e in calendrier_prevu or [] if isinstance(e, Mapping)]
+    absences = [dict(a) for a in absences_validees or [] if isinstance(a, Mapping)]
+    par_jour = derniere_entree_par_jour(prevu)
+    jours: set[date] = set()
+    for cle in jours_de_mi_temps_therapeutique(prevu, absences):
+        annee, mois, jour = cle
+        try:
+            d = date(int(annee), int(mois), int(jour))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            continue
+        entree = par_jour.get(cle) or {}
+        if est_un_arret(str(entree.get("type") or "")) and debut <= d <= fin:
+            jours.add(d)
+    for annee, mois, jour in _jours_de_mi_temps_valides(absences):
+        try:
+            d = date(annee, mois, jour)
+        except ValueError:
+            continue
+        if debut <= d <= fin and d.weekday() < 5:
+            jours.add(d)
+    if not jours:
+        return None
+    premier, dernier = min(jours), max(jours)
+    quand = _libelle_plage(premier, dernier)
+    if forfait:
+        quoi = (
+            "temps travaillé pas encore payé par Martine (chaque jour compte comme "
+            "un arrêt complet)"
+        )
+    else:
+        heures = round(
+            sum(
+                c.heures_saisies
+                for c in jours_ecartes
+                if c.mi_temps_therapeutique
+                and c.annee is not None
+                and c.mois is not None
+                and debut <= date(c.annee, c.mois, c.jour) <= fin
+            ),
+            2,
+        )
+        quoi = "heures travaillées pas encore payées par Martine" + (
+            f" ({_heures_fr(heures)} h saisies, écartées du calcul)" if heures > 0 else ""
+        )
+    return {
+        "code": CODE_ALERTE_MI_TEMPS_THERAPEUTIQUE,
+        "severity": "warning",
+        "critique": True,
+        "jours": [{"annee": j.year, "mois": j.month, "jour": j.day} for j in sorted(jours)],
+        "message": (
+            f"Mi-temps thérapeutique {quand} : {quoi}. Bulletin à ne pas valider."
+        ),
+    }
