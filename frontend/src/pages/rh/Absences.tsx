@@ -209,14 +209,19 @@ export default function AbsencesPage() {
     subrogationActive?: boolean,
   ) => {
     try {
-      await absencesApiFunctions.updateAbsenceRequestStatus(id, status, subrogationActive);
+      const reponse = await absencesApiFunctions.updateAbsenceRequestStatus(id, status, subrogationActive);
       toast({
         title: "Succès",
         description:
           status === 'cancelled'
-            ? "Absence annulée — les jours sont rendus au planning avec leurs heures prévues (celles d’avant le congé, sinon celles du même jour de la semaine, sinon le contrat)."
+            ? "Absence annulée — les jours sont rendus au planning avec leurs heures prévues (celles d’avant le congé, sinon celles du même jour de la semaine ; à défaut, à saisir)."
             : "La demande a été mise à jour.",
       });
+      // Jours rendus sans heures, bulletin déjà validé : dit sans bloquer.
+      const notes = reponse?.data?.notes ?? [];
+      if (notes.length > 0) {
+        toast({ title: "À savoir", description: notes.join(" ") });
+      }
       // Calendriers, soldes et pastilles relisent aussi, pas seulement la liste.
       void invaliderApresAbsence(queryClient);
       fetchData();

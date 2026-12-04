@@ -513,6 +513,25 @@ def message_solde_rtt_insuffisant(available: float, requested: float) -> str | N
     )
 
 
+def message_solde_cp_insuffisant(available: float, requested: float) -> str | None:
+    """Avertissement de la saisie RH quand le solde de congés payés ne couvre
+    pas la pose, sinon None. La pose est faite (décision du 12/10/2026 : le
+    congé est payé en entier, le solde passe en négatif) ; l'écran le dit."""
+    available = max(0.0, float(available))
+    if requested <= available:
+        return None
+
+    def _jours(valeur: float) -> str:
+        nombre = str(int(valeur)) if valeur == int(valeur) else f"{valeur:.1f}".replace(".", ",")
+        return f"{nombre} {accord(valeur, 'jour')}"
+
+    return (
+        f"Solde de congés payés insuffisant : {_jours(available)} "
+        f"{accord(available, 'disponible')} pour {_jours(requested)} "
+        f"{accord(requested, 'demandé')} ; le solde passe en négatif"
+    )
+
+
 def heures_repos_prises(
     requests: list[dict],
     ref_date: date,

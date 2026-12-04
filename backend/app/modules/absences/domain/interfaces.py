@@ -128,8 +128,9 @@ class ICalendarUpdateService(ABC):
         demi_journees: Optional[Dict[str, str]] = None,
         motif_absence: Optional[str] = None,
         periode_absence: Optional[Dict[str, str]] = None,
-    ) -> None:
-        """Met à jour ou crée les plannings pour les mois concernés."""
+    ) -> List[tuple]:
+        """Met à jour ou crée les plannings pour les mois concernés ; rend les
+        mois créés dont les autres jours sont à saisir."""
         ...
 
     @abstractmethod
@@ -138,6 +139,7 @@ class ICalendarUpdateService(ABC):
         employee_id: str,
         days: List[date],
         absence_type_str: str,
-    ) -> None:
-        """Rend au planning les jours d'une absence validée puis ANNULÉE."""
+    ) -> List[date]:
+        """Rend au planning les jours d'une absence validée puis ANNULÉE ; rend
+        les jours revenus sans heures prévues (à saisir)."""
         ...

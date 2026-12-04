@@ -7,7 +7,7 @@ Migrés depuis schemas/absence.py — comportement identique.
 from datetime import date
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 from app.modules.absences.domain.date_accident import refus_date_accident
 from app.modules.absences.domain.enums import IJSS_ELIGIBLE_TYPES
@@ -242,6 +242,15 @@ class AbsenceDateAccidentUpdate(BaseModel):
     date_accident: Optional[date] = None
 
 
+#: Types posables à plusieurs salariés : ceux que propose l'écran (un pont
+#: payé en CP, des RTT, un sans solde). Les autres dépendent du salarié.
+TYPES_POSE_GROUPEE = ("conge_paye", "rtt", "sans_solde")
+
+#: Au plus par appel : chaque salarié passe par la création complète (soldes,
+#: planning, notifications) ; 500 frôlaient le délai de 900 s du serveur.
+MAX_SALARIES_POSE_GROUPEE = 200
+
+
 class AbsenceRequestBulkCreate(AbsenceRequestCreate):
     """La même absence pour plusieurs salariés (RH) : un pont payé en CP posé
     à toute une équipe (séance du 04/12). Mêmes champs et mêmes contrôles que
@@ -250,13 +259,41 @@ class AbsenceRequestBulkCreate(AbsenceRequestCreate):
     employee_id: str = ""
     employee_ids: List[str]
 
+    @field_validator("employee_ids", mode="after")
+    @classmethod
+    def identifiants_propres(cls, valeurs: List[str]) -> List[str]:
+        """Sans identifiant vide ni doublon, dans l'ordre reçu."""
+        propres: List[str] = []
+        for valeur in valeurs:
+            ident = str(valeur).strip()
+            if ident and ident not in propres:
+                propres.append(ident)
+        return propres
+
     @model_validator(mode="after")
     def au_moins_un_salarie(self) -> "AbsenceRequestBulkCreate":
-        ids = [i for i in self.employee_ids if str(i).strip()]
-        if not ids:
+        if not self.employee_ids:
             raise ValueError("Choisissez au moins un salarié.")
-        if len(ids) > 500:
-            raise ValueError("Au plus 500 salariés à la fois.")
+        if len(self.employee_ids) > MAX_SALARIES_POSE_GROUPEE:
+            raise ValueError(
+                f"Au plus {MAX_SALARIES_POSE_GROUPEE} salariés à la fois "
+                f"({len(self.employee_ids)} cochés) : posez le congé en plusieurs fois, "
+                "par équipe par exemple."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def type_propose_par_l_ecran(self) -> "AbsenceRequestBulkCreate":
+        if self.type not in TYPES_POSE_GROUPEE:
+            raise ValueError(
+                "La pose pour plusieurs salariés est réservée aux congés payés, aux "
+                "RTT et aux congés sans solde ; les autres absences se posent "
+                "salarié par salarié."
+            )
+        if self.event_subtype:
+            raise ValueError(
+                "Un congé parental d'éducation se pose salarié par salarié."
+            )
         return self
 
 

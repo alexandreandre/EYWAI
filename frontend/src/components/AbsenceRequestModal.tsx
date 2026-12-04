@@ -62,6 +62,7 @@ import {
   bilanPoseGroupee,
   joursOuvresDeLaPeriode,
   phrasePeriodeAjoutee,
+  refusTropDeSalaries,
   type BilanPoseGroupee,
 } from "@/lib/poseDeConges";
 import { useObservedPublicHolidays } from "@/hooks/useObservedPublicHolidays";
@@ -669,7 +670,9 @@ export function AbsenceRequestModal({
         });
         void invaliderApresAbsence(queryClient);
         // La fenêtre reste ouverte sur le résultat ; « Fermer » rafraîchit l'écran.
-        setBilanGroupe(bilanPoseGroupee(groupe.data.resultats ?? [], nomDuSalarie));
+        setBilanGroupe(
+          bilanPoseGroupee(groupe.data.resultats ?? [], nomDuSalarie, groupe.data.notes ?? []),
+        );
         return;
       }
       const reponse =
@@ -682,6 +685,9 @@ export function AbsenceRequestModal({
             })
           : await absencesApi.createAbsenceRequest(payload);
       const avertissement: string | undefined = reponse?.data?.avertissement ?? undefined;
+      // Jours non posés (déjà posés, avant l'entrée), bulletin validé, mois
+      // créé à compléter : dit sans bloquer (relecture du 04/12).
+      const notes: string[] = reponse?.data?.notes ?? [];
       // Listes, calendriers, soldes et pastilles relisent tout de suite
       // (séance du 04/12 : « il y avait un délai »).
       void invaliderApresAbsence(queryClient);
@@ -702,6 +708,9 @@ export function AbsenceRequestModal({
           description: `${avertissement}. Le congé est enregistré malgré tout.`,
           variant: "destructive",
         });
+      }
+      if (notes.length > 0) {
+        toast({ title: "À savoir", description: notes.join(" ") });
       }
       onSuccess();
       onClose();
@@ -732,6 +741,11 @@ export function AbsenceRequestModal({
     if (enGroupe) {
       if (salariesChoisis.length === 0) {
         setError("Cochez au moins un salarié.");
+        return;
+      }
+      const tropDeSalaries = refusTropDeSalaries(salariesChoisis.length);
+      if (tropDeSalaries) {
+        setError(tropDeSalaries);
         return;
       }
     } else if (isRhMode && !selectedEmployeeId) {
@@ -991,6 +1005,34 @@ export function AbsenceRequestModal({
                 </ul>
               </div>
             )}
+            {bilanGroupe.enAttente.length > 0 && (
+              <div className="space-y-1 rounded-md border border-destructive/30 bg-destructive/5 p-2">
+                <p className="text-xs font-medium text-destructive">
+                  Restés en attente, à valider ou refuser dans Gestion des congés :
+                </p>
+                <ul className="space-y-0.5">
+                  {bilanGroupe.enAttente.map((r) => (
+                    <li key={r.nom + r.raison}>
+                      <span className="font-medium">{r.nom}</span> : {r.raison}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {bilanGroupe.dejaPoses.length > 0 && (
+              <div className="space-y-1 rounded-md border p-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Déjà posés, rien de plus n’est posé pour eux :
+                </p>
+                <ul className="space-y-0.5">
+                  {bilanGroupe.dejaPoses.map((r) => (
+                    <li key={r.nom + r.raison}>
+                      <span className="font-medium">{r.nom}</span> : {r.raison}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {bilanGroupe.avertissements.length > 0 && (
               <div className="space-y-1 rounded-md border border-amber-200 bg-amber-50 p-2 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
                 <p className="text-xs font-medium">Posés malgré un avertissement :</p>
@@ -1003,6 +1045,21 @@ export function AbsenceRequestModal({
                 </ul>
               </div>
             )}
+            {bilanGroupe.notes.length > 0 && (
+              <div className="space-y-1 rounded-md border p-2">
+                <p className="text-xs font-medium text-muted-foreground">À savoir :</p>
+                <ul className="space-y-0.5">
+                  {bilanGroupe.notes.map((n) => (
+                    <li key={n.nom + n.texte}>
+                      <span className="font-medium">{n.nom}</span> : {n.texte}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {bilanGroupe.notesGenerales.map((texte) => (
+              <p key={texte} className="text-xs text-muted-foreground">{texte}</p>
+            ))}
             {bilanGroupe.crees.length > 0 && (
               <div className="space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">Posés et validés :</p>
@@ -1647,7 +1704,9 @@ export function AbsenceRequestModal({
         <DialogFooter>
           {bilanGroupe ? (
             <Button
-              onClick={() => (bilanGroupe.crees.length > 0 ? onSuccess() : onClose())}
+              onClick={() =>
+                bilanGroupe.crees.length + bilanGroupe.enAttente.length > 0 ? onSuccess() : onClose()
+              }
               data-testid="fermer-bilan-pose-groupee"
             >
               Fermer

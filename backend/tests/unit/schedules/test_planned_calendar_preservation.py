@@ -390,7 +390,7 @@ def test_update_planned_calendar_refuse_d_ecrire_si_la_relecture_echoue(monkeypa
     assert appels == []
 
 
-def _provider_avec_calendrier(monkeypatch, calendrier_existant):
+def _provider_avec_calendrier(monkeypatch, calendrier_existant, fiche=None):
     """
     Monte un CalendarUpdateProvider sur un faux Supabase, et rend la fonction
     qui capture le calendrier finalement écrit.
@@ -405,7 +405,7 @@ def _provider_avec_calendrier(monkeypatch, calendrier_existant):
 
     capture = {}
     emp = MagicMock()
-    emp.data = {"company_id": "comp-1", "duree_hebdomadaire": 35}
+    emp.data = fiche or {"company_id": "comp-1", "duree_hebdomadaire": 35}
     schedule = MagicMock()
     schedule.data = (
         {"planned_calendar": {"calendrier_prevu": calendrier_existant}}
@@ -1524,3 +1524,75 @@ def test_demi_journee_posee_au_calendrier_arrive_a_la_demande(monkeypatch):
     assert appels["demi_journees"] == {28: "matin"}
     jours = ecrit["planned_calendar"]["calendrier_prevu"]
     assert all("demi_journee" not in j for j in jours)
+
+
+_TEMPS_PARTIEL = {"company_id": "comp-1", "duree_hebdomadaire": 24, "is_temps_partiel": True}
+
+
+def test_annulation_d_un_temps_partiel_sans_rythme_laisse_le_jour_a_saisir(monkeypatch):
+    """Relecture du 04/12 : un temps partiel dont le mois a été vidé ne reçoit
+    plus durée / 5 (4,8 h) sur ses jours ; ils reviennent à saisir, et c'est dit."""
+    from datetime import date
+
+    existant = [
+        {"jour": 4, "type": "travail", "heures_prevues": None},  # mar 04/08, vidé
+        {"jour": 7, "type": "travail", "heures_prevues": 8.0},  # ven 07/08
+        {"jour": 14, "type": "conges_payes", "heures_prevues": 0, "origine": "absence"},  # ven
+        {"jour": 11, "type": "conges_payes", "heures_prevues": 0, "origine": "absence"},  # mar
+    ]
+    provider, capture = _provider_avec_calendrier(monkeypatch, existant, _TEMPS_PARTIEL)
+
+    a_saisir = provider.restore_calendar_from_days(
+        "emp-1", [date(2026, 8, 11), date(2026, 8, 14)], "conge_paye"
+    )
+
+    ecrit = {e["jour"]: e for e in capture["ecrit"]}
+    assert ecrit[14]["heures_prevues"] == 8.0  # le même vendredi
+    assert ecrit[11]["type"] == "travail"
+    assert ecrit[11]["heures_prevues"] is None  # à saisir, plus 4,8 h
+    assert a_saisir == [date(2026, 8, 11)]
+
+
+def test_annulation_au_forfait_jours_tenu_en_heures_ne_rend_pas_un(monkeypatch):
+    from datetime import date
+
+    fiche = {"company_id": "comp-1", "duree_hebdomadaire": None, "is_forfait_jour": True}
+    existant = [
+        {"jour": 3, "type": "travail", "heures_prevues": 7.0},  # lun 03/08
+        {"jour": 12, "type": "conges_payes", "heures_prevues": 0, "origine": "absence"},  # mer
+    ]
+    provider, capture = _provider_avec_calendrier(monkeypatch, existant, fiche)
+
+    a_saisir = provider.restore_calendar_from_days("emp-1", [date(2026, 8, 12)], "conge_paye")
+
+    assert capture["ecrit"][1]["heures_prevues"] is None
+    assert a_saisir == [date(2026, 8, 12)]
+
+
+def test_mois_non_planifie_d_un_temps_partiel_laisse_les_autres_jours_a_saisir(monkeypatch):
+    """Les jours de remplissage d'un mois créé par la pose ne reçoivent plus
+    durée / 5 : « Ne remplir que les jours vides » les complète ensuite."""
+    from datetime import date
+
+    provider, capture = _provider_avec_calendrier(monkeypatch, None, _TEMPS_PARTIEL)
+
+    mois = provider.update_calendar_from_days("emp-1", [date(2026, 8, 14)], "conge_paye")
+
+    ecrit = {e["jour"]: e for e in capture["ecrit"]}
+    assert ecrit[14]["type"] == "conges_payes"
+    assert ecrit[3]["type"] == "travail" and ecrit[3]["heures_prevues"] is None
+    assert ecrit[1]["type"] == "weekend"
+    assert mois == [(2026, 8)]
+
+
+def test_mois_non_planifie_d_un_temps_plein_ou_d_un_forfait_garde_sa_journee(monkeypatch):
+    from datetime import date
+
+    provider, capture = _provider_avec_calendrier(monkeypatch, None)
+    assert provider.update_calendar_from_days("emp-1", [date(2026, 8, 14)], "conge_paye") == []
+    assert {e["jour"]: e for e in capture["ecrit"]}[3]["heures_prevues"] == 7.0
+
+    forfait = {"company_id": "comp-1", "duree_hebdomadaire": 35, "is_forfait_jour": True}
+    provider, capture = _provider_avec_calendrier(monkeypatch, None, forfait)
+    provider.update_calendar_from_days("emp-1", [date(2026, 8, 14)], "conge_paye")
+    assert {e["jour"]: e for e in capture["ecrit"]}[3]["heures_prevues"] == 1.0

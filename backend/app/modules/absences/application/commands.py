@@ -22,6 +22,8 @@ from app.modules.absences.domain.enums import (
 from app.modules.absences.domain.chevauchement_arret import refus_chevauchement_arret
 from app.modules.absences.domain.date_accident import avec_date_accident, refus_date_accident
 from app.modules.absences.domain.nature_arret import incoherence_nature_type_d_arret
+from app.modules.absences.domain.jour_rendu_au_planning import phrase_jours_a_saisir
+from app.modules.absences.domain.jours_deja_poses import TYPES_CONTROLES, jours_non_poses
 from app.modules.absences.domain.rules import (
     quotite_demi_journees,
 )
@@ -379,6 +381,9 @@ def update_absence_request_status(
         raise ValueError("Cette récupération est déjà validée : annulez-la pour rendre ses heures.")
 
     update_dict: dict[str, Any] = {"status": status}
+    # Ce que l'écran doit dire après coup (jours rendus sans heures, mois créé
+    # à compléter) : rendu sous la clé « notes » de la demande.
+    notes: list[str] = []
 
     precheck_modulation = None
     if status == "validated" and req_before.get("type") == "recuperation_modulation":
@@ -462,11 +467,14 @@ def update_absence_request_status(
         ]
         if a_restaurer:
             attendre_calendriers_libres(employee_id, {(d.year, d.month) for d in a_restaurer})
-            relancer_si_calendrier_reserve(
+            jours_a_saisir = relancer_si_calendrier_reserve(
                 lambda: calendar_update_provider.restore_calendar_from_days(
                     employee_id, a_restaurer, str(req_before.get("type") or "")
                 )
             )
+            phrase = phrase_jours_a_saisir(jours_a_saisir or [])
+            if phrase:
+                notes.append(phrase)
         if req_before.get("type") == "recuperation_modulation":
             # Les heures reviennent au compteur (spec 2026-11-05 § 3.5). Après le
             # planning, avant le statut : rien n'est rendu si le planning échoue,
@@ -539,7 +547,7 @@ def update_absence_request_status(
             # débité — aucune projection.
             pass
         else:
-            relancer_si_calendrier_reserve(
+            mois_a_saisir = relancer_si_calendrier_reserve(
                 lambda: calendar_update_provider.update_calendar_from_days(
                     data["employee_id"],
                     days_to_update,
@@ -552,8 +560,94 @@ def update_absence_request_status(
                     **_meta_conge_parental(data),
                 )
             )
+            phrase = _phrase_mois_crees_a_saisir(mois_a_saisir or [])
+            if phrase:
+                notes.append(phrase)
 
+    if notes:
+        data["notes"] = notes
     return data
+
+
+def _phrase_mois_crees_a_saisir(mois: list) -> str | None:
+    """Un mois sans planning créé par la projection, ses autres jours à saisir."""
+    lisibles = [f"{int(m):02d}/{int(a)}" for a, m in sorted(mois)]
+    if not lisibles:
+        return None
+    if len(lisibles) == 1:
+        debut = (
+            f"Le planning de {lisibles[0]} n'existait pas : il est créé avec cette "
+            "absence, et ses autres jours"
+        )
+    else:
+        debut = (
+            f"Les plannings de {', '.join(lisibles)} n'existaient pas : ils sont créés "
+            "avec cette absence, et leurs autres jours"
+        )
+    return (
+        f"{debut} sont à saisir (appliquez le modèle de semaine avec « Ne remplir que "
+        "les jours vides »)."
+    )
+
+
+def jours_a_ne_pas_poser(request_data: Any) -> dict[date, str]:
+    """{jour: raison} des jours d'une pose déjà couverts pour ce salarié
+    (congé, arrêt ou absence validé ou en attente) ou d'avant son entrée.
+
+    Un congé posé deux fois débitait deux fois le solde (relecture du 04/12).
+    Lève l'erreur de lecture : l'appelant décide quoi en dire.
+    """
+    type_absence = getattr(request_data, "type", None)
+    jours = list(getattr(request_data, "selected_days", None) or [])
+    if type_absence not in TYPES_CONTROLES or not jours:
+        return {}
+    employee_id = str(getattr(request_data, "employee_id", "") or "")
+    existantes = absence_repository.list_by_employee_id(employee_id) or []
+    brute = get_employee_hire_date(employee_id)
+    try:
+        date_entree = date.fromisoformat(str(brute)[:10]) if brute else None
+    except ValueError:
+        date_entree = None
+    return jours_non_poses(
+        type_absence,
+        jours,
+        getattr(request_data, "demi_journees", None),
+        existantes,
+        date_entree=date_entree,
+        event_subtype=getattr(request_data, "event_subtype", None),
+    )
+
+
+def annuler_une_pose_inachevee(request_id: str) -> str | None:
+    """Annule une demande créée par une pose dont la validation a échoué.
+
+    La saisie RH crée la demande « en attente » puis la valide : un échec en
+    cours de route laissait une demande en attente (qu'une relance doublait),
+    ou validée sans son planning (relecture du 04/12). L'annulation rend au
+    planning ce qui y a été écrit. Rend le statut qui reste en base : None si
+    la demande n'existe plus, « cancelled » si elle est annulée, sinon le
+    statut qu'elle garde (à dire à l'écran).
+    """
+    try:
+        ligne = absence_repository.get_by_id(request_id)
+    except Exception:
+        logger.exception("Pose inachevée %s : demande illisible", request_id)
+        return "inconnu"
+    if not ligne:
+        return None
+    statut = str(ligne.get("status") or "")
+    if statut not in ("pending", "validated"):
+        return statut
+    try:
+        update_absence_request_status(request_id, "cancelled")
+        return "cancelled"
+    except Exception:
+        logger.exception("Pose inachevée %s : annulation impossible", request_id)
+    try:
+        relue = absence_repository.get_by_id(request_id)
+    except Exception:
+        return statut
+    return str((relue or {}).get("status") or statut) if relue else None
 
 
 def _refus_recuperation_deja_posee(jours: list, existantes: list) -> str | None:
