@@ -596,6 +596,8 @@ def run_payslip_generation_forfait(
                 saisie,
             )
             prime_calculee.update(heures_et_taux(montant, heures_chomees_saisie))
+            # Variable générée par une règle : sa quantité et son taux (03/12).
+            prime_calculee.update(saisie.get("base_et_taux") or {})
             # Panier : nombre et montant unitaire en base et taux (L19, 26/11).
             prime_calculee.update(colonnes_panier)
             if not soumise_cotis and est_une_ppv(prime_id, libelle):

@@ -1087,6 +1087,8 @@ def run_payslip_generation_heures(
                 saisie,
             )
             prime_calculee.update(heures_et_taux(montant, heures_chomees_saisie))
+            # Variable générée par une règle : sa quantité et son taux (03/12).
+            prime_calculee.update(saisie.get("base_et_taux") or {})
             # Panier : nombre et montant unitaire en base et taux (L19, 26/11).
             prime_calculee.update(colonnes_panier)
             if not soumise_cotis and est_une_ppv(prime_id, libelle):
@@ -1270,7 +1272,10 @@ def run_payslip_generation_heures(
         night_rate = float(shift_payroll_summary.get("night_majoration_rate") or 0.5)
         paid_break = float(shift_payroll_summary.get("paid_break_hours") or 0)
         if night_hours > 0 and taux_horaire > 0:
-            taux_nuit = round(taux_horaire * (1 + night_rate), 4)
+            # La ligne ne paie que la majoration (les heures sont déjà dans le
+            # salaire de base) : son taux est la majoration, pas 1 + majoration,
+            # pour que base × taux = montant (03/12).
+            taux_nuit = round(taux_horaire * night_rate, 4)
             gain_nuit = round(night_hours * taux_horaire * night_rate, 2)
             details_brut.append(
                 {

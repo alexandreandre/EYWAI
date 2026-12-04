@@ -157,8 +157,9 @@ export function ReglageNuit({ conditions, onChange }: Props) {
       {depuisPointages && (
         <>
           <p className="text-sm text-muted-foreground">
-            Martine compte les heures de chaque poste pointé (première entrée, dernière sortie) tombées dans la plage
-            de nuit. Un poste de 5 h donne 1 h de nuit (5 h - 6 h).
+            Martine compte les heures de chaque poste pointé (arrivée, départ) tombées dans la plage de nuit, pause
+            retirée. Un poste de 5 h donne 1 h de nuit (5 h - 6 h). Sans départ, le poste court de l&apos;arrivée sur
+            les heures du jour ; sans arrivée, le jour prend celle de sa semaine.
           </p>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             Nuit de
