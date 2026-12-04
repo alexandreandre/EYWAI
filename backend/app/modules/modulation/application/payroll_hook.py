@@ -40,6 +40,9 @@ class ModulationPayrollResult:
     regle: str = ""
     #: Heures saisies à la main qui restent à payer (25 %, 50 %) ; None sans saisie.
     declaration_restante: tuple[float, float] | None = None
+    #: Compteur de modulation reporté : le détail du mois (solde d'avant, heures
+    #: du mois, payées, solde d'après, semaines) ; None dans les autres modes.
+    compteur_reporte: dict[str, Any] | None = None
 
 
 def _monday_of_week(d: date) -> date:
@@ -159,6 +162,189 @@ def _decision_du_mois(employee_id: str, year: int, month: int) -> dict[str, Any]
     return None
 
 
+#: La règle que le bulletin porte au compteur de modulation reporté.
+REGLE_COMPTEUR_REPORTE = "compteur_reporte"
+_TYPES_HS = ("travail_hs25", "travail_hs50")
+_TYPES_MANQUE_DE_LA_SEMAINE = ("absence_injustifiee_base", "absence_injustifiee_hs25")
+
+
+def bilan_du_compteur_reporte(
+    company_id: str | None,
+    employee_id: str | None,
+    planned_all: list[dict[str, Any]],
+    actual_all: list[dict[str, Any]],
+    fenetre: tuple[date, date],
+    duree_hebdo: float,
+    *,
+    contrat: tuple[date | None, date | None] = (None, None),
+) -> dict[str, Any] | None:
+    """Le bilan des semaines de la fenêtre pour le compteur de modulation
+    reporté, sous la forme des saisies du mois ; None hors de ce mode (rien ne
+    change alors), et pour un temps partiel (ses heures au-delà du contrat sont
+    des heures complémentaires : la RH de Cartol le dit aussi)."""
+    if not company_id or not employee_id:
+        return None
+    from app.modules.modulation.domain.compteur_reporte import (
+        bilan_des_semaines,
+        ecarts_des_semaines,
+        est_compteur_reporte,
+    )
+    from app.modules.payroll.application.compensation_semaines import (
+        s_applique_au_contrat,
+    )
+
+    settings = reglages_du_salarie(str(company_id), str(employee_id))
+    if not est_compteur_reporte(settings) or not s_applique_au_contrat(duree_hebdo):
+        return None
+    ecarts = ecarts_des_semaines(
+        planned_all, actual_all, fenetre, float(duree_hebdo), contrat=contrat
+    )
+    bilan = bilan_des_semaines(ecarts, float(duree_hebdo)).en_saisie()
+    sortie = contrat[1]
+    if sortie is not None and (sortie.year, sortie.month) <= (fenetre[1].year, fenetre[1].month):
+        # Dernier bulletin du contrat : le compteur positif est payé en entier
+        # (Quadra : « SOLDE MODUL. = 00H » au départ) ; un solde négatif n'est
+        # pas retenu.
+        bilan["sortie"] = sortie.isoformat()
+    return bilan
+
+
+def _dans_les_bornes(ev: dict[str, Any], bornes: tuple[date, date] | None) -> bool:
+    if bornes is None:
+        return True
+    brut = ev.get("date_complete")
+    try:
+        d = date.fromisoformat(str(brut)[:10]) if brut else None
+    except ValueError:
+        d = None
+    return d is not None and bornes[0] <= d <= bornes[1]
+
+
+def _appliquer_le_compteur_reporte(
+    company_id: str,
+    employee_id: str,
+    year: int,
+    month: int,
+    calendrier_etendu: list[dict[str, Any]],
+    settings: ModulationSettings,
+    bilan: dict[str, Any] | None,
+    *,
+    persister: bool,
+    bornes_variables: tuple[date, date] | None,
+    heures_declarees: tuple[float, float] | None,
+) -> tuple[list[dict[str, Any]], list[str], ModulationPayrollResult]:
+    """Compteur de modulation reporté (`domain/compteur_reporte.py`).
+
+    Les heures sup du planning et les manques de la semaine sortent du
+    calendrier de la fenêtre : le compteur les porte, heure pour heure. Ce qui
+    dépasse le plafond est payé, par les saisies du mois (25 %, 50 %). Un seul
+    mouvement de paie par mois : la variation du compteur (crédit, ou
+    ajustement s'il baisse). Les repos de modulation pris ne se débitent pas :
+    ils sont déjà un écart négatif de leur semaine."""
+    from app.modules.modulation.domain.compteur_reporte import (
+        compteur_du_mois,
+        mouvements_du_compteur,
+    )
+    from app.modules.modulation.domain.hour_account_rules import (
+        mouvements_hors_paie_du_mois,
+        solde_au,
+    )
+
+    if bilan is None:
+        # Temps partiel (heures complémentaires) : rien au compteur, rien ne change.
+        return calendrier_etendu, [], ModulationPayrollResult(regle=REGLE_COMPTEUR_REPORTE)
+    if bilan.get("non_lu"):
+        from app.modules.payroll.engine.lectures import LectureIndispensable
+
+        raise LectureIndispensable(
+            "Le compteur de modulation n'a pas pu être lu : réessayez dans un instant."
+        )
+
+    mouvements = mouvements_du_compteur(
+        mouvements_hors_paie_du_mois(repo.list_movements_for_employee(employee_id), year, month)
+    )
+    solde_avant = solde_au(mouvements, year, month)
+    semaines = list(bilan.get("semaines") or [])
+    # Au départ du salarié, plus rien à garder : tout le solde positif est payé.
+    # Salarié réglé « toujours au compteur » : tout y reste, sans plafond (la
+    # « récup » de Quadra, sans paiement au-delà de 14 h).
+    plafond: float | None
+    if bilan.get("sortie"):
+        plafond = 0.0
+    elif repo.get_hs_routing_override(employee_id) == "account_all":
+        plafond = None
+    else:
+        plafond = float(settings.max_account_balance_hours or 0.0)
+    compteur = compteur_du_mois(
+        solde_avant,
+        float(bilan.get("heures_25") or 0.0),
+        float(bilan.get("heures_50") or 0.0),
+        plafond,
+        paye_impose=heures_declarees,
+        semaines=semaines,
+    )
+    calendrier = [
+        ev
+        for ev in calendrier_etendu
+        if not (
+            str(ev.get("type") or "") in (*_TYPES_HS, *_TYPES_MANQUE_DE_LA_SEMAINE)
+            and _dans_les_bornes(ev, bornes_variables)
+        )
+    ]
+    detail = {
+        "solde_avant": compteur.solde_avant,
+        "heures_25": compteur.heures_25,
+        "heures_50": compteur.heures_50,
+        "heures_du_mois": compteur.heures_du_mois,
+        "paye_25": compteur.paye_25,
+        "paye_50": compteur.paye_50,
+        "solde_apres": compteur.solde_apres,
+        "plafond": plafond,
+        "semaines": semaines,
+    }
+    movement_ids: list[str] = []
+    variation = compteur.mouvement
+    if persister and variation != 0:
+        row = repo.insert_movement(
+            {
+                "company_id": company_id,
+                "employee_id": employee_id,
+                "year": year,
+                "month": month,
+                "movement_type": "credit_hs" if variation > 0 else "adjustment",
+                "hours": variation,
+                "status": "validated",
+                "source": "payroll_auto",
+                "metadata": {"compteur_reporte": detail},
+            }
+        )
+        movement_ids.append(str(row["id"]))
+        sync_account_balance_cache(company_id, employee_id, year)
+    if persister:
+        sync_employee_modulation_counter(
+            company_id,
+            employee_id,
+            year,
+            settings=settings,
+            period_credited_hours=variation,
+            period_paid_hours=compteur.paye,
+        )
+    return (
+        calendrier,
+        movement_ids,
+        ModulationPayrollResult(
+            hs_realisees=compteur.heures_du_mois,
+            hs_credited=0.0,
+            hs_paid=compteur.paye,
+            movement_ids=tuple(movement_ids),
+            repos_credite=variation,
+            regle=REGLE_COMPTEUR_REPORTE,
+            declaration_restante=(compteur.paye_25, compteur.paye_50),
+            compteur_reporte=detail,
+        ),
+    )
+
+
 def apply_modulation_hour_account_to_calendar(
     company_id: str,
     employee_id: str,
@@ -170,6 +356,7 @@ def apply_modulation_hour_account_to_calendar(
     bornes_variables: tuple[date, date] | None = None,
     majorations: dict[str, float] | None = None,
     heures_declarees: tuple[float, float] | None = None,
+    bilan_des_semaines: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], ModulationPayrollResult]:
     """Met au compteur de récupération les heures sup du mois que la paie ne
     paie pas, à l'équivalent majoré (spec 2026-11-05-heures-de-recuperation).
@@ -184,6 +371,21 @@ def apply_modulation_hour_account_to_calendar(
     settings = reglages_du_salarie(company_id, employee_id)
     if not settings.hour_account_enabled:
         return calendrier_etendu, [], ModulationPayrollResult()
+    from app.modules.modulation.domain.compteur_reporte import est_compteur_reporte
+
+    if est_compteur_reporte(settings):
+        return _appliquer_le_compteur_reporte(
+            company_id,
+            employee_id,
+            year,
+            month,
+            calendrier_etendu,
+            settings,
+            bilan_des_semaines,
+            persister=persister,
+            bornes_variables=bornes_variables,
+            heures_declarees=heures_declarees,
+        )
     calendrier_d_origine = calendrier_etendu
 
     from app.modules.modulation.domain.hour_account_rules import (
@@ -356,9 +558,30 @@ def etat_recuperation_du_bulletin(
     settings = reglages_du_salarie(company_id, employee_id)
     if not settings.hour_account_enabled:
         return None
-    from app.modules.modulation.domain.hour_account_rules import etat_du_mois, solde_payable
+    from app.modules.modulation.domain.compteur_reporte import (
+        est_compteur_reporte,
+        mouvements_du_compteur,
+    )
+    from app.modules.modulation.domain.hour_account_rules import (
+        etat_du_mois,
+        solde_payable,
+    )
 
     mouvements = repo.list_movements_for_employee(employee_id)
+    if est_compteur_reporte(settings):
+        # Compteur de modulation : les repos pris sont dans les écarts des
+        # semaines, pas des débits ; pas de « droit à repos sous deux mois ».
+        mouvements = mouvements_du_compteur(mouvements)
+        return {
+            **etat_du_mois(
+                mouvements,
+                year,
+                month,
+                credit_du_calcul=None if credit_du_calcul is None else float(credit_du_calcul),
+            ),
+            "payable": solde_payable(mouvements, year, month),
+            "modulation": True,
+        }
     if settings.hs_routing_policy == "pay_all" and not mouvements and not credit_du_calcul:
         # Société qui paie ses heures sup, salarié sans compteur : rien à imprimer.
         # S'il a un solde (reprise de Quadra, société repassée en « payées »), il

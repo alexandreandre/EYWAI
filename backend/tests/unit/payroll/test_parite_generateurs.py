@@ -246,6 +246,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
         "aggregate_shift_payroll_metrics": "heures de nuit et pauses du planning d'équipe",
         "est_declaration_bulletin": "heures sup déclarées depuis le bulletin",
         "enrich_payroll_events_metadata": "compteur de modulation",
+        "bilan_du_compteur_reporte": (
+            "compteur de modulation reporté : heures seulement, le forfait jours "
+            "n'a pas de compteur d'heures"
+        ),
         "recalculer_credits_repos_employe": "repos compensateur des heures sup",
         "avec_repli": "repli du repos compensateur",
         "_build_temps_travail_payload": "temps de travail en heures (le forfait a le sien)",
@@ -277,6 +281,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
             "sans retenue jour par jour à rapprocher des heures du contrat"
         ),
         "saisie_paiement_solde": "paiement du solde du compteur",
+        "heures_en_texte": (
+            "solde du compteur de modulation reporté : heures seulement, le forfait "
+            "jours n'a pas de compteur d'heures"
+        ),
     },
 }
 

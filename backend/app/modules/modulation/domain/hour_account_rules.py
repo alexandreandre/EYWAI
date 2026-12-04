@@ -333,6 +333,11 @@ def solde_au(movements: list[dict[str, Any]], annee: int, mois: int) -> float:
     )
 
 
+#: Ce que la paie du mois pose au compteur : un crédit d'heures sup, ou, au
+#: compteur de modulation reporté, la variation du mois (négative : ajustement).
+TYPES_POSES_PAR_LA_PAIE = ("credit_hs", "adjustment")
+
+
 def mouvements_hors_paie_du_mois(
     movements: list[dict[str, Any]], annee: int, mois: int
 ) -> list[dict[str, Any]]:
@@ -343,7 +348,7 @@ def mouvements_hors_paie_du_mois(
         m
         for m in movements
         if not (
-            str(m.get("movement_type") or "") == "credit_hs"
+            str(m.get("movement_type") or "") in TYPES_POSES_PAR_LA_PAIE
             and str(m.get("source") or "") == "payroll_auto"
             and int(m.get("year") or 0) == annee
             and m.get("month") is not None
@@ -367,11 +372,12 @@ def etat_du_mois(
     base = movements
     if credit_du_calcul is not None:
         base = mouvements_hors_paie_du_mois(movements, annee, mois)
-        if credit_du_calcul > 0:
+        if credit_du_calcul != 0:
+            # Négatif au seul compteur de modulation reporté (mois sous l'horaire).
             base = [
                 *base,
                 {
-                    "movement_type": "credit_hs",
+                    "movement_type": "credit_hs" if credit_du_calcul > 0 else "adjustment",
                     "hours": float(credit_du_calcul),
                     "year": annee,
                     "month": mois,

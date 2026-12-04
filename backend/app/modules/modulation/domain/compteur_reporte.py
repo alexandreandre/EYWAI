@@ -1,0 +1,292 @@
+"""Compteur de modulation reporté (accord de modulation mensuelle) — domaine pur.
+
+Règle de l'accord de Cartol (note de Gaëlle du 03/12/2026, méthode de la RH de
+Cartol, feuille « 3-Heures supplémentaires » de 05/2025) :
+
+- par jour, l'écart entre les heures faites et l'horaire contractuel, positif
+  ou négatif ; un jour de repos de modulation pris est un écart négatif du
+  jour (−7,83 h), sans débit à part ;
+- par semaine entière (lundi au dimanche), 25 % = min(total, 8), négatif
+  compris, et 50 % = ce qui dépasse 8 h (au-delà de 43 h pour un contrat de
+  35 h) ;
+- par mois : compteur = solde d'avant + heures du mois (25 % + 50 %), crédité
+  heure pour heure, jamais majoré ; au-delà du plafond (14 h), l'excédent est
+  payé en heures supplémentaires, le 50 % du mois d'abord, le reste à 25 %, et
+  le compteur revient au plafond ; sinon rien n'est payé et le compteur est
+  reporté tel quel.
+
+Réglage, sans migration : `hs_routing_policy = account_all`,
+`account_credit_source = surplus_over_modulated` (« surplus au-delà du
+modulé »), `max_account_balance_hours` = le plafond. Les autres réglages ne
+changent rien.
+
+Heures seulement : le forfait jours n'a pas de compteur d'heures.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from typing import Any
+
+#: Au-delà de 43 h dans la semaine, les heures sup passent à 50 %.
+SEUIL_50_HEBDO = 43.0
+#: Source d'une demande de récupération posée en congé (`_stamp_source_absence_conges`).
+SOURCE_REPOS_DE_MODULATION = "recuperation_modulation"
+#: Clé des saisies du mois où le générateur pose le bilan des semaines.
+CLE_BILAN_DES_SEMAINES = "compteur_modulation_semaines"
+
+
+def est_compteur_reporte(settings: Any) -> bool:
+    """Le mode « compteur de modulation reporté » est-il réglé pour ces réglages ?"""
+    return (
+        getattr(settings, "hour_account_enabled", False) is True
+        and getattr(settings, "hs_routing_policy", None) == "account_all"
+        and getattr(settings, "account_credit_source", None) == "surplus_over_modulated"
+        and isinstance(getattr(settings, "max_account_balance_hours", None), (int, float))
+    )
+
+
+def est_repos_de_modulation_pris(mouvement: Mapping[str, Any]) -> bool:
+    """Le débit posé à la validation d'un repos de modulation : dans ce mode, le
+    jour est déjà un écart négatif de sa semaine, il ne se débite pas deux fois."""
+    return (
+        str(mouvement.get("movement_type") or "") == "debit_recovery"
+        and str(mouvement.get("source") or "") == "absence"
+    )
+
+
+def mouvements_du_compteur(mouvements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Les mouvements qui font le compteur dans ce mode : tous, sauf les débits
+    des repos pris (comptés dans les écarts des semaines)."""
+    return [m for m in mouvements if not est_repos_de_modulation_pris(m)]
+
+
+def _lundi(d: date) -> date:
+    return d - timedelta(days=d.weekday())
+
+
+def _date(j: Mapping[str, Any]) -> date | None:
+    try:
+        return date(int(j["annee"]), int(j["mois"]), int(j["jour"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _repos_pose_sur_un_jour_de_travail(p: Mapping[str, Any]) -> bool:
+    """Un jour de travail du modèle passé en « repos » au planning, son horaire
+    gardé (Cartol, 21/09-25/10/2026 : 7,83 h ou 3,75 h) : un repos de modulation
+    pris, que la RH compte en écart négatif du jour."""
+    return str(p.get("type") or "") in ("repos", "weekend") and float(
+        p.get("heures_prevues") or 0.0
+    ) > 0
+
+
+def _heures_prevues_du_jour(p: Mapping[str, Any]) -> float:
+    """L'horaire de travail du jour : le sien, ou celui qu'une absence a remplacé."""
+    if str(p.get("type") or "") == "travail" or _repos_pose_sur_un_jour_de_travail(p):
+        return float(p.get("heures_prevues") or 0.0)
+    avant = p.get("entree_avant_absence")
+    if isinstance(avant, Mapping) and str(avant.get("type") or "") == "travail":
+        return float(avant.get("heures_prevues") or 0.0)
+    return 0.0
+
+
+def horaire_contractuel_par_jour(
+    planned_all: list[dict[str, Any]], duree_hebdo: float
+) -> dict[date, float]:
+    """L'horaire contractuel de chaque jour de travail prévu, au centième.
+
+    L'horaire du planning, sans dépasser le contrat dans la semaine : le
+    surplus est retiré des derniers jours (Cartol : 7 h 50 du lundi au jeudi et
+    3 h 45 le vendredi au planning = 35 h 05 ; la RH compte 7,83 et 3,67)."""
+    par_semaine: dict[date, list[tuple[date, float]]] = {}
+    for p in planned_all:
+        d = _date(p)
+        heures = _heures_prevues_du_jour(p)
+        if d is None or heures <= 0:
+            continue
+        par_semaine.setdefault(_lundi(d), []).append((d, heures))
+    horaire: dict[date, float] = {}
+    plafond = float(duree_hebdo or 0.0)
+    for jours in par_semaine.values():
+        cumul = 0.0
+        for d, heures in sorted(jours):
+            retenu = max(0.0, min(heures, plafond - cumul)) if plafond > 0 else heures
+            cumul += heures
+            horaire[d] = round(retenu, 2)
+    return horaire
+
+
+def _dans(d: date, bornes: tuple[date | None, date | None]) -> bool:
+    debut, fin = bornes
+    return (debut is None or d >= debut) and (fin is None or d <= fin)
+
+
+def ecarts_des_semaines(
+    planned_all: list[dict[str, Any]],
+    actual_all: list[dict[str, Any]],
+    fenetre: tuple[date, date],
+    duree_hebdo: float,
+    *,
+    contrat: tuple[date | None, date | None] = (None, None),
+    mois_sans_pointage: Any = None,
+) -> dict[date, float]:
+    """Écart (fait − contractuel) de chaque semaine dont le lundi est dans la
+    fenêtre, par lundi.
+
+    - jour de travail prévu et pointé : heures faites − horaire contractuel ;
+      prévu sans pointage (ou mois sans aucun pointage) : neutre ;
+    - repos de modulation pris (congé posé par une demande de récupération, ou
+      jour de travail du modèle passé en repos au planning) : − horaire
+      contractuel du jour ;
+    - congé payé, arrêt, férié, école, RTT, absence non rémunérée : neutres
+      (payés ou retenus ailleurs) ;
+    - jour non prévu (repos, week-end) travaillé : + heures faites.
+    Hors contrat (avant l'entrée, après la sortie), rien ne compte.
+    """
+    debut, fin = fenetre
+    horaire = horaire_contractuel_par_jour(planned_all, duree_hebdo)
+    reel: dict[date, float] = {}
+    for j in actual_all:
+        d = _date(j)
+        # Le repli sur le planning (mois sans pointage) n'est pas un pointage.
+        if d is None or j.get("source_repli_planning") or j.get("heures_faites") in (None, ""):
+            continue
+        reel[d] = float(j.get("heures_faites") or 0.0)
+
+    ecarts: dict[date, float] = {}
+    vus: set[date] = set()
+
+    def ajouter(d: date, ecart: float) -> None:
+        lundi = _lundi(d)
+        ecarts[lundi] = round(ecarts.get(lundi, 0.0) + round(ecart, 2), 2)
+
+    def dans_la_periode(d: date) -> bool:
+        return debut <= _lundi(d) <= fin and _dans(d, contrat)
+
+    for p in planned_all:
+        d = _date(p)
+        if d is None or not dans_la_periode(d):
+            continue
+        vus.add(d)
+        type_prevu = str(p.get("type") or "")
+        if type_prevu == "travail":
+            if mois_sans_pointage is not None and mois_sans_pointage(d):
+                continue
+            if d in reel:
+                ajouter(d, reel[d] - horaire.get(d, 0.0))
+            continue
+        if (
+            type_prevu == "conges_payes"
+            and str(p.get("source_absence") or "") == SOURCE_REPOS_DE_MODULATION
+        ):
+            ajouter(d, -horaire.get(d, 0.0))
+            continue
+        if _repos_pose_sur_un_jour_de_travail(p):
+            ajouter(d, reel.get(d, 0.0) - horaire.get(d, 0.0))
+            continue
+        if type_prevu in ("repos", "weekend") and reel.get(d, 0.0) > 0:
+            ajouter(d, reel[d])
+    for d, faites in reel.items():
+        if d not in vus and faites > 0 and dans_la_periode(d):
+            ajouter(d, faites)
+    return dict(sorted(ecarts.items()))
+
+
+def repartir_la_semaine(total: float, duree_hebdo: float) -> tuple[float, float]:
+    """(25 %, 50 %) d'une semaine : 25 % = min(total, 43 − contrat), négatif
+    compris ; 50 % = ce qui dépasse."""
+    seuil25 = max(SEUIL_50_HEBDO - float(duree_hebdo or 0.0), 0.0)
+    return round(min(total, seuil25), 2), round(max(total - seuil25, 0.0), 2)
+
+
+@dataclass(frozen=True)
+class BilanDesSemaines:
+    semaines: tuple[tuple[date, float, float, float], ...]
+    heures_25: float
+    heures_50: float
+
+    def en_saisie(self) -> dict[str, Any]:
+        """Sous la forme que les saisies du mois transportent (JSON)."""
+        return {
+            "semaines": [
+                {"lundi": lundi.isoformat(), "ecart": total, "h25": h25, "h50": h50}
+                for lundi, total, h25, h50 in self.semaines
+            ],
+            "heures_25": self.heures_25,
+            "heures_50": self.heures_50,
+        }
+
+
+def bilan_des_semaines(ecarts: Mapping[date, float], duree_hebdo: float) -> BilanDesSemaines:
+    semaines = []
+    h25 = h50 = 0.0
+    for lundi, total in sorted(ecarts.items()):
+        a, b = repartir_la_semaine(total, duree_hebdo)
+        semaines.append((lundi, round(total, 2), a, b))
+        h25 += a
+        h50 += b
+    return BilanDesSemaines(tuple(semaines), round(h25, 2), round(h50, 2))
+
+
+@dataclass(frozen=True)
+class CompteurDuMois:
+    solde_avant: float
+    heures_25: float
+    heures_50: float
+    paye_25: float
+    paye_50: float
+    solde_apres: float
+    semaines: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def heures_du_mois(self) -> float:
+        return round(self.heures_25 + self.heures_50, 2)
+
+    @property
+    def paye(self) -> float:
+        return round(self.paye_25 + self.paye_50, 2)
+
+    @property
+    def mouvement(self) -> float:
+        """Ce que le mois pose au compteur : heures du mois − heures payées."""
+        return round(self.solde_apres - self.solde_avant, 2)
+
+
+def compteur_du_mois(
+    solde_avant: float,
+    heures_25: float,
+    heures_50: float,
+    plafond: float | None,
+    *,
+    paye_impose: tuple[float, float] | None = None,
+    semaines: list[dict[str, Any]] | None = None,
+) -> CompteurDuMois:
+    """Le compteur du mois et les heures sup qu'il paie.
+
+    `plafond` None : tout reste au compteur, rien n'est payé (salarié réglé
+    « toujours au compteur »).
+    `paye_impose` : heures sup saisies à la main (25 %, 50 %) ; elles sont
+    payées telles quelles et le compteur garde le reste (avant − payé + mois)."""
+    solde_avant = round(float(solde_avant or 0.0), 2)
+    heures_25 = round(float(heures_25 or 0.0), 2)
+    heures_50 = round(max(float(heures_50 or 0.0), 0.0), 2)
+    compteur = round(solde_avant + heures_25 + heures_50, 2)
+    if paye_impose is not None:
+        p25 = round(max(float(paye_impose[0] or 0.0), 0.0), 2)
+        p50 = round(max(float(paye_impose[1] or 0.0), 0.0), 2)
+    else:
+        paye = 0.0 if plafond is None else round(max(compteur - float(plafond), 0.0), 2)
+        p50 = round(min(heures_50, paye), 2)
+        p25 = round(paye - p50, 2)
+    return CompteurDuMois(
+        solde_avant=solde_avant,
+        heures_25=heures_25,
+        heures_50=heures_50,
+        paye_25=p25,
+        paye_50=p50,
+        solde_apres=round(compteur - p25 - p50, 2),
+        semaines=list(semaines or []),
+    )
