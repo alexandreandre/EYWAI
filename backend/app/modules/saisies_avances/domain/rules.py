@@ -877,6 +877,29 @@ def phrase_bulletins_a_regenerer(mois: List[Tuple[int, int]]) -> str | None:
     )
 
 
+def phrase_bulletins_recalcules(mois: List[Tuple[int, int]]) -> str | None:
+    """Les brouillons régénérés tout seuls après le geste (S1b) ; None sans."""
+    mois = sorted({(int(a), int(m)) for a, m in mois})
+    if not mois:
+        return None
+    if len(mois) == 1:
+        return f"Bulletin {_liste_des_mois(mois)} (brouillon) recalculé avec ce changement."
+    return f"Bulletins {_liste_des_mois(mois)} (brouillons) recalculés avec ce changement."
+
+
+def phrase_recalcul_echoue(echecs: List[Tuple[Tuple[int, int], str]]) -> str | None:
+    """Les brouillons que la régénération automatique n'a pas pu refaire : ils
+    gardent leur marque et ne se valident pas avant d'être régénérés ; None sans."""
+    phrases = []
+    for (annee, mois), raison in sorted(echecs):
+        detail = f" ({raison.strip().rstrip('.')})" if (raison or "").strip() else ""
+        phrases.append(
+            f"Le bulletin {_de_mois(annee, mois)} (brouillon) n'a pas pu être recalculé tout seul"
+            f"{detail} : régénérez-le, il ne se valide pas avant."
+        )
+    return " ".join(phrases) or None
+
+
 def marque_recalcul_en_attente(avance: Dict[str, Any], geste: str, maintenant: str) -> Dict[str, Any]:
     """La marque posée sur un brouillon calculé avant le changement d'une avance.
 

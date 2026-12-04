@@ -126,6 +126,8 @@ export interface SalaryAdvance {
   motif_non_annulable?: string | null;
   /** Après une modification ou une annulation : les brouillons à régénérer. */
   a_regenerer?: string | null;
+  /** Les brouillons que Martine a recalculés tout seuls juste après le geste. */
+  bulletins_recalcules?: string | null;
 }
 
 export interface RetenueDeBrouillon {
@@ -355,6 +357,8 @@ export interface SalaryAdvancePayment {
   created_by?: string;
   /** Les brouillons à régénérer après ce versement. */
   a_regenerer?: string | null;
+  /** Les brouillons recalculés tout seuls juste après. */
+  bulletins_recalcules?: string | null;
 }
 
 export interface SalaryAdvancePaymentCreate {
@@ -411,7 +415,7 @@ export async function getPaymentProofUrl(payment_id: string): Promise<{ url: str
 
 export async function deleteAdvancePayment(
   payment_id: string
-): Promise<{ success: boolean; a_regenerer?: string | null }> {
+): Promise<{ success: boolean; a_regenerer?: string | null; bulletins_recalcules?: string | null }> {
   const response = await apiClient.delete(`/api/saisies-avances/advance-payments/${payment_id}`);
   return response.data ?? { success: true };
 }

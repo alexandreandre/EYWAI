@@ -11,6 +11,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useToast } from "@/components/ui/use-toast";
 import { AlertCircle, Eye, FileText, Trash2 } from "lucide-react";
 import { getAdvancePayments, getPaymentProofUrl, deleteAdvancePayment } from '@/api/saisiesAvances';
+import { phraseApresLeGeste } from './correctionAvance';
 import type { SalaryAdvance, SalaryAdvancePayment } from '@/api/saisiesAvances';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdvancePaymentModal } from './AdvancePaymentModal';
@@ -85,7 +86,7 @@ export function SalaryAdvanceDetail({ advance, onClose, onUpdate }: SalaryAdvanc
       const resultat = await deleteAdvancePayment(paymentId);
       toast({
         title: "Paiement supprimé",
-        description: resultat?.a_regenerer ?? undefined,
+        description: phraseApresLeGeste(resultat) ?? undefined,
       });
       void fetchPayments();
       onUpdate?.(resultat?.a_regenerer);

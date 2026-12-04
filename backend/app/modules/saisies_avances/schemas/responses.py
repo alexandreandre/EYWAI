@@ -119,6 +119,8 @@ class SalaryAdvance(BaseModel):
     motif_non_annulable: Optional[str] = None
     #: après une création, une modification, une annulation : les brouillons à régénérer.
     a_regenerer: Optional[str] = None
+    #: … et ceux que Martine a régénérés tout seuls juste après (S1b).
+    bulletins_recalcules: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -233,6 +235,8 @@ class SalaryAdvancePayment(BaseModel):
     created_by: Optional[str] = None
     #: Les brouillons à régénérer après ce versement (None : aucun).
     a_regenerer: Optional[str] = None
+    #: Les brouillons régénérés tout seuls juste après (S1b).
+    bulletins_recalcules: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

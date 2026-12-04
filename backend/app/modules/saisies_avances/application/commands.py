@@ -9,6 +9,7 @@ from typing import Any
 
 from . import service
 from .dto import UserContext
+from .regeneration import apres_le_geste
 
 
 def create_salary_seizure(seizure_data: Any, created_by_id: Any) -> Any:
@@ -27,8 +28,9 @@ def delete_salary_seizure(seizure_id: str) -> None:
 
 
 def create_salary_advance(advance_data: Any, ctx: UserContext) -> Any:
-    """Crée une demande d'avance (employé ou RH)."""
-    return service.create_salary_advance(advance_data, ctx)
+    """Crée une demande d'avance (employé ou RH) ; déjà versée, le brouillon
+    du mois est régénéré juste après (S1b)."""
+    return apres_le_geste(service.create_salary_advance(advance_data, ctx), ctx.user_id)
 
 
 def approve_salary_advance(advance_id: str, approved_by_id: Any) -> Any:
@@ -42,13 +44,15 @@ def reject_salary_advance(advance_id: str, rejection_reason: str) -> Any:
 
 
 def update_salary_advance(advance_id: str, update_data: Any) -> Any:
-    """Corrige le montant ou la date de versement d'une avance."""
-    return service.update_salary_advance(advance_id, update_data)
+    """Corrige le montant ou la date de versement d'une avance ; les brouillons
+    concernés sont régénérés juste après (S1b)."""
+    return apres_le_geste(service.update_salary_advance(advance_id, update_data))
 
 
 def cancel_salary_advance(advance_id: str, motif: Any = None) -> Any:
-    """Annule une avance, quel que soit son statut."""
-    return service.cancel_salary_advance(advance_id, motif)
+    """Annule une avance, quel que soit son statut ; les brouillons qui la
+    retenaient sont régénérés juste après (S1b)."""
+    return apres_le_geste(service.cancel_salary_advance(advance_id, motif))
 
 
 def get_payment_upload_url(filename: str, user_id: Any) -> Any:
@@ -57,13 +61,13 @@ def get_payment_upload_url(filename: str, user_id: Any) -> Any:
 
 
 def create_advance_payment(payment_data: Any, created_by_id: Any) -> Any:
-    """Crée un paiement d'avance (versement avec preuve)."""
-    return service.create_advance_payment(payment_data, created_by_id)
+    """Crée un paiement d'avance ; le brouillon concerné est régénéré juste après (S1b)."""
+    return apres_le_geste(service.create_advance_payment(payment_data, created_by_id), created_by_id)
 
 
 def delete_advance_payment(payment_id: str) -> Any:
-    """Supprime un paiement d'avance."""
-    return service.delete_advance_payment(payment_id)
+    """Supprime un paiement d'avance ; le brouillon concerné est régénéré juste après (S1b)."""
+    return apres_le_geste(service.delete_advance_payment(payment_id))
 
 
 def reconcile_acompte_prime(advance_id: str, reconcile_data: Any) -> Any:

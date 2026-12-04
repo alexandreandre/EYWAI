@@ -33,6 +33,7 @@ from app.modules.saisies_avances.application.dto import (
     UserContext,
     ValidationError,
 )
+from app.modules.saisies_avances.application.regeneration import CLE_BROUILLONS_MARQUES
 from app.modules.saisies_avances.domain import rules as domain_rules
 from app.modules.saisies_avances.infrastructure import mappers as infra_mappers
 from app.modules.saisies_avances.infrastructure.providers import advance_payment_storage
@@ -515,8 +516,9 @@ def _creer_deja_versee(
         a_marquer = _brouillons_qui_la_retiendront(employee_id, jour)
         return a_marquer, set(a_marquer.values()) | {(jour.year, jour.month)}
 
+    ids: List[str] = []
     with _relu_sous_verrous(employee_id, lire) as a_marquer:
-        marques = _marquer_les_brouillons(avance, a_marquer, "saisie")
+        marques = _marquer_les_brouillons(avance, a_marquer, "saisie", ids)
         row = advance_repository.create(avance)
         try:
             advance_payment_repository.create(
@@ -534,7 +536,9 @@ def _creer_deja_versee(
             logger.exception("Versement de l'avance %s non écrit : l'avance est retirée", row.get("id"))
             advance_repository.delete(str(row["id"]))
             raise
-    return _etat_pour_l_ecran(row, domain_rules.phrase_bulletins_a_regenerer(marques))
+    return _avec_les_brouillons_marques(
+        _etat_pour_l_ecran(row, domain_rules.phrase_bulletins_a_regenerer(marques)), ids
+    )
 
 
 def approve_salary_advance(advance_id: str, approved_by_id: Any) -> Dict[str, Any]:
@@ -656,11 +660,15 @@ def _premier_versement(versements: List[Dict[str, Any]]) -> Any:
 
 
 def _marquer_les_brouillons(
-    advance: Dict[str, Any], brouillons: Dict[str, Any], geste: str
+    advance: Dict[str, Any],
+    brouillons: Dict[str, Any],
+    geste: str,
+    ids: Optional[List[str]] = None,
 ) -> List[Any]:
     """Pose « recalcul en attente » sur chaque brouillon concerné, avant toute
     autre écriture : si la suite échoue, aucun ne se valide sans être régénéré.
-    Rend les mois effectivement marqués (un bulletin validé entre-temps ne l'est pas)."""
+    Rend les mois effectivement marqués (un bulletin validé entre-temps ne l'est
+    pas) ; leurs identifiants vont dans `ids`, pour la régénération (S1b)."""
     if not brouillons:
         return []
     marque = domain_rules.marque_recalcul_en_attente(advance, geste, datetime.now().isoformat())
@@ -668,7 +676,15 @@ def _marquer_les_brouillons(
     for payslip_id, mois in brouillons.items():
         if marquer_recalcul_en_attente(str(payslip_id), marque):
             marques.append(mois)
+            if ids is not None:
+                ids.append(str(payslip_id))
     return marques
+
+
+def _avec_les_brouillons_marques(resultat: Dict[str, Any], ids: List[str]) -> Dict[str, Any]:
+    """Les brouillons marqués, pour que la commande les régénère (S1b)."""
+    resultat[CLE_BROUILLONS_MARQUES] = list(ids)
+    return resultat
 
 
 def _rendre_les_retenues_de_brouillon(advance_id: str, brouillons: List[Dict[str, Any]]) -> None:
@@ -770,6 +786,7 @@ def update_salary_advance(advance_id: str, update_data: Any) -> Dict[str, Any]:
     if not advance:
         raise NotFoundError("Avance non trouvée.")
     employee_id = str(advance["employee_id"])
+    ids: List[str] = []
     with _relu_sous_verrous(employee_id, lambda: _lire_pour_modifier(advance_id, update_data)) as etat:
         advance, maj, versements = etat["advance"], etat["maj"], etat["versements"]
         if "requested_amount" in maj:
@@ -787,14 +804,16 @@ def update_salary_advance(advance_id: str, update_data: Any) -> Dict[str, Any]:
                 maj["plafond_net_override"] = False
                 maj["plafond_net_override_reason"] = None
 
-        marques = _marquer_les_brouillons(advance, etat["a_marquer"], "modification")
+        marques = _marquer_les_brouillons(advance, etat["a_marquer"], "modification", ids)
         _rendre_les_retenues_de_brouillon(advance_id, etat["brouillons"])
         if etat["maj_versement"] and len(versements) == 1:
             advance_payment_repository.update(str(versements[0]["id"]), etat["maj_versement"])
         row = advance_repository.update(advance_id, maj)
     if not row:
         raise NotFoundError("Avance non trouvée.")
-    return _etat_pour_l_ecran(row, domain_rules.phrase_bulletins_a_regenerer(marques))
+    return _avec_les_brouillons_marques(
+        _etat_pour_l_ecran(row, domain_rules.phrase_bulletins_a_regenerer(marques)), ids
+    )
 
 
 def _lire_pour_annuler(advance_id: str) -> tuple[Dict[str, Any], set]:
@@ -838,9 +857,10 @@ def cancel_salary_advance(advance_id: str, motif: Optional[str] = None) -> Dict[
     advance = advance_repository.get_by_id(advance_id)
     if not advance:
         raise NotFoundError("Avance non trouvée.")
+    ids: List[str] = []
     with _relu_sous_verrous(str(advance["employee_id"]), lambda: _lire_pour_annuler(advance_id)) as etat:
         advance = etat["advance"]
-        marques = _marquer_les_brouillons(advance, etat["a_marquer"], "annulation")
+        marques = _marquer_les_brouillons(advance, etat["a_marquer"], "annulation", ids)
         row: Optional[Dict[str, Any]] = advance
         if not domain_rules.avance_annulee(advance):
             row = advance_repository.update(
@@ -864,7 +884,9 @@ def cancel_salary_advance(advance_id: str, motif: Optional[str] = None) -> Dict[
                 except Exception as e:  # noqa: BLE001 — la preuve reste au stockage, le versement part
                     logger.warning(f"Erreur suppression fichier: {e}")
             advance_payment_repository.delete(str(versement["id"]))
-    return _etat_pour_l_ecran(dict(row), domain_rules.phrase_bulletins_a_regenerer(marques))
+    return _avec_les_brouillons_marques(
+        _etat_pour_l_ecran(dict(row), domain_rules.phrase_bulletins_a_regenerer(marques)), ids
+    )
 
 
 def reconcile_acompte_prime(advance_id: str, reconcile_data: Any) -> Dict[str, Any]:
@@ -961,13 +983,14 @@ def create_advance_payment(payment_data: Any, created_by_id: Any) -> Dict[str, A
             (payment_data.payment_date.year, payment_data.payment_date.month)
         }
 
+    ids: List[str] = []
     with _relu_sous_verrous(employee_id, lire) as a_marquer:
         advance = advance_repository.get_by_id(advance_id) or advance
         _montants_du_versement(advance, payment_data)  # refus avant toute écriture
-        marques = _marquer_les_brouillons(advance, a_marquer, "versement enregistré")
+        marques = _marquer_les_brouillons(advance, a_marquer, "versement enregistré", ids)
         payment = _ecrire_le_versement(advance, payment_data, created_by_id)
     payment["a_regenerer"] = domain_rules.phrase_bulletins_a_regenerer(marques)
-    return payment
+    return _avec_les_brouillons_marques(payment, ids)
 
 
 def _montants_du_versement(
@@ -1063,8 +1086,9 @@ def delete_advance_payment(payment_id: str) -> Dict[str, Any]:
         )
         return a_marquer, set(a_marquer.values())
 
+    ids: List[str] = []
     with _relu_sous_verrous(employee_id, lire) as a_marquer:
-        marques = _marquer_les_brouillons(complete, a_marquer, "versement supprimé")
+        marques = _marquer_les_brouillons(complete, a_marquer, "versement supprimé", ids)
         _supprimer_le_versement(payment)
         total_paid = advance_payment_repository.get_total_paid_by_advance_id(advance["id"])
         approved_amount = Decimal(str(advance.get("approved_amount", 0)))
@@ -1079,7 +1103,9 @@ def delete_advance_payment(payment_id: str) -> Dict[str, Any]:
         else:
             update_data["status"] = "approved"
         advance_repository.update(advance["id"], update_data)
-    return {"success": True, "a_regenerer": domain_rules.phrase_bulletins_a_regenerer(marques)}
+    return _avec_les_brouillons_marques(
+        {"success": True, "a_regenerer": domain_rules.phrase_bulletins_a_regenerer(marques)}, ids
+    )
 
 
 def _supprimer_le_versement(payment: Dict[str, Any]) -> None:
