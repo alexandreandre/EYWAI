@@ -214,7 +214,7 @@ export default function AbsencesPage() {
         title: "Succès",
         description:
           status === 'cancelled'
-            ? "Absence annulée — les jours ont été rendus au planning."
+            ? "Absence annulée — les jours sont rendus au planning avec leurs heures prévues (celles d’avant le congé, sinon celles du même jour de la semaine, sinon le contrat)."
             : "La demande a été mise à jour.",
       });
       // Calendriers, soldes et pastilles relisent aussi, pas seulement la liste.

@@ -25,6 +25,11 @@ from app.shared.domain.absence_calendar import (
     ORIGINE_ABSENCE,
     strip_server_owned_keys,
 )
+from app.modules.absences.domain.jour_rendu_au_planning import (
+    heures_connues,
+    jour_rendu_au_planning,
+)
+from app.shared.domain.employment_rules import is_forfait_jour
 from app.modules.absences.domain.interfaces import (
     ICalendarUpdateService,
     IEvenementFamilialQuotaProvider,
@@ -499,7 +504,7 @@ class CalendarUpdateProvider(ICalendarUpdateService):
 
         emp_row = (
             supabase.table("employees")
-            .select("company_id, duree_hebdomadaire")
+            .select("company_id, duree_hebdomadaire, statut, is_forfait_jour")
             .eq("id", employee_id)
             .maybe_single()
             .execute()
@@ -507,6 +512,9 @@ class CalendarUpdateProvider(ICalendarUpdateService):
         if not emp_row or not emp_row.data:
             return
         heures_jour = float(emp_row.data.get("duree_hebdomadaire") or 35) / 5.0
+        forfait = is_forfait_jour(
+            emp_row.data.get("statut"), emp_row.data.get("is_forfait_jour")
+        )
 
         grouped_by_month: Dict[tuple, List[int]] = {}
         for d in days:
@@ -539,7 +547,9 @@ class CalendarUpdateProvider(ICalendarUpdateService):
             # travaillés du mois HORS période annulée (repli quand la photo
             # entree_avant_absence n'existe pas : temps partiels, 8,5 h/j,
             # forfait 0/1).
-            heures_par_weekday: Dict[int, Any] = {}
+            # Un jour travaillé sans heures ne dit rien : il ne masque pas les
+            # heures d'un autre jour de la même semaine (04/12).
+            heures_par_weekday: Dict[int, float] = {}
             for entry in entries:
                 try:
                     jour = int(entry.get("jour"))
@@ -549,9 +559,12 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                     continue
                 if entry.get("type") not in ("travail", "work"):
                     continue
+                heures = heures_connues(entry.get("heures_prevues"))
+                if heures is None:
+                    continue
                 wd = date(year, month, jour).weekday()
                 if wd not in heures_par_weekday:
-                    heures_par_weekday[wd] = entry.get("heures_prevues")
+                    heures_par_weekday[wd] = heures
 
             for entry in entries:
                 try:
@@ -563,21 +576,17 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                 if entry.get("type") in expected_types and (
                     entry.get("origine") == ORIGINE_ABSENCE
                 ):
-                    photo = entry.get("entree_avant_absence")
                     wd = date(year, month, jour).weekday()
-                    if isinstance(photo, dict) and photo.get("type"):
-                        entry["type"] = str(photo["type"])
-                        entry["heures_prevues"] = photo.get("heures_prevues")
-                    elif wd >= 5:
-                        entry["type"] = "weekend"
-                        entry["heures_prevues"] = 0
-                    else:
-                        entry["type"] = "travail"
-                        entry["heures_prevues"] = (
-                            heures_par_weekday.get(wd)
-                            if heures_par_weekday.get(wd) is not None
-                            else heures_jour
-                        )
+                    # Jamais un jour vide : la photo si elle dit quelque
+                    # chose, sinon le même jour de la semaine, sinon le
+                    # contrat (séance du 04/12).
+                    entry["type"], entry["heures_prevues"] = jour_rendu_au_planning(
+                        photo=entry.get("entree_avant_absence"),
+                        jour_semaine=wd,
+                        heures_meme_jour=heures_par_weekday.get(wd),
+                        heures_jour_contrat=heures_jour,
+                        forfait_jours=forfait,
+                    )
                     strip_server_owned_keys(entry)
                 elif is_arret and entry.get("type") in ("weekend", "repos", "ferie"):
                     # Jour non retypé mais stampé des bornes/métadonnées de

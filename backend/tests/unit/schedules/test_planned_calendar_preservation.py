@@ -671,6 +671,45 @@ def test_annulation_deduit_les_heures_du_meme_jour_de_semaine(monkeypatch):
     assert jour14["heures_prevues"] == 8.5
 
 
+def test_annulation_d_un_conge_pose_sur_un_mois_vide_ne_laisse_pas_un_jour_vide(monkeypatch):
+    """Séance du 04/12 : « quand on annule il faut quand même revenir sur les
+    jours ». La photo d'un jour « travail » sans heures rendait un jour vide ;
+    il reprend les heures du même jour de la semaine, sinon durée / 5."""
+    from datetime import date
+
+    existant = [
+        {"jour": 7, "type": "travail", "heures_prevues": None},  # ven 07/08, vide
+        {"jour": 21, "type": "travail", "heures_prevues": 6},  # ven 21/08
+        {
+            "jour": 14,  # ven 14/08
+            "type": "conges_payes",
+            "heures_prevues": 0,
+            "origine": "absence",
+            "entree_avant_absence": {"type": "travail", "heures_prevues": None},
+        },
+        {
+            "jour": 17,  # lun 17/08, aucun autre lundi rempli
+            "type": "conges_payes",
+            "heures_prevues": 0,
+            "origine": "absence",
+            "entree_avant_absence": {"type": "travail", "heures_prevues": None},
+        },
+    ]
+    provider, capture = _provider_avec_calendrier(monkeypatch, existant)
+
+    provider.restore_calendar_from_days(
+        "emp-1", [date(2026, 8, 14), date(2026, 8, 17)], "conge_paye"
+    )
+
+    jour14 = next(e for e in capture["ecrit"] if e["jour"] == 14)
+    assert jour14["type"] == "travail"
+    assert jour14["heures_prevues"] == 6.0
+    jour17 = next(e for e in capture["ecrit"] if e["jour"] == 17)
+    assert jour17["type"] == "travail"
+    assert jour17["heures_prevues"] == 7.0  # 35 h / 5
+    assert "entree_avant_absence" not in jour17
+
+
 def test_annulation_restaure_aussi_le_type_herite_conge(monkeypatch):
     """Les CP validés avant la bascule du mapping écrivaient 'conge' : leur
     annulation doit les restaurer aussi."""
