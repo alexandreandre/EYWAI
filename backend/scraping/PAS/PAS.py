@@ -4,7 +4,7 @@ import json
 import re
 import sys
 import unicodedata
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import requests
 from bs4 import BeautifulSoup
@@ -122,6 +122,40 @@ def _zone_from_caption(caption: str) -> str | None:
     return None
 
 
+_MOIS = {
+    "janvier": 1, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6,
+    "juillet": 7, "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "decembre": 12,
+}
+
+
+def date_d_effet_de_la_legende(caption: str) -> str | None:
+    """« … à compter du 1 er mai 2026 » → « 2026-05-01 » ; None si absente.
+
+    La date d'effet de la grille (BOI-BAREME-000037) : la grille du barème
+    `pas` est datée dans son historique, un mois passé garde la sienne.
+    """
+    m = re.search(r"a compter du (\d{1,2})\s*(?:er)?\s+([a-z]+)\s+(\d{4})", norm(caption))
+    if not m or m.group(2) not in _MOIS:
+        return None
+    try:
+        return date(int(m.group(3)), _MOIS[m.group(2)], int(m.group(1))).isoformat()
+    except ValueError:
+        return None
+
+
+def date_d_effet_du_bofip(soup: BeautifulSoup) -> str | None:
+    """La date d'effet de la grille métropole, lue dans la légende de son tableau."""
+    for tbl in soup.find_all("table"):
+        caption_el = tbl.find("caption")
+        caption = caption_el.get_text(" ", strip=True) if caption_el else ""
+        if not caption:
+            prev = tbl.find_previous(["h1", "h2", "h3"])
+            caption = prev.get_text(" ", strip=True) if prev else ""
+        if _zone_from_caption(caption) == "metropole":
+            return date_d_effet_de_la_legende(caption)
+    return None
+
+
 def _extract_tranches_from_table(table: BeautifulSoup) -> list[dict]:
     tranches = []
     for tr in table.find_all("tr"):
@@ -204,9 +238,9 @@ def zone_table_text(soup: BeautifulSoup, zone_key: str) -> str:
 
 
 # -------- Scraper --------
-def scrape_bofip(url: str) -> dict:
+def scrape_bofip(url: str, soup: BeautifulSoup | None = None) -> dict:
     print(f"Scraping de l'URL du BOFIP : {url}", file=sys.stderr)
-    soup = fetch_bofip_soup(url)
+    soup = soup if soup is not None else fetch_bofip_soup(url)
     zones = _parse_zones_from_soup(soup)
 
     print(
@@ -224,7 +258,9 @@ def main():
     url_used = get_latest_bofip_url()
     print(f"[PAS] URL BOFIP utilisée : {url_used}", file=sys.stderr)
     try:
-        zones_data = scrape_bofip(url_used)
+        soup = fetch_bofip_soup(url_used)
+        zones_data = scrape_bofip(url_used, soup)
+        effective_from = date_d_effet_du_bofip(soup)
     except Exception as e:
         print(
             f"ERREUR CRITIQUE: Le scraping du PAS a échoué. Raison : {e}",
@@ -237,6 +273,7 @@ def main():
         "type": "bareme_imposition",
         "libelle": "Prélèvement à la Source (PAS) - Grille de taux par défaut",
         "sections": zones_data,
+        "effective_from": effective_from,
         "meta": {
             "source": [
                 {

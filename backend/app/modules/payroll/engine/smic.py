@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import calendar
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from app.modules.payroll.engine import legal_constants as lc
@@ -105,3 +106,15 @@ def fin_du_mois(annee: int, mois: int) -> date:
 def smic_horaire_du_mois(baremes_ou_smic: Any, annee: int, mois: int) -> float:
     """SMIC horaire du bulletin de `mois`/`annee` (palier en vigueur à la fin du mois)."""
     return smic_horaire_au(baremes_ou_smic, fin_du_mois(annee, mois))
+
+
+def smic_annuel_brut(baremes_ou_smic: Any, annee: int) -> float:
+    """Montant annuel du SMIC de l'année : somme des SMIC mensuels bruts de chaque
+    mois (au centime), arrondie à l'euro le plus proche (BOI-RSA-CHAMP-20-50-50
+    § 400, remarque 2). 0 si le barème est vide.
+    """
+    total = sum(
+        Decimal(str(round(smic_mensuel_au(baremes_ou_smic, fin_du_mois(annee, mois)), 2)))
+        for mois in range(1, 13)
+    )
+    return float(total.quantize(Decimal(1), rounding=ROUND_HALF_UP))
