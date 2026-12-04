@@ -25,9 +25,14 @@ def get_proposition(
     poste: str = Query(""),
     statut: str = Query(""),
     employee_id: Optional[str] = Query(None),
+    apprenti: bool = Query(False),
+    diplome_prepare: str = Query(""),
     current_user: User = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    """Le code que Martine propose pour ce poste et ce statut, dans la société active."""
+    """Le code que Martine propose pour ce poste et ce statut, dans la société active.
+
+    `apprenti` : contrat d'apprentissage (le code suit le métier préparé) ; `diplome_prepare` :
+    le niveau de diplôme préparé de la fiche, signalé s'il manque (04/12/2026)."""
     if not current_user.active_company_id:
         raise HTTPException(status_code=400, detail="Aucune entreprise active")
     cid = str(current_user.active_company_id)
@@ -35,4 +40,13 @@ def get_proposition(
         raise HTTPException(status_code=403, detail="Accès réservé aux administrateurs et RH")
     if employee_id:
         access_control_service.assert_employee_in_company(cid, employee_id)
-    return queries.proposition_en_dict(queries.proposition_pour(cid, poste, statut, employee_id))
+    return queries.proposition_en_dict(
+        queries.proposition_pour(
+            cid,
+            poste,
+            statut,
+            employee_id,
+            contrat_apprentissage=apprenti,
+            diplome_prepare=diplome_prepare,
+        )
+    )

@@ -12,16 +12,24 @@ ne reste qu'un code. Sinon, 3 codes probables. Le statut écarte les mauvais cod
 qualification de cadre ou d'ingénieur est définie par les conventions collectives » et les non
 cadres sont exclus de la catégorie 37 ; « les cadres au sens des conventions collectives » sont
 « toujours exclus » de la catégorie 46 (Insee, PCS-ESE 2017, 19/12/2025).
+
+Apprentis (retour du 04/12/2026 : « apprenti boulanger » mal proposé). L'Insee range l'apprenti
+dans le métier qu'il prépare : ses métiers « Apprenti … » sont dans les rubriques du métier
+(apprenti coiffeur en 562b, menuisier en 681b, mécanicien auto en 682a, cuisinier en 561d), ou
+à part pour l'artisanat alimentaire (683a). Un intitulé égal à l'un de ces métiers est donc sûr ;
+sinon les codes du métier préparé (l'intitulé sans « apprenti », sans le diplôme) sont proposés,
+à confirmer. Le niveau de diplôme préparé, exigé en DSN pour un apprenti, est signalé s'il manque.
 """
 
 from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.modules.pcs_ese.domain.normalisation import (
+    _mot,
     est_cadre,
     mots_metier,
     normaliser_poste,
@@ -73,6 +81,8 @@ class Proposition:
     nb_collegues: int
     candidats: Tuple[Candidat, ...]
     ecap: bool
+    #: Ce que la fiche doit compléter pour ce code (apprenti sans diplôme préparé), sinon None.
+    a_completer: str | None = None
 
 
 def collegues_de(
@@ -99,6 +109,38 @@ def collegues_de(
     return societe, groupe
 
 
+#: Mots d'un intitulé qui disent l'apprentissage ou le diplôme, pas le métier préparé.
+_MOTS_APPRENTISSAGE = frozenset({
+    "apprenti", "apprentissage", "alternant", "alternance", "contrat", "cfa", "annee", "an",
+    "1er", "1ere", "2e", "2eme", "3e", "bts", "cap", "bp", "bac", "pro", "bacpro", "mc", "dut",
+    "but", "licence", "master", "titre", "diplome", "mention", "niveau",
+})
+A_COMPLETER_DIPLOME = (
+    "Niveau de diplôme préparé non renseigné : la DSN l'exige pour un apprenti "
+    "(S21.G00.30.025). À saisir sur la fiche, rubrique Contrat."
+)
+
+
+def est_apprenti(poste: str, contrat_apprentissage: bool = False) -> bool:
+    return contrat_apprentissage or "apprenti" in mots_metier(poste) or "apprentissage" in mots_metier(poste)
+
+
+def metier_prepare(poste: str) -> str:
+    """L'intitulé, tel qu'écrit, sans les mots de l'apprentissage ni du diplôme :
+    « Apprentie BTS boulangère » → « boulangère »."""
+    mots = re.findall(r"[^\W_]+", str(poste or ""))
+    gardes = []
+    for mot in mots:
+        simple = normaliser_poste(mot)
+        if len(simple) < 2 or simple in _MOTS_APPRENTISSAGE or _mot(simple) in _MOTS_APPRENTISSAGE:
+            continue
+        gardes.append(mot)
+    # Les mots vides de tête (« de », « en ») tombent avec l'apprentissage qu'ils suivaient.
+    while gardes and normaliser_poste(gardes[0]) in ("de", "du", "des", "d", "en", "la", "le", "l"):
+        gardes.pop(0)
+    return " ".join(gardes)
+
+
 def proposer(
     *,
     poste: str,
@@ -106,6 +148,30 @@ def proposer(
     collegues_societe: Sequence[FicheCollegue],
     collegues_groupe: Sequence[FicheCollegue],
     referentiel: Optional[Dict[str, Rubrique]] = None,
+    contrat_apprentissage: bool = False,
+    diplome_prepare: str = "",
+) -> Proposition:
+    proposition = _proposer(
+        poste=poste,
+        statut=statut,
+        collegues_societe=collegues_societe,
+        collegues_groupe=collegues_groupe,
+        referentiel=referentiel,
+        apprenti=est_apprenti(poste, contrat_apprentissage),
+    )
+    if est_apprenti(poste, contrat_apprentissage) and not str(diplome_prepare or "").strip():
+        return replace(proposition, a_completer=A_COMPLETER_DIPLOME)
+    return proposition
+
+
+def _proposer(
+    *,
+    poste: str,
+    statut: str,
+    collegues_societe: Sequence[FicheCollegue],
+    collegues_groupe: Sequence[FicheCollegue],
+    referentiel: dict[str, Rubrique] | None,
+    apprenti: bool,
 ) -> Proposition:
     ref = referentiel or charger_referentiel()
     cadre = est_cadre(statut)
@@ -124,7 +190,15 @@ def proposer(
         else:
             ou = "du groupe (" + ", ".join(sorted({f.societe for f in bons})) + ")"
         return _par_collegues(bons, regle, ou, poste, cadre, ref, desaccord=len(bons) < len(fiches))
-    return _par_metiers(poste, cadre, ref)
+    if not apprenti:
+        return _par_metiers(poste, cadre, ref)
+    # Apprenti : le métier « Apprenti … » que l'Insee nomme pour le métier préparé (« Apprenti
+    # CAP boulangère » → « Apprenti boulanger », 683a), sinon les codes du métier préparé.
+    prepare = metier_prepare(poste)
+    nomme = _par_metiers(f"apprenti {prepare}", cadre, ref) if prepare else None
+    if nomme is not None and nomme.sur:
+        return nomme
+    return _par_metier_prepare(prepare, cadre, ref, nomme)
 
 
 def _compatible(code: str, cadre: bool) -> bool:
@@ -367,11 +441,13 @@ def _par_metiers(poste: str, cadre: bool, ref: Dict[str, Rubrique]) -> Propositi
     exacts, proches = _chercher(poste, cadre, ref)
     codes_exacts = {m.code for m in exacts}
     # Sûre seulement pour un métier exact, sans secteur ni niveau à deviner, à un seul code,
-    # hors apprenti (l'Insee le range à part) et hors code ECAP (il baisse la contribution
-    # OETH : jamais posé sans collègues).
+    # hors code ECAP (il baisse la contribution OETH : jamais posé sans collègues). Un apprenti
+    # l'est seulement si l'Insee nomme ce métier d'apprenti (« Apprenti boulanger », 683a) :
+    # un métier de qualifié ne vaut pas pour lui.
+    apprenti_nomme = all(m.mots[:1] == ("apprenti",) for m in exacts)
     if (
         len(codes_exacts) == 1
-        and "apprenti" not in mots_metier(poste)
+        and ("apprenti" not in mots_metier(poste) or apprenti_nomme)
         and not any(m.secteur or not _precision_lisible(m.metier) for m in exacts)
         and not ref[exacts[0].code].ecap
     ):
@@ -405,6 +481,52 @@ def _par_metiers(poste: str, cadre: bool, ref: Dict[str, Rubrique]) -> Propositi
         code=None,
         sur=False,
         raison="Aucun collègue au même poste : codes proches d'après les métiers de l'Insee.",
+        regle="c",
+        nb_collegues=0,
+        candidats=candidats,
+        ecap=False,
+    )
+
+
+def _par_metier_prepare(
+    prepare: str, cadre: bool, ref: dict[str, Rubrique], nomme: Proposition | None
+) -> Proposition:
+    """Un apprenti sans métier « Apprenti … » exact : les codes du métier qu'il prépare."""
+    if not prepare:
+        return Proposition(
+            code=None,
+            sur=False,
+            raison="Apprenti : son code suit le métier qu'il prépare, que l'intitulé du poste ne "
+            "dit pas. Écrivez-le (par exemple « Apprenti boulanger »), ou choisissez le code "
+            "dans la liste.",
+            regle=None,
+            nb_collegues=0,
+            candidats=(),
+            ecap=False,
+        )
+    # D'abord les métiers « Apprenti … » proches que l'Insee nomme, puis ceux du métier préparé.
+    nommes = [c for c in (nomme.candidats if nomme else ()) if "« Apprenti" in c.raison]
+    exacts, proches = _chercher(prepare, cadre, ref)
+    candidats = _completer(
+        nommes,
+        [_candidat(m, ref, False) for m in exacts] + [_candidat(m, ref, True) for m in proches],
+    )
+    if not candidats:
+        return Proposition(
+            code=None,
+            sur=False,
+            raison=f"Apprenti : son code suit le métier qu'il prépare (« {prepare} »), que les "
+            "métiers de l'Insee ne retrouvent pas. Choisissez le code dans la liste.",
+            regle=None,
+            nb_collegues=0,
+            candidats=(),
+            ecap=False,
+        )
+    return Proposition(
+        code=None,
+        sur=False,
+        raison=f"Apprenti : son code suit le métier qu'il prépare (« {prepare} »). Codes de ce "
+        "métier d'après l'Insee, à confirmer.",
         regle="c",
         nb_collegues=0,
         candidats=candidats,

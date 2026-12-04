@@ -90,7 +90,7 @@ import {
 /** Les champs sans lesquels la fiche ne se crée pas. */
 const Requis = () => <span className="text-red-500" aria-hidden> *</span>;
 import { EmployeeContractConfigFormFields } from "@/features/employees/components/EmployeeContractConfigFields";
-import { isAlternanceContract, isStageContract } from "@/constants/contracts";
+import { isAlternanceContract, isApprentissageContract, isStageContract } from "@/constants/contracts";
 import { avertissementNaissanceDsn } from "@/features/employees/utils/avertissementNaissanceDsn";
 import {
   resolveDefaultCollectiveAgreementId,
@@ -1362,6 +1362,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                                   onChange={field.onChange}
                                   poste={form.watch("job_title") ?? ""}
                                   statut={employeeStatut ?? ""}
+                                  apprenti={isApprentissageContract(form.watch("contract_type"))}
                                   suivi={suiviPcs}
                                   onSuivi={setSuiviPcs}
                                 />

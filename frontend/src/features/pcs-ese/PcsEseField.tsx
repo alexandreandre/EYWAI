@@ -32,6 +32,10 @@ type Props = {
   poste: string;
   statut: string;
   employeeId?: string;
+  /** Contrat d'apprentissage : Martine propose le code du métier préparé (04/12/2026). */
+  apprenti?: boolean;
+  /** Niveau de diplôme préparé (S21.G00.30.025) ; s'il manque, l'écran le dit. */
+  diplomePrepare?: string | null;
   changement?: ChangementPcs | null;
   disabled?: boolean;
   /** État gardé par le parent, pour survivre au démontage du champ (onglets). */
@@ -58,6 +62,8 @@ export function PcsEseField({
   poste,
   statut,
   employeeId,
+  apprenti = false,
+  diplomePrepare,
   changement,
   disabled,
   suivi: suiviParent,
@@ -72,12 +78,13 @@ export function PcsEseField({
   });
   const posteRetarde = useRetarde(poste.trim(), 400);
   const { data: proposition } = useQuery({
-    queryKey: ['pcs-ese-proposition', posteRetarde, statut, employeeId ?? null],
+    queryKey: ['pcs-ese-proposition', posteRetarde, statut, employeeId ?? null, apprenti, diplomePrepare ?? ''],
     queryFn: () =>
       getPropositionPcsEse({
         poste: posteRetarde,
         statut,
         ...(employeeId ? { employee_id: employeeId } : {}),
+        ...(apprenti ? { apprenti: true, diplome_prepare: diplomePrepare ?? '' } : {}),
       }),
     enabled: posteRetarde.length >= 2 && !!statut,
     staleTime: 60_000,
@@ -211,6 +218,12 @@ export function PcsEseField({
 
       {!proposition?.sur && codeVide && proposition && !proposition.candidats.length ? (
         <p className="text-xs text-muted-foreground">{proposition.raison}</p>
+      ) : null}
+
+      {proposition?.a_completer ? (
+        <p className="text-xs text-amber-700" data-testid="pcs-a-completer">
+          {proposition.a_completer}
+        </p>
       ) : null}
 
       {changementTexte ? <p className="text-xs text-muted-foreground">{changementTexte}</p> : null}

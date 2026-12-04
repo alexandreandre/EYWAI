@@ -162,6 +162,7 @@ export function EmployeeProfileEditForm({
   const nationalite = useWatch({ control, name: 'nationalite' });
   const avertissementNaissance = avertissementNaissanceDsn({ lieu_naissance: lieuNaissance, nationalite });
   const contractType = useWatch({ control, name: 'contract_type' });
+  const diplomePrepare = useWatch({ control, name: 'specificites_paie.dsn_reprise.niveau_diplome_prepare' });
   const isForfaitJour = useWatch({ control, name: 'is_forfait_jour' });
   const joursForfaitSaisis = useWatch({ control, name: 'specificites_paie.forfait_annual_days' });
   const salaireBase = useWatch({ control, name: 'salaire_de_base.valeur' });
@@ -486,6 +487,8 @@ export function EmployeeProfileEditForm({
                     poste={poste ?? ''}
                     statut={statut ?? ''}
                     employeeId={employeeId}
+                    apprenti={isApprentissageContract(contractType)}
+                    diplomePrepare={diplomePrepare}
                     changement={changementPcs}
                   />
                 </FormControl>
