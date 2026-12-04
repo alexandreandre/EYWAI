@@ -37,6 +37,7 @@ from app.shared.domain.prevoyance_obligatoire import (
 )
 from app.core.logging import get_logger
 from app.shared.domain.temps_local import aujourd_hui_local
+from app.shared.utils.iban import alerte_iban
 
 logger = get_logger(__name__)
 
@@ -327,6 +328,10 @@ def get_employee_by_id(employee_id: str, company_id: str) -> Optional[Dict[str, 
         sante_patronale=lambda: _part_patronale_sante_de_la_fiche(data),
         formule_de_la_categorie=_lecteur_de_la_formule(data),
     )
+    # IBAN saisi ou importé mais faux : la fiche le dit (04/12/2026).
+    iban = alerte_iban(data.get("coordonnees_bancaires"), data.get("salary_payment_method"))
+    if iban:
+        data["alertes_paie"] = [*data["alertes_paie"], iban]
     return enrich_employee_profile_completeness(data)
 
 

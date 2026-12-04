@@ -132,6 +132,7 @@ def build_full_dashboard(company_id: str) -> DashboardData:
         obsoleteRates=0,
         expiringContracts=count_expiring_cdds(all_employees, today),
         endOfTrialPeriods=count_ending_trial_periods(all_employees, today),
+        ibanAVerifier=domain_rules.count_iban_a_verifier(all_employees),
     )
 
     # Team pulse : absents du jour + événements à venir

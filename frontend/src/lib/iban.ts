@@ -71,3 +71,26 @@ export function avertissementIban(value: string, modePaiement?: string | null): 
   if (!probleme) return null;
   return `${probleme} La fiche s'enregistre, mais le virement des salaires restera bloqué tant que cet IBAN n’est pas corrigé.`;
 }
+
+/**
+ * L'IBAN saisi (ou importé) est faux : la raison, sinon null. Même règle que le
+ * serveur (`alerte_iban`) : rien si vide ou si le salarié est payé sans virement
+ * (04/12/2026 : « je pouvais mettre FR avec n'importe quel numéro et ça passait »).
+ */
+export function problemeIbanSaisi(value: string | null | undefined, modePaiement?: string | null): string | null {
+  if (modePaiement === 'cheque' || modePaiement === 'especes') return null;
+  if (!normalizeIban(value ?? '')) return null;
+  return ibanProblem(value ?? '');
+}
+
+/** Ce que demande la confirmation avant d'enregistrer un IBAN faux. */
+export function texteConfirmationIban(probleme: string): string {
+  return `${probleme} La fiche peut s'enregistrer quand même, mais le virement des salaires restera bloqué tant que l'IBAN n'est pas corrigé.`;
+}
+
+/** Sous le filtre « IBAN à vérifier » de la liste des salariés. */
+export function messageIbanAVerifier(nombre: number): string {
+  if (nombre === 0) return 'Aucun IBAN faux parmi les salariés affichés.';
+  const qui = nombre === 1 ? '1 salarié a un IBAN faux sur sa fiche' : `${nombre} salariés ont un IBAN faux sur leur fiche`;
+  return `${qui} (clé ou longueur) : le virement des salaires reste bloqué tant qu'il n'est pas corrigé. Ouvrez la fiche, puis « Modifier la fiche ».`;
+}

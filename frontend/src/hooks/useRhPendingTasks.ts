@@ -48,6 +48,7 @@ interface DashboardSlice {
     obsoleteRates: number;
     expiringContracts: number;
     endOfTrialPeriods: number;
+    ibanAVerifier?: number;
   };
 }
 
@@ -295,6 +296,7 @@ export function useRhPendingTasks(enabled: boolean, companyIdOverride?: string |
       medicalOverdue: medicalKpis?.overdue_count ?? 0,
       medicalDue30: medicalKpis?.due_within_30_count ?? 0,
       ribTotal,
+      ibanAVerifier: dash?.alerts.ibanAVerifier ?? 0,
       annualReviewsUpcoming: annualReviewsQuery.data ?? 0,
       recruitmentEnabled,
       recruitmentPending:

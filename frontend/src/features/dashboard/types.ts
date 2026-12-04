@@ -45,6 +45,8 @@ export interface AlertItems {
   obsoleteRates: number;
   expiringContracts: number;
   endOfTrialPeriods: number;
+  /** Salariés présents dont l'IBAN est faux : virement bloqué (04/12/2026). */
+  ibanAVerifier?: number;
 }
 
 export interface TeamPulseEmployee {

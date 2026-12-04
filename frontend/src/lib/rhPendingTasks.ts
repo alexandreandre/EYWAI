@@ -31,6 +31,7 @@ export type RhPendingTaskId =
   | 'leaves'
   | 'expenses'
   | 'rib'
+  | 'iban'
   | 'medical'
   | 'residence'
   | 'contracts'
@@ -73,6 +74,8 @@ export interface RhPendingTasksInput {
   medicalOverdue: number;
   medicalDue30: number;
   ribTotal: number;
+  /** Salariés présents dont l'IBAN est faux : virement bloqué (04/12/2026). */
+  ibanAVerifier?: number;
   annualReviewsUpcoming: number;
   recruitmentEnabled: boolean;
   recruitmentPending: number;
@@ -94,6 +97,7 @@ const PRIORITY_ORDER: RhPendingTaskId[] = [
   'leaves',
   'expenses',
   'rib',
+  'iban',
   'medical',
   'residence',
   'contracts',
@@ -174,6 +178,15 @@ export function buildRhPendingTasks(input: RhPendingTasksInput): RhPendingTaskIt
             'Modification ou doublon à examiner',
           )
         : null,
+    iban: itemOrNull(
+      'iban',
+      input.ibanAVerifier ?? 0,
+      'IBAN à vérifier',
+      '/employees?alert=iban',
+      Landmark,
+      'IBAN faux sur la fiche : le virement des salaires reste bloqué',
+      '/employees',
+    ),
     medical: itemOrNull(
       'medical',
       medicalTotal,
