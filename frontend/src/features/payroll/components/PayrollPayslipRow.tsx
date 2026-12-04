@@ -49,6 +49,10 @@ export type EcartLigne = {
   /** « +3 % sur août » ; null sans mois précédent. */
   texte: string | null;
   fort: boolean;
+  /** Le net seul a un écart fort : il écarte le bulletin de « Valider les bulletins prêts ». */
+  netFort?: boolean;
+  /** « Net +14 % sur août » quand le net a un écart fort ; null sinon. */
+  raisonNet?: string | null;
   /** Ce qui met la ligne en orange (« Net +14 % sur août · 22 h sup. »). */
   raison: string | null;
 };

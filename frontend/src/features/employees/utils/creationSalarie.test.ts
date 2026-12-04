@@ -4,6 +4,8 @@ import {
   bandeauNonEnregistre,
   champNumeriqueRefuseParLeNavigateur,
   decisionCreation,
+  DUREE_HEBDO_TECHNIQUE_FORFAIT,
+  dureeHebdoPourEnvoi,
   emailHtmlInvalide,
   estErreurValidationInattendue,
   fusionnerExtractionContrat,
@@ -317,5 +319,18 @@ describe('phraseDuResteACompleter', () => {
 
   it('un champ du calcul manquant : la paie reste bloquée', () => {
     expect(phraseDuResteACompleter(['Numéro de sécurité sociale', 'Coordonnées bancaires (RIB)'])).toMatch(/bloquée/);
+  });
+});
+
+describe('FJ-CREA : création au forfait jours, sans heures à saisir', () => {
+  it('au forfait, la durée technique part, quelle que soit la saisie restée avant la case', () => {
+    expect(DUREE_HEBDO_TECHNIQUE_FORFAIT).toBe(35);
+    expect(dureeHebdoPourEnvoi(true, 39)).toBe(35);
+    expect(dureeHebdoPourEnvoi(true, 0)).toBe(35);
+  });
+
+  it('aux heures, la saisie de la RH part telle quelle', () => {
+    expect(dureeHebdoPourEnvoi(false, 39)).toBe(39);
+    expect(dureeHebdoPourEnvoi(false, 24.25)).toBe(24.25);
   });
 });

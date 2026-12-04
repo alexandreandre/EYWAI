@@ -411,3 +411,15 @@ export function prelevementPourEnvoi(
   if (!bloc?.is_personnalise) return undefined;
   return { is_personnalise: true, taux: Number(bloc.taux ?? 0) };
 }
+
+/**
+ * Au forfait jours, la durée du travail se compte en jours : la fenêtre de
+ * création ne demande plus d'heures (FJ-CREA, retour d'Elsa du 03/12, M18). La
+ * fiche garde une durée technique de 35 h, celle de presque tous les salariés
+ * au forfait en base ; le bulletin au forfait ne la lit pas pour le salaire.
+ */
+export const DUREE_HEBDO_TECHNIQUE_FORFAIT = 35;
+
+export function dureeHebdoPourEnvoi(estForfaitJour: boolean, duree: number): number {
+  return estForfaitJour ? DUREE_HEBDO_TECHNIQUE_FORFAIT : duree;
+}

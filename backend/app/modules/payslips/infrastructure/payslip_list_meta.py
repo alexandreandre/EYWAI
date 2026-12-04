@@ -20,6 +20,7 @@ from app.modules.payroll.engine.corrections_manuelles import (
     regularisations_du_bulletin,
     regularisations_heures_du_bulletin,
 )
+from app.modules.payslips.domain.anomalies_bulletin import alertes_critiques_du_moteur
 
 
 def _nombre(valeur: Any) -> float | None:
@@ -87,6 +88,7 @@ def payslip_list_meta(payslip_data: Any) -> dict[str, Any]:
         "empreinte_cumuls_precedents": None,
         "empreinte_complementaire": None,
         "warnings": [],
+        "alertes_critiques": [],
         "points_a_arbitrer": [],
         "alertes_acquittees": [],
         "regularisations": [],
@@ -122,6 +124,9 @@ def payslip_list_meta(payslip_data: Any) -> dict[str, Any]:
         "empreinte_cumuls_precedents": empreinte_cumuls_stockee(payslip_data),
         "empreinte_complementaire": empreinte_complementaire_stockee(payslip_data),
         "warnings": warnings,
+        # Parmi les alertes, celles que le moteur dit critiques : elles écartent le
+        # bulletin de « Valider les bulletins prêts » ; un avertissement, non.
+        "alertes_critiques": alertes_critiques_du_moteur(payslip_data),
         "points_a_arbitrer": points_a_arbitrer,
         "alertes_acquittees": regles_acquittees(payslip_data),
         "regularisations": sorted(

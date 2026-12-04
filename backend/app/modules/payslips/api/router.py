@@ -693,7 +693,8 @@ def validate_payslips_batch_route(
             raise PayslipForbiddenError(
                 "Vous n'avez pas le droit de valider ce bulletin."
             ) from exc
-        validate_payslip_for_user(payslip_id, ctx)
+        # Une alerte critique écarte le bulletin du lot, même si l'écran l'a cru prêt.
+        validate_payslip_for_user(payslip_id, ctx, ecarter_alertes_critiques=True)
         _tracer_la_validation(meta, payslip_id, current_user, request)
 
     return valider_plusieurs_bulletins(body.payslip_ids, valider_un)

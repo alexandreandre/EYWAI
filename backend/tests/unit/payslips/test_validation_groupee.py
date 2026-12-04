@@ -110,7 +110,7 @@ def test_la_route_valide_trace_et_previent_comme_la_validation_d_un_bulletin():
     reponse, validation, audit, webhook = _appeler_la_route(
         ["a", "b"],
         perimetre=lambda user, pid, perm: {"company_id": "c-1", "employee_id": f"e-{pid}"},
-        valider=lambda pid, ctx: None,
+        valider=lambda pid, ctx, **_: None,
     )
     assert reponse == {"valides": ["a", "b"], "refus": []}
     assert [c.args[0] for c in validation.call_args_list] == ["a", "b"]
@@ -125,7 +125,7 @@ def test_la_route_refuse_un_bulletin_hors_perimetre_sans_le_valider():
         return {"company_id": "c-1", "employee_id": "e-b"}
 
     reponse, validation, audit, _ = _appeler_la_route(
-        ["a", "b"], perimetre=perimetre, valider=lambda pid, ctx: None
+        ["a", "b"], perimetre=perimetre, valider=lambda pid, ctx, **_: None
     )
     assert reponse["valides"] == ["b"]
     assert reponse["refus"] == [{"payslip_id": "a", "raison": REFUS_INTROUVABLE}]
@@ -134,7 +134,7 @@ def test_la_route_refuse_un_bulletin_hors_perimetre_sans_le_valider():
 
 
 def test_la_route_ne_trace_pas_un_bulletin_refuse():
-    def valider(pid, ctx):
+    def valider(pid, ctx, **_):
         raise PayslipBadRequestError("Le planning a changé depuis le calcul.")
 
     reponse, _, audit, webhook = _appeler_la_route(

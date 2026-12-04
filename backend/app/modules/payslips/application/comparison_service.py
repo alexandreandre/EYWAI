@@ -19,6 +19,7 @@ from app.modules.payslips.application.dto import (
 )
 from app.modules.payslips.application.coherence import signal_a_regenerer
 from app.modules.payslips.application.queries import get_payslip_details
+from app.modules.payslips.domain.anomalies_bulletin import alertes_critiques_du_moteur
 from app.modules.payslips.domain.coherence import raisons_de_ne_pas_valider
 from app.modules.payslips.domain.comparison_engine import (
     _extract_values,
@@ -355,13 +356,26 @@ def _phrase_deja_valide(detail: dict[str, Any]) -> str:
     return f"Ce bulletin est déjà validé{depuis}{auteur}. Rien n'a été refait."
 
 
+#: « Valider les bulletins prêts » : un bulletin en alerte critique du moteur est
+#: écarté, nommé avec cette raison, suivie du message de l'alerte.
+REFUS_ALERTE_CRITIQUE = "Alerte critique, à voir dans le bulletin avant de le valider :"
+
 REFUS_RECALCULE_ENTRE_TEMPS = (
     "Ce bulletin a été recalculé ou validé pendant que vous le validiez : rien n'a été "
     "écrit. Rechargez la page, relisez-le et validez de nouveau."
 )
 
 
-def validate_payslip_for_user(payslip_id: str, ctx: UserContext) -> None:
+def validate_payslip_for_user(
+    payslip_id: str, ctx: UserContext, *, ecarter_alertes_critiques: bool = False
+) -> None:
+    """Valide le bulletin, ou dit pourquoi pas.
+
+    ``ecarter_alertes_critiques`` : « Valider les bulletins prêts » écarte aussi un
+    bulletin qui porte une alerte critique du moteur (VALID-PRETS, 03/12), même si
+    l'écran, chargé avant, l'a cru prêt. Depuis l'écran du bulletin, la RH le
+    valide elle-même : l'alerte est sous ses yeux (avertir, pas bloquer).
+    """
     meta = payslip_meta_reader.get_payslip_meta(payslip_id)
     _ensure_edit_meta(meta, ctx)
     detail = get_payslip_details(payslip_id)
@@ -390,6 +404,10 @@ def validate_payslip_for_user(payslip_id: str, ctx: UserContext) -> None:
     )
     if signal and signal not in raisons:
         raisons.append(signal)
+    if ecarter_alertes_critiques:
+        raisons.extend(
+            f"{REFUS_ALERTE_CRITIQUE} {message}" for message in alertes_critiques_du_moteur(pd)
+        )
     if raisons:
         raise PayslipBadRequestError(" ".join(raisons))
 

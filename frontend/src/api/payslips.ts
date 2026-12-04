@@ -160,6 +160,8 @@ export interface PayslipInfo {
   preview_url?: string;
   net_a_payer?: number;
   warnings?: string[];
+  /** Parmi `warnings`, celles que le moteur dit critiques : elles écartent le bulletin de « Valider les bulletins prêts ». */
+  alertes_critiques?: string[];
   /** Points à arbitrer par la RH (plafond transport…) : pas des alertes, affichés discrètement. */
   points_a_arbitrer?: string[];
   /** Règles de comparaison (R03…) acquittées ou ignorées par la RH sur ce bulletin. */

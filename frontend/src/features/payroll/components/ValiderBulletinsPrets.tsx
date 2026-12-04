@@ -29,7 +29,9 @@ import { accord, pluriel } from '@/lib/pluriel';
 import { showErrorToast } from '@/lib/errorMessages';
 import {
   libelleBoutonValider,
+  libelleEcartes,
   resumeValidationGroupee,
+  type BulletinEcarte,
   type RefusNomme,
 } from '@/features/payroll/utils/validationGroupee';
 import {
@@ -40,8 +42,12 @@ import {
 import { deDevant } from '@/features/payroll/utils/elision';
 
 type Props = {
-  /** Bulletins prêts du mois : générés, à jour, sans alerte ni écart fort, non validés. */
+  /** Bulletins prêts du mois : générés, à jour, sans alerte critique, non validés (un avertissement ne les retient pas). */
   idsPrets: string[];
+  /** Bulletins écartés de la validation groupée, chacun avec sa raison (alerte critique, à recalculer…). */
+  ecartes?: readonly BulletinEcarte[];
+  /** Parmi les prêts, ceux qui portent un simple avertissement : validés aussi, à relire si besoin. */
+  nbAvecAvertissement?: number;
   /** Nom du salarié de chaque bulletin du mois, pour nommer les refus. */
   nomParBulletin: Readonly<Record<string, string>>;
   companyId: string | null | undefined;
@@ -65,6 +71,8 @@ type Props = {
 /** Bouton « Valider les bulletins prêts (n) », sa confirmation et le récapitulatif des refus. */
 export function ValiderBulletinsPrets({
   idsPrets,
+  ecartes = [],
+  nbAvecAvertissement = 0,
   nomParBulletin,
   companyId,
   titreMois,
@@ -78,6 +86,7 @@ export function ValiderBulletinsPrets({
   onTermine,
 }: Props) {
   const [confirmation, setConfirmation] = useState(false);
+  const [voirEcartes, setVoirEcartes] = useState(false);
   const [enCours, setEnCours] = useState(false);
   const [recap, setRecap] = useState<{
     titre: string;
@@ -181,6 +190,17 @@ export function ValiderBulletinsPrets({
           {raison}
         </p>
       ) : null}
+      {ecartes.length > 0 ? (
+        <Button
+          size="sm"
+          variant="link"
+          className="h-auto px-0 text-xs text-amber-700"
+          onClick={() => setVoirEcartes(true)}
+          data-testid="bulletins-ecartes-voir"
+        >
+          {libelleEcartes(ecartes.length)}
+        </Button>
+      ) : null}
 
       <AlertDialog open={confirmation} onOpenChange={setConfirmation}>
         <AlertDialogContent>
@@ -190,9 +210,29 @@ export function ValiderBulletinsPrets({
               {deDevant(titreMois.charAt(0).toLowerCase() + titreMois.slice(1))} ?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Ce sont les bulletins générés, à jour, sans alerte ni écart fort avec le mois
-              précédent. Les bulletins à revoir ne sont pas validés : ouvrez-les un par un.
+              Ce sont les bulletins générés, à jour et sans alerte critique. Un simple
+              avertissement ne retient pas un bulletin.
             </AlertDialogDescription>
+            {nbAvecAvertissement > 0 ? (
+              <p className="text-sm" data-testid="validation-avec-avertissement">
+                Dont {pluriel(nbAvecAvertissement, 'bulletin')} avec un avertissement (filtre « À
+                revoir ») : relisez-{nbAvecAvertissement > 1 ? 'les' : 'le'} avant si besoin.
+              </p>
+            ) : null}
+            {ecartes.length > 0 ? (
+              <div className="space-y-1 text-sm" data-testid="validation-ecartes">
+                <p className="font-medium">
+                  {`${pluriel(ecartes.length, 'bulletin')} ${accord(ecartes.length, 'écarté')}, ${accord(ecartes.length, 'laissé')} en brouillon :`}
+                </p>
+                <ul className="max-h-40 space-y-1 overflow-y-auto text-xs">
+                  {ecartes.map((e) => (
+                    <li key={e.payslipId}>
+                      <span className="font-medium">{e.nom}</span> : {e.raison}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {textesConfirmation.phrase ? (
               <p className="text-sm font-medium" data-testid="validation-remise">
                 {textesConfirmation.phrase}
@@ -215,6 +255,42 @@ export function ValiderBulletinsPrets({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={voirEcartes} onOpenChange={setVoirEcartes}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {pluriel(ecartes.length, 'bulletin')} {accord(ecartes.length, 'écarté')} de la
+              validation groupée
+            </DialogTitle>
+            <DialogDescription>
+              Un simple avertissement ne retient pas un bulletin ; ceux-ci ont une raison plus
+              forte. Ouvrez chacun, réglez ce qui est dit, puis validez-le depuis son écran.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-[50vh] space-y-2 overflow-y-auto text-sm" data-testid="bulletins-ecartes">
+            {ecartes.map((e) => (
+              <li key={e.payslipId} className="rounded-md border px-3 py-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-medium">{e.nom}</span>
+                  <Link
+                    to={`/payslips/${e.payslipId}/edit`}
+                    className="shrink-0 text-xs font-medium text-primary hover:underline"
+                  >
+                    Ouvrir le bulletin
+                  </Link>
+                </div>
+                <p className="text-xs text-muted-foreground">{e.raison}</p>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setVoirEcartes(false)}>
+              Fermer
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={recap !== null} onOpenChange={(open) => !open && setRecap(null)}>
         <DialogContent className="max-w-lg">

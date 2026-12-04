@@ -160,6 +160,9 @@ test.describe('Création d’un salarié depuis la paie', () => {
     // Passage cadre : la mutuelle de la société suit la catégorie.
     await fenetre.getByRole('combobox').filter({ hasText: 'Non-Cadre' }).click();
     await page.getByRole('option', { name: 'Cadre', exact: true }).click();
+    // Cadre : forfait jours coché d'office ; plus d'heures à saisir (FJ-CREA, M18).
+    await expect(fenetre.getByTestId('duree-forfait-jours')).toBeVisible();
+    await expect(fenetre.getByLabel(/durée hebdo/i)).toHaveCount(0);
 
     await fenetre.getByRole('tab', { name: 'Rémunération' }).click();
     // Rien de choisi d'office : la liste attend le choix de la RH.
@@ -182,6 +185,9 @@ test.describe('Création d’un salarié depuis la paie', () => {
     await expect(page.getByTestId('recap-nouveau-salarie')).toBeVisible();
     expect(envois[0]).toMatchObject({
       statut: 'Cadre',
+      // Au forfait jours, la durée technique part sans être montrée (39 h proposées par la société).
+      is_forfait_jour: true,
+      duree_hebdomadaire: 35,
       collective_agreement_id: 'cc-qa',
       classification_conventionnelle: { groupe_emploi: 'Non précisé', classe_emploi: 0, coefficient: 710 },
       specificites_paie: { mutuelle: { mutuelle_type_ids: ['mutuelle-cadre'] }, prevoyance: { adhesion: true } },
