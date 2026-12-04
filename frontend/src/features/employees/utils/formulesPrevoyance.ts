@@ -3,6 +3,7 @@ import type {
   FormulePrevoyance,
   LigneFormulePrevoyance,
 } from '@/api/prevoyanceFormules';
+import { isEmployeeCadre } from '@/lib/mutuelleUtils';
 
 /** Une ligne telle que la fiche la porte (l'identifiant en plus). */
 export type LignePrevoyanceFiche = LigneFormulePrevoyance & { id: string };
@@ -71,9 +72,50 @@ export function libelleCategorie(categorie: CategoriePrevoyance): string {
   return { cadre: 'Cadres', non_cadre: 'Non-cadres', tous: 'Tous les salariés' }[categorie];
 }
 
+// --- Catégorie de prévoyance (relecture du 04/12/2026) -------------------------------------
+// Recopie à l'identique de `shared/domain/prevoyance_obligatoire.py` (`cadre_de_la_prevoyance`,
+// `hors_de_la_prevoyance`) : l'écran, l'attribution d'office du serveur et le contrôle légal
+// lisent la même catégorie. Avant, l'écran ne lisait que le statut : avec un statut « Cadre »
+// et une classification « Non-Cadre » (5 fiches de Mont Blanc Composite), l'écran proposait
+// la formule cadre et le serveur la non-cadre.
+
+/** Ce qui décide de la catégorie de prévoyance : les champs que lit le serveur. */
+export interface FichePrevoyance {
+  statut?: string | null;
+  contract_type?: string | null;
+  /** `statut_categoriel` : « Non-Cadre » l'emporte sur un statut cadre (comme l'APEC). */
+  classification_conventionnelle?: Readonly<Record<string, unknown>> | null;
+  /** `is_mandataire`, `is_mandataire_social` : hors des contrats de prévoyance. */
+  specificites_paie?: Readonly<Record<string, unknown>> | null;
+}
+
+function nonCadreALaClassification(fiche: FichePrevoyance): boolean {
+  const categorie = String(fiche.classification_conventionnelle?.statut_categoriel ?? '').trim().toLowerCase();
+  return categorie.includes('non') && categorie.includes('cadre');
+}
+
+function mandataire(fiche: FichePrevoyance): boolean {
+  const specs = fiche.specificites_paie;
+  if (specs?.is_mandataire || specs?.is_mandataire_social) return true;
+  const type = String(fiche.contract_type ?? '').toLowerCase();
+  return type.includes('mandataire') || type.includes('mandat social');
+}
+
+/** Le salarié relève-t-il de la prévoyance des cadres ? (`cadre_de_la_prevoyance`) */
+export function cadreDeLaPrevoyance(fiche: FichePrevoyance): boolean {
+  return isEmployeeCadre(fiche.statut) && !nonCadreALaClassification(fiche) && !mandataire(fiche);
+}
+
+/** Mandataire social ou stagiaire : pas de prévoyance d'office (`hors_de_la_prevoyance`). */
+export function horsDeLaPrevoyance(fiche: FichePrevoyance): boolean {
+  return mandataire(fiche) || String(fiche.contract_type ?? '').toLowerCase().includes('stage');
+}
+
 // --- Attribution d'office (04/12/2026) ------------------------------------------------------
-// Même règle que le serveur (`prevoyance_formules/domain/rules.py`) : la formule de la
-// catégorie du salarié est posée d'office, décochable ; une prévoyance décochée le reste.
+// Le serveur (`prevoyance_formules/domain/rules.py`) ne pose la formule de la catégorie que
+// sur une prévoyance pas encore décidée, et ne remplace jamais une formule posée. Le
+// formulaire seul, quand la RH y change le statut, remplace la formule d'office ou celle de
+// l'autre catégorie par celle de la nouvelle, et le montre avant d'enregistrer.
 
 /** Ce que la fiche porte de sa prévoyance, pour décider. */
 export interface PrevoyanceDeLaFiche {
@@ -99,9 +141,10 @@ export function formuleDOffice(formules: FormulePrevoyance[], cadre: boolean): F
 }
 
 /**
- * La fiche attend-elle la formule d'office ? Oui si sa prévoyance n'est pas choisie
- * (cochée sans ligne), si elle porte une formule de l'autre catégorie, ou si Martine
- * l'avait attribuée d'office avec une autre formule. Non si elle est décochée.
+ * Au changement de statut dans le formulaire, la fiche attend-elle la formule d'office ?
+ * Oui si sa prévoyance n'est pas choisie (cochée sans ligne), si elle porte une formule de
+ * l'autre catégorie, ou si Martine l'avait attribuée d'office avec une autre formule. Non si
+ * elle est décochée ou porte des lignes saisies.
  */
 export function aAttribuerDOffice(
   prevoyance: PrevoyanceDeLaFiche | null | undefined,
@@ -133,6 +176,36 @@ export function messageSansPrevoyance(cadre: boolean, formule: FormulePrevoyance
   return `Sans prévoyance : la société a la formule « ${formule.libelle} » pour les ${cadre ? 'cadres' : 'non-cadres'}. Le bulletin passera sans cotisation de prévoyance.`;
 }
 
+/** La formule posée est celle de l'autre catégorie (retirée ou « tous » : non). */
+export function formuleDeLAutreCategorie(formule: FormulePrevoyance | null | undefined, cadre: boolean): boolean {
+  return Boolean(
+    formule && formule.is_active && formule.statut_categoriel !== 'tous' && (formule.statut_categoriel === 'cadre') !== cadre,
+  );
+}
+
+/**
+ * Une formule de l'autre catégorie reste sur la fiche (statut changé sans formule d'office
+ * pour la nouvelle catégorie, ou choisie à la main) : jamais en silence, avec le geste.
+ */
+export function messageFormuleAutreCategorie(
+  cadre: boolean,
+  posee: FormulePrevoyance,
+  { formulesDeLaCategorie, statutCadre }: { formulesDeLaCategorie: number; statutCadre: boolean },
+): string {
+  const nouvelle = categorieEnClair(cadre);
+  const debut = `La formule ${categorieEnClair(!cadre)} « ${posee.libelle} » reste posée`;
+  const ailleurs =
+    formulesDeLaCategorie > 0
+      ? `choisissez la formule ${nouvelle} ci-dessous`
+      : `la société n'a pas de formule ${nouvelle} : saisissez les lignes de son contrat, ou créez la formule dans Mon entreprise`;
+  // Statut cadre, classification non-cadre (forfait jours non-cadre de la plasturgie) : la
+  // société peut l'avoir mis au contrat cadre exprès ; Martine ne tranche pas à sa place.
+  if (statutCadre && !cadre) {
+    return `${debut} alors que sa classification le dit non-cadre (statut cadre) : gardez-la si son contrat de prévoyance est bien le contrat cadre ; sinon ${ailleurs}.`;
+  }
+  return `${debut} alors que ce salarié relève de la prévoyance ${nouvelle} : ${ailleurs}.`;
+}
+
 /** Plusieurs formules pour la catégorie, aucune marquée : rien n'est attribué d'office. */
 export function messageFormuleAChoisir(cadre: boolean): string {
   return `Plusieurs formules ${categorieEnClair(cadre)}s dans la société, aucune n'est attribuée d'office : choisissez-la ci-dessous (ou marquez-en une « par défaut » dans Mon entreprise).`;
@@ -142,24 +215,23 @@ export type DecisionDOffice = { poser: FormulePrevoyance } | { retirer: true } |
 
 /**
  * Ce que le formulaire fait de la prévoyance quand les formules arrivent (création) ou
- * quand le statut change : poser la formule d'office, retirer celle d'office de
- * l'ancienne catégorie, ou rien. En création, une prévoyance que personne n'a encore
- * décidée (marque absente) reçoit la formule même décochée par les valeurs de la société.
+ * quand la catégorie change à l'écran : poser la formule d'office, retirer celle que Martine
+ * avait posée (stagiaire, mandataire), ou rien. En création, une prévoyance que personne n'a
+ * encore décidée (marque absente) reçoit la formule même décochée par les valeurs de la
+ * société. Sans formule d'office pour la nouvelle catégorie, rien ne bouge : une formule de
+ * l'autre catégorie reste, et l'écran le dit (`messageFormuleAutreCategorie`).
  */
 export function decisionDOffice(
   actuelle: PrevoyanceDeLaFiche,
   formules: FormulePrevoyance[],
   cadre: boolean,
-  { creation, premierPassage }: { creation: boolean; premierPassage: boolean },
+  { creation, premierPassage, hors = false }: { creation: boolean; premierPassage: boolean; hors?: boolean },
 ): DecisionDOffice {
+  if (hors) return actuelle.attribuee_d_office ? { retirer: true } : null;
   const formule = formuleDOffice(formules, cadre);
+  if (!formule) return null;
   const jamaisDecidee = creation && premierPassage && actuelle.attribuee_d_office === undefined;
   const aRemplacer = jamaisDecidee || actuelle.attribuee_d_office === true || aAttribuerDOffice(actuelle, formules, cadre);
-  if (formule) {
-    const dejaPosee = actuelle.adhesion && actuelle.formule_id === formule.id && actuelle.attribuee_d_office;
-    return aRemplacer && !dejaPosee ? { poser: formule } : null;
-  }
-  const posee = formules.find((f) => f.id === actuelle.formule_id);
-  const horsCategorie = posee && formulesPourLeStatut([{ ...posee, is_active: true }], cadre).length === 0;
-  return actuelle.attribuee_d_office && horsCategorie ? { retirer: true } : null;
+  const dejaPosee = actuelle.adhesion && actuelle.formule_id === formule.id && actuelle.attribuee_d_office;
+  return aRemplacer && !dejaPosee ? { poser: formule } : null;
 }

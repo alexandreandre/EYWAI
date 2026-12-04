@@ -30,13 +30,18 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  type FichePrevoyance,
+  cadreDeLaPrevoyance,
+  formuleDeLAutreCategorie,
   formuleDOffice,
   formulesDeLaCategorie,
   formulesPourLeStatut,
+  horsDeLaPrevoyance,
   lignesDeLaFormule,
   lignesModifiees,
   messageAttribueeDOffice,
   messageFormuleAChoisir,
+  messageFormuleAutreCategorie,
   messageSansPrevoyance,
 } from '@/features/employees/utils/formulesPrevoyance';
 import {
@@ -51,7 +56,8 @@ const SANS_FORMULE = '__sans_formule__';
 type PrevoyanceAffiliationFieldsProps<T extends FieldValues> = {
   control: Control<T>;
   namePrefix: Path<T>;
-  statut?: string | null;
+  /** Statut, type de contrat, classification : la catégorie que lit aussi le serveur. */
+  fiche: FichePrevoyance;
 };
 
 type ChampTauxPourcentProps = Omit<ComponentProps<typeof Input>, 'value' | 'onChange'> & {
@@ -100,13 +106,17 @@ const ChampTauxPourcent = forwardRef<HTMLInputElement, ChampTauxPourcentProps>(
 export function PrevoyanceAffiliationFields<T extends FieldValues>({
   control,
   namePrefix,
-  statut,
+  fiche,
 }: PrevoyanceAffiliationFieldsProps<T>) {
   const adhesionPath = `${namePrefix}.adhesion` as Path<T>;
   const lignesPath = `${namePrefix}.lignes_specifiques` as Path<T>;
   const adhesion = useWatch({ control, name: adhesionPath }) as boolean | undefined;
   const lignes = useWatch({ control, name: lignesPath }) as unknown[] | undefined;
-  const cadre = isEmployeeCadre(statut);
+  // La catégorie du serveur et du contrôle légal (relecture du 04/12/2026) ; l'aide sur les
+  // lignes dit ce que fait le moteur, qui lit le statut seul.
+  const cadre = cadreDeLaPrevoyance(fiche);
+  const hors = horsDeLaPrevoyance(fiche);
+  const statutCadre = isEmployeeCadre(fiche.statut);
 
   const { fields, append, remove, replace } = useFieldArray({
     control,
@@ -151,8 +161,11 @@ export function PrevoyanceAffiliationFields<T extends FieldValues>({
   const attribueeDOffice =
     Boolean(adhesion && dOfficeField.value && choisie && dOffice && choisie.id === dOffice.id) &&
     !lignesModifiees(lignes as never, choisie as NonNullable<typeof choisie>);
-  const formuleOubliee = !adhesion ? dOffice ?? deLaCategorie[0] ?? null : null;
-  const formuleAChoisir = Boolean(adhesion && !dOffice && !choisie && deLaCategorie.length > 1);
+  const formuleOubliee = !adhesion && !hors ? dOffice ?? deLaCategorie[0] ?? null : null;
+  const formuleAChoisir = Boolean(adhesion && !hors && !dOffice && !choisie && deLaCategorie.length > 1);
+  // Une formule de l'autre catégorie reste posée (statut changé sans formule d'office pour
+  // la nouvelle, ou classification non-cadre) : l'écran le dit, avec le geste.
+  const autreCategorie = Boolean(adhesion && !hors && formuleDeLAutreCategorie(choisie, cadre));
 
   return (
     <div className="space-y-4 rounded-md border p-4">
@@ -191,6 +204,14 @@ export function PrevoyanceAffiliationFields<T extends FieldValues>({
       {formuleAChoisir ? (
         <p className="text-sm text-amber-700" data-testid="prevoyance-formule-a-choisir">
           {messageFormuleAChoisir(cadre)}
+        </p>
+      ) : null}
+      {autreCategorie && choisie ? (
+        <p className="text-sm text-amber-700" data-testid="prevoyance-autre-categorie">
+          {messageFormuleAutreCategorie(cadre, choisie, {
+            formulesDeLaCategorie: deLaCategorie.length,
+            statutCadre,
+          })}
         </p>
       ) : null}
 
@@ -251,9 +272,9 @@ export function PrevoyanceAffiliationFields<T extends FieldValues>({
             </Button>
           </div>
 
-          {aideLignesPrevoyance(cadre, lignes?.length ?? 0) ? (
-            <p className={cadre ? 'text-xs text-amber-700' : 'text-xs text-muted-foreground'}>
-              {aideLignesPrevoyance(cadre, lignes?.length ?? 0)}
+          {aideLignesPrevoyance(statutCadre, lignes?.length ?? 0) ? (
+            <p className={statutCadre ? 'text-xs text-amber-700' : 'text-xs text-muted-foreground'}>
+              {aideLignesPrevoyance(statutCadre, lignes?.length ?? 0)}
             </p>
           ) : null}
 

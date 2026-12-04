@@ -18,6 +18,8 @@ export interface Employee {
     coefficient?: number;
     /** Statut conventionnel repris de l'ancienne DSN (« 04 » cadre…). */
     code_statut_dsn?: string | null;
+    /** « Non-Cadre » : non-cadre pour la prévoyance, même au statut cadre (serveur). */
+    statut_categoriel?: string | null;
   } | null;
   prior_service_months?: number | null;
   seniority_reference_date?: string | null;

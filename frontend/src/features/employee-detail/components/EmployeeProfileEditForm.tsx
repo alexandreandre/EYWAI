@@ -44,6 +44,7 @@ import {
   filterMutuellesForEmployee,
 } from '@/lib/mutuelleUtils';
 import { PrevoyanceAffiliationFields } from '@/features/employees/components/PrevoyanceAffiliationFields';
+import type { FichePrevoyance } from '@/features/employees/utils/formulesPrevoyance';
 import { AvertissementIban } from '@/components/employees/AvertissementIban';
 import { EmployeeContractConfigFormFields } from '@/features/employees/components/EmployeeContractConfigFields';
 import { getCollectiveAgreementLabel } from '@/lib/employeeDisplayUtils';
@@ -87,6 +88,8 @@ interface EmployeeProfileEditFormProps {
   titreSejour?: TitreSejourConnu | null;
   /** Ancien code PCS-ESE noté par le serveur, déclaré dans la prochaine DSN. */
   changementPcs?: ChangementPcs | null;
+  /** Classification et spécificités de la fiche : la catégorie de prévoyance du serveur. */
+  fichePrevoyance?: Pick<FichePrevoyance, 'classification_conventionnelle' | 'specificites_paie'>;
 }
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
@@ -154,6 +157,7 @@ export function EmployeeProfileEditForm({
   employeeId,
   titreSejour = null,
   changementPcs = null,
+  fichePrevoyance,
 }: EmployeeProfileEditFormProps) {
   const majorationHs = useMajorationHs();
   const statut = useWatch({ control, name: 'statut' });
@@ -786,7 +790,7 @@ export function EmployeeProfileEditForm({
             <PrevoyanceAffiliationFields
               control={control}
               namePrefix="specificites_paie.prevoyance"
-              statut={statut}
+              fiche={{ ...fichePrevoyance, statut, contract_type: contractType }}
             />
           </div>
 

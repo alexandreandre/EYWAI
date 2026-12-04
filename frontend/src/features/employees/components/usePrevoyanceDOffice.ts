@@ -4,11 +4,13 @@ import type { FieldValues, Path, PathValue, UseFormReturn } from 'react-hook-for
 
 import { CLE_FORMULES_PREVOYANCE, prevoyanceFormulesApi } from '@/api/prevoyanceFormules';
 import {
+  type FichePrevoyance,
   type PrevoyanceDeLaFiche,
+  cadreDeLaPrevoyance,
   decisionDOffice,
+  horsDeLaPrevoyance,
   lignesDeLaFormule,
 } from '@/features/employees/utils/formulesPrevoyance';
-import { isEmployeeCadre } from '@/lib/mutuelleUtils';
 
 type Mode = 'creation' | 'edition';
 
@@ -17,21 +19,22 @@ type Mode = 'creation' | 'edition';
  *
  * Monté au niveau du formulaire (l'onglet de la prévoyance n'est pas toujours affiché) :
  * - création : la formule de la catégorie est posée dès que les formules sont lues, puis
- *   à chaque changement de statut, tant que la RH ne l'a ni décochée ni remplacée ;
- * - modification : seulement quand le statut change à l'écran (la fiche ouverte n'est
- *   jamais modifiée d'elle-même).
- * La règle est celle du serveur (`decisionDOffice`) ; le message est sous la case.
+ *   à chaque changement de catégorie, tant que la RH ne l'a ni décochée ni remplacée ;
+ * - modification : seulement quand la RH change la catégorie à l'écran (statut, type de
+ *   contrat) ; la fiche ouverte n'est jamais modifiée d'elle-même, et le serveur ne remplace
+ *   jamais une formule posée (relecture du 04/12/2026).
+ * La catégorie est celle du serveur (`cadreDeLaPrevoyance`) ; le message est sous la case.
  */
 export function usePrevoyanceDOffice<T extends FieldValues>({
   form,
   namePrefix,
-  statut,
+  fiche,
   mode,
   actif = true,
 }: {
   form: Pick<UseFormReturn<T>, 'getValues' | 'setValue'>;
   namePrefix: Path<T>;
-  statut: string | null | undefined;
+  fiche: FichePrevoyance;
   mode: Mode;
   actif?: boolean;
 }) {
@@ -41,9 +44,11 @@ export function usePrevoyanceDOffice<T extends FieldValues>({
     staleTime: 60_000,
     enabled: actif,
   });
-  const cadre = isEmployeeCadre(statut);
+  const cadre = cadreDeLaPrevoyance(fiche);
+  const hors = horsDeLaPrevoyance(fiche);
+  const categorie = hors ? 'hors' : cadre ? 'cadre' : 'non_cadre';
 
-  const categoriePrecedente = useRef<boolean | null>(null);
+  const categoriePrecedente = useRef<string | null>(null);
   const appliquer = useRef<(premierPassage: boolean) => void>(() => undefined);
   appliquer.current = (premierPassage: boolean) => {
     // En création, la proposition ne compte pas comme une saisie : les valeurs de la société
@@ -56,6 +61,7 @@ export function usePrevoyanceDOffice<T extends FieldValues>({
     const decision = decisionDOffice(actuelle, formules ?? [], cadre, {
       creation: mode === 'creation',
       premierPassage,
+      hors,
     });
     if (decision && 'poser' in decision) {
       poser('lignes_specifiques', lignesDeLaFormule(decision.poser));
@@ -63,9 +69,10 @@ export function usePrevoyanceDOffice<T extends FieldValues>({
       poser('adhesion', true);
       poser('attribuee_d_office', true);
     } else if (decision) {
-      // Plus de formule d'office pour la nouvelle catégorie : celle de l'ancienne s'en va.
+      // Stagiaire ou mandataire : la prévoyance que Martine avait posée d'office s'en va.
       poser('lignes_specifiques', []);
       poser('formule_id', null);
+      poser('adhesion', false);
       poser('attribuee_d_office', false);
     }
   };
@@ -77,11 +84,11 @@ export function usePrevoyanceDOffice<T extends FieldValues>({
     }
     if (!isSuccess) return;
     const avant = categoriePrecedente.current;
-    categoriePrecedente.current = cadre;
+    categoriePrecedente.current = categorie;
     if (avant === null) {
       if (mode === 'creation') appliquer.current(true);
       return;
     }
-    if (avant !== cadre) appliquer.current(false);
-  }, [actif, isSuccess, cadre, mode]);
+    if (avant !== categorie) appliquer.current(false);
+  }, [actif, isSuccess, categorie, mode]);
 }

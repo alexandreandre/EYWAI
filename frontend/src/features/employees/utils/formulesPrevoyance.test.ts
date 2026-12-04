@@ -3,8 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { FormulePrevoyance } from '@/api/prevoyanceFormules';
 import {
   aAttribuerDOffice,
+  cadreDeLaPrevoyance,
   decisionDOffice,
+  formuleDeLAutreCategorie,
   formuleDOffice,
+  horsDeLaPrevoyance,
   formulesPourLeStatut,
   libelleCategorie,
   lignesDeLaFormule,
@@ -13,6 +16,7 @@ import {
   messageAttribueeDOffice,
   messageFichesMisesAJour,
   messageFormuleAChoisir,
+  messageFormuleAutreCategorie,
   messageSansPrevoyance,
 } from '@/features/employees/utils/formulesPrevoyance';
 import { lignePrevoyanceSchema } from '@/features/employees/utils/prevoyanceSchema';
@@ -119,9 +123,30 @@ describe("prévoyance attribuée d'office selon le statut (04/12/2026)", () => {
     expect(decisionDOffice(saisies, [nc, ca], true, changement)).toBeNull();
   });
 
-  it('sans formule pour la nouvelle catégorie, celle posée d’office pour l’ancienne s’en va', () => {
+  it('sans formule d’office pour la nouvelle catégorie, l’ancienne reste et l’écran le dit', () => {
     const posee = { adhesion: true, formule_id: 'nc', attribuee_d_office: true, lignes_specifiques: lignesDeLaFormule(nc) };
-    expect(decisionDOffice(posee, [nc], true, changement)).toEqual({ retirer: true });
+    expect(decisionDOffice(posee, [nc], true, changement)).toBeNull();
+    expect(decisionDOffice({ ...posee, attribuee_d_office: false }, [nc, ca, { ...ca, id: 'ca2' }], true, changement)).toBeNull();
+    expect(formuleDeLAutreCategorie(nc, true)).toBe(true);
+    expect(formuleDeLAutreCategorie(nc, false)).toBe(false);
+    expect(formuleDeLAutreCategorie(tous, true)).toBe(false);
+    expect(messageFormuleAutreCategorie(false, ca, { formulesDeLaCategorie: 1, statutCadre: false })).toBe(
+      'La formule cadre « Prévoyance cadre » reste posée alors que ce salarié relève de la prévoyance non-cadre : choisissez la formule non-cadre ci-dessous.',
+    );
+    expect(messageFormuleAutreCategorie(true, nc, { formulesDeLaCategorie: 0, statutCadre: true })).toBe(
+      "La formule non-cadre « Prévoyance non-cadre » reste posée alors que ce salarié relève de la prévoyance cadre : la société n'a pas de formule cadre : saisissez les lignes de son contrat, ou créez la formule dans Mon entreprise.",
+    );
+    // Forfait jours non-cadre de la plasturgie (5 fiches de Mont Blanc Composite) : rien n'est tranché.
+    expect(messageFormuleAutreCategorie(false, ca, { formulesDeLaCategorie: 1, statutCadre: true })).toBe(
+      'La formule cadre « Prévoyance cadre » reste posée alors que sa classification le dit non-cadre (statut cadre) : gardez-la si son contrat de prévoyance est bien le contrat cadre ; sinon choisissez la formule non-cadre ci-dessous.',
+    );
+  });
+
+  it('stagiaire ou mandataire : rien d’office, celle que Martine avait posée s’en va', () => {
+    const posee = { adhesion: true, formule_id: 'nc', attribuee_d_office: true, lignes_specifiques: lignesDeLaFormule(nc) };
+    expect(decisionDOffice(posee, [nc, ca], false, { ...changement, hors: true })).toEqual({ retirer: true });
+    expect(decisionDOffice({ ...posee, attribuee_d_office: false }, [nc, ca], false, { ...changement, hors: true })).toBeNull();
+    expect(decisionDOffice({ adhesion: false }, [nc, ca], false, { ...creation, hors: true })).toBeNull();
   });
 
   it('le dit en clair sous la case', () => {
@@ -136,5 +161,23 @@ describe("prévoyance attribuée d'office selon le statut (04/12/2026)", () => {
     expect(aAttribuerDOffice(undefined, [nc], false)).toBe(true);
     expect(aAttribuerDOffice({ adhesion: false }, [nc], false)).toBe(false);
     expect(aAttribuerDOffice({ adhesion: true, lignes_specifiques: [TA] }, [nc], false)).toBe(false);
+  });
+});
+
+describe('catégorie de prévoyance : la même que le serveur (relecture du 04/12/2026)', () => {
+  // Mêmes cas que `tests/unit/prevoyance_formules/test_d_office.py::test_categorie_comme_l_ecran`.
+  const cas: Array<[string, Parameters<typeof cadreDeLaPrevoyance>[0], boolean, boolean]> = [
+    ['cadre', { statut: 'Cadre' }, true, false],
+    ['non-cadre', { statut: 'Non-Cadre' }, false, false],
+    ['cadre au forfait', { statut: 'Cadre au forfait jour' }, true, false],
+    ['statut cadre, classification non-cadre', { statut: 'Cadre', classification_conventionnelle: { statut_categoriel: 'Non-Cadre' } }, false, false],
+    ['statut cadre, classification cadre', { statut: 'Cadre', classification_conventionnelle: { statut_categoriel: 'Cadre' } }, true, false],
+    ['mandataire social', { statut: 'Cadre', specificites_paie: { is_mandataire_social: true } }, false, true],
+    ['contrat de mandat social', { statut: 'Cadre', contract_type: 'Mandat social' }, false, true],
+    ['stagiaire', { statut: 'Non-Cadre', contract_type: 'Stage' }, false, true],
+  ];
+  it.each(cas)('%s', (_nom, fiche, cadre, hors) => {
+    expect(cadreDeLaPrevoyance(fiche)).toBe(cadre);
+    expect(horsDeLaPrevoyance(fiche)).toBe(hors);
   });
 });

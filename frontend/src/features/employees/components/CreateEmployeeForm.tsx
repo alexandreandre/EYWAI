@@ -381,11 +381,14 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
   });
 
   const employeeStatut = form.watch("statut");
+  // La catégorie de prévoyance se lit comme au serveur : statut et type de contrat (une
+  // fiche créée n'a pas encore de classification reprise de la DSN).
+  const fichePrevoyance = { statut: employeeStatut, contract_type: form.watch("contract_type") };
   // Prévoyance de la catégorie attribuée d'office, décochable (04/12/2026).
   usePrevoyanceDOffice({
     form,
     namePrefix: "specificites_paie.prevoyance",
-    statut: employeeStatut,
+    fiche: fichePrevoyance,
     mode: "creation",
     actif: isDialogOpen,
   });
@@ -1845,7 +1848,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                             <PrevoyanceAffiliationFields
                               control={form.control}
                               namePrefix="specificites_paie.prevoyance"
-                              statut={employeeStatut}
+                              fiche={fichePrevoyance}
                             />
                           </div>
                         </div>

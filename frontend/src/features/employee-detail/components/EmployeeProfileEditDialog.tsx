@@ -97,10 +97,16 @@ export function EmployeeProfileEditDialog({
 
   const selectedCcId = form.watch('collective_agreement_id');
   // Statut changé à l'écran : la prévoyance de la nouvelle catégorie, d'office (04/12/2026).
+  // La catégorie se lit comme au serveur : statut, type de contrat, classification de la fiche.
   usePrevoyanceDOffice({
     form,
     namePrefix: 'specificites_paie.prevoyance',
-    statut: form.watch('statut'),
+    fiche: {
+      statut: form.watch('statut'),
+      contract_type: form.watch('contract_type'),
+      classification_conventionnelle: employee.classification_conventionnelle,
+      specificites_paie: employee.specificites_paie,
+    },
     mode: 'edition',
     actif: open,
   });
@@ -257,6 +263,10 @@ export function EmployeeProfileEditDialog({
               salairePlanifie={salairePlanifie}
               employeeId={employeeId}
               changementPcs={changementPcsDe(employee.classification_conventionnelle)}
+              fichePrevoyance={{
+                classification_conventionnelle: employee.classification_conventionnelle,
+                specificites_paie: employee.specificites_paie,
+              }}
               titreSejour={{
                 is_subject_to_residence_permit: employee.is_subject_to_residence_permit,
                 residence_permit_status: employee.residence_permit_status,
