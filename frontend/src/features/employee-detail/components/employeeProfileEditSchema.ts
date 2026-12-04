@@ -30,7 +30,8 @@ export const employeeProfileEditSchema = z
       .refine((v) => !v || z.string().email().safeParse(v).success, { message: 'Adresse e-mail invalide.' }),
     phone_number: z.string().optional(),
     salary_payment_method: z.enum(['virement', 'cheque', 'especes']).optional(),
-    nir: z.string().length(15, { message: 'Le NIR doit faire 15 chiffres.' }),
+    // Jamais bloquant : la clé absente est calculée, une clé fausse est signalée (lib/nir.ts).
+    nir: z.string(),
     date_naissance: z.string().refine((d) => d && !Number.isNaN(Date.parse(d)), {
       message: 'Date de naissance requise.',
     }),

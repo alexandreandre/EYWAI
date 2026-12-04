@@ -7,6 +7,8 @@ import io
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.shared.utils.encodage import decoder_texte
+
 try:
     from openpyxl import load_workbook
 
@@ -89,7 +91,7 @@ def _rows_from_xlsx(content: bytes) -> Tuple[List[str], List[Dict[str, Any]]]:
 
 
 def _rows_from_csv(content: bytes) -> Tuple[List[str], List[Dict[str, Any]]]:
-    text = content.decode("utf-8-sig", errors="replace")
+    text = decoder_texte(content)
     reader = csv.DictReader(io.StringIO(text), delimiter=";")
     if not reader.fieldnames:
         reader = csv.DictReader(io.StringIO(text), delimiter=",")

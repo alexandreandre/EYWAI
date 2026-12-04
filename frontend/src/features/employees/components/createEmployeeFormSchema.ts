@@ -26,13 +26,8 @@ export const createEmployeeFormSchema = z.object({
     .optional()
     .default("")
     .refine((v) => !v || z.string().email().safeParse(v).success, { message: "Adresse e-mail invalide." }),
-  nir: z
-    .string()
-    .optional()
-    .default("")
-    .refine((v) => !v.replace(/\s/g, "") || /^[0-9]{13}[0-9]{2}$|^[12][0-9]{4}2[AB][0-9]{8}$/i.test(v.replace(/\s/g, "")), {
-      message: "Le numéro de sécurité sociale fait 15 caractères.",
-    }),
+  // Jamais bloquant : la clé absente est calculée à l'envoi, une clé fausse est signalée (lib/nir.ts).
+  nir: z.string().optional().default(""),
   date_naissance: z.string().optional().default(""),
   lieu_naissance: z.string().optional().default(""),
   nationalite: z.string().optional().default(""),

@@ -58,9 +58,9 @@ describe('création : le minimum suffit', () => {
 
   it('un champ facultatif rempli doit être juste', () => {
     expect(erreurs({ email: 'jeanne@' })).toEqual(['email: Adresse e-mail invalide.']);
-    expect(erreurs({ nir: '29005730080' })).toEqual([
-      'nir: Le numéro de sécurité sociale fait 15 caractères.',
-    ]);
+    // Le NIR ne bloque jamais : clé calculée ou avertissement sous le champ (lib/nir.ts, 04/12/2026).
+    expect(erreurs({ nir: '29005730080' })).toEqual([]);
+    expect(erreurs({ nir: '1841276451089' })).toEqual([]);
     expect(erreurs({ coordonnees_bancaires: { iban: 'FR76 1234', bic: '' } })).toEqual([
       'coordonnees_bancaires.iban: IBAN invalide.',
     ]);

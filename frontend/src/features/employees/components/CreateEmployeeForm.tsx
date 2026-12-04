@@ -1,3 +1,4 @@
+import { avertissementNir } from "@/lib/nir";
 import { PcsEseField } from "@/features/pcs-ese/PcsEseField";
 import { SUIVI_PCS_INITIAL, type SuiviPcs } from "@/features/pcs-ese/pcsEse";
 import { log } from '@/lib/logger';
@@ -1262,7 +1263,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                       <FormField control={form.control} name="first_name" render={({ field }) => (<FormItem><FormLabel>Prénom<Requis /></FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>)} />
                       <FormField control={form.control} name="last_name" render={({ field }) => (<FormItem><FormLabel>Nom<Requis /></FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>)} />
                       <FormField control={form.control} name="email" render={({ field }) => (<FormItem><FormLabel>E-mail <span className="font-normal text-muted-foreground">(facultatif)</span></FormLabel><FormControl><Input type="text" inputMode="email" autoComplete="email" placeholder="email@exemple.com" {...field} /></FormControl><FormMessage /></FormItem>)} />
-                      <FormField control={form.control} name="nir" render={({ field }) => (<FormItem><FormLabel>N° de Sécurité Sociale</FormLabel><FormControl><Input placeholder="ex: 1850701123456" {...field} /></FormControl><FormMessage /></FormItem>)} />
+                      <FormField control={form.control} name="nir" render={({ field }) => (<FormItem><FormLabel>N° de Sécurité Sociale</FormLabel><FormControl><Input placeholder="ex: 1850701123456" {...field} /></FormControl>{avertissementNir(field.value) && <p className="text-xs text-amber-700">{avertissementNir(field.value)}</p>}<FormMessage /></FormItem>)} />
                       <FormField control={form.control} name="date_naissance" render={({ field }) => (<FormItem><FormLabel>Date de naissance</FormLabel><FormControl><Input type="date" {...field} /></FormControl><FormMessage /></FormItem>)} />
                       <FormField control={form.control} name="lieu_naissance" render={({ field }) => (<FormItem><FormLabel>Lieu de naissance</FormLabel><FormControl><Input placeholder="ex: 75001 Paris" {...field} /></FormControl><FormMessage /></FormItem>)} />
                       <FormField control={form.control} name="nationalite" render={({ field }) => (<FormItem><FormLabel>Nationalité</FormLabel><FormControl><Input {...field} /></FormControl>{avertissementNaissance && (<p className="text-xs text-amber-700 dark:text-amber-400">{avertissementNaissance}</p>)}<FormMessage /></FormItem>)} />

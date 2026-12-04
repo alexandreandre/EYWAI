@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.shared.utils.encodage import decoder_texte
 from app.shared.utils.xlsx_safe import iter_sheet_rows
 
 MAX_HEADER_SCAN_ROWS = 25
@@ -190,7 +191,7 @@ def _rows_to_sheet(raw_rows: List[List[str]], header_idx: int) -> TabularSheet:
 
 
 def _read_csv_raw(content: bytes) -> List[List[str]]:
-    text = content.decode("utf-8-sig", errors="replace")
+    text = decoder_texte(content)
     sample = text[:2048]
     delimiter = ";" if sample.count(";") > sample.count(",") else ","
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)

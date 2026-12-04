@@ -1,6 +1,7 @@
 import { joursDuForfaitSaisis } from './forfaitReduit';
 import { retraiteProgressiveDuFormulaire, retraiteProgressivePourEnvoi } from './retraiteProgressive';
 import { titresPourEnvoi } from '@/lib/titresRestaurant';
+import { nettoyerNir, nirAvecCle } from '@/lib/nir';
 import {
   GROUPE_NON_PRECISE,
   classificationDuNiveauMetallurgie,
@@ -26,7 +27,7 @@ import { avecTauxRenseignes } from '@/features/employees/utils/formulesPrevoyanc
 import { champsQuiBloquentLeBulletin } from '@/features/payroll/utils/employmentPeriod';
 
 export function normalizeNir(value: string | null | undefined): string {
-  return (value ?? '').replace(/\s/g, '').slice(0, 15);
+  return nettoyerNir(value).slice(0, 15);
 }
 
 export function readSalaryValue(employee: Employee): number | undefined {
@@ -409,7 +410,8 @@ export function buildUpdatePayload(
     email: values.email.trim() || undefined,
     phone_number: values.phone_number?.trim() || null,
     salary_payment_method: values.salary_payment_method ?? 'virement',
-    nir: normalizeNir(values.nir),
+    // 13 caractères repris de la DSN : la clé est ajoutée (lib/nir.ts).
+    nir: nirAvecCle(normalizeNir(values.nir)),
     date_naissance: values.date_naissance,
     lieu_naissance: values.lieu_naissance.trim(),
     nationalite: values.nationalite.trim(),

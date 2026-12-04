@@ -129,4 +129,7 @@ describe('champsFacultatifsPourEnvoi', () => {
     expect(envoi.adresse).toEqual({ rue: '1 rue de l’Essai', code_postal: '01300', ville: 'Belley' });
     expect(envoi.coordonnees_bancaires).toEqual({ iban: 'FR7630006000011234567890189', bic: 'AGRIFRPP' });
   });
+  it('complète de sa clé le NIR à 13 caractères repris de la DSN', () => {
+    expect(champsFacultatifsPourEnvoi({ nir: '1 84 12 76 451 089' }).nir).toBe('184127645108946');
+  });
 });

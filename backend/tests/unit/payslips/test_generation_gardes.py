@@ -1209,6 +1209,55 @@ class TestRegularisationParticipation:
             )
 
 
+def test_regularisation_participation_cle_du_pdf_sans_caractere_refuse():
+    """04/12 : un dossier lu de travers dans une DSN (« Mata©o ») donnait une clé de
+    stockage que Supabase refuse (400), donc une erreur 500. La clé passe par
+    `nom_pour_le_stockage`, comme celle des bulletins mensuels. Nom fictif."""
+    import re
+    from unittest.mock import MagicMock, patch as p_
+
+    from app.modules.participation.application import (
+        regularisation_bulletin_service as mod,
+    )
+
+    employe = {
+        "id": "emp-1", "employment_status": "parti", "first_name": "Mata©o",
+        "employee_folder_name": "ESSAI_Mata©o",
+    }
+    fake_supabase = MagicMock()
+
+    def table(nom):
+        t = MagicMock()
+        sel = MagicMock()
+        t.select.return_value = sel
+        sel.eq.return_value = sel
+        sel.match.return_value = sel
+        sel.is_.return_value = sel
+        rep = MagicMock()
+        rep.data = {"employees": employe, "payslips": None}.get(nom, {})
+        sel.maybe_single.return_value.execute.return_value = rep
+        t.upsert.return_value.execute.return_value.data = [{"id": "p-1"}]
+        return t
+
+    fake_supabase.table.side_effect = table
+    fake_supabase.storage.from_.return_value.create_signed_url.return_value = {"signedURL": "u"}
+    with (
+        p_.object(mod, "supabase", fake_supabase),
+        p_.object(mod, "campaign_repository") as fake_campaigns,
+        p_.object(mod, "build_regularisation_participation_payslip_data", return_value={}),
+        p_.object(mod, "_render_pdf_html", return_value="<p>bulletin</p>"),
+    ):
+        fake_campaigns.get_bulletin.return_value = {
+            "id": "b-1", "campaign_id": "c-1", "employee_id": "emp-1", "montant_net": 500,
+        }
+        fake_campaigns.get_campaign.return_value = {"payroll_year": 2026, "payroll_month": 7}
+        mod.generate_regularisation_participation_payslip("b-1", "comp-1", notify=False)
+
+    depot = fake_supabase.storage.from_.return_value.upload.call_args.kwargs["path"]
+    assert depot == "comp-1/emp-1/bulletins/Regularisation_participation_ESSAI_Mata_o_07-2026.pdf"
+    assert re.fullmatch(r"[A-Za-z0-9 ._()/\-]+", depot)
+
+
 def test_delete_d_un_valide_rend_409_pas_500():
     """Le refus de suppression doit sortir en 409 structuré, pas en 500 :
     la route delete était la seule sans mapping des erreurs applicatives."""

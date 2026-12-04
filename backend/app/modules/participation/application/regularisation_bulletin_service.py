@@ -219,9 +219,12 @@ def generate_regularisation_participation_payslip(
         exercise_label=campaign.get("exercise_label"),
     )
 
+    from app.modules.payroll.documents.pdf_du_bulletin import nom_pour_le_stockage
+
     folder = employee.get("employee_folder_name") or employee_id
     pdf_name = f"Regularisation_participation_{folder}_{month_paie:02d}-{year_paie}.pdf"
-    storage_path = f"{company_id}/{employee_id}/bulletins/{pdf_name}"
+    # Un nom lu de travers dans une DSN (« Mata©o ») faisait refuser la clé par le stockage (04/12).
+    storage_path = f"{company_id}/{employee_id}/bulletins/{nom_pour_le_stockage(pdf_name)}"
 
     html_doc = _render_pdf_html(payslip_data)
     from weasyprint import HTML

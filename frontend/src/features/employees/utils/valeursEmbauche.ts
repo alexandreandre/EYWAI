@@ -10,6 +10,7 @@
  */
 import type { ValeursEmbauche } from '@/api/employees';
 import type { CreateEmployeeFormValues } from '@/features/employees/components/createEmployeeFormSchema';
+import { nirAvecCle } from '@/lib/nir';
 
 export function mutuellesPourStatut(valeurs: ValeursEmbauche | null | undefined, statut: string): string[] {
   if (!valeurs) return [];
@@ -137,7 +138,8 @@ export function champsFacultatifsPourEnvoi<T extends Envoi>(valeurs: T): T {
   const adresse = valeurs.adresse;
   const adresseRemplie = adresse && [adresse.rue, adresse.code_postal, adresse.ville].every((v) => v?.trim());
   const iban = valeurs.coordonnees_bancaires?.iban?.replace(/\s/g, '').toUpperCase();
-  const nir = typeof valeurs.nir === 'string' ? valeurs.nir.replace(/\s/g, '').toUpperCase() : '';
+  // 13 caractères (repris d'une DSN) : la clé est ajoutée (lib/nir.ts).
+  const nir = typeof valeurs.nir === 'string' ? nirAvecCle(valeurs.nir) : '';
   return {
     ...valeurs,
     email: texte(valeurs.email)?.toLowerCase() ?? null,

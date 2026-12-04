@@ -11,6 +11,7 @@ from app.modules.ijss_tracking.infrastructure.parsers.bank_recap_parser import (
     _parse_date,
     detect_column_mapping,
 )
+from app.shared.utils.encodage import decoder_texte
 
 
 CPAM_COLUMN_ALIASES = {
@@ -41,7 +42,7 @@ def parse_cpam_decompte_file(
     content: bytes,
     column_mapping: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    text = content.decode("utf-8-sig", errors="replace")
+    text = decoder_texte(content)
     reader = csv.DictReader(io.StringIO(text), delimiter=";")
     if not reader.fieldnames:
         reader = csv.DictReader(io.StringIO(text), delimiter=",")

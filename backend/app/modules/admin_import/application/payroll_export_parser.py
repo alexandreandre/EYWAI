@@ -24,6 +24,7 @@ from app.modules.admin_import.application.rib_parser import (
     build_coordonnees_bancaires,
     parse_rib_cell,
 )
+from app.shared.utils.encodage import decoder_texte
 from app.shared.utils.xlsx_safe import iter_sheet_rows
 
 DSN_PLACEHOLDER_SUFFIX = ".dsn-import.local"
@@ -48,7 +49,7 @@ def read_payroll_export_file(content: bytes, filename: str) -> TabularSheet:
 
 
 def _read_csv_raw(content: bytes) -> List[List[str]]:
-    text = content.decode("utf-8-sig", errors="replace")
+    text = decoder_texte(content)
     sample = text[:2048]
     delimiter = ";" if sample.count(";") > sample.count(",") else ","
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)

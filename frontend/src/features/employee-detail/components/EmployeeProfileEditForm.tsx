@@ -1,3 +1,4 @@
+import { avertissementNir } from '@/lib/nir';
 import { PcsEseField } from '@/features/pcs-ese/PcsEseField';
 import type { ChangementPcs } from '@/features/pcs-ese/pcsEse';
 import { Loader2 } from 'lucide-react';
@@ -274,6 +275,9 @@ export function EmployeeProfileEditForm({
                     onChange={(e) => field.onChange(normalizeNir(e.target.value))}
                   />
                 </FormControl>
+                {avertissementNir(field.value) && (
+                  <p className="text-xs text-amber-700">{avertissementNir(field.value)}</p>
+                )}
                 <FormMessage />
               </FormItem>
             )}
