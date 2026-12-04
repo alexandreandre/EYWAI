@@ -11,7 +11,7 @@ import { ControleIndisponible } from '@/features/payroll/components/ControleIndi
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
-import type { RhPendingTaskId, RhPendingTaskItem } from '@/lib/rhPendingTasks';
+import { titreDesActions, type RhPendingTaskId, type RhPendingTaskItem } from '@/lib/rhPendingTasks';
 
 const STORAGE_KEY = 'eywai.dashboard.priority-day.validated.v1';
 
@@ -198,6 +198,7 @@ export function DashboardPriorityPanel({
 
   const allBrowsed = pendingItems.length === 0;
   const FocusIcon: LucideIcon | null = selectedTask?.icon ?? null;
+  const titre = titreDesActions(items, sidebarTotal);
 
   return (
     <div className="space-y-3">
@@ -223,14 +224,21 @@ export function DashboardPriorityPanel({
                   <span className="text-3xl font-bold tabular-nums text-destructive">
                     {formatActionCount(sidebarTotal)}
                   </span>
-                  <span className="text-base font-semibold text-foreground">
-                    action{sidebarTotal > 1 ? 's' : ''} en attente
+                  <span className="text-base font-semibold text-foreground" data-testid="actions-en-attente">
+                    {titre.apresLeNombre}
                   </span>
                 </div>
-                <span className="text-sm text-muted-foreground">
-                  · {modulesTotal} module{modulesTotal > 1 ? 's' : ''} concerné{modulesTotal > 1 ? 's' : ''}
-                </span>
+                {modulesTotal > 1 && (
+                  <span className="text-sm text-muted-foreground">
+                    · {modulesTotal} modules concernés
+                  </span>
+                )}
               </div>
+              {titre.detail && (
+                <p className="text-sm text-foreground/80" data-testid="detail-des-actions">
+                  {titre.detail}
+                </p>
+              )}
               <p className="text-sm text-muted-foreground">
                 Cliquez un module pour voir le détail et ouvrir le dossier correspondant.
               </p>

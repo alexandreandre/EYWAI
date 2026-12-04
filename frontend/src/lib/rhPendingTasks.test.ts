@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildRhPendingTasks, sumRhPendingActions } from './rhPendingTasks';
+import { buildRhPendingTasks, sumRhPendingActions, titreDesActions } from './rhPendingTasks';
 
 const emptyInput = {
   pendingAbsences: 0,
@@ -154,5 +154,28 @@ describe('lien « Calendrier » du menu au nom du mois (20/11)', () => {
   it('libellé inchangé sans calendrier à saisir ou sans mois connu', () => {
     expect(lienCalendrierDuMois('Calendrier', 0, 11)).toEqual({ title: 'Calendrier' });
     expect(lienCalendrierDuMois('Calendrier', 4, undefined)).toEqual({ title: 'Calendrier' });
+  });
+});
+
+describe('tableau de bord : le titre dit ce qui est en attente (04/12)', () => {
+  it('13 calendriers de novembre : le titre les nomme', () => {
+    const items = buildRhPendingTasks({ ...emptyInput, schedulesDue: 13, schedulesMonth: 11 });
+    expect(titreDesActions(items, sumRhPendingActions(items))).toEqual({
+      apresLeNombre: 'calendriers de novembre à compléter',
+      detail: null,
+    });
+  });
+
+  it('un seul calendrier d’octobre : au singulier, avec l’élision', () => {
+    const items = buildRhPendingTasks({ ...emptyInput, schedulesDue: 1, schedulesMonth: 10 });
+    expect(titreDesActions(items, 1).apresLeNombre).toBe('calendrier d\'octobre à compléter');
+  });
+
+  it('plusieurs sortes : « actions en attente », puis le détail', () => {
+    const items = buildRhPendingTasks({ ...emptyInput, schedulesDue: 13, schedulesMonth: 11, pendingAbsences: 2 });
+    expect(titreDesActions(items, sumRhPendingActions(items))).toEqual({
+      apresLeNombre: 'actions en attente',
+      detail: "dont 2 demandes d'absence à traiter, 13 calendriers de novembre à compléter",
+    });
   });
 });

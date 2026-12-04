@@ -19,6 +19,7 @@ import { ANNUAL_REVIEW_PRIORITY_WINDOW_DAYS } from '@/api/annualReviews';
 import { RIB_ALERTS_UI_ENABLED } from '@/lib/productFeatureFlags';
 import { isPayrollFocusAllowed } from '@/lib/payrollFocus';
 import { MONTH_NAMES_FR } from '@/lib/analyticsPeriod';
+import { accord } from '@/lib/pluriel';
 
 const nomDuMois = (mois: number) => (MONTH_NAMES_FR[mois - 1] ?? '').toLowerCase();
 /** « de novembre », « d'octobre » : élision devant une voyelle. */
@@ -53,6 +54,12 @@ export interface RhPendingTaskItem {
   hint: string;
   /** Route sidebar associée (agrégation des pastilles nav). */
   sidebarPath?: string;
+  /**
+   * Ce que compte la tâche, après le nombre : « calendriers de novembre à
+   * compléter » (séance du 04/12 : « 13 actions en attente » ne disait pas
+   * que c'étaient 13 calendriers).
+   */
+  detail?: string;
   /**
    * Tâche « Titres de séjour » : ses titres expirés ou à renouveler, repris par
    * « Échéances » quand le mode paie retire la tâche ([D6-6]).
@@ -297,7 +304,70 @@ export function buildRhPendingTasks(input: RhPendingTasksInput): RhPendingTaskIt
     ),
   };
 
-  return PRIORITY_ORDER.map((id) => byId[id]).filter((t): t is RhPendingTaskItem => t != null);
+  return PRIORITY_ORDER.map((id) => byId[id])
+    .filter((t): t is RhPendingTaskItem => t != null)
+    .map((t) => ({ ...t, detail: detailDeLaTache(t.id, t.count, input.schedulesMonth) }));
+}
+
+/** Ce que compte une tâche, accordé au nombre, sans le nombre. */
+export function detailDeLaTache(id: RhPendingTaskId, n: number, moisDesCalendriers?: number): string {
+  switch (id) {
+    case 'schedules':
+      return `${accord(n, 'calendrier')} ${moisDesCalendriers ? `${duMois(moisDesCalendriers)} ` : ''}à compléter`;
+    case 'leaves':
+      return `${accord(n, "demande d'absence", "demandes d'absence")} à traiter`;
+    case 'expenses':
+      return `${accord(n, 'note de frais', 'notes de frais')} à traiter`;
+    case 'rib':
+      return `${accord(n, 'alerte RIB', 'alertes RIB')} à examiner`;
+    case 'medical':
+      return `${accord(n, 'visite médicale', 'visites médicales')} à planifier`;
+    case 'residence':
+      return `${accord(n, 'titre de séjour', 'titres de séjour')} à surveiller`;
+    case 'contracts':
+      return `${accord(n, 'échéance')} : fin de CDD ou de période d'essai`;
+    case 'annualReviews':
+      return `${accord(n, 'entretien planifié', 'entretiens planifiés')}`;
+    case 'recruitment':
+      return `${accord(n, 'candidature')} en cours`;
+    case 'onboardingProfiles':
+      return `${accord(n, 'fiche')} de nouveau salarié à compléter`;
+    case 'pendingSignatures':
+      return `${accord(n, 'signature')} en attente`;
+    case 'rates':
+      return `${accord(n, 'taux', 'taux')} de cotisation à mettre à jour`;
+    case 'workMedals':
+      return `${accord(n, 'médaille')} du travail à valider`;
+    case 'modulation':
+      return `${accord(n, 'alerte')} de modulation du temps`;
+    case 'cet':
+      return `${accord(n, 'demande')} de CET en attente`;
+    default:
+      return accord(n, 'action', 'actions') + ' en attente';
+  }
+}
+
+/**
+ * Le titre du tableau de bord après le nombre : une seule sorte de tâche se
+ * nomme (« calendriers de novembre à compléter ») ; plusieurs se détaillent
+ * (« dont 13 calendriers de novembre à compléter, 2 demandes d'absence à
+ * traiter »).
+ */
+export function titreDesActions(
+  items: readonly RhPendingTaskItem[],
+  total: number,
+): { apresLeNombre: string; detail: string | null } {
+  if (items.length === 1 && items[0].count === total) {
+    return {
+      apresLeNombre: items[0].detail ?? detailDeLaTache(items[0].id, total),
+      detail: null,
+    };
+  }
+  const parties = items.map((t) => `${t.count} ${t.detail ?? detailDeLaTache(t.id, t.count)}`);
+  return {
+    apresLeNombre: `${accord(total, 'action', 'actions')} en attente`,
+    detail: parties.length > 0 ? `dont ${parties.join(', ')}` : null,
+  };
 }
 
 export function sumRhPendingActions(items: RhPendingTaskItem[]): number {
@@ -309,6 +379,9 @@ export function sumRhPendingActions(items: RhPendingTaskItem[]): number {
  * atteignable. Une alerte qui mène vers un écran retiré est incohérente, et une
  * alerte sur laquelle on ne peut pas agir est pire qu'une absence d'alerte.
  */
+const DETAIL_ECHEANCES_ET_TITRES = (n: number) =>
+  `${accord(n, 'échéance')} : fin de CDD, période d'essai ou titre de séjour`;
+
 export function filterTasksToPayrollFocus(
   items: RhPendingTaskItem[],
 ): RhPendingTaskItem[] {
@@ -324,7 +397,9 @@ export function filterTasksToPayrollFocus(
   const echeances = gardes.find((item) => item.id === 'contracts');
   if (echeances) {
     return gardes.map((item) =>
-      item.id === 'contracts' ? { ...item, count: item.count + titres, hint } : item,
+      item.id === 'contracts'
+        ? { ...item, count: item.count + titres, hint, detail: DETAIL_ECHEANCES_ET_TITRES(item.count + titres) }
+        : item,
     );
   }
   const position = items.findIndex((item) => item.titresAEcheance);
@@ -337,6 +412,7 @@ export function filterTasksToPayrollFocus(
     icon: UserPlus,
     hint,
     sidebarPath: '/employees',
+    detail: DETAIL_ECHEANCES_ET_TITRES(titres),
   };
   return [...gardes.slice(0, avant), tache, ...gardes.slice(avant)];
 }
