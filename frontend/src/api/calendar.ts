@@ -281,6 +281,8 @@ export interface RosterEmployee {
   id: string;
   first_name: string;
   last_name: string;
+  /** Nom d'usage (affichage prioritaire) — absent des listes d'import. */
+  nom_usage?: string | null;
   time_tracking_id?: string | null;
 }
 

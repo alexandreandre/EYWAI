@@ -68,6 +68,7 @@ import {
   phraseJoursSansHeureDArrivee,
   trierLaSimulation,
 } from '@/features/company/lib/primesPointage';
+import { nomAffiche } from '@/lib/employeeName';
 
 const NOMS_MOIS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 
@@ -1212,13 +1213,13 @@ export default function PayrollVariableRulesCard() {
                 </div>
                 {salariesCibles !== null && (
                   <div className="max-h-56 overflow-y-auto rounded-md border p-2 grid gap-1 sm:grid-cols-2">
-                    {salaries.map((s) => (
-                      <label key={s.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                    {salaries.map((salarie) => (
+                      <label key={salarie.id} className="flex items-center gap-2 text-sm cursor-pointer">
                         <Checkbox
-                          checked={salariesCibles.includes(s.id)}
-                          onCheckedChange={(v) => basculerSalarie(s.id, Boolean(v))}
+                          checked={salariesCibles.includes(salarie.id)}
+                          onCheckedChange={(v) => basculerSalarie(salarie.id, Boolean(v))}
                         />
-                        {s.last_name} {s.first_name}
+                        {nomAffiche(salarie)}
                       </label>
                     ))}
                   </div>

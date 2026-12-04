@@ -58,6 +58,7 @@ import { moisDePaieRetenu } from "@/features/payroll/utils/moisDePaie";
 import { regroupementsProposes, type OdRegroupement } from "@/components/exports/odRegroupements";
 import { getAccountingMappings, previewExport, generateExport, ExportPreviewResponse, ExportGenerateResponse, ExportType } from "@/api/exports";
 import { fetchEmployeesSummary } from "@/api/employees";
+import { nomAffiche } from '@/lib/employeeName';
 
 export type ExportStep = "parametrage" | "previsualisation" | "generation";
 export type { ExportFileFormat };
@@ -737,7 +738,7 @@ export function ExportCommonModel({
                             }}
                           />
                           <Label htmlFor={`emp-${emp.id}`} className="font-normal cursor-pointer">
-                            {emp.first_name} {emp.last_name}
+                            {nomAffiche(emp)}
                           </Label>
                         </div>
                       ))

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { displayLastName } from '@/lib/employeeName';
+import { displayLastName, compareTextes } from '@/lib/employeeName';
 import { addDays, format, parseISO, startOfWeek } from 'date-fns';
 import { fr } from 'date-fns/locale';
 import type {
@@ -177,8 +177,9 @@ export function WeekGrid({
         };
       }
     }
-    return Array.from(map.values()).sort((a, b) =>
-      a.last_name.localeCompare(b.last_name, 'fr', { sensitivity: 'base' })
+    // last_name porte déjà le nom affiché (nom d'usage) : même ordre que les listes.
+    return Array.from(map.values()).sort(
+      (a, b) => compareTextes(a.last_name, b.last_name) || compareTextes(a.first_name, b.first_name),
     );
   }, [planning.shifts, planning.employee_hours, employeesFromApi]);
 

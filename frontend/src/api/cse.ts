@@ -42,6 +42,8 @@ export interface ElectedMemberListItem {
   employee_id: string;
   first_name: string;
   last_name: string;
+  /** Nom d'usage (affichage prioritaire) — cf. lib/employeeName. */
+  nom_usage?: string | null;
   job_title: string | null;
   role: ElectedMemberRole;
   college: string | null;

@@ -60,3 +60,13 @@ def test_mandat_qui_finit_aujourdhui_renvoie_zero():
     with patch.object(cse_service_impl, "supabase", _mock_supabase([_ligne(date.today())])):
         membres = cse_service_impl.get_elected_members("co-1", active_only=False)
     assert membres[0].days_remaining == 0
+
+
+def test_le_nom_d_usage_de_l_elu_est_transmis():
+    # Lot NOMS : les listes de choix d'élus affichent et trient sur le nom d'usage.
+    ligne = _ligne(date(2030, 1, 1))
+    ligne["employees"]["nom_usage"] = "USAGE"
+    with patch.object(cse_service_impl, "supabase", _mock_supabase([ligne])):
+        membres = cse_service_impl.get_elected_members("co-1", active_only=False)
+    assert membres[0].nom_usage == "USAGE"
+    assert membres[0].last_name == "NOM"

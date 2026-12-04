@@ -28,6 +28,7 @@ import { PayrollEmployeeReadinessAlert } from '@/features/payroll/components/Pay
 import type { PayrollGenerateEmployee } from '@/features/payroll/types';
 import type { EmployeeListItem } from '@/hooks/queries/useEmployeesQuery';
 import { cn } from '@/lib/utils';
+import { nomAffiche, searchableName } from '@/lib/employeeName';
 
 export type { PayrollGenerateEmployee } from '@/features/payroll/types';
 
@@ -403,7 +404,7 @@ export function GeneratePayrollModal({
                         return (
                           <CommandItem
                             key={emp.id}
-                            value={`${emp.first_name} ${emp.last_name}`}
+                            value={searchableName(emp)}
                             disabled={isIncomplete}
                             onSelect={() => {
                               if (!isIncomplete) {
@@ -426,7 +427,7 @@ export function GeneratePayrollModal({
                                 isIncomplete && 'text-muted-foreground',
                               )}
                             >
-                              {emp.first_name} {emp.last_name}
+                              {nomAffiche(emp)}
                             </span>
                             {isIncomplete && (
                               <span className="shrink-0 text-xs font-medium text-muted-foreground">

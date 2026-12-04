@@ -35,6 +35,7 @@ import {
 import { MEETING_TYPE_LABELS } from "@/lib/cseLabels";
 import { Loader2 } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 interface MeetingModalProps {
   open: boolean;
@@ -74,6 +75,8 @@ export function MeetingModal({ open, onOpenChange, meeting }: MeetingModalProps)
   const { data: electedMembers = [] } = useQuery({
     queryKey: ["cse", "elected-members", "meeting-modal"],
     queryFn: () => getElectedMembers(true),
+    // Le serveur range les élus par date de mandat : la liste de choix, par nom.
+    select: trierSalaries,
     enabled: open,
   });
 
@@ -339,7 +342,7 @@ export function MeetingModal({ open, onOpenChange, meeting }: MeetingModalProps)
                           onCheckedChange={() => toggleParticipant(m.employee_id)}
                         />
                         <span>
-                          {m.first_name} {m.last_name}
+                          {nomAffiche(m)}
                           <span className="text-muted-foreground ml-1">
                             ({m.role})
                           </span>

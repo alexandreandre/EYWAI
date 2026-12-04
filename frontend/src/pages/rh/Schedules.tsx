@@ -5,7 +5,7 @@ import {
   resumeAbsentsATyper,
 } from '@/lib/absentATyper';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { displayNameNomPrenom } from '@/lib/employeeName';
+import { compareSalaries } from '@/lib/employeeName';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { ListFilter, RefreshCw } from 'lucide-react';
@@ -256,9 +256,7 @@ export default function Schedules() {
           return (a.ecart - b.ecart) * dir;
         case 'name':
         default: {
-          const na = displayNameNomPrenom(a.employee);
-          const nb = displayNameNomPrenom(b.employee);
-          return na.localeCompare(nb, 'fr') * dir;
+          return compareSalaries(a.employee, b.employee) * dir;
         }
       }
     });
@@ -312,6 +310,7 @@ export default function Schedules() {
         id: e.id,
         first_name: e.first_name,
         last_name: e.last_name,
+        nom_usage: e.nom_usage ?? null,
         time_tracking_id:
           (e as { time_tracking_id?: string | null }).time_tracking_id ?? null,
       })),

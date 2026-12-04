@@ -65,12 +65,14 @@ import { erreurPeriodeSaisie, libelleAvecPeriode } from '@/components/saisies/pe
 import { PeriodeSaisieFields } from '@/components/saisies/PeriodeSaisieFields';
 import { SITUATIONS_REPAS, SITUATION_REPAS_PAR_DEFAUT, type SituationRepas } from "@/lib/situationsRepas";
 import { afficherBlocPanier, casesApresNouveauNom, champsDuPanier, estUnPanier } from "@/components/saisies/panierSaisie";
+import { nomAffiche, searchableName } from '@/lib/employeeName';
 
 // --- Types & Interfaces ---
 interface Employee {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
   job_title: string;
 }
 
@@ -917,13 +919,13 @@ export function SaisieModal({ isOpen, onClose, onSave, employees, employeeScopeI
                           {formData.selectedEmployees.length === employees.length ? "Tout désélectionner" : "Tout sélectionner"}
                         </CommandItem>
                         {employees.map((employee) => (
-                          <CommandItem key={employee.id} value={`${employee.first_name} ${employee.last_name}`} onSelect={() => {
+                          <CommandItem key={employee.id} value={searchableName(employee)} onSelect={() => {
                             const isSelected = formData.selectedEmployees.includes(employee.id);
                             setFormData((p) => ({...p, selectedEmployees: isSelected ? p.selectedEmployees.filter((id) => id !== employee.id) : [...p.selectedEmployees, employee.id]}));
                           }}>
                             <Check className={cn("mr-2 h-4 w-4", formData.selectedEmployees.includes(employee.id) ? "opacity-100" : "opacity-0")}/>
                             <div>
-                              <p>{employee.first_name} {employee.last_name}</p>
+                              <p>{nomAffiche(employee)}</p>
                               <p className="text-xs text-muted-foreground">{employee.job_title}</p>
                             </div>
                           </CommandItem>

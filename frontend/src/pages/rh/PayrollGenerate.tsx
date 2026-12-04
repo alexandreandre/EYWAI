@@ -27,6 +27,7 @@ export default function PayrollGenerate() {
     id: employee.id,
     first_name: employee.first_name,
     last_name: employee.last_name,
+    nom_usage: employee.nom_usage ?? null,
     payroll_eligible: employee.payroll_eligible,
     missing_payroll_fields: employee.missing_payroll_fields,
     employment_status: employee.employment_status,

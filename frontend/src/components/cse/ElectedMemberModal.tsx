@@ -46,6 +46,7 @@ import { Switch } from "@/components/ui/switch";
 import { Loader2, Check, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import apiClient from "@/api/apiClient";
+import { nomAffiche, searchableName, trierSalaries } from '@/lib/employeeName';
 
 interface ElectedMemberModalProps {
   open: boolean;
@@ -67,7 +68,9 @@ export function ElectedMemberModal({
   const [endDate, setEndDate] = useState("");
   const [notes, setNotes] = useState("");
   const [isActive, setIsActive] = useState(true);
-  const [employees, setEmployees] = useState<Array<{ id: string; first_name: string; last_name: string }>>([]);
+  const [employees, setEmployees] = useState<
+    Array<{ id: string; first_name: string; last_name: string; nom_usage?: string | null }>
+  >([]);
   const [employeePopoverOpen, setEmployeePopoverOpen] = useState(false);
 
   useEffect(() => {
@@ -95,7 +98,7 @@ export function ElectedMemberModal({
       apiClient
         .get("/api/employees", { params: { limit: 100 } })
         .then((res) => {
-          setEmployees(res.data || []);
+          setEmployees(trierSalaries(res.data));
         })
         .catch(() => {
           // Erreur silencieuse
@@ -187,7 +190,7 @@ export function ElectedMemberModal({
 
   const selectedEmployee = employees.find((e) => e.id === employeeId);
   const displayEmployee = selectedEmployee
-    ? `${selectedEmployee.first_name} ${selectedEmployee.last_name}`
+    ? nomAffiche(selectedEmployee)
     : "";
 
   return (
@@ -223,7 +226,7 @@ export function ElectedMemberModal({
                         {employees.map((emp) => (
                           <CommandItem
                             key={emp.id}
-                            value={`${emp.first_name} ${emp.last_name}`}
+                            value={searchableName(emp)}
                             onSelect={() => {
                               setEmployeeId(emp.id);
                               setEmployeePopoverOpen(false);
@@ -235,7 +238,7 @@ export function ElectedMemberModal({
                                 employeeId === emp.id ? "opacity-100" : "opacity-0"
                               )}
                             />
-                            {emp.first_name} {emp.last_name}
+                            {nomAffiche(emp)}
                           </CommandItem>
                         ))}
                       </CommandGroup>

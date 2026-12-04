@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { nomAffiche } from '@/lib/employeeName';
 
 const SCOPE_MODE_OPTIONS: Array<{ value: PermissionScopeMode; label: string; description: string }> = [
   {
@@ -380,7 +381,7 @@ export const PermissionScopeEditor: React.FC<PermissionScopeEditorProps> = ({
                               <SelectContent>
                                 {employees.map((employee) => (
                                   <SelectItem key={employee.id} value={employee.id}>
-                                    {employee.first_name} {employee.last_name}
+                                    {nomAffiche(employee)}
                                   </SelectItem>
                                 ))}
                               </SelectContent>

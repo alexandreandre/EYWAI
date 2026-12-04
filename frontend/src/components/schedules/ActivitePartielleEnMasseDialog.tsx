@@ -21,7 +21,7 @@ import {
   type DecompteEnMasse,
 } from '@/api/activitePartielleEnMasse';
 import { useActiveCompanyId } from '@/hooks/queries/useCompanyId';
-import { displayNameNomPrenom } from '@/lib/employeeName';
+import { displayNameNomPrenom, compareSalaries } from '@/lib/employeeName';
 import { estSaisissableLeMois } from '@/lib/employmentStatus';
 import { apiErrorDetail } from '@/lib/badgeuseApiUtils';
 import {
@@ -162,7 +162,7 @@ export function ActivitePartielleEnMasseDialog({
     const mois = dates.length > 0 ? moisDesDates(dates) : [{ year, month }];
     return employees
       .filter((e) => mois.some((m) => estSaisissableLeMois(e, m.year, m.month)))
-      .sort((a, b) => displayNameNomPrenom(a).localeCompare(displayNameNomPrenom(b), 'fr'));
+      .sort(compareSalaries);
   }, [employees, dates, year, month]);
   const coches = useMemo(() => salaries.filter((e) => !decoches.has(e.id)).map((e) => e.id), [salaries, decoches]);
 

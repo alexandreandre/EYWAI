@@ -58,11 +58,13 @@ import {
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { accord, pluriel } from '@/lib/pluriel';
+import { nomAffiche, searchableName, trierSalaries } from '@/lib/employeeName';
 
 interface SimpleEmployee {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
   job_title: string | null;
 }
 
@@ -124,7 +126,7 @@ export function CompanyMutuelleSection({
       const response = await apiClient.get<SimpleEmployee[]>('/api/employees', {
         headers: employeeHeaders,
       });
-      setEmployees(response.data);
+      setEmployees(trierSalaries(response.data));
     } catch (error: unknown) {
       log.error('Erreur lors du chargement des employés:', error);
     } finally {
@@ -646,7 +648,7 @@ export function CompanyMutuelleSection({
                       {employees.map((employee) => (
                         <CommandItem
                           key={employee.id}
-                          value={`${employee.first_name} ${employee.last_name}`}
+                          value={searchableName(employee)}
                           onSelect={() => handleToggleEmployee(employee.id)}
                           className="cursor-pointer"
                         >
@@ -660,7 +662,7 @@ export function CompanyMutuelleSection({
                           />
                           <div>
                             <p>
-                              {employee.first_name} {employee.last_name}
+                              {nomAffiche(employee)}
                             </p>
                             {employee.job_title ? (
                               <p className="text-xs text-muted-foreground">{employee.job_title}</p>

@@ -25,11 +25,13 @@ import {
   type AttestationType,
 } from '@/lib/documentGenerationConfig';
 import { rhCanViewEmployeeDocuments } from '@/lib/employeeExitDocumentsAccess';
+import { compareSalaries, displayNamePrenomNom, nomAffiche } from '@/lib/employeeName';
 
 interface Salarie {
   id: string;
   first_name?: string | null;
   last_name?: string | null;
+  nom_usage?: string | null;
   employment_status?: string | null;
   exit_last_working_day?: string | null;
 }
@@ -49,7 +51,7 @@ const AIDE: Record<AttestationType, string> = {
     'Salaire brut et net avant impôt, repris des derniers bulletins remis au salarié.',
 };
 
-const nomDe = (e?: Salarie | null) => `${e?.first_name ?? ''} ${e?.last_name ?? ''}`.trim();
+const nomDe = (e?: Salarie | null) => (e ? displayNamePrenomNom(e) : '');
 
 function detailDeLErreur(e: unknown): string {
   const detail =
@@ -97,7 +99,7 @@ export function AttestationDialog({ open, onOpenChange, employee, onGenerated }:
           (e) =>
             (e.employment_status || 'actif').toLowerCase() !== 'parti' && rhCanViewEmployeeDocuments(e),
         )
-        .sort((a, b) => nomDe(a).localeCompare(nomDe(b), 'fr')),
+        .sort(compareSalaries),
     [salaries],
   );
 
@@ -177,7 +179,7 @@ export function AttestationDialog({ open, onOpenChange, employee, onGenerated }:
                 <SelectContent className="max-h-72">
                   {choix.map((e) => (
                     <SelectItem key={e.id} value={e.id}>
-                      {nomDe(e)}
+                      {nomAffiche(e)}
                     </SelectItem>
                   ))}
                 </SelectContent>
