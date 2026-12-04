@@ -140,7 +140,7 @@ def test_le_montant_est_celui_en_vigueur_au_versement(fin_periode, abattement):
 def test_une_annee_sans_montant_publie_garde_le_dernier_et_le_dit():
     ctx = _Contexte("2027-01-04", "2027-01-29", date_fin_periode=date(2027, 1, 31))
     ctx.alertes_baremes = []
-    assert _base_pas_du_mois(ctx, 2600.0) == 1834.0
+    assert _base_pas_du_mois(ctx, 2600.0) == 1822.0  # 778 €, le dernier montant publié
     assert [a["code"] for a in ctx.alertes_baremes] == ["pas_abattement_contrat_court_a_mettre_a_jour"]
     # Une seule alerte par bulletin : le moteur repasse deux fois sur la base.
     _base_pas_du_mois(ctx, 2600.0)

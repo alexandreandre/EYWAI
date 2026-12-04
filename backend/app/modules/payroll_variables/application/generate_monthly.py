@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import calendar
 import re
-from datetime import date, timedelta
 from collections.abc import Collection
+from datetime import date, timedelta
 from typing import Any
 
 from app.core.database import supabase
 from app.modules.payroll.application.periode_variables_service import (
     resoudre_fenetre_variables,
 )
-from app.modules.payroll.engine.baremes_loader import assembler_baremes, charger_db_baremes
+from app.modules.payroll.engine.baremes_loader import (
+    assembler_baremes,
+    charger_db_baremes,
+)
+from app.modules.payroll_variables.domain.assiduite import (
+    evaluer_assiduite_des_semaines,
+    evaluer_assiduite_du_mois,
+)
 from app.modules.payroll_variables.domain.astreinte_km import (
     evaluate_astreinte_weekend_km,
     read_deplacement_astreinte,
@@ -21,32 +28,34 @@ from app.modules.payroll_variables.domain.astreinte_week import (
     evaluate_astreinte_week_tiered,
 )
 from app.modules.payroll_variables.domain.astreinte_weekend_majoration import (
+    LIBELLE_PRIME_ASTREINTE,
+    MENTION_MOIS_ENTIER,
     evaluate_astreinte_weekend_majoration,
+    lundis_du_mois,
+    semaines_des_primes_d_astreinte,
+)
+from app.modules.payroll_variables.domain.heures_de_nuit import (
+    heures_de_nuit_des_pointages,
 )
 from app.modules.payroll_variables.domain.hourly_rate import resolve_hourly_rate
-from app.modules.payroll_variables.domain.assiduite import (
-    evaluer_assiduite_des_semaines,
-    evaluer_assiduite_du_mois,
-)
-from app.modules.payroll_variables.domain.heures_de_nuit import heures_de_nuit_des_pointages
 from app.modules.payroll_variables.domain.jours_travailles import (
     detail_jours_travailles,
     index_calendrier,
 )
+from app.modules.payroll_variables.domain.presence_week import evaluate_presence_weeks
 from app.modules.payroll_variables.domain.rules import (
     compute_rule_amount,
     employee_matches_conditions,
 )
-from app.modules.payroll_variables.domain.presence_week import evaluate_presence_weeks
 from app.modules.payroll_variables.domain.transport_allowance import (
     est_absent_tout_le_mois,
     montant_transport_mensuel,
 )
+from app.modules.payroll_variables.infrastructure import repository as repo
 from app.modules.payroll_variables.infrastructure.absence_queries import (
     list_locked_shift_dates_for_employee,
     list_validated_absences_for_employees_in_range,
 )
-from app.modules.payroll_variables.infrastructure import repository as repo
 
 
 def _month_bounds(year: int, month: int) -> tuple[date, date]:
@@ -210,6 +219,23 @@ def _calendriers_de_la_fenetre(
         if isinstance(actual, dict):
             reel.update(index_calendrier(annee, m, actual.get("calendrier_reel")))
     return prevu, reel
+
+
+def _noms_des_saisies_du_mois(employee_id: str, year: int, month: int) -> list[str]:
+    """Libellés des saisies positives du mois du salarié (primes saisies à la main)."""
+    resp = (
+        supabase.table("monthly_inputs")
+        .select("name, amount")
+        .eq("employee_id", employee_id)
+        .eq("year", year)
+        .eq("month", month)
+        .execute()
+    )
+    return [
+        str(r.get("name") or "")
+        for r in resp.data or []
+        if float(r.get("amount") or 0) > 0
+    ]
 
 
 def _load_manual_trips(
@@ -739,6 +765,18 @@ def generate_monthly_variables(
 
             if rule_type == "per_astreinte_weekend_majoration":
                 hourly = resolve_hourly_rate(emp)
+                # Semaines d'astreinte : postes « astreinte » du planning, et
+                # « Prime d'astreinte » saisie à la main dans les primes du mois
+                # (Cartol : aucune astreinte au planning, 04/12/2026).
+                lundis_primes, prime_sans_dates = semaines_des_primes_d_astreinte(
+                    _noms_des_saisies_du_mois(eid, year, month),
+                    year,
+                    month,
+                    str(conditions.get("libelle_prime_astreinte") or LIBELLE_PRIME_ASTREINTE),
+                )
+                dates_planning = _astreinte_shift_dates(eid, debut_c, fin_c)
+                lundis_connus = {d - timedelta(days=d.weekday()) for d in dates_planning} | lundis_primes
+                lundis = lundis_connus | (lundis_du_mois(year, month) if prime_sans_dates else set())
                 majorations = evaluate_astreinte_weekend_majoration(
                     rule,
                     year=year,
@@ -746,10 +784,13 @@ def generate_monthly_variables(
                     calendrier_reel=_dans_le_contrat(
                         _load_calendrier_reel(eid, year, month), year, month, debut_c, fin_c
                     ),
-                    astreinte_shift_dates=_astreinte_shift_dates(eid, debut_c, fin_c),
+                    astreinte_shift_dates=sorted(lundis),
                     hourly_rate=hourly,
                 )
                 for maj in majorations:
+                    jour = date.fromisoformat(str(maj.get("work_date")))
+                    if jour - timedelta(days=jour.weekday()) not in lundis_connus:
+                        maj["details"] = {**(maj.get("details") or {}), "astreinte": MENTION_MOIS_ENTIER}
                     suffix = str(maj.get("work_date") or "")
                     written = _append_generated_input(
                         company_id=company_id,

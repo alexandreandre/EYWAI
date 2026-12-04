@@ -31,6 +31,7 @@ from app.modules.payroll.engine.bulletin import creer_bulletin_final
 from app.modules.payroll.engine.calcul_cotisations import calculer_cotisations
 from app.modules.payroll.engine.calcul_net import (
     _base_pas_du_mois,
+    _smic_annuel_de_l_exoneration,
     calculer_net_et_impot,
 )
 
@@ -146,7 +147,10 @@ class TestSousLaFranchise:
 
     def test_au_dela_du_smic_annuel_la_gratification_redevient_imposable(self):
         ctx = _stagiaire(600.0)
-        plafond_annuel = ctx.smic_mensuel * 12
+        # BOI-RSA-CHAMP-20-50-50 § 400 : somme des SMIC mensuels de l'année,
+        # arrondie à l'euro (barème figé : 12 × 1 867,02 = 22 404,24 → 22 404).
+        plafond_annuel = _smic_annuel_de_l_exoneration(ctx)
+        assert plafond_annuel == 22404.0
         ctx.cumuls = {"cumuls": {"net_imposable": plafond_annuel - 100.0}}
         assert _base_pas_du_mois(ctx, 600.0) == pytest.approx(500.0, abs=0.05)
 

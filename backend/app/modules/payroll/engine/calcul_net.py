@@ -11,6 +11,7 @@ from .contexte import ContextePaie
 from .exoneration_alternance import contexte_exoneration_apprenti
 from .exoneration_stage import exoneration_ir_stage
 from . import legal_constants as lc
+from .smic import paliers_du_smic, smic_annuel_brut
 from datetime import date
 from typing import Dict, Any, List, Optional
 from app.modules.payroll.engine.mutuelles import mutuelles_du_salarie
@@ -575,7 +576,8 @@ def _base_pas_du_mois(contexte: ContextePaie, net_imposable_mois: float) -> floa
     Cas général : la base PAS = net imposable du mois.
 
     Apprenti et stagiaire : la rémunération (la gratification) est exonérée
-    d'impôt jusqu'au SMIC annuel (CGI art. 81 bis).
+    d'impôt jusqu'au SMIC annuel (CGI art. 81 bis), somme des SMIC mensuels
+    de l'année (`_smic_annuel_de_l_exoneration`).
     On ne rabote QUE la base PAS (le net imposable affiché/déclaré DSN reste
     inchangé : net-entreprises, fiche 1891, la rémunération nette fiscale garde
     la part exonérée, déclarée à part). L'exonération étant annuelle, on raisonne
@@ -607,7 +609,7 @@ def _base_pas_du_mois(contexte: ContextePaie, net_imposable_mois: float) -> floa
     if pct_annuel <= 0:
         return net_imposable_mois
 
-    plafond_ir_annuel = contexte.smic_mensuel * 12 * pct_annuel
+    plafond_ir_annuel = _smic_annuel_de_l_exoneration(contexte) * pct_annuel
 
     # Le plafond d'exonération court sur l'ANNÉE CIVILE. En janvier,
     # le générateur lit décembre N-1 et `net_imposable` n'est pas remis à zéro à
@@ -625,6 +627,23 @@ def _base_pas_du_mois(contexte: ContextePaie, net_imposable_mois: float) -> floa
     base_pas_cumulee_avec = max(0.0, net_imposable_cumule_avec - plafond_ir_annuel)
     base_pas_mois = base_pas_cumulee_avec - base_pas_cumulee_avant
     return round(max(0.0, base_pas_mois), 2)
+
+
+def _smic_annuel_de_l_exoneration(contexte: ContextePaie) -> float:
+    """Montant annuel du SMIC, limite d'exonération des apprentis et stagiaires.
+
+    BOI-RSA-CHAMP-20-50-50 § 400, remarque 2 : quand le SMIC varie en cours
+    d'année, la somme des SMIC mensuels bruts de chaque mois, arrondie à l'euro
+    le plus proche (22 215 € pour 2026 : 5 × 1 823,03 + 6 × 1 867,02 +
+    1 897,35 ; net-entreprises, 02/12/2026). Avant : le SMIC du mois × 12.
+    """
+    fin = getattr(contexte, "date_fin_periode", None)
+    annee = fin.year if isinstance(fin, date) else getattr(contexte, "year", None)
+    if annee:
+        annuel = smic_annuel_brut(getattr(contexte, "baremes", None) or {}, int(annee))
+        if annuel > 0:
+            return annuel
+    return contexte.smic_mensuel * 12
 
 
 def _la_grille_s_applique(contexte: ContextePaie) -> bool:
@@ -649,32 +668,69 @@ def _date_de_contrat(valeur: Any) -> Optional[date]:
 CODE_ABATTEMENT_A_METTRE_A_JOUR = "pas_abattement_contrat_court_a_mettre_a_jour"
 
 
+def _smic_revalorise_depuis(
+    contexte: ContextePaie, fin_periode: date, depuis: date
+) -> date | None:
+    """La date d'un palier du Smic en vigueur à la paie et postérieur à `depuis`, ou None.
+
+    L'abattement est la moitié du Smic net : un Smic revalorisé après le dernier
+    montant connu annonce un nouveau montant (01/12/2026 : 766 € → 778 €).
+    """
+    baremes = getattr(contexte, "baremes", None)
+    if not isinstance(baremes, dict):
+        return None
+    paliers = [
+        debut
+        for debut, _m in paliers_du_smic({"smic": baremes.get("smic") or {}})
+        if depuis < debut <= fin_periode
+    ]
+    return max(paliers) if paliers else None
+
+
+def _signaler_abattement_a_mettre_a_jour(contexte: ContextePaie, message: str) -> None:
+    alertes = getattr(contexte, "alertes_baremes", None)
+    if not isinstance(alertes, list) or any(
+        a.get("code") == CODE_ABATTEMENT_A_METTRE_A_JOUR for a in alertes
+    ):
+        return
+    alertes.append(
+        {
+            "code": CODE_ABATTEMENT_A_METTRE_A_JOUR,
+            "critique": False,
+            "severity": "warning",
+            "message": message,
+        }
+    )
+
+
 def _montant_de_l_abattement(contexte: ContextePaie, fin_periode: date) -> float:
-    """Le montant en vigueur à la paie, le dernier connu pour une année à venir (signalé)."""
+    """Le montant en vigueur à la paie, le dernier connu pour une année à venir (signalé).
+
+    Aussi signalé, sans bloquer : un Smic revalorisé après le dernier montant
+    connu (le montant suit le Smic, il est sans doute périmé).
+    """
     montant = 0.0
+    debut_du_montant = None
     for debut, valeur in lc.ABATTEMENT_PAS_CONTRATS_COURTS:
         if fin_periode >= debut:
-            montant = valeur
+            montant, debut_du_montant = valeur, debut
     derniere_annee = lc.ABATTEMENT_PAS_CONTRATS_COURTS[-1][0].year
-    alertes = getattr(contexte, "alertes_baremes", None)
-    if (
-        montant
-        and fin_periode.year > derniere_annee
-        and isinstance(alertes, list)
-        and not any(a.get("code") == CODE_ABATTEMENT_A_METTRE_A_JOUR for a in alertes)
-    ):
-        alertes.append(
-            {
-                "code": CODE_ABATTEMENT_A_METTRE_A_JOUR,
-                "critique": False,
-                "severity": "warning",
-                "message": (
-                    f"Abattement des contrats courts : montant {derniere_annee} "
-                    f"({montant:.0f} €) appliqué en {fin_periode.year}, à mettre à jour "
-                    "dès la parution du nouveau montant."
-                ),
-            }
+    if montant and fin_periode.year > derniere_annee:
+        _signaler_abattement_a_mettre_a_jour(
+            contexte,
+            f"Abattement des contrats courts : montant {derniere_annee} "
+            f"({montant:.0f} €) appliqué en {fin_periode.year}, à mettre à jour "
+            "dès la parution du nouveau montant.",
         )
+    elif montant and debut_du_montant is not None:
+        revalorisation = _smic_revalorise_depuis(contexte, fin_periode, debut_du_montant)
+        if revalorisation is not None:
+            _signaler_abattement_a_mettre_a_jour(
+                contexte,
+                f"Abattement des contrats courts : {montant:.0f} € appliqué, alors que le "
+                f"Smic a été revalorisé le {revalorisation:%d/%m/%Y} ; montant à mettre "
+                "à jour dès sa parution.",
+            )
     return montant
 
 
@@ -749,13 +805,63 @@ def taux_pas_du_mois(contexte: ContextePaie, base_pas: float) -> float:
     (`app.shared.pas_taux.taux_connu`, [B1]).
     """
     if _la_grille_s_applique(contexte):
-        return taux_pas_neutre(
-            contexte.baremes.get("pas") or [], base_pas, _zone_pas(contexte)
-        )
+        return taux_pas_neutre(grille_pas_du_mois(contexte), base_pas, _zone_pas(contexte))
     bloc_pas = contexte.contrat.get("specificites_paie", {}).get(
         "prelevement_a_la_source", {}
     )
     return _get_safe_float(taux_detenu(bloc_pas))
+
+
+CODE_GRILLE_PAS_SANS_DATE = "pas_grille_sans_date_d_effet"
+
+
+def grille_pas_du_mois(contexte: ContextePaie) -> list[dict[str, Any]]:
+    """La grille de taux par défaut en vigueur à la paie (fin de la période).
+
+    Le barème « pas » porte la grille courante (`baremes`) et, facultativement,
+    un `historique` de grilles datées de leur entrée en vigueur (`date_debut`) :
+    la plus récente qui précède la paie l'emporte. Les grilles changent au
+    1er mai (BOI-BAREME-000037 : 1 620 € de base exonérée « à compter du 1er mai
+    2025 », 1 635 € « à compter du 1er mai 2026 ») : sans date, un mois de
+    janvier à avril 2026 recalculé prenait la grille de mai.
+
+    Sans historique, ou avant son premier palier, la grille courante, comme
+    avant. Une grille courante qui n'est celle d'aucun palier a été posée sans
+    date : elle remplace le dernier palier (comportement d'avant pour les mois
+    récents), avec une alerte.
+    """
+    baremes = getattr(contexte, "baremes", None) or {}
+    courante = baremes.get("pas") or []
+    fin = getattr(contexte, "date_fin_periode", None)
+    paliers: list[tuple[date, list]] = []
+    for palier in baremes.get("pas_historique") or []:
+        debut = _date_de_contrat((palier or {}).get("date_debut"))
+        grille = (palier or {}).get("baremes")
+        if debut is not None and isinstance(grille, list) and grille:
+            paliers.append((debut, grille))
+    if not paliers or not isinstance(fin, date):
+        return courante
+    paliers.sort(key=lambda p: p[0])
+    if courante and courante != paliers[-1][1]:
+        alertes = getattr(contexte, "alertes_baremes", None)
+        if isinstance(alertes, list) and not any(
+            a.get("code") == CODE_GRILLE_PAS_SANS_DATE for a in alertes
+        ):
+            alertes.append(
+                {
+                    "code": CODE_GRILLE_PAS_SANS_DATE,
+                    "critique": False,
+                    "severity": "warning",
+                    "message": (
+                        "Prélèvement à la source : la grille de taux par défaut en vigueur "
+                        "n'a pas de date d'effet dans l'historique du barème ; elle est "
+                        f"appliquée depuis le {paliers[-1][0]:%d/%m/%Y}. À dater."
+                    ),
+                }
+            )
+        paliers[-1] = (paliers[-1][0], courante)
+    applicables = [grille for debut, grille in paliers if debut <= fin]
+    return applicables[-1] if applicables else courante
 
 
 def _calculer_prelevement_a_la_source(
@@ -819,7 +925,10 @@ def taux_pas_neutre(
     tranches_sorted = sorted(tranches, key=_plafond_key)
     for tr in tranches_sorted:
         plafond = tr.get("plafond")
-        if plafond is None or net_imposable <= float(plafond):
+        # BOI-BAREME-000037 : « inférieure à 1 635 euros : 0 % ; supérieure ou
+        # égale à 1 635 euros et inférieure à 1 698 euros : 0,5 % » — la borne
+        # appartient à la tranche du dessus.
+        if plafond is None or net_imposable < float(plafond):
             try:
                 return round(float(tr.get("taux") or 0.0) * 100.0, 2)
             except (TypeError, ValueError):

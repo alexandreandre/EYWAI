@@ -316,8 +316,16 @@ def assembler_baremes(
     pas_data = db_baremes.get("pas", {})
     if isinstance(pas_data, dict):
         pas_baremes = pas_data.get("baremes", [])
+        # Grilles datées (`historique` : date d'effet + grille), lues par
+        # `calcul_net.grille_pas_du_mois` : un mois passé garde la sienne.
+        pas_historique = [
+            p
+            for p in pas_data.get("historique") or []
+            if isinstance(p, dict) and isinstance(p.get("baremes"), list) and p.get("baremes")
+        ]
     else:
         pas_baremes = []
+        pas_historique = []
 
     primes_list = _extract_primes_list(db_baremes.get("primes", {}))
 
@@ -330,6 +338,7 @@ def assembler_baremes(
     baremes = {
         "cotisations": db_baremes.get("cotisations", {}),
         "pas": pas_baremes if isinstance(pas_baremes, list) else [],
+        "pas_historique": pas_historique,
         "smic": db_baremes.get("smic", {}),
         "pss": db_baremes.get("pss", {}),
         "frais_pro": db_baremes.get("frais_pro", {}),

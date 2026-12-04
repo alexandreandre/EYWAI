@@ -1,8 +1,18 @@
-"""Majorations astreinte week-end — 1 h forfait samedi/dimanche (domaine pur)."""
+"""Majorations astreinte week-end — 1 h forfait samedi/dimanche (domaine pur).
+
+Les semaines d'astreinte se lisent au planning (postes « astreinte ») ou, pour
+une société qui saisit la prime à la main (Cartol, grille de sa RH du 04/12/2026),
+dans les primes du mois : une « Prime d'astreinte » datée (« du 23/11/2026 au
+29/11/2026 », « du 28/11/2026 », ou le lundi d'une prime générée) vaut pour
+ses semaines ; sans date, pour tout le mois (`semaines_des_primes_d_astreinte`).
+"""
 
 from __future__ import annotations
 
-from datetime import date
+import calendar
+import re
+import unicodedata
+from datetime import date, timedelta
 from typing import Any
 
 from app.modules.payroll_variables.domain.astreinte_km import (
@@ -35,9 +45,85 @@ def _default_conditions(conditions: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def _week_monday(d: date) -> date:
-    from datetime import timedelta
-
     return d - timedelta(days=d.weekday())
+
+
+#: Le libellé de la prime hebdomadaire du modèle « astreinte équipes ».
+LIBELLE_PRIME_ASTREINTE = "Prime d'astreinte"
+#: Période ajoutée au libellé par l'écran des saisies (`libelleAvecPeriode`).
+_PERIODE_DU_LIBELLE = re.compile(r"\bdu (\d{2})/(\d{2})/(\d{4})(?: au (\d{2})/(\d{2})/(\d{4}))?")
+#: Lundi ajouté au libellé d'une prime générée par la règle hebdomadaire.
+_LUNDI_GENERE = re.compile(r"—\s*(\d{4}-\d{2}-\d{2})\s*$")
+MENTION_MOIS_ENTIER = "Prime d'astreinte saisie sans dates : tout le mois compte"
+
+
+def _normaliser(texte: Any) -> str:
+    """Minuscules, sans accents, apostrophe droite, espaces simples."""
+    t = str(texte or "").replace("\u2019", "'")
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+    return " ".join(t.lower().split())
+
+
+def est_une_prime_d_astreinte(nom: Any, libelle: str = LIBELLE_PRIME_ASTREINTE) -> bool:
+    """Une saisie dont le libellé commence par celui de la prime d'astreinte."""
+    return _normaliser(nom).startswith(_normaliser(libelle))
+
+
+def _lundis_entre(debut: date, fin: date) -> set[date]:
+    lundis: set[date] = set()
+    lundi = _week_monday(debut)
+    while lundi <= fin:
+        lundis.add(lundi)
+        lundi += timedelta(days=7)
+    return lundis
+
+
+def lundis_du_mois(year: int, month: int) -> set[date]:
+    """Lundis des semaines qui touchent le mois."""
+    return _lundis_entre(date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1]))
+
+
+def semaines_des_primes_d_astreinte(
+    noms: list[Any],
+    year: int,
+    month: int,
+    libelle: str = LIBELLE_PRIME_ASTREINTE,
+) -> tuple[set[date], bool]:
+    """(lundis des semaines des primes datées, une prime est sans dates) du mois.
+
+    Une prime datée vaut pour les semaines de sa période ; une prime générée,
+    pour la semaine de son lundi. Sans date (une ligne pour le mois, ou un
+    nombre de semaines en quantité), on ne sait pas quelles semaines : tout le
+    mois compte (`lundis_du_mois`), et la proposition le dit
+    (`MENTION_MOIS_ENTIER`) — mieux vaut une majoration à retirer qu'une
+    majoration due oubliée.
+    """
+    lundis: set[date] = set()
+    mois_entier = False
+    for nom in noms:
+        if not est_une_prime_d_astreinte(nom, libelle):
+            continue
+        texte = str(nom)
+        periode = _PERIODE_DU_LIBELLE.search(texte)
+        if periode:
+            j1, m1, a1, j2, m2, a2 = periode.groups()
+            try:
+                debut = date(int(a1), int(m1), int(j1))
+                fin = date(int(a2), int(m2), int(j2)) if j2 else debut
+            except ValueError:
+                mois_entier = True
+                continue
+            lundis |= _lundis_entre(debut, max(debut, fin))
+            continue
+        genere = _LUNDI_GENERE.search(texte)
+        if genere:
+            try:
+                lundis.add(_week_monday(date.fromisoformat(genere.group(1))))
+                continue
+            except ValueError:
+                pass
+        mois_entier = True
+    return lundis, mois_entier
 
 
 def evaluate_astreinte_weekend_majoration(

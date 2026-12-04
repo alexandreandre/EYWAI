@@ -1021,9 +1021,8 @@ def run_payslip_generation_forfait(
         contexte=contexte,
     )
 
-    smic_calcule_mois = (
-        contexte.baremes.get("smic", {}).get("cas_general", 0.0) * heures_equivalentes
-    )
+    # SMIC du mois du bulletin (palier daté), pas la valeur du jour.
+    smic_calcule_mois = contexte.smic_horaire * heures_equivalentes
     pss_du_mois = contexte.baremes.get("pss", {}).get("mensuel", 0.0)
     mettre_a_jour_cumuls(
         contexte,
