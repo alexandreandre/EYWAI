@@ -26,7 +26,7 @@ async function choisirLewis(page: Page) {
 }
 
 /**
- * Lot L18 (27/11) : « Fiche individuelle (Excel) » sur la fiche collaborateur,
+ * Lot L18 (27/11) : « Fiche individuelle » sur la fiche collaborateur (Excel ; PDF depuis le 04/12),
  * les cumuls mois par mois lus sur les bulletins (utile pour l'indemnité de
  * départ). Lecture seule : le fichier est téléchargé, rien n'est enregistré.
  */
@@ -42,10 +42,12 @@ test.describe('Fiche individuelle', () => {
     await ligne.getByRole('cell').first().click();
     await page.waitForURL(/\/employees\/[^/?]+/, { timeout: 30_000 });
 
-    await page.getByRole('button', { name: 'Fiche individuelle (Excel)' }).click({ timeout: 45_000 });
-    const fenetre = page.getByRole('dialog');
+    // « Fiche individuelle » (Excel ou PDF depuis le 04/12) ; 12 derniers mois par défaut.
+    await page.getByTestId('ouvrir-fiche-individuelle').click({ timeout: 45_000 });
+    const fenetre = page.getByTestId('fiche-individuelle-fenetre');
     await expect(fenetre.getByText('mois non payé dans Martine', { exact: false })).toBeVisible();
     const annee = new Date().getFullYear();
+    await fenetre.getByRole('button', { name: 'Année civile' }).click();
     await expect(fenetre.getByLabel('Premier mois')).toHaveValue(`${annee}-01`);
     await expect(fenetre.getByLabel('Dernier mois')).toHaveValue(`${annee}-12`);
 

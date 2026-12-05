@@ -69,6 +69,16 @@ async function intercepterCreation(page: Page, valeurs: object = VALEURS) {
 }
 
 test.describe('Création d’un salarié depuis la paie', () => {
+  // Le cache des requêtes est gardé dans le navigateur (et reporté d'un test à
+  // l'autre avec la session) : les valeurs d'embauche et les conventions
+  // simulées par un test resservaient au suivant (mutuelle vide, convention
+  // « cc-qa » relue pour de vrai). Chaque test part d'un cache vide.
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      if (window.top === window) localStorage.removeItem('martine-rq-cache-v2');
+    });
+  });
+
   test('sans convention : le minimum suffit, les erreurs mènent au bon onglet, le récapitulatif dit ce qui reste', async ({ page }) => {
     const s = surveiller(page);
     const envois = await intercepterCreation(page);
