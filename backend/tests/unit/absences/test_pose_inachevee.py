@@ -79,9 +79,13 @@ def test_un_mois_cree_par_la_pose_est_dit():
     assert commands._phrase_mois_crees_a_saisir([]) is None
     assert commands._phrase_mois_crees_a_saisir([(2026, 8)]) == (
         "Le planning de 08/2026 n'existait pas : il est créé avec cette absence, et ses "
-        "autres jours sont à saisir (appliquez le modèle de semaine avec « Ne remplir que "
-        "les jours vides »)."
+        "autres jours sont à saisir : fiche du salarié, onglet « Calendrier », ce mois-là, "
+        "« Appliquer et enregistrer » sous le modèle de semaine type (l'absence posée "
+        "reste)."
     )
+    # Le choix « Ne remplir que les jours vides » n'existe qu'à l'import de la
+    # plateforme, jamais sur les écrans de la RH (e2e du 04/12).
+    assert "jours vides" not in commands._phrase_mois_crees_a_saisir([(2026, 8), (2026, 9)])
 
 
 def test_l_ecran_d_annulation_recoit_les_notes():

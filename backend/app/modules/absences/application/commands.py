@@ -584,9 +584,13 @@ def _phrase_mois_crees_a_saisir(mois: list) -> str | None:
             f"Les plannings de {', '.join(lisibles)} n'existaient pas : ils sont créés "
             "avec cette absence, et leurs autres jours"
         )
+    # « Ne remplir que les jours vides » n'existe qu'à l'import de la
+    # plateforme : la RH, elle, applique le modèle de semaine de la fiche, qui
+    # garde les congés, arrêts et absences posés (e2e du 04/12).
     return (
-        f"{debut} sont à saisir (appliquez le modèle de semaine avec « Ne remplir que "
-        "les jours vides »)."
+        f"{debut} sont à saisir : fiche du salarié, onglet « Calendrier », ce mois-là, "
+        "« Appliquer et enregistrer » sous le modèle de semaine type (l'absence posée "
+        "reste)."
     )
 
 

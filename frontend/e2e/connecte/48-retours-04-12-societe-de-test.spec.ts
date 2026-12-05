@@ -331,6 +331,9 @@ test('société de test : tableau de bord, mois de paie de la fiche, semaine typ
   await expect(bilan).toBeVisible({ timeout: 60_000 });
   console.log(`[congés] bilan : ${(await bilan.innerText()).replace(/\s+/g, ' ')}`);
   await expect(bilan).toContainText('Camille SEMAINE');
+  // Le bilan ne conseille que des gestes des écrans de la RH (« Ne remplir que
+  // les jours vides » n'existe qu'à l'import de la plateforme).
+  await expect(bilan).not.toContainText('jours vides');
   await conge.getByTestId('fermer-bilan-pose-groupee').click();
   await expect(conge).toBeHidden();
 

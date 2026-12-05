@@ -1571,7 +1571,7 @@ def test_annulation_au_forfait_jours_tenu_en_heures_ne_rend_pas_un(monkeypatch):
 
 def test_mois_non_planifie_d_un_temps_partiel_laisse_les_autres_jours_a_saisir(monkeypatch):
     """Les jours de remplissage d'un mois créé par la pose ne reçoivent plus
-    durée / 5 : « Ne remplir que les jours vides » les complète ensuite."""
+    durée / 5 : le modèle de semaine de la fiche les complète ensuite."""
     from datetime import date
 
     provider, capture = _provider_avec_calendrier(monkeypatch, None, _TEMPS_PARTIEL)
