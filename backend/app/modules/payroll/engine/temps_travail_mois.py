@@ -31,6 +31,13 @@ vérifié au centime) ; question ouverte au regard de l'art. 142 (« supporte [�
 les majorations pour heures supplémentaires »). Les heures sup du mois se
 rapportent à la durée légale (151,67 h).
 
+Chaque temps non payé se rapporte à la période qui le paie (retour du 04/12/2026, LEWIS,
+octobre) : l'activité partielle au mois civil (R5122-14), les absences et les arrêts à la
+période du salaire. Au forfait jours d'une société à période décalée (21/09 au 25/10), 4 jours
+chômés d'octobre pèsent 4 sur les 22 jours ouvrés du mois civil, comme au salaire, et non 4 sur
+les 25 de la période (`reference_activite_partielle`). Aux heures, la référence est la durée du
+contrat, sans période : rien à ramener.
+
 Le générateur mesure ce qu'il a retenu et le donne ici (`TempsDuMois`) : la
 prime ne relit ni le calendrier ni les pointages.
 """
@@ -71,6 +78,13 @@ class TempsDuMois:
     #: le temps non payé couvre alors tout le temps sous contrat, au prorata des absences
     #: qui ne sont pas payées (un arrêt maintenu reste payé).
     mois_entierement_absent: bool = False
+    #: Référence de l'activité partielle quand elle n'est pas payée sur la même période que
+    #: le reste : le bulletin la paie au mois civil (R5122-14, `bornes_du_bulletin`), alors
+    #: qu'au forfait jours les absences suivent la période de paie de la société (21/09 au
+    #: 25/10 pour octobre chez LEWIS). Les jours chômés se rapportent alors aux jours ouvrés
+    #: du mois civil, comme au salaire. None : la référence (période = mois civil, ou heures,
+    #: dont la référence est la durée du contrat, sans période).
+    reference_activite_partielle: float | None = None
 
 
 @dataclass(frozen=True)
@@ -118,6 +132,17 @@ def jours_ouvres_hors_feries(debut: date, fin: date, feries: Iterable[date]) -> 
     return jours
 
 
+def activite_partielle_dans_la_reference(temps: TempsDuMois) -> float:
+    """Le temps chômé, ramené à la référence : 4 jours chômés du mois civil sur ses 22 jours
+    ouvrés pèsent 4 × 25 ÷ 22 jours d'une période de paie de 25 jours (même part du mois que
+    le salaire en retient). Sans référence propre, tel quel."""
+    chome = float(temps.activite_partielle)
+    propre = temps.reference_activite_partielle
+    if not chome or propre is None or float(propre) <= 0 or float(temps.reference) <= 0:
+        return chome
+    return chome * float(temps.reference) / float(propre)
+
+
 def ratio_du_temps_paye(
     temps: TempsDuMois,
     *,
@@ -138,21 +163,22 @@ def ratio_du_temps_paye(
         for jour, quantite in temps.jours_arret
         if not (maladie_si_maintien and jour.day in jours_maintien)
     )
+    activite_partielle = activite_partielle_dans_la_reference(temps)
     non_paye = (
         float(temps.absences_non_payees)
-        + float(temps.activite_partielle)
+        + activite_partielle
         + float(temps.hors_contrat)
         + arret_non_maintenu
     )
     if temps.mois_entierement_absent:
         absences = (
             float(temps.absences_non_payees)
-            + float(temps.activite_partielle)
+            + activite_partielle
             + sum(float(quantite) for _jour, quantite in temps.jours_arret)
         )
         if absences > 0:
             part_non_payee = (
-                float(temps.absences_non_payees) + float(temps.activite_partielle) + arret_non_maintenu
+                float(temps.absences_non_payees) + activite_partielle + arret_non_maintenu
             ) / absences
             sous_contrat = max(float(temps.reference) - float(temps.hors_contrat), 0.0)
             non_paye = float(temps.hors_contrat) + sous_contrat * part_non_payee
@@ -179,6 +205,7 @@ def ratio_du_temps_paye(
         detail={
             "absences_non_payees": round(float(temps.absences_non_payees), 2),
             "activite_partielle": round(float(temps.activite_partielle), 2),
+            "reference_activite_partielle": temps.reference_activite_partielle,
             "hors_contrat": round(float(temps.hors_contrat), 2),
             "arret_non_maintenu": round(arret_non_maintenu, 2),
             "heures_sup_majorees": round(heures_sup, 2),
