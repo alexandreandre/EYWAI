@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "@/components/ui/use-toast";
 import { WeekTemplate } from "@/hooks/useCalendar";
-import { JOURS_MODELE_SEMAINE, MESSAGE_MODELE_VIDE, modeleVide } from "@/lib/weekTemplateDays";
+import { JOURS_MODELE_SEMAINE, etatDesBoutonsDuModele, modeleVide } from "@/lib/weekTemplateDays";
 import { ChampHeuresTexte } from "@/components/schedules/ChampHeures";
 import {
   loadSavedWeekTemplates,
@@ -35,6 +35,10 @@ interface WeekTemplateFormProps {
   /** Ouvre « Copier un mois » (mois source au choix, en avant comme en arrière). */
   onCopyMonth: () => void;
   isSaving: boolean;
+  /** Le mois affiché est chargé : avant, rien ne peut s'y appliquer. */
+  moisPret: boolean;
+  /** Le mois n'a pas pu être lu. */
+  moisEnErreur?: boolean;
   isCopyingPrevMonth?: boolean;
   isForfaitJour?: boolean;
   companyId: string;
@@ -48,6 +52,8 @@ export function WeekTemplateForm({
   onApplyAndSave,
   onCopyMonth,
   isSaving,
+  moisPret,
+  moisEnErreur = false,
   isCopyingPrevMonth = false,
   isForfaitJour = false,
   companyId,
@@ -69,6 +75,10 @@ export function WeekTemplateForm({
   // Un modèle vide passait tout le mois en « Week-end » (04/12) : il ne
   // s'applique pas, et l'écran dit quoi faire.
   const vide = modeleVide(template);
+  // Juste après un changement de mois, les boutons étaient cliquables et ne
+  // faisaient rien (e2e du 04/12) : grisés, avec la raison, tant que le mois
+  // n'est pas chargé.
+  const boutons = etatDesBoutonsDuModele({ moisPret, moisEnErreur, enregistrement: isSaving, vide });
   const modelesProposes = modelesSemaineProposes(savedTemplates, isForfaitJour);
 
   const handleInputChange = (dayKey: number, value: string) => {
@@ -127,18 +137,23 @@ export function WeekTemplateForm({
         </div>
         
         <div className="flex flex-col gap-2 w-full md:w-auto mt-4 md:mt-0">
-          {vide && (
-            <p className="max-w-[16rem] text-xs text-amber-800 dark:text-amber-200" data-testid="modele-vide">
-              {MESSAGE_MODELE_VIDE.replace(' Rien n’a été changé.', '')}
+          {boutons.message && (
+            <p
+              className="max-w-[16rem] text-xs text-amber-800 dark:text-amber-200"
+              data-testid={moisPret ? "modele-vide" : "modele-mois-pas-pret"}
+              role="status"
+            >
+              {!moisPret && !moisEnErreur && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
+              {boutons.message}
             </p>
           )}
-          <Button onClick={onApply} disabled={isSaving || vide} className="w-full">
+          <Button onClick={onApply} disabled={!boutons.actifs} className="w-full">
             <ArrowRight className="mr-2 h-4 w-4" />
             Appliquer au mois
           </Button>
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="outline" disabled={isSaving || vide} className="w-full">
+              <Button variant="outline" disabled={!boutons.actifs} className="w-full">
                 {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
                 Appliquer et enregistrer
               </Button>
@@ -162,7 +177,7 @@ export function WeekTemplateForm({
           <Button
             variant="secondary"
             onClick={onCopyMonth}
-            disabled={isSaving || isCopyingPrevMonth}
+            disabled={isSaving || isCopyingPrevMonth || !moisPret}
             className="w-full"
             title="Copier le planning d’un autre mois (le précédent, ou n’importe quel autre) sur ce mois"
           >

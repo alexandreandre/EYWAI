@@ -174,6 +174,7 @@ export default function EmployeeDetail() {
     refetch: refetchCalendar,
     loadError: calendarLoadError,
     saveError: calendarSaveError,
+    isMonthDataReady,
   } = useCalendar(employeeId, employeeStatut, {
     enabled: activeTab === "calendrier",
     mois: moisDePaie,
@@ -895,6 +896,7 @@ export default function EmployeeDetail() {
               actualHours={actualHours}
               joursEnConflit={joursEnConflit}
               isCalendarLoading={isCalendarLoading}
+              isMonthDataReady={isMonthDataReady}
               isSaving={isSaving}
               saveAllCalendarData={saveAllCalendarData}
               calendarLoadError={calendarLoadError}

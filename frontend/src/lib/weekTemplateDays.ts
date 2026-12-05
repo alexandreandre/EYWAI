@@ -119,6 +119,43 @@ export function modeleVide(template: WeekTemplate): boolean {
 export const MESSAGE_MODELE_VIDE =
   'Le modèle est vide : saisissez les heures de chaque jour travaillé (par exemple 7 le lundi, 8 le mercredi), puis appliquez. Rien n’a été changé.';
 
+/** Le mois se charge encore : le modèle ne peut pas s'y appliquer. */
+export const MESSAGE_MOIS_EN_CHARGEMENT = 'Chargement du mois…';
+
+/** Le mois n'a pas pu être lu : le modèle ne peut pas s'y appliquer. */
+export const MESSAGE_MOIS_NON_CHARGE =
+  'Le mois n’a pas pu être chargé : rechargez-le avant d’appliquer le modèle.';
+
+/**
+ * Les boutons « Appliquer au mois » et « Appliquer et enregistrer » : actifs
+ * seulement quand le mois affiché est chargé, rien n'est en cours
+ * d'enregistrement et le modèle a des heures. Sinon le message dit pourquoi.
+ * Juste après un changement de mois, ils étaient cliquables et ne faisaient
+ * rien, sans un mot (e2e du 04/12).
+ */
+export function etatDesBoutonsDuModele({
+  moisPret,
+  moisEnErreur = false,
+  enregistrement,
+  vide,
+}: {
+  moisPret: boolean;
+  moisEnErreur?: boolean;
+  enregistrement: boolean;
+  vide: boolean;
+}): { actifs: boolean; message: string | null } {
+  if (!moisPret) {
+    return {
+      actifs: false,
+      message: moisEnErreur ? MESSAGE_MOIS_NON_CHARGE : MESSAGE_MOIS_EN_CHARGEMENT,
+    };
+  }
+  if (vide) {
+    return { actifs: false, message: MESSAGE_MODELE_VIDE.replace(' Rien n’a été changé.', '') };
+  }
+  return { actifs: !enregistrement, message: null };
+}
+
 type JourDuPrevu = {
   jour: number;
   type: string;

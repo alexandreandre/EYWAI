@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   JOURS_MODELE_SEMAINE,
+  MESSAGE_MOIS_EN_CHARGEMENT,
+  MESSAGE_MOIS_NON_CHARGE,
   cleModeleDuJour,
+  etatDesBoutonsDuModele,
   heuresDeLaCase,
   jourDuModeleAvecHeures,
   jourPrevuDuModele,
@@ -178,5 +181,34 @@ describe('semaine type : ce que la cliente n’arrivait pas à faire (04/12)', (
     expect(jourDuModeleAvecHeures(semaine.wednesday, 8)).toEqual({ type: 'travail', hours: 8 });
     expect(jourDuModeleAvecHeures({ type: 'travail', hours: 7 }, 0)).toEqual({ type: 'weekend', hours: 0 });
     expect(jourDuModeleAvecHeures({ type: 'repos', hours: 0 }, 0)).toEqual({ type: 'repos', hours: 0 });
+  });
+});
+
+describe('boutons du modèle juste après un changement de mois (e2e du 04/12)', () => {
+  const base = { moisPret: true, moisEnErreur: false, enregistrement: false, vide: false };
+
+  it('le mois se charge encore : boutons grisés, « Chargement du mois… »', () => {
+    expect(etatDesBoutonsDuModele({ ...base, moisPret: false })).toEqual({
+      actifs: false,
+      message: MESSAGE_MOIS_EN_CHARGEMENT,
+    });
+  });
+
+  it('le mois n’a pas pu être lu : boutons grisés et la raison', () => {
+    expect(etatDesBoutonsDuModele({ ...base, moisPret: false, moisEnErreur: true })).toEqual({
+      actifs: false,
+      message: MESSAGE_MOIS_NON_CHARGE,
+    });
+  });
+
+  it('le mois chargé et un modèle rempli : boutons actifs, aucun message', () => {
+    expect(etatDesBoutonsDuModele(base)).toEqual({ actifs: true, message: null });
+  });
+
+  it('un enregistrement en cours grise les boutons ; un modèle vide le dit', () => {
+    expect(etatDesBoutonsDuModele({ ...base, enregistrement: true }).actifs).toBe(false);
+    const vide = etatDesBoutonsDuModele({ ...base, vide: true });
+    expect(vide.actifs).toBe(false);
+    expect(vide.message).toMatch(/^Le modèle est vide/);
   });
 });

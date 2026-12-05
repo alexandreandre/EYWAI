@@ -99,6 +99,7 @@ export function EmployeeCalendarPanel({
     loadError,
     saveError,
     refetch,
+    isMonthDataReady,
   } = useCalendar(employeeId, employeeStatut, {
     isForfaitJour: employeeIsForfaitJour,
     // Comme la fiche : sans prévu, le modèle part du contrat (35 h → 7 h par
@@ -353,6 +354,8 @@ export function EmployeeCalendarPanel({
                 onApply={applyWeekTemplate}
                 onApplyAndSave={applyWeekTemplateAndSave}
                 isSaving={isSaving}
+                moisPret={isMonthDataReady && !isCalendarLoading && !loadError}
+                moisEnErreur={loadError}
                 isForfaitJour={isForfaitJour}
               />
             </>

@@ -4,7 +4,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2, Save, ArrowRight } from 'lucide-react';
 import type { WeekTemplate } from '@/hooks/useCalendar';
-import { JOURS_MODELE_SEMAINE, MESSAGE_MODELE_VIDE, modeleVide } from '@/lib/weekTemplateDays';
+import { JOURS_MODELE_SEMAINE, etatDesBoutonsDuModele, modeleVide } from '@/lib/weekTemplateDays';
 import { ChampHeuresTexte } from '@/components/schedules/ChampHeures';
 
 interface WeekTemplateFormProps {
@@ -13,6 +13,10 @@ interface WeekTemplateFormProps {
   onApply: () => void;
   onApplyAndSave: () => void;
   isSaving: boolean;
+  /** Le mois affiché est chargé : avant, rien ne peut s'y appliquer. */
+  moisPret: boolean;
+  /** Le mois n'a pas pu être lu. */
+  moisEnErreur?: boolean;
   isForfaitJour?: boolean;
 }
 
@@ -22,12 +26,18 @@ export function WeekTemplateForm({
   onApply,
   onApplyAndSave,
   isSaving,
+  moisPret,
+  moisEnErreur = false,
   isForfaitJour = false,
 }: WeekTemplateFormProps) {
   const days = JOURS_MODELE_SEMAINE;
   // Un modèle vide passait tout le mois en « Week-end » (04/12) : il ne
   // s'applique pas, et l'écran dit quoi faire.
   const vide = modeleVide(template);
+  // Juste après un changement de mois, les boutons étaient cliquables et ne
+  // faisaient rien (e2e du 04/12) : grisés, avec la raison, tant que le mois
+  // n'est pas chargé.
+  const boutons = etatDesBoutonsDuModele({ moisPret, moisEnErreur, enregistrement: isSaving, vide });
 
   const handleInputChange = (dayKey: number, value: string) => {
     setTemplate((prev) => ({ ...prev, [dayKey]: value }));
@@ -85,14 +95,19 @@ export function WeekTemplateForm({
           ))}
         </div>
 
-        {vide && (
-          <p className="max-w-[16rem] text-xs text-amber-800 dark:text-amber-200" data-testid="modele-vide">
-            {MESSAGE_MODELE_VIDE.replace(' Rien n’a été changé.', '')}
+        {boutons.message && (
+          <p
+            className="max-w-[16rem] text-xs text-amber-800 dark:text-amber-200"
+            data-testid={moisPret ? 'modele-vide' : 'modele-mois-pas-pret'}
+            role="status"
+          >
+            {!moisPret && !moisEnErreur && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
+            {boutons.message}
           </p>
         )}
         <Button
           onClick={onApplyAndSave}
-          disabled={isSaving || vide}
+          disabled={!boutons.actifs}
           className="w-full md:w-auto mt-4 md:mt-0"
         >
           {isSaving ? (
@@ -104,7 +119,7 @@ export function WeekTemplateForm({
         </Button>
         <Button
           onClick={onApply}
-          disabled={isSaving || vide}
+          disabled={!boutons.actifs}
           variant="outline"
           className="w-full md:w-auto mt-4 md:mt-0"
         >

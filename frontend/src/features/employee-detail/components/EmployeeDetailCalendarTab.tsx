@@ -48,6 +48,8 @@ interface CalendarTabProps {
   actualHours: CalendarHook["actualHours"];
   joursEnConflit: CalendarHook["joursEnConflit"];
   isCalendarLoading: boolean;
+  /** Le mois affiché est chargé (`useCalendar`) : avant, le modèle ne s'applique pas. */
+  isMonthDataReady: boolean;
   isSaving: boolean;
   saveAllCalendarData: () => void;
   updateDayData: CalendarHook["updateDayData"];
@@ -96,6 +98,7 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
     actualHours,
     joursEnConflit,
     isCalendarLoading,
+    isMonthDataReady,
     isSaving,
     saveAllCalendarData,
     updateDayData,
@@ -416,6 +419,8 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
                     onApplyAndSave={applyWeekTemplateAndSave}
                     onCopyMonth={() => setCopieOuverte(true)}
                     isSaving={isSaving}
+                    moisPret={isMonthDataReady && !isCalendarLoading && !calendarLoadError}
+                    moisEnErreur={Boolean(calendarLoadError)}
                     isCopyingPrevMonth={isCopyingPrevMonth}
                     isForfaitJour={isForfaitJour}
                     companyId={activeCompanyId}

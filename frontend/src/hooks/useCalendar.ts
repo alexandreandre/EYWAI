@@ -423,7 +423,18 @@ export function useCalendar(
 
   /** Applique le modèle au mois affiché ; `false` si rien n'a été appliqué (modèle vide). */
   const applyWeekTemplate = useCallback((): boolean => {
-    if (!context.active || !isMonthDataReady) return false;
+    if (!context.active) return false;
+    if (!isMonthDataReady) {
+      // Les boutons sont grisés tant que le mois se charge ; un clic qui passe
+      // quand même le dit (e2e du 04/12 : rien ne se passait, sans un mot).
+      toast({
+        title: 'Mois en cours de chargement',
+        description: loadError
+          ? 'Le mois n’a pas pu être chargé : rien n’a été appliqué. Rechargez-le, puis réessayez.'
+          : 'Le mois se charge encore : rien n’a été appliqué. Réessayez dans un instant.',
+      });
+      return false;
+    }
     const { prevu, vide } = prevuAvecLeModele({
       prevu: plannedCalendar,
       template: weekTemplate,
@@ -447,7 +458,7 @@ export function useCalendar(
         : 'Le calendrier prévisionnel a été mis à jour. Pensez à enregistrer.',
     });
     return true;
-  }, [plannedCalendar, selectedDate, weekTemplate, isForfaitJourMode, toast, dernierJourContrat, premierJourContrat, context, isMonthDataReady]);
+  }, [plannedCalendar, selectedDate, weekTemplate, isForfaitJourMode, toast, dernierJourContrat, premierJourContrat, context, isMonthDataReady, loadError]);
 
   const queryClient = useQueryClient();
   const saveAllCalendarData = useCallback(async () => {
@@ -804,7 +815,8 @@ export function useCalendar(
   };
 
   const applyWeekTemplateAndSave = () => {
-    if (!context.active || !isMonthDataReady || saveInFlight.current) return;
+    if (!context.active || saveInFlight.current) return;
+    // Mois pas encore chargé : `applyWeekTemplate` le dit et n'applique rien.
     if (!applyWeekTemplate()) return;
     applySavePending.current = true;
     setIsSavingAfterApply(true);
