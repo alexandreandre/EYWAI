@@ -48,6 +48,22 @@ def est_compteur_reporte(settings: Any) -> bool:
     )
 
 
+def s_applique_au_compteur_reporte(duree_hebdo: Any) -> bool:
+    """Le compteur reporté vaut pour tout contrat en heures, temps partiel compris.
+
+    La RH de Cartol met ses temps partiels en modulation (feuille de 05/2025 :
+    un 28 h au compteur, plafond de 14 h ; bulletins Quadra de 2026 : un 28 h et
+    un 20 h, « SOLDE MODUL. » chaque mois) ; l'accord peut viser le temps
+    partiel (C. trav. art. L3121-44). Celui qui n'a pas de modulation (feuille
+    de 05/2025 : « n'a pas de modulation - payer en heures complémentaires »)
+    porte la règle « toujours payées » sur sa fiche. Durée nulle ou illisible
+    (forfait) : pas de compteur d'heures."""
+    try:
+        return float(duree_hebdo) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def au_compteur_reporte_avec_sa_regle(settings: Any, regle_propre: str | None) -> bool:
     """Le salarié est-il au compteur reporté, sa règle propre (« toujours
     payées », « toujours au compteur ») lue avant celle de la société ?"""

@@ -165,6 +165,9 @@ def _decision_du_mois(employee_id: str, year: int, month: int) -> dict[str, Any]
 #: La règle que le bulletin porte au compteur de modulation reporté.
 REGLE_COMPTEUR_REPORTE = "compteur_reporte"
 _TYPES_HS = ("travail_hs25", "travail_hs50")
+#: Heures complémentaires d'un temps partiel au compteur : elles y vont aussi,
+#: heure pour heure, au lieu d'être payées semaine par semaine.
+_TYPES_HC = ("travail_hc10", "travail_hc25")
 _TYPES_MANQUE_DE_LA_SEMAINE = ("absence_injustifiee_base", "absence_injustifiee_hs25")
 
 
@@ -177,17 +180,17 @@ def est_au_compteur_reporte(
 ) -> bool:
     """Ce bulletin a-t-il un bilan du compteur de modulation reporté ? Les mêmes
     conditions que le bilan et le crochet : réglage de la société, règle propre
-    du salarié comprise, temps plein (un temps partiel fait des heures
-    complémentaires), et pas le bulletin du second contrat d'un mois partagé
-    (le crochet ne s'y applique pas)."""
+    du salarié comprise, contrat en heures (temps partiel compris, voir
+    `s_applique_au_compteur_reporte`), et pas le bulletin du second contrat
+    d'un mois partagé (le crochet ne s'y applique pas)."""
     if not company_id or not employee_id or contract_period_id:
         return False
-    from app.modules.modulation.domain.compteur_reporte import est_compteur_reporte
-    from app.modules.payroll.application.compensation_semaines import (
-        s_applique_au_contrat,
+    from app.modules.modulation.domain.compteur_reporte import (
+        est_compteur_reporte,
+        s_applique_au_compteur_reporte,
     )
 
-    if not s_applique_au_contrat(duree_hebdo):
+    if not s_applique_au_compteur_reporte(duree_hebdo):
         return False
     return est_compteur_reporte(reglages_du_salarie(str(company_id), str(employee_id)))
 
@@ -204,21 +207,20 @@ def bilan_du_compteur_reporte(
 ) -> dict[str, Any] | None:
     """Le bilan des semaines de la fenêtre pour le compteur de modulation
     reporté, sous la forme des saisies du mois ; None hors de ce mode (rien ne
-    change alors), et pour un temps partiel (ses heures au-delà du contrat sont
-    des heures complémentaires : la RH de Cartol le dit aussi)."""
+    change alors). Le temps partiel y est, comme chez la RH de Cartol (voir
+    `s_applique_au_compteur_reporte`) ; celui qui n'a pas de modulation porte
+    la règle « toujours payées » sur sa fiche : heures complémentaires."""
     if not company_id or not employee_id:
         return None
     from app.modules.modulation.domain.compteur_reporte import (
         bilan_des_semaines,
         ecarts_des_semaines,
         est_compteur_reporte,
-    )
-    from app.modules.payroll.application.compensation_semaines import (
-        s_applique_au_contrat,
+        s_applique_au_compteur_reporte,
     )
 
     settings = reglages_du_salarie(str(company_id), str(employee_id))
-    if not est_compteur_reporte(settings) or not s_applique_au_contrat(duree_hebdo):
+    if not est_compteur_reporte(settings) or not s_applique_au_compteur_reporte(duree_hebdo):
         return None
     ecarts = ecarts_des_semaines(
         planned_all, actual_all, fenetre, float(duree_hebdo), contrat=contrat
@@ -259,8 +261,9 @@ def _appliquer_le_compteur_reporte(
 ) -> tuple[list[dict[str, Any]], list[str], ModulationPayrollResult]:
     """Compteur de modulation reporté (`domain/compteur_reporte.py`).
 
-    Les heures sup du planning et les manques de la semaine sortent du
-    calendrier de la fenêtre : le compteur les porte, heure pour heure. Ce qui
+    Les heures sup (ou complémentaires, temps partiel) du planning et les
+    manques de la semaine sortent du calendrier de la fenêtre : le compteur
+    les porte, heure pour heure. Ce qui
     dépasse le plafond est payé, par les saisies du mois (25 %, 50 %). Un seul
     mouvement de paie par mois : la variation du compteur (crédit, ou
     ajustement s'il baisse). Les repos de modulation pris ne se débitent pas :
@@ -275,7 +278,7 @@ def _appliquer_le_compteur_reporte(
     )
 
     if bilan is None:
-        # Temps partiel (heures complémentaires) : rien au compteur, rien ne change.
+        # Pas de bilan (hors de ce mode) : rien au compteur, rien ne change.
         return calendrier_etendu, [], ModulationPayrollResult(regle=REGLE_COMPTEUR_REPORTE)
     if bilan.get("non_lu"):
         from app.modules.payroll.engine.lectures import LectureIndispensable
@@ -311,7 +314,7 @@ def _appliquer_le_compteur_reporte(
         ev
         for ev in calendrier_etendu
         if not (
-            str(ev.get("type") or "") in (*_TYPES_HS, *_TYPES_MANQUE_DE_LA_SEMAINE)
+            str(ev.get("type") or "") in (*_TYPES_HS, *_TYPES_HC, *_TYPES_MANQUE_DE_LA_SEMAINE)
             and _dans_les_bornes(ev, bornes_variables)
         )
     ]
