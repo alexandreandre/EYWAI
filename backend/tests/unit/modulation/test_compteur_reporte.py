@@ -355,15 +355,52 @@ def test_le_bilan_marque_le_dernier_bulletin_du_contrat():
     assert "sortie" not in plus_tard
 
 
-def test_un_temps_partiel_n_a_pas_de_compteur(cartol):
+def test_sans_bilan_rien_ne_change(cartol):
     calendrier = _calendrier_d_octobre()
     sortie, ids, resultat = apply_modulation_hour_account_to_calendar(
         "cartol", "x", 2026, 10, calendrier, bornes_variables=FENETRE, bilan_des_semaines=None,
     )
     assert sortie == calendrier and ids == [] and resultat.declaration_restante is None
+
+
+def test_le_temps_partiel_a_son_compteur_comme_chez_la_rh():
+    """La RH de Cartol met ses temps partiels en modulation (feuille de 05/2025,
+    bulletins Quadra de 2026 : un 28 h et un 20 h avec « SOLDE MODUL. ») ; celui
+    qui n'en a pas porte « toujours payées » sur sa fiche."""
     with patch(f"{HOOK}.reglages_du_salarie", return_value=CARTOL):
-        assert bilan_du_compteur_reporte("cartol", "x", [], [], FENETRE, 24.0) is None
+        assert bilan_du_compteur_reporte("cartol", "x", [], [], FENETRE, 28.0) is not None
+        assert bilan_du_compteur_reporte("cartol", "x", [], [], FENETRE, 20.0) is not None
         assert bilan_du_compteur_reporte("cartol", "x", [], [], FENETRE, 35.0) is not None
+        # Forfait (pas de durée en heures) : pas de compteur d'heures.
+        assert bilan_du_compteur_reporte("cartol", "x", [], [], FENETRE, 0.0) is None
+    from dataclasses import replace
+
+    with patch(f"{HOOK}.reglages_du_salarie", return_value=replace(CARTOL, hs_routing_policy="pay_all")):
+        assert bilan_du_compteur_reporte("cartol", "x", [], [], FENETRE, 28.0) is None
+
+
+def test_les_heures_complementaires_vont_au_compteur_pas_payees_deux_fois(cartol):
+    """Temps partiel au compteur : ses heures complémentaires de la fenêtre sortent
+    du calendrier comme les heures sup ; l'excédent au-delà de 14 h est payé une
+    seule fois, par le compteur (Quadra : 0,61 h à 25 % pour un 28 h)."""
+    calendrier = [
+        {"type": "travail_hc10", "heures": 2.0, "date_complete": "2026-09-25"},
+        {"type": "travail_hc25", "heures": 0.5, "date_complete": "2026-10-02"},
+        {"type": "conges_payes", "heures": 5.6, "date_complete": "2026-10-15"},
+        # Hors fenêtre : ni du compteur ni de ce bulletin.
+        {"type": "travail_hc10", "heures": 1.0, "date_complete": "2026-10-28"},
+    ]
+    bilan = {"semaines": [], "heures_25": 2.5, "heures_50": 0.0}
+    with patch(f"{HOOK}.repo.list_movements_for_employee", return_value=[
+        {"movement_type": "adjustment", "hours": 12.11, "year": 2026, "month": 9,
+         "status": "validated", "source": "manual_rh"},
+    ]):
+        sortie, _, resultat = apply_modulation_hour_account_to_calendar(
+            "cartol", "m-en", 2026, 10, calendrier, bornes_variables=FENETRE, bilan_des_semaines=bilan,
+        )
+    assert [e["type"] for e in sortie] == ["conges_payes", "travail_hc10"]
+    assert resultat.declaration_restante == (0.61, 0.0)
+    assert resultat.compteur_reporte["solde_apres"] == 14.0
 
 
 def test_les_autres_societes_ne_bougent_pas():
@@ -501,12 +538,13 @@ def test_la_regle_illisible_refuse_la_validation_du_repos():
 
 @pytest.mark.parametrize(
     "duree,contrat,attendu",
-    [(35.0, None, True), (24.0, None, False), (35.0, "second-contrat", False)],
+    [(35.0, None, True), (24.0, None, True), (0.0, None, False), (35.0, "second-contrat", False)],
 )
 def test_le_rattrapage_du_sans_solde_n_est_coupe_que_si_le_compteur_s_applique(duree, contrat, attendu):
-    """Temps partiel (24 h) : heures complémentaires, rien au compteur ; le sans
-    solde garde son rattrapage (sinon 19,2 h payées pour 24 h faites). Bulletin
-    du second contrat d'un mois partagé : le crochet ne s'y applique pas."""
+    """Temps partiel (24 h) au compteur, comme un temps plein : ses heures en
+    plus de la semaine y vont, le sans solde est retenu en entier. Sans durée
+    en heures (forfait), pas de compteur. Bulletin du second contrat d'un mois
+    partagé : le crochet ne s'y applique pas."""
     from app.modules.modulation.application.payroll_hook import est_au_compteur_reporte
 
     with (
@@ -605,3 +643,25 @@ def test_un_jour_de_travail_passe_en_repos_est_un_repos_de_modulation():
     ecarts = ecarts_des_semaines(planning, reel, (LUNDI, LUNDI + timedelta(days=6)), 35.0)
     # + 1 h du lundi au jeudi, − 3,67 h le vendredi (horaire contractuel).
     assert ecarts == {LUNDI: 0.33}
+
+
+def test_un_conge_pose_sans_son_horaire_garde_le_vendredi_a_3_67():
+    """Congé du lundi posé sans `entree_avant_absence` (avant la photo du
+    planning) : le vendredi reste à 3,67 h comme chez la RH, pas 3,75 h
+    (−0,08 h au compteur sur trois bulletins d'octobre 2026)."""
+    def jour(j, type_, heures, **k):
+        return {"annee": 2026, "mois": 9, "jour": j, "type": type_, "heures_prevues": heures, **k}
+
+    semaine_type = [jour(j, "travail", 7.8333) for j in (14, 15, 16, 17)] + [jour(18, "travail", 3.75)]
+    semaine = [jour(21, "conges_payes", 0.0)] + [jour(j, "travail", 7.8333) for j in (22, 23, 24)] + [
+        jour(25, "travail", 3.75)
+    ]
+    horaire = horaire_contractuel_par_jour(semaine_type + semaine, 35.0)
+    assert horaire[date(2026, 9, 25)] == 3.67
+    assert horaire[date(2026, 9, 21)] == 7.83
+    # Le congé reste neutre au compteur ; le vendredi travaillé 4,75 h fait +1,08.
+    reel = [{"annee": 2026, "mois": 9, "jour": j, "heures_faites": 7.83} for j in (22, 23, 24)] + [
+        {"annee": 2026, "mois": 9, "jour": 25, "heures_faites": 4.75}
+    ]
+    ecarts = ecarts_des_semaines(semaine_type + semaine, reel, (date(2026, 9, 21), date(2026, 9, 27)), 35.0)
+    assert ecarts == {date(2026, 9, 21): 1.08}

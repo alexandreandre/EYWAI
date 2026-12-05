@@ -48,6 +48,22 @@ def est_compteur_reporte(settings: Any) -> bool:
     )
 
 
+def s_applique_au_compteur_reporte(duree_hebdo: Any) -> bool:
+    """Le compteur reporté vaut pour tout contrat en heures, temps partiel compris.
+
+    La RH de Cartol met ses temps partiels en modulation (feuille de 05/2025 :
+    un 28 h au compteur, plafond de 14 h ; bulletins Quadra de 2026 : un 28 h et
+    un 20 h, « SOLDE MODUL. » chaque mois) ; l'accord peut viser le temps
+    partiel (C. trav. art. L3121-44). Celui qui n'a pas de modulation (feuille
+    de 05/2025 : « n'a pas de modulation - payer en heures complémentaires »)
+    porte la règle « toujours payées » sur sa fiche. Durée nulle ou illisible
+    (forfait) : pas de compteur d'heures."""
+    try:
+        return float(duree_hebdo) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def au_compteur_reporte_avec_sa_regle(settings: Any, regle_propre: str | None) -> bool:
     """Le salarié est-il au compteur reporté, sa règle propre (« toujours
     payées », « toujours au compteur ») lue avant celle de la société ?"""
@@ -106,6 +122,31 @@ def _heures_prevues_du_jour(p: Mapping[str, Any]) -> float:
     return 0.0
 
 
+def _horaire_usuel_par_jour_de_semaine(planned_all: list[dict[str, Any]]) -> dict[int, float]:
+    """L'horaire de travail le plus fréquent de chaque jour de la semaine
+    (lundi = 0) au planning : celui du modèle de semaine."""
+    vus: dict[int, dict[float, int]] = {}
+    for p in planned_all:
+        d = _date(p)
+        if d is None or str(p.get("type") or "") != "travail":
+            continue
+        heures = float(p.get("heures_prevues") or 0.0)
+        if heures > 0:
+            compte = vus.setdefault(d.weekday(), {})
+            compte[heures] = compte.get(heures, 0) + 1
+    return {jour: max(compte, key=lambda h: (compte[h], h)) for jour, compte in vus.items()}
+
+
+def _absence_sans_horaire(p: Mapping[str, Any]) -> bool:
+    """Un jour d'absence (congé, arrêt, férié…) posé sans l'horaire qu'il a
+    remplacé (`entree_avant_absence`) : congés posés avant la photo du planning."""
+    return (
+        str(p.get("type") or "") not in ("travail", "repos", "weekend", "")
+        and not isinstance(p.get("entree_avant_absence"), Mapping)
+        and float(p.get("heures_prevues") or 0.0) <= 0
+    )
+
+
 def horaire_contractuel_par_jour(
     planned_all: list[dict[str, Any]], duree_hebdo: float
 ) -> dict[date, float]:
@@ -113,11 +154,18 @@ def horaire_contractuel_par_jour(
 
     L'horaire du planning, sans dépasser le contrat dans la semaine : le
     surplus est retiré des derniers jours (Cartol : 7 h 50 du lundi au jeudi et
-    3 h 45 le vendredi au planning = 35 h 05 ; la RH compte 7,83 et 3,67)."""
+    3 h 45 le vendredi au planning = 35 h 05 ; la RH compte 7,83 et 3,67).
+    Un jour d'absence posé sans son horaire d'avant compte l'horaire usuel de
+    son jour de semaine : sinon le vendredi d'une semaine avec un congé le
+    lundi garde 3,75 h au lieu de 3,67 (−0,08 h au compteur, 3 bulletins
+    d'octobre 2026)."""
+    usuel = _horaire_usuel_par_jour_de_semaine(planned_all)
     par_semaine: dict[date, list[tuple[date, float]]] = {}
     for p in planned_all:
         d = _date(p)
         heures = _heures_prevues_du_jour(p)
+        if d is not None and heures <= 0 and _absence_sans_horaire(p):
+            heures = usuel.get(d.weekday(), 0.0)
         if d is None or heures <= 0:
             continue
         par_semaine.setdefault(_lundi(d), []).append((d, heures))
