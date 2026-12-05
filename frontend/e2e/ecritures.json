@@ -8,10 +8,12 @@
   "jouees_pour_de_vrai": {
     "POST /api/company/societes-de-test": [
       "44-bandeau-depot-dsn.spec.ts",
-      "46-ecritures-reelles-avances.spec.ts"
+      "46-ecritures-reelles-avances.spec.ts",
+      "48-retours-04-12-societe-de-test.spec.ts"
     ],
     "POST /api/employees": [
-      "46-ecritures-reelles-avances.spec.ts"
+      "46-ecritures-reelles-avances.spec.ts",
+      "48-retours-04-12-societe-de-test.spec.ts"
     ],
     "POST /api/saisies-avances/salary-advances": "46-ecritures-reelles-avances.spec.ts",
     "POST /api/saisies-avances/advance-payments": "46-ecritures-reelles-avances.spec.ts",
@@ -22,11 +24,25 @@
     ],
     "POST /api/dsn-import/societes/{id}/reinitialiser": [
       "44-bandeau-depot-dsn.spec.ts",
-      "46-ecritures-reelles-avances.spec.ts"
+      "46-ecritures-reelles-avances.spec.ts",
+      "48-retours-04-12-societe-de-test.spec.ts"
     ],
     "DELETE /api/company/societes-de-test/{id}": [
       "44-bandeau-depot-dsn.spec.ts",
-      "46-ecritures-reelles-avances.spec.ts"
+      "46-ecritures-reelles-avances.spec.ts",
+      "48-retours-04-12-societe-de-test.spec.ts"
+    ],
+    "POST /api/prevoyance-formules": [
+      "48-retours-04-12-societe-de-test.spec.ts"
+    ],
+    "POST /api/employees/{id}/calendar-save": [
+      "48-retours-04-12-societe-de-test.spec.ts"
+    ],
+    "POST /api/absences/requests/bulk": [
+      "48-retours-04-12-societe-de-test.spec.ts"
+    ],
+    "PATCH /api/absences/requests/{id}/status": [
+      "48-retours-04-12-societe-de-test.spec.ts"
     ]
   },
   "simulees_sans_jumelle_connues": {
