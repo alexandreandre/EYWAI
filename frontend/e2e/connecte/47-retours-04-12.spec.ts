@@ -287,6 +287,13 @@ test('primes : chercher un salarié filtre la liste et dit « N saisies affiché
   await expect(page.getByTestId('filtre-primes-compte')).toHaveText(attendu, { timeout: 30_000 });
   await expect(filtres.getByTestId('filtre-primes-salarie')).toContainText(salarie.last_name);
 
+  // Rouverte, la liste repart d'une recherche vide et propose « Tous les
+  // salariés » (elle gardait le nom cherché).
+  await filtres.getByTestId('filtre-primes-salarie').click();
+  await expect(page.getByPlaceholder('Rechercher un salarié…')).toHaveValue('');
+  await expect(page.getByRole('option', { name: 'Tous les salariés' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
   // « Voir tout le mois » rend la liste entière.
   await page.getByRole('button', { name: 'Voir tout le mois' }).click();
   await expect(page.getByTestId('filtre-primes-compte')).toHaveCount(0);

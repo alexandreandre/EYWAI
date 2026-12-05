@@ -45,10 +45,18 @@ export function FiltresPrimes({
   onType: (type: string | null) => void;
 }) {
   const [ouvert, setOuvert] = useState(false);
+  const [recherche, setRecherche] = useState('');
   const choisi = salaries.find((s) => s.id === salarieId);
+  // Rouverte, la liste repart d'une recherche vide : tous les salariés et
+  // « Tous les salariés ». Elle gardait le nom cherché, et « Tous les
+  // salariés » n'apparaissait plus (e2e du 04/12).
+  const ouvrirOuFermer = (suivant: boolean) => {
+    if (suivant) setRecherche('');
+    setOuvert(suivant);
+  };
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center" data-testid="filtres-primes">
-      <Popover open={ouvert} onOpenChange={setOuvert}>
+      <Popover open={ouvert} onOpenChange={ouvrirOuFermer}>
         <PopoverTrigger asChild>
           <Button
             variant="outline"
@@ -66,7 +74,7 @@ export function FiltresPrimes({
         </PopoverTrigger>
         <PopoverContent className="w-[--radix-popover-trigger-width] min-w-[280px] p-0">
           <Command>
-            <CommandInput placeholder="Rechercher un salarié…" />
+            <CommandInput placeholder="Rechercher un salarié…" value={recherche} onValueChange={setRecherche} />
             <CommandList>
               <CommandEmpty>Aucun salarié avec une saisie ce mois-ci.</CommandEmpty>
               <CommandGroup>
