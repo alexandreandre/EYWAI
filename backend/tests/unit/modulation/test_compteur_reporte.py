@@ -643,3 +643,25 @@ def test_un_jour_de_travail_passe_en_repos_est_un_repos_de_modulation():
     ecarts = ecarts_des_semaines(planning, reel, (LUNDI, LUNDI + timedelta(days=6)), 35.0)
     # + 1 h du lundi au jeudi, − 3,67 h le vendredi (horaire contractuel).
     assert ecarts == {LUNDI: 0.33}
+
+
+def test_un_conge_pose_sans_son_horaire_garde_le_vendredi_a_3_67():
+    """Congé du lundi posé sans `entree_avant_absence` (avant la photo du
+    planning) : le vendredi reste à 3,67 h comme chez la RH, pas 3,75 h
+    (−0,08 h au compteur sur trois bulletins d'octobre 2026)."""
+    def jour(j, type_, heures, **k):
+        return {"annee": 2026, "mois": 9, "jour": j, "type": type_, "heures_prevues": heures, **k}
+
+    semaine_type = [jour(j, "travail", 7.8333) for j in (14, 15, 16, 17)] + [jour(18, "travail", 3.75)]
+    semaine = [jour(21, "conges_payes", 0.0)] + [jour(j, "travail", 7.8333) for j in (22, 23, 24)] + [
+        jour(25, "travail", 3.75)
+    ]
+    horaire = horaire_contractuel_par_jour(semaine_type + semaine, 35.0)
+    assert horaire[date(2026, 9, 25)] == 3.67
+    assert horaire[date(2026, 9, 21)] == 7.83
+    # Le congé reste neutre au compteur ; le vendredi travaillé 4,75 h fait +1,08.
+    reel = [{"annee": 2026, "mois": 9, "jour": j, "heures_faites": 7.83} for j in (22, 23, 24)] + [
+        {"annee": 2026, "mois": 9, "jour": 25, "heures_faites": 4.75}
+    ]
+    ecarts = ecarts_des_semaines(semaine_type + semaine, reel, (date(2026, 9, 21), date(2026, 9, 27)), 35.0)
+    assert ecarts == {date(2026, 9, 21): 1.08}
