@@ -311,6 +311,38 @@ def _date_de_sortie(contexte: ContextePaie) -> Optional[date]:
         return None
 
 
+def reference_du_mois_civil_si_periode_decalee(
+    contexte: ContextePaie,
+    debut_periode: date,
+    fin_periode: date,
+    feries_periode: set[date],
+) -> float | None:
+    """Jours ouvrés hors fériés du mois civil du bulletin, quand la période de paie
+    de la société ne l'est pas : la référence des jours d'activité partielle, que
+    le bulletin paie au mois civil (R5122-14, `bornes_du_bulletin`). None sans
+    décalage (rien ne change) ou sans mois du bulletin (appelant hors générateur).
+
+    Fériés : ceux du calendrier pour les jours de la période, la liste légale pour
+    les jours du mois civil qui en sortent (le calendrier du forfait n'a que la
+    période).
+    """
+    annee, mois = getattr(contexte, "year", None), getattr(contexte, "month", None)
+    if not isinstance(annee, int) or not isinstance(mois, int) or not 1 <= mois <= 12:
+        return None
+    from app.shared.domain.periode_variables import bornes_mois_civil
+    from app.shared.domain.suspension_non_indemnisee import feries_des_annees
+
+    debut, fin = bornes_mois_civil(annee, mois)
+    if (debut, fin) == (debut_periode, fin_periode):
+        return None
+    feries = {jour for jour in feries_periode if debut <= jour <= fin} | {
+        jour
+        for jour in feries_des_annees(annee, annee)
+        if debut <= jour <= fin and not debut_periode <= jour <= fin_periode
+    }
+    return float(len(jours_ouvres_hors_feries(debut, fin, feries)))
+
+
 def bornes_de_la_sortie(contexte: ContextePaie) -> Optional[tuple[date, date]]:
     """Le mois civil du bulletin quand le contrat finit au plus tard ce mois-là
     ([H12]) : la sortie s'y paie, avec son prorata, comme au moteur des
@@ -882,6 +914,13 @@ def calculer_salaire_brut_forfait(
     # (jours ouvrés du mois, fériés compris) ; un forfait réduit la touche au
     # prorata de ses jours (÷ 218).
     reference_prime = float(len(jours_ouvres_hors_feries(debut_prorata, fin_prorata, feries_periode)))
+    # Les jours chômés d'activité partielle sont ceux du mois civil (R5122-14,
+    # `bornes_du_bulletin`) : ils se rapportent à ses jours ouvrés, comme au
+    # salaire, pas à ceux d'une période de paie décalée (LEWIS, octobre 2026 :
+    # 4 jours sur 22, pas sur 25).
+    reference_ap_prime = reference_du_mois_civil_si_periode_decalee(
+        contexte, debut_prorata, fin_prorata, feries_periode
+    )
     hors_contrat_prime = (
         reference_prime * len(jours_hors_contrat) / len(jours_ouvres_mois) if jours_ouvres_mois else 0.0
     )
@@ -900,6 +939,7 @@ def calculer_salaire_brut_forfait(
             reference=reference_prime,
             absences_non_payees=jours_absences_non_payees_prime,
             activite_partielle=heures_chomees_des_saisies(primes_saisies) / HEURES_JOURNEE_FORFAIT,
+            reference_activite_partielle=reference_ap_prime,
             hors_contrat=hors_contrat_prime,
             jours_arret=tuple(jours_arret_prime),
             quotite=quotite_forfait(jours_forfait_fiche),
