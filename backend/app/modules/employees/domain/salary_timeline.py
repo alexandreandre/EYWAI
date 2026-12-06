@@ -12,6 +12,11 @@ from typing import Any, Mapping, TypedDict
 
 JOURS_BASE_PRORATA = 30
 
+#: Un mois payé à deux centimes près du salaire dû n'est pas un rappel : le
+#: mensuel d'un mois d'entrée ou de sortie se relit en taux × heures, et le taux
+#: imprimé n'a que quatre décimales (Cartol, octobre 2026 : rappels de 0,01 €).
+ECART_D_ARRONDI_DU_MENSUEL = 0.02
+
 
 class ProrataSalaireMois(TypedDict):
     ancien: float
@@ -218,10 +223,11 @@ def calculer_rappel_mois_anterieurs(
                 du = max(0.0, du_plein - deja_rappele)
             else:
                 paye = bases_des_bulletins.get((cursor.year, cursor.month))
+                manque = None if paye is None else attendu - paye - deja_rappele
                 du = (
                     0.0
-                    if paye is None
-                    else max(0.0, min(attendu - paye - deja_rappele, du_plein))
+                    if manque is None or manque <= ECART_D_ARRONDI_DU_MENSUEL
+                    else min(manque, du_plein)
                 )
             if du > 0.005:
                 total += du

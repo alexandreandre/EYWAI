@@ -223,3 +223,33 @@ def test_bac_a_sable_sans_calcul_garde_la_fiche(mock_repo_cls, mock_sync, mock_l
     result = prepare_salary_evolution_for_payslip(EMPLOYEE_ID, COMPANY_ID, 2026, 8, persister=False)
 
     assert result["salaire_de_base"]["valeur"] == 2000.0
+
+
+@patch("app.modules.payroll.application.salary_evolution_payroll._lire_bulletins_anterieurs")
+@patch("app.modules.payroll.application.salary_evolution_payroll.sync_employee_salaire_actif")
+@patch("app.modules.payroll.application.salary_evolution_payroll.EmployeeRepository")
+def test_contrat_de_37_h_30_deja_paye_au_nouveau_salaire_sans_rappel(mock_repo_cls, mock_sync, mock_lire):
+    """Cartol, octobre 2026 (L.H.) : hausse de 2 645 à 2 695 € au 01/09, septembre
+    repris du cabinet à 162,5 h × 16,5846 = 2 695 €. Aucun rappel n'est dû."""
+    mock_repo = MagicMock()
+    mock_repo_cls.return_value = mock_repo
+    mock_repo.get_by_id.return_value = {
+        "id": EMPLOYEE_ID,
+        "duree_hebdomadaire": 37.5,
+        "salaire_de_base": {"type": "mensuel", "valeur": 2695.0},
+    }
+    mock_repo.get_salary_history.return_value = [_timeline_entry("2026-09-01", 2645.0, 2695.0)]
+    mock_lire.return_value = [
+        {
+            "year": 2026,
+            "month": 9,
+            "parametres": None,
+            "calcul_du_brut": [
+                {"libelle": "Salaire de base", "quantite": 162.5, "taux": 16.5846, "gain": 2695.0}
+            ],
+        }
+    ]
+
+    result = prepare_salary_evolution_for_payslip(EMPLOYEE_ID, COMPANY_ID, 2026, 10)
+
+    assert result["evolution_salaire_mois"]["rappel"]["montant"] == 0.0

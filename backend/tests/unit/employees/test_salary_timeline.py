@@ -227,3 +227,28 @@ class TestRappelSelonBulletinsPayes:
         )
         assert evo["rappel"]["montant"] == 0.0
         assert evo["salaire_fin_mois"] == 1867.06
+
+
+class TestEcartDArrondi:
+    """Un mois relu à 0,01 € sous le salaire du contrat n'est pas un rappel.
+
+    Un mois d'entrée ou de sortie se relit en taux × heures ; le taux du
+    bulletin a quatre décimales, le produit peut manquer d'un centime
+    (Cartol, octobre 2026 : onze rappels de 0,01 €).
+    """
+
+    def test_un_centime_d_ecart_n_est_pas_rappele(self):
+        tl = [_entry("2026-09-01", 2214.38, 2264.38)]
+        r = calculer_rappel_mois_anterieurs(tl, 2026, 10, bases_des_bulletins={(2026, 9): 2264.37})
+        assert r["montant"] == 0.0
+        assert r["par_mois"] == {}
+
+    def test_deux_centimes_d_ecart_ne_sont_pas_rappeles(self):
+        tl = [_entry("2026-09-01", 2214.38, 2264.38)]
+        r = calculer_rappel_mois_anterieurs(tl, 2026, 10, bases_des_bulletins={(2026, 9): 2264.36})
+        assert r["montant"] == 0.0
+
+    def test_un_vrai_ecart_reste_rappele(self):
+        tl = [_entry("2026-09-01", 2214.38, 2264.38)]
+        r = calculer_rappel_mois_anterieurs(tl, 2026, 10, bases_des_bulletins={(2026, 9): 2214.38})
+        assert r["montant"] == pytest.approx(50.0, abs=0.001)
