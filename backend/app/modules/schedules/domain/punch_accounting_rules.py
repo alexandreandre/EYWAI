@@ -420,6 +420,36 @@ def compute_punch_day(
     )
 
 
+def heures_du_releve_dans_la_tolerance(
+    heures: float | None,
+    heures_prevues: float | None,
+    settings: PunchAccountingSettings | None,
+) -> float | None:
+    """Les heures d'un jour de relevé importé, avec la tolérance de la société.
+
+    Même règle que `compute_punch_day` : quand le pointé s'écarte du théorique
+    (ici les heures prévues du jour) de la tolérance au plus, et que la société
+    paie alors le théorique (`within_tolerance_pay_theoretical`), le jour vaut
+    le théorique. Au-delà, ou sans heures prévues, ou un jour sans heure faite,
+    rien ne change. LEWIS, octobre 2026 : 6,75 h pointées pour un poste de 7 h
+    commencé à 08:15 retenaient 0,25 h d'absence injustifiée (F13, 05/12/2026).
+    """
+    if heures is None or settings is None:
+        return heures
+    if not (settings.enabled and settings.within_tolerance_pay_theoretical):
+        return heures
+    try:
+        fait = float(heures)
+        prevu = float(heures_prevues or 0.0)
+    except (TypeError, ValueError):
+        return heures
+    if fait <= 0 or prevu <= 0:
+        return heures
+    if abs(fait - prevu) <= settings.tolerance_minutes / 60.0 + 1e-9:
+        return prevu
+    return heures
+
+
 def compute_from_raw_times(
     *,
     entry_raw: object,

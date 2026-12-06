@@ -20,6 +20,9 @@ from app.modules.schedules.application.service import get_employee_company_and_s
 from app.modules.schedules.application.punch_accounting_service import (
     enregistrer_heures_en_plus_a_valider,
 )
+from app.modules.schedules.domain.punch_accounting_entities import PunchAccountingSettings
+from app.modules.schedules.domain.punch_accounting_rules import heures_du_releve_dans_la_tolerance
+from app.modules.schedules.domain.rules import coerce_jour
 from app.modules.admin_import.infrastructure import repository as admin_repo
 from app.modules.schedules.infrastructure.arrets_valides import arrets_valides_reader
 from app.modules.schedules.infrastructure.repository import schedule_repository
@@ -268,6 +271,45 @@ def _planning_par_defaut(year: int, month: int) -> List[Dict[str, Any]]:
     ]
 
 
+def _reglage_de_pointage(company_id: str) -> PunchAccountingSettings:
+    """Le réglage de pointage de la société, lu une fois par enregistrement."""
+    from app.modules.schedules.infrastructure import punch_accounting_repository
+
+    return punch_accounting_repository.get_settings(company_id)
+
+
+def _dans_la_tolerance(
+    reel_days: List[AiDayEntry],
+    planned: List[Dict[str, Any]],
+    reglage: PunchAccountingSettings | None,
+) -> List[AiDayEntry]:
+    """Les jours travaillés du relevé, à la tolérance de la société
+    (`heures_du_releve_dans_la_tolerance`) : même règle que les badges. Le
+    théorique est la journée prévue au planning. Un jour aux heures retenues
+    par le fichier (le client a tranché, L16) ou sans journée de travail
+    prévue reste tel quel (F13, 05/12/2026)."""
+    if reglage is None:
+        return reel_days
+    prevus: Dict[int, Dict[str, Any]] = {}
+    for entree in planned or []:
+        if isinstance(entree, dict) and coerce_jour(entree.get("jour")) is not None:
+            prevus[coerce_jour(entree.get("jour"))] = entree
+    resultat: List[AiDayEntry] = []
+    for day in reel_days:
+        prevu = prevus.get(coerce_jour(day.jour))
+        if (
+            day.type != "travail"
+            or day.heures_fixees_par_fichier
+            or not prevu
+            or str(prevu.get("type") or "travail") != "travail"
+        ):
+            resultat.append(day)
+            continue
+        heures = heures_du_releve_dans_la_tolerance(day.heures, prevu.get("heures_prevues"), reglage)
+        resultat.append(day if heures == day.heures else day.model_copy(update={"heures": heures}))
+    return resultat
+
+
 def _upsert_employees_for_month(
     *,
     company_id: str,
@@ -276,6 +318,7 @@ def _upsert_employees_for_month(
     employees: List[PersistTimesheetEmployee],
     existing_rows: Dict[str, Dict[str, Any]],
     arrets_valides: Dict[str, List[Dict[str, Any]]] | None = None,
+    reglage_pointage: PunchAccountingSettings | None = None,
 ) -> tuple[
     List[Dict[str, Any]],
     int,
@@ -343,6 +386,8 @@ def _upsert_employees_for_month(
                 )
             if reel_days:
                 reel_days = _en_jours_si_forfait(reel_days, forfait, prevu=merged_planned)
+                if not forfait:
+                    reel_days = _dans_la_tolerance(reel_days, merged_planned, reglage_pointage)
                 merged_actual = _merge_days(actual_existing, reel_days, "reel")
                 days_written += len(reel_days)
                 conflits.append(
@@ -398,6 +443,7 @@ def _upsert_employees_for_month_fast(
     employee_company_ids: Dict[str, str],
     arrets_valides: Dict[str, List[Dict[str, Any]]] | None = None,
     au_forfait: Set[str] | None = None,
+    reglage_pointage: PunchAccountingSettings | None = None,
 ) -> tuple[
     List[Dict[str, Any]],
     int,
@@ -464,6 +510,8 @@ def _upsert_employees_for_month_fast(
                 )
             if reel_days:
                 reel_days = _en_jours_si_forfait(reel_days, forfait, prevu=merged_planned)
+                if not forfait:
+                    reel_days = _dans_la_tolerance(reel_days, merged_planned, reglage_pointage)
                 merged_actual = _merge_days(actual_existing, reel_days, "reel")
                 days_written += len(reel_days)
                 conflits.append(
@@ -758,6 +806,8 @@ def _commit_multi_month_batch(
     )
 
     processed_employee_ids: Set[str] = set()
+    # La tolérance de pointage de la société, comme pour les badges (F13).
+    reglage_pointage = _reglage_de_pointage(company_id)
     for month_index, (year, month) in enumerate(month_keys):
         if timesheet_import_repository.is_cancel_requested(batch_id):
             raise CommitCancelled(
@@ -802,6 +852,7 @@ def _commit_multi_month_batch(
             },
             arrets_valides=arrets_valides,
             au_forfait=au_forfait,
+            reglage_pointage=reglage_pointage,
         )
         errors.extend(group_errors)
         warnings.extend(group_warnings)
@@ -1395,6 +1446,8 @@ def commit_batch_bulk(
         sorted({e.employee_id for e in employees}), sorted(par_mois)
     )
     garde = GardesDesFichiers.du_lot(batch, company_id=company_id)
+    # La tolérance de pointage de la société, comme pour les badges (F13).
+    reglage_pointage = _reglage_de_pointage(company_id)
     for (annee, mois), employes_du_mois in sorted(par_mois.items()):
         existing_rows = schedule_repository.list_schedules_for_employees(
             [e.employee_id for e in employes_du_mois], annee, mois
@@ -1424,6 +1477,7 @@ def commit_batch_bulk(
             employees=employes_du_mois,
             existing_rows=existing_rows,
             arrets_valides=arrets_valides,
+            reglage_pointage=reglage_pointage,
         )
         if payloads:
             schedule_repository.bulk_upsert_schedules(payloads)

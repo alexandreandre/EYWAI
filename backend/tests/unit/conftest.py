@@ -116,6 +116,16 @@ def aucun_arret_valide_lu_en_base(monkeypatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def aucun_reglage_de_pointage_lu_en_base(monkeypatch) -> None:
+    """L'enregistrement d'un relevé lit le réglage de pointage de la société
+    (tolérance, F13) en base : en test, aucun (le pointé reste), sauf doublure
+    explicite ou réglage passé à `_upsert_employees_for_month[_fast]`."""
+    from app.modules.schedules.application.timesheet_import import commit_service
+
+    monkeypatch.setattr(commit_service, "_reglage_de_pointage", lambda *_a, **_k: None)
+
+
+@pytest.fixture(autouse=True)
 def aucun_depart_ni_contrat_passe_lu_en_base(monkeypatch) -> None:
     """La sortie d'un salarié parti se lit sur son départ (`employee_exits`) : en
     test, aucune, sauf doublure explicite (`patch(...lecteur_contrats...)`) ou
