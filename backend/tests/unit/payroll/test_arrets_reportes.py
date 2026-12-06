@@ -776,12 +776,13 @@ def test_un_montant_de_septembre_qui_paie_aussi_des_jours_du_bulletin_de_septemb
     """L'arrêt commence le 21/09 et septembre en a payé le 21 au 28 : le montant validé
     de septembre paie aussi ces jours-là. Le partage n'est pas sûr (carence, jours
     indemnisés) : l'estimation reste, le bulletin le dit."""
-    _avec_ij_validees(monkeypatch, {(ARRET_ID, 2026, 9): 300.0})
     ev = _reporte_du(29, "2026-09-21", "2026-10-16")
+    _avec_ij_validees(monkeypatch, {})
     sans_releve = maintien_des_arrets_reportes(
         [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
         saisie_du_mois={}, avec_arret_du_mois=True,
     )
+    _avec_ij_validees(monkeypatch, {(ARRET_ID, 2026, 9): 300.0})
     avec = maintien_des_arrets_reportes(
         [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
         saisie_du_mois={}, avec_arret_du_mois=True,
