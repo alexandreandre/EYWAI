@@ -95,6 +95,8 @@ export interface CompanyDetails {
     /** Jour où les salariés voient leur bulletin validé : 0 = dès la validation,
      * 1 à 28 = ce jour du mois suivant ; absent = le 1er. */
     bulletins_mise_a_disposition_jour?: number | null;
+    /** Congés payés : le plus favorable chaque mois (absent) ou le maintien chaque mois. */
+    valorisation_conges?: ValorisationConges | null;
   };
   dsn_sync_mode?: DsnSyncMode | null;
   /** Bascule de reprise (`company_payroll_takeover`), lue seulement ; null sans reprise. */
@@ -110,6 +112,9 @@ export interface CompteBancaireSociete {
 
 /** Valeurs de `settings.date_paiement` connues du moteur de paie. */
 export type DatePaiement = "dernier_jour_du_mois" | "arrete_des_variables";
+
+/** Valeurs de `settings.valorisation_conges` (CP-MAINT) ; absent = le plus favorable. */
+export type ValorisationConges = "plus_favorable" | "maintien";
 
 export interface CompanyDetailsPayload {
   company_data: CompanyDetails;
@@ -222,6 +227,8 @@ export type CompanyDetailsUpdate = Partial<
   compte_bancaire?: CompteBancaireSociete | null;
   /** 0 = dès la validation, 1 à 28 = ce jour du mois suivant ; null = le 1er. */
   bulletins_mise_a_disposition_jour?: number | null;
+  /** null retire la clé : le plus favorable chaque mois. */
+  valorisation_conges?: ValorisationConges | null;
 };
 
 export async function fetchCompanyDetails(): Promise<CompanyDetailsPayload> {

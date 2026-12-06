@@ -49,6 +49,7 @@ describe('saisieInitiale', () => {
       compteBic: '',
       compteTitulaire: '',
       miseADisposition: '1',
+      valorisationConges: 'plus_favorable',
     });
   });
 
@@ -63,7 +64,44 @@ describe('saisieInitiale', () => {
       compteBic: '',
       compteTitulaire: '',
       miseADisposition: '1',
+      valorisationConges: 'plus_favorable',
     });
+  });
+});
+
+describe('valorisation des congés payés (CP-MAINT)', () => {
+  const sansReglage = societe();
+  const auMaintien = societe({
+    settings: { effectif_seuils: { [ANNEE]: 5 }, valorisation_conges: 'maintien' },
+  });
+
+  it('vaut « le plus favorable » sans réglage, et se relit', () => {
+    expect(saisieInitiale(sansReglage).valorisationConges).toBe('plus_favorable');
+    expect(saisieInitiale(auMaintien).valorisationConges).toBe('maintien');
+  });
+
+  it('ne s’envoie que si elle change ; le retour au défaut retire la clé', () => {
+    expect(construireMiseAJour(sansReglage, saisieInitiale(sansReglage)).corps).toEqual({});
+    expect(
+      construireMiseAJour(sansReglage, { ...saisieInitiale(sansReglage), valorisationConges: 'maintien' })
+        .corps,
+    ).toEqual({ valorisation_conges: 'maintien' });
+    expect(
+      construireMiseAJour(auMaintien, { ...saisieInitiale(auMaintien), valorisationConges: 'plus_favorable' })
+        .corps,
+    ).toEqual({ valorisation_conges: null });
+  });
+
+  it('fait passer les brouillons « À recalculer »', () => {
+    expect(parametresOntChange(sansReglage, auMaintien)).toBe(true);
+    expect(messageApresEnregistrement(sansReglage, auMaintien).description).toContain('À recalculer');
+  });
+
+  it('dit quand la base n’a pas gardé le réglage', () => {
+    expect(champsNonRelus({ valorisation_conges: 'maintien' }, sansReglage)).toEqual([
+      'Valorisation des congés payés',
+    ]);
+    expect(champsNonRelus({ valorisation_conges: 'maintien' }, auMaintien)).toEqual([]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Loader2, Save } from 'lucide-react';
-import type { CompanyDetails, DatePaiement } from '@/api/company';
+import type { CompanyDetails, DatePaiement, ValorisationConges } from '@/api/company';
 import { patchCompanyDetails } from '@/api/company';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,7 +26,9 @@ import {
 } from '@/features/company/lib/periodePaie';
 import {
   DESCRIPTIONS_DATE_PAIEMENT,
+  DESCRIPTIONS_VALORISATION_CONGES,
   LIBELLES_DATE_PAIEMENT,
+  LIBELLES_VALORISATION_CONGES,
   MISE_A_DISPOSITION_DES_LA_VALIDATION,
   MISE_A_DISPOSITION_JOUR_MAX,
   avertissementJourSolidarite,
@@ -302,6 +304,25 @@ export function CompanyPayrollParamsEditCard({
             </SelectContent>
           </Select>
           <Aide>{DESCRIPTIONS_DATE_PAIEMENT[saisie.datePaiement]}</Aide>
+        </div>
+
+        <div className="space-y-1">
+          <Label>Valorisation des congés payés</Label>
+          <Select
+            value={saisie.valorisationConges}
+            onValueChange={(v) => modifier('valorisationConges', v as ValorisationConges)}
+          >
+            <SelectTrigger aria-label="Valorisation des congés payés">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="plus_favorable">
+                {LIBELLES_VALORISATION_CONGES.plus_favorable}
+              </SelectItem>
+              <SelectItem value="maintien">{LIBELLES_VALORISATION_CONGES.maintien}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Aide>{DESCRIPTIONS_VALORISATION_CONGES[saisie.valorisationConges]}</Aide>
         </div>
 
         <div className="space-y-1">

@@ -18,6 +18,7 @@ import type {
   CompanyDetailsUpdate,
   CompteBancaireSociete,
   DatePaiement,
+  ValorisationConges,
 } from '@/api/company';
 import { ibanProblem, normalizeIban } from '@/lib/iban';
 
@@ -50,6 +51,21 @@ export const DESCRIPTIONS_DATE_PAIEMENT: Record<DatePaiement, string> = {
     "Le bulletin indique un paiement le jour de l'arrêté de la période de paie choisi ci-dessus.",
 };
 
+/** Sans réglage, Martine verse chaque mois le plus favorable du maintien et du dixième. */
+export const VALORISATION_CONGES_PAR_DEFAUT: ValorisationConges = 'plus_favorable';
+
+export const LIBELLES_VALORISATION_CONGES: Record<ValorisationConges, string> = {
+  plus_favorable: 'Le plus favorable chaque mois',
+  maintien: 'Maintien chaque mois',
+};
+
+export const DESCRIPTIONS_VALORISATION_CONGES: Record<ValorisationConges, string> = {
+  plus_favorable:
+    'Chaque mois, Martine compare le maintien de salaire et la règle du dixième, et verse le plus avantageux (C. trav. L3141-24).',
+  maintien:
+    'Chaque mois, les congés sont payés au maintien de salaire. Martine calcule quand même le dixième : à la fin de la période (31 mai) et à la sortie, une alerte donne le montant à verser par une ligne « Régularisation de congés payés ». La loi veut le plus avantageux. L’indemnité de départ compare toujours les deux.',
+};
+
 export interface SaisieParametresPaie {
   tauxChomage: string;
   effectif: string;
@@ -61,6 +77,7 @@ export interface SaisieParametresPaie {
   compteTitulaire: string;
   /** '0' = dès la validation, '1' à '28' = ce jour du mois suivant. */
   miseADisposition: string;
+  valorisationConges: ValorisationConges;
 }
 
 export type ErreursParametresPaie = Partial<Record<keyof SaisieParametresPaie, string>>;
@@ -74,6 +91,7 @@ export type MiseAJourParametresPaie = Pick<
   | 'jour_solidarite'
   | 'compte_bancaire'
   | 'bulletins_mise_a_disposition_jour'
+  | 'valorisation_conges'
 >;
 
 /** L'année dont la carte saisit l'effectif. */
@@ -101,6 +119,7 @@ const LIBELLES_CHAMPS: Record<Exclude<keyof MiseAJourParametresPaie, 'effectif_a
   jour_solidarite: 'Journée de solidarité',
   compte_bancaire: 'Compte bancaire de la société',
   bulletins_mise_a_disposition_jour: 'Mise à disposition des bulletins',
+  valorisation_conges: 'Valorisation des congés payés',
 };
 
 /** Les réglages qui entrent dans le calcul des bulletins. */
@@ -109,6 +128,7 @@ const CHAMPS_DU_CALCUL = [
   'taux_assurance_chomage',
   'date_paiement',
   'jour_solidarite',
+  'valorisation_conges',
 ] as const;
 
 /** Tous les réglages de la carte ; le compte bancaire et la mise à disposition
@@ -129,6 +149,10 @@ function jourMiseADisposition(valeur: unknown): number | null {
     : null;
 }
 
+function estValorisationConges(valeur: unknown): valeur is ValorisationConges {
+  return valeur === 'plus_favorable' || valeur === 'maintien';
+}
+
 function estDatePaiement(valeur: unknown): valeur is DatePaiement {
   return valeur === 'dernier_jour_du_mois' || valeur === 'arrete_des_variables';
 }
@@ -145,6 +169,9 @@ function enregistres(company: CompanyDetails, annee: number) {
     bulletins_mise_a_disposition_jour: jourMiseADisposition(
       reglages.bulletins_mise_a_disposition_jour,
     ),
+    valorisation_conges: estValorisationConges(reglages.valorisation_conges)
+      ? reglages.valorisation_conges
+      : null,
   };
 }
 
@@ -189,6 +216,7 @@ export function saisieInitiale(
     miseADisposition: String(
       valeurs.bulletins_mise_a_disposition_jour ?? MISE_A_DISPOSITION_PAR_DEFAUT,
     ),
+    valorisationConges: valeurs.valorisation_conges ?? VALORISATION_CONGES_PAR_DEFAUT,
   };
 }
 
@@ -286,6 +314,12 @@ export function construireMiseAJour(
     jourMad !== (avant.bulletins_mise_a_disposition_jour ?? MISE_A_DISPOSITION_PAR_DEFAUT)
   ) {
     corps.bulletins_mise_a_disposition_jour = jourMad;
+  }
+
+  if (saisie.valorisationConges !== (avant.valorisation_conges ?? VALORISATION_CONGES_PAR_DEFAUT)) {
+    // Le défaut se règle en retirant la clé : la société revient exactement au calcul d'avant.
+    corps.valorisation_conges =
+      saisie.valorisationConges === VALORISATION_CONGES_PAR_DEFAUT ? null : saisie.valorisationConges;
   }
 
   return { corps, erreurs };
