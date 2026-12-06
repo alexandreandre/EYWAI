@@ -142,7 +142,7 @@ ECRITURES = [
     (
         f"/api/modulation/employees/{SALARIE}/opening-balance",
         {"hours": 12.5},
-        "create_opening_balance",
+        "remplacer_solde_initial",
     ),
     (
         "/api/modulation/adjustments",
@@ -173,7 +173,7 @@ def _post(user: User, url: str, corps: dict, societe_du_salarie: str | None):
                 status="validated",
                 source="manual_rh",
             )
-            hour_commands.create_opening_balance.return_value = mouvement
+            hour_commands.remplacer_solde_initial.return_value = mouvement
             hour_commands.create_manual_adjustment.return_value = mouvement
             reponse = TestClient(app).post(url, json=corps)
         return reponse, hour_commands
