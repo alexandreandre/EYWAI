@@ -1,11 +1,14 @@
 """Activité partielle : l'indemnité d'une heure chômée et les deux lignes du mois.
 
-Règle légale (service-public F23503 et F13898, vérifiées le 13/08/2026 et le
-16/10/2026) : l'employeur verse 60 % du salaire brut par heure chômée, sans
-descendre sous 9,74 € ni monter au-dessus de 33,24 € par heure. Un accord ou
-une décision de l'employeur peut prévoir plus : le taux est un réglage de la
-société. L'indemnité ne dépasse jamais le salaire horaire lui-même (un salarié
-ne gagne pas plus à être chômé).
+Règle légale (R5122-18 ; service-public F13898 et F2300) : l'employeur verse
+60 % du salaire brut par heure chômée, entre un plancher et un plafond qui
+suivent le SMIC du mois du bulletin (`BORNES_LEGALES`). Un accord ou une
+décision de l'employeur peut prévoir plus : le taux est un réglage de la
+société, et un plancher ou un plafond posé à la main garde la priorité
+(`bornes_du_mois`). L'indemnité ne dépasse jamais le salaire horaire lui-même
+(un salarié ne gagne pas plus à être chômé). Un salarié à temps partiel a droit
+au SMIC horaire (7e et 8e alinéas), au plus son net horaire habituel (6e
+alinéa, appliqué au bulletin : `engine.activite_partielle.indemnite_au_net_horaire`).
 
 Les deux lignes posées dans les variables du mois sont celles que le moteur
 paie déjà (payslip_run_heures) : la retenue des heures chômées, avec leur
@@ -14,7 +17,9 @@ nombre, et l'indemnité, revenu de remplacement.
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 LIBELLE_RETENUE = "Heures chômées (act. part.)"
@@ -25,8 +30,75 @@ LIBELLES = (LIBELLE_RETENUE, LIBELLE_INDEMNITE)
 CLE_CALCUL_INDEMNITE = "calcul_indemnite_activite_partielle"
 
 TAUX_LEGAL = 60.0
+#: Valeurs de juin à novembre 2026, gardées comme défaut de `calculer` (tests) ;
+#: le bulletin et l'écran prennent celles du mois (`bornes_du_mois`).
 PLANCHER_LEGAL = 9.74
 PLAFOND_LEGAL = 33.24
+
+#: (date d'effet, plancher, plafond, SMIC horaire brut) de l'indemnité horaire,
+#: palier en vigueur le dernier jour du mois du bulletin. Sources ouvertes le
+#: 06/12/2026 :
+#: - service-public F13898 (indemnité) : 9,40 € et 32,08 € (copie Web Archive du
+#:   28/11/2025) ; 9,52 € et 32,45 € (copie du 06/03/2026) ; 9,90 € et 33,78 €
+#:   (page vérifiée le 01/12/2026). Aucune copie entre mars et décembre 2026 ;
+#: - service-public F2300 (SMIC brut et net de l'heure) : 11,88 € et 9,40 €
+#:   (vérifiée le 13/06/2025) ; 12,02 € et 9,52 € (vérifiée le 01/01/2026) ;
+#:   12,31 € et 9,74 € (vérifiée le 01/06/2026, copie du 04/07/2026) ; 12,51 € et
+#:   9,90 € (vérifiée le 01/12/2026). Le plancher publié est le SMIC horaire net ;
+#: - R5122-18, 2e alinéa : rémunération prise en compte au plus 4,5 SMIC
+#:   horaires ; le plafond vaut 60 % × 4,5 = 2,7 SMIC (33,24 € au SMIC de
+#:   12,31 €, d'où la valeur de juin à novembre 2026).
+#: Le premier palier (2025) n'a pas de date d'effet sourcée : il vaut pour tout
+#: mois avant le 01/01/2026.
+BORNES_LEGALES: tuple[tuple[date, float, float, float], ...] = (
+    (date.min, 9.40, 32.08, 11.88),
+    (date(2026, 1, 1), 9.52, 32.45, 12.02),
+    (date(2026, 6, 1), 9.74, 33.24, 12.31),
+    (date(2026, 12, 1), 9.90, 33.78, 12.51),
+)
+_PLANCHERS_LEGAUX = frozenset(p for _d, p, _f, _s in BORNES_LEGALES)
+_PLAFONDS_LEGAUX = frozenset(f for _d, _p, f, _s in BORNES_LEGALES)
+
+
+def _palier(annee: int, mois: int) -> tuple[date, float, float, float]:
+    fin = date(annee, mois, calendar.monthrange(annee, mois)[1])
+    return [p for p in BORNES_LEGALES if p[0] <= fin][-1]
+
+
+def bornes_legales(annee: int, mois: int) -> tuple[float, float]:
+    """(plancher, plafond) légaux de l'indemnité horaire du mois du bulletin."""
+    _d, plancher, plafond, _s = _palier(annee, mois)
+    return plancher, plafond
+
+
+def smic_horaire_du_mois(annee: int, mois: int) -> float:
+    """SMIC horaire brut du mois (plancher du temps partiel, R5122-18, 7e alinéa)."""
+    return _palier(annee, mois)[3]
+
+
+def bornes_du_mois(reglage: dict[str, Any], annee: int, mois: int) -> tuple[float, float]:
+    """(plancher, plafond) du mois pour la société.
+
+    Une valeur enregistrée égale à une valeur légale d'un palier (celle que
+    l'écran pré-remplit, 9,74 € et 33,24 € chez LEWIS) n'est pas un choix : la
+    valeur légale du mois la remplace. Une autre valeur a été posée à la main
+    (accord, décision de l'employeur) : elle garde la priorité.
+    """
+    plancher, plafond = bornes_legales(annee, mois)
+
+    def _choisie(valeur: Any, legales: frozenset[float]) -> float | None:
+        try:
+            v = round(float(valeur), 2)
+        except (TypeError, ValueError):
+            return None
+        return None if v in legales or v <= 0 else v
+
+    pose_plancher = _choisie(reglage.get("plancher_horaire"), _PLANCHERS_LEGAUX)
+    pose_plafond = _choisie(reglage.get("plafond_horaire"), _PLAFONDS_LEGAUX)
+    return (
+        plancher if pose_plancher is None else pose_plancher,
+        plafond if pose_plafond is None else pose_plafond,
+    )
 
 
 @dataclass(frozen=True)
@@ -111,14 +183,30 @@ def assiette_horaire_avec_prime(
 
 
 def indemnite_par_heure(
-    assiette_horaire: float, *, taux_indemnite: float, plancher: float, plafond: float
+    assiette_horaire: float,
+    *,
+    taux_indemnite: float,
+    plancher: float,
+    plafond: float,
+    smic_temps_partiel: float | None = None,
 ) -> tuple[float, str]:
     """L'indemnité d'une heure chômée et la règle qui l'a fixée : le taux de la
-    société, borné par le plancher et le plafond, jamais plus que l'assiette."""
+    société, borné par le plancher et le plafond, jamais plus que l'assiette.
+
+    `smic_temps_partiel` : le SMIC horaire du mois, pour un salarié à temps
+    partiel (R5122-18, 7e alinéa) ; payé sous le SMIC, il touche son taux
+    horaire (8e alinéa : la borne de l'assiette). Le net horaire habituel (6e
+    alinéa) se borne au bulletin (`indemnite_au_net_horaire`)."""
     assiette = float(assiette_horaire)
     indemnite = assiette * float(taux_indemnite) / 100
     regle = f"{float(taux_indemnite):g} % du salaire horaire"
-    if indemnite < plancher:
+    if smic_temps_partiel and float(smic_temps_partiel) > float(plancher):
+        if indemnite < float(smic_temps_partiel):
+            indemnite = float(smic_temps_partiel)
+            regle = (
+                f"SMIC horaire de {indemnite:.2f} €, temps partiel, au plus le net horaire habituel"
+            ).replace(".", ",")
+    elif indemnite < plancher:
         indemnite = plancher
         regle = f"plancher de {plancher:.2f} € par heure".replace(".", ",")
     if indemnite > plafond:
@@ -174,6 +262,7 @@ def calculer(
     tout_chome: bool = False,
     sans_travail: bool = False,
     assiette_horaire: float | None = None,
+    smic_temps_partiel: float | None = None,
 ) -> CalculActivitePartielle:
     """`assiette_horaire` : la rémunération horaire de l'indemnité (R5122-18),
     quand elle dépasse le salaire horaire (prime d'ancienneté comprise, voir
@@ -205,6 +294,7 @@ def calculer(
         taux_indemnite=taux_indemnite,
         plancher=plancher,
         plafond=plafond,
+        smic_temps_partiel=smic_temps_partiel,
     )
     return CalculActivitePartielle(
         heures_chomees=heures,

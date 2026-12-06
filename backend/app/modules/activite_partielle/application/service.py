@@ -26,10 +26,11 @@ from app.modules.activite_partielle.domain.calcul import (
     LIBELLE_INDEMNITE,
     LIBELLE_RETENUE,
     LIBELLES,
-    PLAFOND_LEGAL,
-    PLANCHER_LEGAL,
     TAUX_LEGAL,
+    bornes_du_mois,
+    bornes_legales,
     calculer,
+    smic_horaire_du_mois,
     heures_retenues,
     refus_periode,
     taux_horaire_du_contrat,
@@ -54,14 +55,18 @@ def _db():
 
 
 def _reglage_par_defaut(company_id: str) -> dict[str, Any]:
+    # Les valeurs légales du mois en cours : un bulletin prend celles de son
+    # mois (`bornes_du_mois`).
+    aujourd_hui = date.today()
+    plancher, plafond = bornes_legales(aujourd_hui.year, aujourd_hui.month)
     return {
         "company_id": company_id,
         "active": False,
         "date_debut": None,
         "date_fin": None,
         "taux_indemnite": TAUX_LEGAL,
-        "plancher_horaire": PLANCHER_LEGAL,
-        "plafond_horaire": PLAFOND_LEGAL,
+        "plancher_horaire": plancher,
+        "plafond_horaire": plafond,
         "heures_par_jour": None,
         "reference_decision": None,
         "note": None,
@@ -92,7 +97,17 @@ def lire_reglage(company_id: str) -> dict[str, Any]:
         .data
         or []
     )
-    return _nombres(rows[0]) if rows else _reglage_par_defaut(company_id)
+    if not rows:
+        return _reglage_par_defaut(company_id)
+    reglage = _nombres(rows[0])
+    # Une valeur légale enregistrée (pré-remplie par l'écran) n'est pas un
+    # choix : l'écran montre celle du mois en cours, chaque bulletin celle de
+    # son mois (`bornes_du_mois`). Une valeur posée à la main reste telle quelle.
+    aujourd_hui = date.today()
+    reglage["plancher_horaire"], reglage["plafond_horaire"] = bornes_du_mois(
+        reglage, aujourd_hui.year, aujourd_hui.month
+    )
+    return reglage
 
 
 def enregistrer_reglage(
@@ -597,19 +612,46 @@ def _deux_lignes(c: Any) -> list[dict[str, Any]]:
     ]
 
 
+def _temps_partiel(e: dict[str, Any] | None) -> bool:
+    """Contrat sous la durée légale (L3123-1), hors forfait jours."""
+    if not e or e.get("is_forfait_jour"):
+        return False
+    try:
+        return float(e.get("duree_hebdomadaire") or 35) < 35
+    except (TypeError, ValueError):
+        return False
+
+
+def _parametres_du_mois(
+    reglage: dict[str, Any], year: int, month: int, employee: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Taux, plancher et plafond du mois du bulletin (`bornes_du_mois`), et le
+    SMIC horaire du mois pour un salarié à temps partiel (R5122-18, 7e alinéa)."""
+    plancher, plafond = bornes_du_mois(reglage, year, month)
+    return {
+        "taux_indemnite": float(reglage["taux_indemnite"]),
+        "plancher": plancher,
+        "plafond": plafond,
+        "smic_temps_partiel": smic_horaire_du_mois(year, month) if _temps_partiel(employee) else None,
+    }
+
+
 def _calcul(
     heures: float,
     taux: float,
     reglage: dict[str, Any],
     bornes: dict[str, Any] | None = None,
+    *,
+    year: int,
+    month: int,
+    employee: dict[str, Any] | None = None,
 ) -> Any:
-    """`bornes` : celles de la période (`_plafond_de_la_periode`)."""
+    """`bornes` : celles de la période (`_plafond_de_la_periode`). Plancher et
+    plafond du mois du bulletin ; SMIC horaire au temps partiel."""
     return calculer(
         heures,
         taux,
-        taux_indemnite=float(reglage["taux_indemnite"]),
-        plancher=float(reglage["plancher_horaire"]),
-        plafond=float(reglage["plafond_horaire"]),
+        **_parametres_du_mois(reglage, year, month, employee),
         **(bornes or {}),
     )
 
@@ -682,7 +724,7 @@ def lignes_du_calendrier(
     n'a pas pu se faire ou sort du réglage.
     """
     debut, fin = bornes or bornes_du_bulletin(year, month)
-    saisies = _calcul_des_lignes_de_l_onglet(company_id, employee, saisies)
+    saisies = _calcul_des_lignes_de_l_onglet(company_id, employee, saisies, year, month)
     if not any(str(j.get("type") or "") == TYPE_JOUR for j in prevu):
         return saisies, None
     debut = _pas_avant_l_embauche(employee, _apres_la_reprise(company_id, year, month, debut))
@@ -710,7 +752,7 @@ def lignes_du_calendrier(
     plafond = _plafond_de_la_periode(
         employee, reglage, prevu_du_mois, reel_du_mois, debut, fin, year, month
     )
-    c = _calcul(heures, taux, reglage, plafond)
+    c = _calcul(heures, taux, reglage, plafond, year=year, month=month, employee=employee)
     gardees = [r for r in saisies if r.get("name") not in LIBELLES]
     if c.heures_chomees <= 0:
         # Jamais en silence : le jour reste au calendrier, le bulletin le paie.
@@ -735,7 +777,7 @@ def lignes_du_calendrier(
     # Ce qu'il faut au bulletin pour porter la prime d'ancienneté dans
     # l'assiette de l'indemnité (R5122-18), une fois la prime connue
     # (`payroll.engine.activite_partielle.indemnite_avec_la_prime`).
-    lignes[1][CLE_CALCUL_INDEMNITE] = _calcul_de_l_indemnite(c, employee, reglage)
+    lignes[1][CLE_CALCUL_INDEMNITE] = _calcul_de_l_indemnite(c, employee, reglage, year, month)
     refus = refus_periode(reglage, year, month)
     au_dela = _au_dela_de_la_duree_legale(employee)
     alerte = (
@@ -762,19 +804,23 @@ def lignes_du_calendrier(
     return gardees + lignes, alerte
 
 
-def _calcul_de_l_indemnite(c: Any, employee: dict[str, Any], reglage: dict[str, Any]) -> dict[str, Any]:
-    return {
+def _calcul_de_l_indemnite(
+    c: Any, employee: dict[str, Any], reglage: dict[str, Any], year: int, month: int
+) -> dict[str, Any]:
+    calcul = {
         "heures": c.heures_chomees,
         "taux_horaire": c.taux_horaire,
         "salaire_mensuel": _salaire_mensuel(employee),
-        "taux_indemnite": float(reglage["taux_indemnite"]),
-        "plancher": float(reglage["plancher_horaire"]),
-        "plafond": float(reglage["plafond_horaire"]),
+        **_parametres_du_mois(reglage, year, month, employee),
     }
+    if calcul["smic_temps_partiel"] is None:
+        # Clé absente au temps plein : le calcul porté reste celui d'avant.
+        del calcul["smic_temps_partiel"]
+    return calcul
 
 
 def _calcul_des_lignes_de_l_onglet(
-    company_id: str, employee: dict[str, Any], saisies: list[dict[str, Any]]
+    company_id: str, employee: dict[str, Any], saisies: list[dict[str, Any]], year: int, month: int
 ) -> list[dict[str, Any]]:
     """L'indemnité posée depuis l'onglet « Activité partielle » (`poser_heures_du_mois`)
     reçoit le même calcul que celle du calendrier, pour que le bulletin y porte la
@@ -799,9 +845,12 @@ def _calcul_des_lignes_de_l_onglet(
     resultat = list(saisies)
     for i in candidates:
         ligne = saisies[i]
-        c = _calcul(_nombre(ligne["payroll_quantity"]), taux, reglage)
+        c = _calcul(_nombre(ligne["payroll_quantity"]), taux, reglage, year=year, month=month, employee=employee)
         if abs(c.indemnite - _nombre(ligne.get("amount"))) < 0.005:
-            resultat[i] = {**ligne, CLE_CALCUL_INDEMNITE: _calcul_de_l_indemnite(c, employee, reglage)}
+            resultat[i] = {
+                **ligne,
+                CLE_CALCUL_INDEMNITE: _calcul_de_l_indemnite(c, employee, reglage, year, month),
+            }
     return resultat
 
 
@@ -998,7 +1047,11 @@ def recap_du_calendrier(
             continue
         taux = _taux_horaire(e)
         # Même calcul que le bulletin, plafond compris (R5122-19).
-        c = _calcul(heures, taux, reglage, plafond) if taux else None
+        c = (
+            _calcul(heures, taux, reglage, plafond, year=year, month=month, employee=e)
+            if taux
+            else None
+        )
         recap[eid] = {
             "jours": [quand.day for quand, _ in jours],
             "heures": c.heures_chomees if c else heures,
@@ -1132,7 +1185,9 @@ def poser_heures_du_mois(
                 cibles.append((eid, year, month))
             continue
         # Sans calendrier, seule la durée mensuelle du contrat borne la saisie.
-        c = _calcul(heures, taux, reglage, _plafond_de_la_saisie(e, year, month))
+        c = _calcul(
+            heures, taux, reglage, _plafond_de_la_saisie(e, year, month), year=year, month=month, employee=e
+        )
         commun = {
             "company_id": company_id,
             "employee_id": eid,

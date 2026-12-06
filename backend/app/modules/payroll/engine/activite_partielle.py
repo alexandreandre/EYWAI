@@ -177,10 +177,58 @@ def indemnite_avec_la_prime(
             taux_indemnite=float(calcul["taux_indemnite"]),
             plancher=float(calcul["plancher"]),
             plafond=float(calcul["plafond"]),
+            smic_temps_partiel=calcul.get("smic_temps_partiel"),
         )
     except (KeyError, TypeError, ValueError):
         return
     if heures <= 0:
         return
     indemnite["montant"] = indemnite_du_mois(heures, horaire)
+    indemnite.update(heures_et_taux(indemnite["montant"], heures))
+
+
+def indemnite_au_net_horaire(
+    indemnite: Dict[str, Any],
+    calcul: Dict[str, Any] | None,
+    prime_mensuelle: float | None,
+    *,
+    salaire_brut: float,
+    total_salarial: float,
+) -> None:
+    """Borne l'indemnité d'un salarié à temps partiel à son net horaire habituel.
+
+    R5122-18 (version du 01/01/2023, Légifrance lu le 06/12/2026) : au temps
+    partiel, le taux horaire de l'indemnité ne descend pas sous le SMIC horaire
+    (7e alinéa, posé au calendrier : `smic_temps_partiel` dans `calcul`), mais
+    « l'indemnité nette versée par l'employeur ne peut excéder la rémunération
+    nette horaire habituelle du salarié » (6e alinéa). Le net horaire habituel
+    est l'assiette horaire (prime d'ancienneté comprise, comme
+    `indemnite_avec_la_prime`) diminuée du taux des retenues salariales du
+    salaire du mois (`total_salarial` ÷ `salaire_brut`, avant la CSG des IJSS et
+    de l'indemnité). L'indemnité n'est pas cotisée : la borner ne change pas les
+    cotisations. Temps plein, saisie à la main, ou indemnité déjà sous ce net :
+    rien ne change.
+    """
+    from app.modules.activite_partielle.domain.calcul import (
+        assiette_horaire_avec_prime,
+        indemnite_du_mois,
+    )
+
+    if not calcul or not calcul.get("smic_temps_partiel"):
+        return
+    try:
+        heures = float(calcul["heures"])
+        taux = float(calcul["taux_horaire"])
+        brut = float(salaire_brut)
+        retenues = float(total_salarial)
+        montant = float(indemnite.get("montant") or 0.0)
+    except (KeyError, TypeError, ValueError):
+        return
+    if heures <= 0 or brut <= 0 or not 0 <= retenues < brut or montant <= 0:
+        return
+    assiette = assiette_horaire_avec_prime(taux, calcul.get("salaire_mensuel"), prime_mensuelle)
+    net_horaire = round(assiette * (1 - retenues / brut), 4)
+    if montant / heures <= net_horaire:
+        return
+    indemnite["montant"] = indemnite_du_mois(heures, net_horaire)
     indemnite.update(heures_et_taux(indemnite["montant"], heures))

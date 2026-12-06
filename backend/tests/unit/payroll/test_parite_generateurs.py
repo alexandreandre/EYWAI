@@ -166,6 +166,7 @@ COMMUNES: dict[str, dict[str, str]] = {
         "frais_et_reintegration": "les frais professionnels au net, et leur part réintégrée",
         "panier_non_soumis_plafonne": "le panier non soumis au-delà du plafond Urssaf",
         "heures_et_taux": "indemnité d'activité partielle : heures et taux sur la ligne",
+        "indemnite_au_net_horaire": "activité partielle d'un temps partiel : au plus le net horaire habituel (R5122-18, 07/12)",
         "build_rappel_ijss_net_prime": "le rappel d'IJSS au net",
         "appliquer_exoneration_note_frais": "le plafond d'une note de frais",
         "lier_a_la_saisie": "la ligne liée à sa saisie",
