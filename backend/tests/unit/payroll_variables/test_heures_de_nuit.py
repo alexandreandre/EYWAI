@@ -218,6 +218,8 @@ class TestLeSalaireDuMois:
         historique.select.return_value = historique
         historique.eq.return_value = historique
         historique.in_.return_value = historique
+        historique.order.return_value = historique
+        historique.range.return_value = historique
         historique.execute.return_value = MagicMock(
             data=[
                 {

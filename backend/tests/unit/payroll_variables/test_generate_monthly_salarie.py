@@ -56,6 +56,12 @@ class _Requete:
     def in_(self, cle: str, valeurs: list[Any]) -> _Requete:
         return _Requete([l for l in self.lignes if l.get(cle) in valeurs])
 
+    def order(self, *_a, **_k) -> _Requete:
+        return self
+
+    def range(self, debut: int, fin: int) -> _Requete:
+        return _Requete(self.lignes[debut : fin + 1])
+
     def execute(self) -> MagicMock:
         return MagicMock(data=list(self.lignes))
 

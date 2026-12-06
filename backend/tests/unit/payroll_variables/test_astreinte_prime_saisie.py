@@ -118,6 +118,12 @@ class _Requete:
     def limit(self, *_a):
         return self
 
+    def order(self, *_a, **_k):
+        return self
+
+    def range(self, debut, fin):
+        return _Requete(self.lignes[debut : fin + 1])
+
     def execute(self):
         return MagicMock(data=list(self.lignes))
 
