@@ -16,9 +16,16 @@ from app.modules.payroll.application.periode_variables_service import (
     resoudre_fenetre_variables,
 )
 from app.modules.schedules.domain.ecart_rules import parse_iso_date
-from app.modules.schedules.domain.periode_a_saisir import PeriodeASaisir, periode_a_saisir
+from app.modules.schedules.domain.periode_a_saisir import (
+    PeriodeASaisir,
+    periode_a_saisir,
+    week_ends_du_modele,
+)
 from app.modules.schedules.infrastructure.arrets_valides import arrets_valides_reader
 from app.modules.schedules.infrastructure.repository import schedule_repository
+from app.modules.schedules.infrastructure.schedule_plans_repository import (
+    modeles_de_semaine_reader,
+)
 from app.shared.domain.employment_rules import is_forfait_jour
 from app.shared.domain.periode_variables import bornes_mois_civil, semaines_iso
 
@@ -97,6 +104,17 @@ def charger_periodes_a_saisir(
             exc,
         )
         arrets = {}
+    # Le modèle de semaine dit quels week-ends sont travaillés. Illisible : un
+    # week-end sans planning reste un repos, comme un mois sans ligne.
+    try:
+        plans, modeles = modeles_de_semaine_reader.plans_et_modeles(str(company_id))
+    except Exception as exc:  # noqa: BLE001 — lecture annexe, repli ci-dessous
+        logger.info(
+            "Modèles de semaine illisibles (%s) : week-ends sans planning jugés en repos — %s",
+            company_id,
+            exc,
+        )
+        plans, modeles = [], {}
     resultat: dict[str, PeriodeASaisir] = {}
     for employee in employees:
         eid = str(employee.get("id") or "")
@@ -118,6 +136,9 @@ def charger_periodes_a_saisir(
             forfait=is_forfait_jour(employee.get("statut"), employee.get("is_forfait_jour")),
             origine=fenetre.origine,
             absences_validees=arrets.get(eid, []),
+            week_ends_travailles=week_ends_du_modele(
+                plans, modeles, employee, debut_union, fin_union
+            ),
         )
     return resultat
 

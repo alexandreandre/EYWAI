@@ -106,6 +106,26 @@ def day_config_map(day_configs: Sequence[Dict[str, Any]]) -> Dict[int, Dict[str,
     return out
 
 
+# Précédence de portée : le plus spécifique passe EN DERNIER pour écraser le plus
+# large (ex. l'exception salarié Rina/Sihem écrase le modèle société MBC).
+SCOPE_ORDER = {"company": 0, "team": 1, "service": 2, "employees": 3}
+
+
+def plan_couvre(plan: Dict[str, Any], salarie: Dict[str, Any]) -> bool:
+    """Le plan s'applique-t-il à ce salarié (société, équipe, service, liste) ?"""
+    portee = plan.get("scope_type") or "company"
+    ref = plan.get("scope_ref") or {}
+    if portee == "company":
+        return True
+    if portee == "team":
+        return bool(ref.get("team_id")) and str(ref.get("team_id")) == str(salarie.get("team_id") or "")
+    if portee == "service":
+        return bool(ref.get("service_id")) and str(ref.get("service_id")) == str(salarie.get("service_id") or "")
+    if portee == "employees":
+        return str(salarie.get("id")) in {str(x) for x in (ref.get("employee_ids") or [])}
+    return False
+
+
 def monday_of(d: date) -> date:
     return d - timedelta(days=d.weekday())
 

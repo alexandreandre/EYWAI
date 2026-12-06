@@ -16,6 +16,7 @@ from app.modules.payroll.engine.lectures import lire_ou_arreter
 from app.modules.payroll.engine.salaire_paye import (
     base_mensuelle_du_bulletin,
     heures_base_mensuelles,
+    heures_contrat_mensuelles,
 )
 
 logger = get_logger("modules.payroll.application.salary_evolution_payroll")
@@ -85,6 +86,7 @@ def _bases_des_bulletins(
     )
     deja = _rappels_deja_verses(rows, year, month)
     heures = heures_base_mensuelles(duree_hebdo)
+    heures_contrat = heures_contrat_mensuelles(duree_hebdo)
     bases: Dict[tuple[int, int], float] = {}
     for row in rows:
         try:
@@ -96,6 +98,7 @@ def _bases_des_bulletins(
         base = base_mensuelle_du_bulletin(
             {"parametres": row.get("parametres"), "calcul_du_brut": row.get("calcul_du_brut")},
             heures,
+            heures_contrat,
         )
         if base:
             bases[cle] = base

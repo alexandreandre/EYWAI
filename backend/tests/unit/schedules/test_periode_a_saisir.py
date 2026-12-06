@@ -14,6 +14,7 @@ from app.modules.schedules.domain.periode_a_saisir import (
     periode_a_saisir,
     plages,
     raisons_en_clair,
+    week_ends_du_modele,
 )
 
 pytestmark = pytest.mark.unit
@@ -466,3 +467,176 @@ def test_les_raisons_se_disent_en_clair_dans_un_ordre_fixe():
         "pas de planning"
     )
     assert raisons_en_clair([]) == ""
+
+
+# --- Un week-end sans planning : un repos, pas un trou (Cartol, octobre 2026) ---
+#
+# Six bulletins d'octobre refusés pour « 26/09–27/09 (pas de planning) » : le
+# planning de septembre n'avait que ses huit jours ouvrés (21–25 et 28–30/09),
+# sans week-end. Un mois sans aucune ligne n'attendait que ses jours ouvrés ; un
+# mois à ligne partielle exigeait chaque week-end. Un week-end que le modèle de
+# semaine du salarié ne travaille pas est un repos ; un jour ouvré manquant
+# bloque toujours.
+
+FENETRE_CARTOL_OCTOBRE = (date(2026, 9, 21), date(2026, 10, 25))
+
+
+def _septembre_partiel(jours: tuple[int, ...] = (21, 22, 23, 24, 25, 28, 29, 30)):
+    prevu = [{"jour": j, "type": "travail", "heures_prevues": 7.0} for j in jours]
+    reel = [{"jour": j, "type": "travail", "heures_faites": 7.0} for j in jours]
+    return prevu, reel
+
+
+def _octobre_complet(*, samedi_travaille: bool = False):
+    prevu, reel = [], []
+    for jour in range(1, 32):
+        d = date(2026, 10, jour)
+        travaille = d.weekday() < 5 or (samedi_travaille and d.weekday() == 5)
+        if not travaille:
+            prevu.append({"jour": jour, "type": "weekend", "heures_prevues": None})
+            continue
+        prevu.append({"jour": jour, "type": "travail", "heures_prevues": 7.0})
+        reel.append({"jour": jour, "type": "travail", "heures_faites": 7.0})
+    return prevu, reel
+
+
+def test_un_week_end_sans_planning_d_un_salarie_qui_ne_travaille_pas_le_week_end_est_un_repos():
+    periode = periode_a_saisir(
+        annee=2026,
+        mois=10,
+        fenetre=FENETRE_CARTOL_OCTOBRE,
+        calendriers={(2026, 9): _septembre_partiel(), (2026, 10): _octobre_complet()},
+        date_entree=date(2023, 4, 14),
+    )
+
+    assert periode.statut == "saisi"
+    assert periode.manquants == ()
+
+
+def test_un_jour_ouvre_sans_planning_bloque_toujours():
+    periode = periode_a_saisir(
+        annee=2026,
+        mois=10,
+        fenetre=FENETRE_CARTOL_OCTOBRE,
+        calendriers={
+            (2026, 9): _septembre_partiel((21, 22, 23, 24, 28, 29, 30)),  # vendredi 25 absent
+            (2026, 10): _octobre_complet(),
+        },
+    )
+
+    assert [(j.jour, j.motif, j.bloquant) for j in periode.manquants] == [
+        (date(2026, 9, 25), "planning_absent", True)
+    ]
+
+
+def test_un_samedi_sans_planning_bloque_chez_un_salarie_dont_le_modele_travaille_le_samedi():
+    periode = periode_a_saisir(
+        annee=2026,
+        mois=10,
+        fenetre=FENETRE_CARTOL_OCTOBRE,
+        calendriers={
+            (2026, 9): _septembre_partiel(),
+            (2026, 10): _octobre_complet(samedi_travaille=True),
+        },
+        week_ends_travailles=frozenset({5}),
+    )
+
+    assert [(j.jour, j.motif) for j in periode.bloquants] == [(date(2026, 9, 26), "planning_absent")]
+
+
+def test_un_samedi_exceptionnel_au_planning_ne_fait_pas_travailler_tous_les_samedis():
+    """Relecture du 05/12 : un samedi « travail » isolé (modulation à Cartol)
+    ne dit pas le modèle de semaine ; le 26/09 sans planning reste un repos."""
+    octobre_prevu, octobre_reel = _octobre_complet()
+    for entree in octobre_prevu:
+        if entree["jour"] == 17:  # samedi
+            entree.update(type="travail", heures_prevues=7.0)
+            octobre_reel.append({"jour": 17, "type": "travail", "heures_faites": 7.0})
+
+    periode = periode_a_saisir(
+        annee=2026,
+        mois=10,
+        fenetre=FENETRE_CARTOL_OCTOBRE,
+        calendriers={(2026, 9): _septembre_partiel(), (2026, 10): (octobre_prevu, octobre_reel)},
+    )
+
+    assert periode.statut == "saisi"
+    assert periode.manquants == ()
+
+
+def test_un_mois_sans_planning_attend_les_samedis_d_un_modele_qui_les_travaille():
+    periode = periode_a_saisir(
+        annee=2026,
+        mois=10,
+        fenetre=FENETRE_CARTOL_OCTOBRE,
+        calendriers={(2026, 10): _octobre_complet(samedi_travaille=True)},  # pas de ligne en septembre
+        week_ends_travailles=frozenset({5}),
+    )
+
+    septembre = [j.jour.day for j in periode.manquants if j.jour.month == 9]
+    assert septembre == [21, 22, 23, 24, 25, 26, 28, 29, 30]
+
+
+# --- Le modèle de semaine du salarié, lu dans les plans de la société ---
+
+ATELIER = {"day_configs": [{"day": d, "type": "travail", "hours": 7.0} for d in range(1, 6)]
+           + [{"day": 6, "type": "repos", "hours": 0}, {"day": 7, "type": "repos", "hours": 0}]}
+EQUIPE_SAMEDI = {"day_configs": [{"day": d, "type": "travail", "hours": 7.0} for d in range(2, 7)]
+                 + [{"day": 7, "type": "repos", "hours": 0}]}
+
+
+def _plan(scope_type, modele, **extra):
+    return {
+        "scope_type": scope_type,
+        "scope_ref": extra.pop("scope_ref", {}),
+        "template_cycle": [modele],
+        "start_date": extra.pop("start_date", "2026-01-01"),
+        "end_date": extra.pop("end_date", "2026-12-31"),
+        "is_active": True,
+        **extra,
+    }
+
+
+def test_le_modele_d_atelier_ne_travaille_pas_le_week_end():
+    plans = [_plan("company", "atelier")]
+
+    assert week_ends_du_modele(
+        plans, {"atelier": ATELIER}, {"id": "e1"}, date(2026, 9, 21), date(2026, 10, 31)
+    ) == frozenset()
+
+
+def test_le_plan_du_salarie_prime_sur_celui_de_la_societe():
+    plans = [
+        _plan("company", "atelier"),
+        _plan("employees", "samedi", scope_ref={"employee_ids": ["e1"]}),
+    ]
+    modeles = {"atelier": ATELIER, "samedi": EQUIPE_SAMEDI}
+
+    assert week_ends_du_modele(plans, modeles, {"id": "e1"}, date(2026, 9, 21), date(2026, 10, 31)) == frozenset({5})
+    assert week_ends_du_modele(plans, modeles, {"id": "e2"}, date(2026, 9, 21), date(2026, 10, 31)) == frozenset()
+
+
+def test_un_plan_hors_de_la_periode_ou_sans_modele_ne_compte_pas():
+    plans = [
+        _plan("employees", "samedi", scope_ref={"employee_ids": ["e1"]}, start_date="2027-01-01", end_date="2027-12-31"),
+        _plan("company", "atelier"),
+        {**_plan("company", "samedi"), "template_cycle": []},
+    ]
+    modeles = {"atelier": ATELIER, "samedi": EQUIPE_SAMEDI}
+
+    assert week_ends_du_modele(plans, modeles, {"id": "e1"}, date(2026, 9, 21), date(2026, 10, 31)) == frozenset()
+
+
+def test_un_week_end_pointe_sans_planning_reste_a_saisir():
+    prevu, reel = _septembre_partiel()
+    reel.append({"jour": 26, "type": "travail", "heures_faites": 5.0})  # samedi pointé
+
+    periode = periode_a_saisir(
+        annee=2026,
+        mois=10,
+        fenetre=FENETRE_CARTOL_OCTOBRE,
+        calendriers={(2026, 9): (prevu, reel), (2026, 10): _octobre_complet()},
+    )
+
+    assert [(j.jour, j.motif) for j in periode.bloquants] == [(date(2026, 9, 26), "planning_absent")]
+    assert periode.pointes_sans_prevu == (date(2026, 9, 26),)
