@@ -19,8 +19,12 @@ from app.modules.schedules.application.timesheet_import.commit_service import (
     _upsert_employees_for_month,
     _upsert_employees_for_month_fast,
 )
-from app.modules.schedules.domain.punch_accounting_entities import PunchAccountingSettings
-from app.modules.schedules.domain.punch_accounting_rules import heures_du_releve_dans_la_tolerance
+from app.modules.schedules.domain.punch_accounting_entities import (
+    PunchAccountingSettings,
+)
+from app.modules.schedules.domain.punch_accounting_rules import (
+    heures_du_releve_dans_la_tolerance,
+)
 from app.modules.schedules.schemas.persist import PersistTimesheetEmployee
 
 pytestmark = pytest.mark.unit
@@ -147,7 +151,9 @@ def test_l_enregistrement_d_un_lot_lit_le_reglage_de_la_societe(_statut, mock_re
         AiDayEntry,
         AiEmployeeProposal,
     )
-    from app.modules.schedules.schemas.timesheet_import import TimesheetImportCommitRequest
+    from app.modules.schedules.schemas.timesheet_import import (
+        TimesheetImportCommitRequest,
+    )
 
     lus: list[str] = []
     monkeypatch.setattr(commit_service, "_reglage_de_pointage", lambda cid: lus.append(cid) or LEWIS)

@@ -50,7 +50,7 @@ def _retenue(donnees: object) -> float:
 
 
 @pytest.mark.parametrize("profil", DEUX_GENERATEURS)
-def test_la_retenue_d_octobre_est_au_salaire_d_octobre(banc, profil):
+def test_la_retenue_d_octobre_est_au_salaire_d_octobre(banc, profil):  # noqa: F811
     octobre, decembre, attendu = SALAIRES[profil]
     banc.base.tables["salary_history"] = [
         {

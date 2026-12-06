@@ -20,8 +20,12 @@ from app.modules.schedules.application.service import get_employee_company_and_s
 from app.modules.schedules.application.punch_accounting_service import (
     enregistrer_heures_en_plus_a_valider,
 )
-from app.modules.schedules.domain.punch_accounting_entities import PunchAccountingSettings
-from app.modules.schedules.domain.punch_accounting_rules import heures_du_releve_dans_la_tolerance
+from app.modules.schedules.domain.punch_accounting_entities import (
+    PunchAccountingSettings,
+)
+from app.modules.schedules.domain.punch_accounting_rules import (
+    heures_du_releve_dans_la_tolerance,
+)
 from app.modules.schedules.domain.rules import coerce_jour
 from app.modules.admin_import.infrastructure import repository as admin_repo
 from app.modules.schedules.infrastructure.arrets_valides import arrets_valides_reader
