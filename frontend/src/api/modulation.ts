@@ -111,6 +111,15 @@ export interface ModulationMovement {
   created_at: string | null;
 }
 
+/** Le solde repris d'une année (solde initial, ajustement de reprise). */
+export interface SoldeRepris {
+  year: number;
+  /** Mois du solde repris (9 : au 30/09) ; null : début d'année. */
+  month: number | null;
+  hours: number;
+  notes: string[];
+}
+
 export interface ModulationWorkflowStatus {
   pending_movements: number;
   over_balance_employees: number;
@@ -176,14 +185,26 @@ export async function getEmployeeModulationMovements(
   return data;
 }
 
+/**
+ * « Solde initial » : REMPLACE le solde repris de l'année (l'ancien reste au
+ * détail, « Remplacé »). Ne s'ajoute plus (lot SOLDES).
+ */
 export async function createOpeningBalance(
   employeeId: string,
   hours: number,
-  note?: string,
+  options: { year: number; note?: string },
 ): Promise<ModulationMovement> {
   const { data } = await apiClient.post<ModulationMovement>(
     `/api/modulation/employees/${employeeId}/opening-balance`,
-    { hours, note },
+    { hours, year: options.year, note: options.note },
+  );
+  return data;
+}
+
+/** Le solde repris de chaque année : ce que « Solde initial » remplace. */
+export async function getOpeningBalances(employeeId: string): Promise<SoldeRepris[]> {
+  const { data } = await apiClient.get<SoldeRepris[]>(
+    `/api/modulation/employees/${employeeId}/opening-balances`,
   );
   return data;
 }

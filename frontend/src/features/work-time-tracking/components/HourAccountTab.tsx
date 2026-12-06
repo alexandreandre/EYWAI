@@ -6,6 +6,7 @@ import {
   createOpeningBalance,
   getEmployeeModulationMovements,
   getModulationOverview,
+  getOpeningBalances,
 } from '@/api/modulation';
 import { useCompany } from '@/contexts/CompanyContext';
 import { Button } from '@/components/ui/button';
@@ -32,6 +33,13 @@ import {
   detailMouvement,
   libelleStatutMouvement,
 } from '@/features/work-time-tracking/lib/hourAccountLabels';
+import {
+  anneeParDefaut,
+  anneesProposees,
+  lireHeuresSaisies,
+  messageApresEnregistrement,
+  messageSoldeInitial,
+} from '@/features/work-time-tracking/lib/soldeInitial';
 import { workTimeHubPath } from '@/features/work-time-tracking/lib/workTimeTabRouting';
 import { useToast } from '@/hooks/use-toast';
 import { queryKeys } from '@/lib/queryKeys';
@@ -67,6 +75,9 @@ export function HourAccountTab({
     initialEmployeeId,
   );
   const [openingHours, setOpeningHours] = useState('');
+  const [openingYear, setOpeningYear] = useState<number | null>(null);
+  const [openingNote, setOpeningNote] = useState('');
+  const [openingSaving, setOpeningSaving] = useState(false);
   const [openingDialogOpen, setOpeningDialogOpen] = useState(false);
   const [adjustmentHours, setAdjustmentHours] = useState('');
   const [adjustmentNote, setAdjustmentNote] = useState('');
@@ -101,6 +112,20 @@ export function HourAccountTab({
     enabled: Boolean(companyId && selectedEmployeeId),
   });
 
+  // « Solde initial » remplace le solde repris de l'année : l'écran le lit
+  // pour le dire avant d'enregistrer (lot SOLDES).
+  const {
+    data: soldesRepris = [],
+    isLoading: chargementSoldesRepris,
+    isError: erreurSoldesRepris,
+  } = useQuery({
+    queryKey: queryKeys.modulationOpeningBalances(companyId, selectedEmployeeId ?? ''),
+    queryFn: () => getOpeningBalances(selectedEmployeeId!),
+    enabled: Boolean(companyId && selectedEmployeeId && openingDialogOpen),
+  });
+  const anneeSolde = openingYear ?? anneeParDefaut(soldesRepris, year);
+  const heuresSaisies = lireHeuresSaisies(openingHours);
+
   // Sans annualisation, Théorique, Réalisé et Écart restent à 0 : des colonnes
   // vides qui faisaient croire à un compteur faux (retour d'Elsa du 16/11).
   const avecAnnualisation = useMemo(
@@ -126,23 +151,43 @@ export function HourAccountTab({
     setActiveTab('history');
   };
 
+  const ouvrirSoldeInitial = () => {
+    setOpeningYear(null);
+    setOpeningHours('');
+    setOpeningNote('');
+    setOpeningDialogOpen(true);
+  };
+
   const handleOpeningBalance = async () => {
-    if (!selectedEmployeeId || !openingHours) return;
+    if (!selectedEmployeeId || heuresSaisies === null || openingSaving) return;
+    setOpeningSaving(true);
     try {
-      await createOpeningBalance(selectedEmployeeId, Number(openingHours));
-      toast({ title: 'Solde initial enregistré' });
+      const mouvement = await createOpeningBalance(selectedEmployeeId, heuresSaisies, {
+        year: anneeSolde,
+        note: openingNote.trim() || undefined,
+      });
+      toast({
+        title: 'Solde initial enregistré',
+        description: messageApresEnregistrement(anneeSolde, mouvement.hours, mouvement.metadata),
+      });
       setOpeningDialogOpen(false);
       setOpeningHours('');
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.modulationOverview(companyId, year),
-      });
+      setOpeningNote('');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.modulationOverview(companyId, year) }),
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.modulationOpeningBalances(companyId, selectedEmployeeId),
+        }),
+      ]);
       refetchMovements();
     } catch {
       toast({
         title: 'Erreur',
-        description: 'Impossible d\'enregistrer le solde initial.',
+        description: 'Impossible d\'enregistrer le solde initial : rien n\'a changé.',
         variant: 'destructive',
       });
+    } finally {
+      setOpeningSaving(false);
     }
   };
 
@@ -312,7 +357,7 @@ export function HourAccountTab({
               </CardTitle>
               {selectedEmployeeId && (
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setOpeningDialogOpen(true)}>
+                  <Button size="sm" variant="outline" onClick={ouvrirSoldeInitial}>
                     Solde initial
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setAdjustmentDialogOpen(true)}>
@@ -373,7 +418,11 @@ export function HourAccountTab({
                         </TableRow>
                       )}
                       {movements.map((m) => (
-                        <TableRow key={m.id}>
+                        <TableRow
+                          key={m.id}
+                          data-testid="mouvement-du-compteur"
+                          className={m.status === 'cancelled' ? 'text-muted-foreground' : undefined}
+                        >
                           <TableCell>
                             {m.month
                               ? `${String(m.month).padStart(2, '0')}/${m.year}`
@@ -384,11 +433,13 @@ export function HourAccountTab({
                           <TableCell>
                             {MOVEMENT_LABELS[m.movement_type] ?? m.movement_type}
                           </TableCell>
-                          <TableCell>{m.hours.toFixed(2)}</TableCell>
+                          <TableCell className={m.status === 'cancelled' ? 'line-through' : undefined}>
+                            {m.hours.toFixed(2)}
+                          </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
                             {detailMouvement(m)}
                           </TableCell>
-                          <TableCell>{libelleStatutMouvement(m.status)}</TableCell>
+                          <TableCell>{libelleStatutMouvement(m.status, m.metadata)}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -406,21 +457,70 @@ export function HourAccountTab({
             <DialogTitle>Solde initial (reprise)</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Les heures de repos que le salarié avait déjà au compteur avant Martine (relevé de
-            l&apos;ancien logiciel ou du tableau de suivi).
+            Le solde du compteur au moment de la reprise (relevé de l&apos;ancien logiciel ou du
+            tableau de suivi). Il remplace le solde repris de l&apos;année : il ne s&apos;y ajoute
+            pas.
           </p>
-          <div className="space-y-2">
-            <Label>Heures de repos</Label>
-            <Input
-              type="number"
-              step={0.5}
-              min={0}
-              value={openingHours}
-              onChange={(e) => setOpeningHours(e.target.value)}
-            />
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="solde-initial-annee">Année</Label>
+              <select
+                id="solde-initial-annee"
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                value={anneeSolde}
+                onChange={(e) => setOpeningYear(Number(e.target.value))}
+              >
+                {anneesProposees(soldesRepris, year).map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="text-sm font-medium" data-testid="solde-initial-remplace">
+              {chargementSoldesRepris
+                ? 'Lecture du solde repris…'
+                : erreurSoldesRepris
+                  ? 'Le solde repris n’a pas pu être lu : réessayez avant d’enregistrer.'
+                  : messageSoldeInitial(soldesRepris, anneeSolde)}
+            </p>
+            <div className="space-y-2">
+              <Label htmlFor="solde-initial-heures">Heures de repos</Label>
+              <Input
+                id="solde-initial-heures"
+                type="text"
+                inputMode="decimal"
+                placeholder="ex. 54,55"
+                value={openingHours}
+                onChange={(e) => setOpeningHours(e.target.value)}
+              />
+              {openingHours.trim() !== '' && heuresSaisies === null && (
+                <p className="text-xs text-destructive">Tapez un nombre d&apos;heures, par exemple 54,55.</p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="solde-initial-note">Note (optionnel)</Label>
+              <Input
+                id="solde-initial-note"
+                value={openingNote}
+                onChange={(e) => setOpeningNote(e.target.value)}
+                placeholder="D'où vient ce solde"
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Les bulletins déjà calculés gardent l&apos;ancien solde : recalculez ceux qui ne sont
+              pas validés pour qu&apos;ils prennent le nouveau.
+            </p>
           </div>
           <DialogFooter>
-            <Button onClick={handleOpeningBalance}>Enregistrer</Button>
+            <Button
+              onClick={handleOpeningBalance}
+              disabled={
+                heuresSaisies === null || openingSaving || chargementSoldesRepris || erreurSoldesRepris
+              }
+            >
+              {soldesRepris.some((s) => s.year === anneeSolde) ? 'Remplacer le solde' : 'Enregistrer'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
