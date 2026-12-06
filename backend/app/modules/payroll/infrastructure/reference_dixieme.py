@@ -135,9 +135,33 @@ def _jour(valeur: Any) -> date | None:
         return None
 
 
+def lire_valorisation_de_la_periode(
+    client: Any, employee_id: str, debut: date, fin: date, *, contract_period_id: str | None = None,
+) -> dict[str, float]:
+    """CP-MAINT : écarts et régularisations des bulletins du `debut` au `fin` (mois compris)."""
+    from app.modules.payroll.engine.valorisation_conges import ecart_des_bulletins
+
+    if fin < debut:
+        return ecart_des_bulletins([])
+    donnees = []
+    decalage = 0
+    while True:
+        requete = (client.table("payslips").select("year, month, payslip_data")
+                   .eq("employee_id", employee_id).gte("year", debut.year).lte("year", fin.year))
+        requete = requete.eq("contract_period_id", contract_period_id) if contract_period_id else requete.is_("contract_period_id", "null")
+        lot = requete.order("id").range(decalage, decalage + 499).execute().data or []
+        for ligne in lot:
+            cle = (int(ligne["year"]), int(ligne["month"]))
+            if (debut.year, debut.month) <= cle <= (fin.year, fin.month):
+                donnees.append(ligne.get("payslip_data") or {})
+        if len(lot) < 500:
+            return ecart_des_bulletins(donnees)
+        decalage += 500
+
+
 def preparer_cumuls_dixieme(
     client: Any, employee_data: dict, company_id: str, year: int, month: int, cumuls: dict,
-    *, contract_period_id: str | None = None,
+    *, contract_period_id: str | None = None, valorisation_conges: str | None = None,
 ) -> dict:
     """Une photographie séparée des cumuls déclarés, sans modifier l'entrée.
 
@@ -185,6 +209,18 @@ def preparer_cumuls_dixieme(
         reference["periode_en_cours"]["base_avant_mois"] = courant.base
         reference["periode_en_cours"]["base"] = None
         reference["periode_en_cours"]["alertes"] = ["Congés pris sur la période en cours : rémunération non clôturée, maintien seul à vérifier à la clôture."]
+        if valorisation_conges == "maintien":
+            # CP-MAINT : l'écart déjà constaté sur la période, pour l'alerte de fin de période.
+            from app.modules.payroll.engine.valorisation_conges import CLE_PHOTOGRAPHIE
+
+            valorisation: dict[str, Any] = {"mode": "maintien", "debut": debut_n.isoformat()}
+            try:
+                valorisation.update(lire_valorisation_de_la_periode(
+                    client, eid, debut_n, avant, contract_period_id=contract_period_id))
+            except Exception as exc:  # noqa: BLE001 — l'alerte dira « non relus »
+                logger.warning("Écarts de valorisation des congés illisibles : %s", exc)
+                valorisation["ecart_avant_mois"] = None
+            reference[CLE_PHOTOGRAPHIE] = valorisation
         sortie[CLE_REFERENCE_DIXIEME] = reference
     except Exception as exc:  # noqa: BLE001 — maintien seul explicite, jamais de base inventée
         logger.warning("Référence du dixième indisponible : %s", exc)

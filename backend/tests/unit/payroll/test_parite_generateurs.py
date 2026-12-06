@@ -154,6 +154,9 @@ COMMUNES: dict[str, dict[str, str]] = {
         "date_de_sortie": "la date de sortie du planning",
         "alerte_planning_apres_sortie": "le planning laissé après la sortie est dit (17/11)",
         "variables_automatiques_avant_bulletin": "variables automatiques avant le bulletin, réglage de la société (17/11)",
+        # CP-MAINT (06/12) : le réglage « maintien chaque mois » se lit aux deux générateurs.
+        "valorisation_de_la_societe": "écarts de valorisation des congés de la période (photographie du dixième)",
+        "parametres_de_valorisation": "réglage de valorisation des congés dans parametres_paie",
     },
     "moteur": {
         "baremes_de_l_annee": "les barèmes de l'année du bulletin",

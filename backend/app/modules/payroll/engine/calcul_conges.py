@@ -10,6 +10,7 @@ from .iccp_arbitrage import (
     calculer_maintien_horaire,
     lire_parametres_conges,
 )
+from .valorisation_conges import MAINTIEN, ecart_du_mois, valorisation_des_parametres
 from app.shared.domain.dixieme_conges import montant_dixieme
 from dataclasses import replace
 from typing import Dict, Any
@@ -112,6 +113,16 @@ def calculer_indemnite_conges(
     resultat = arbitrer_iccp(float(nombre_jours_conges), maintien.total, round(dixieme, 2), maintien_horaire=maintien, alertes=alertes)
     resultat = replace(resultat, montant_final=round(max(total, maintien.total), 2),
                        methode_retenue="dixieme" if round(total, 2) > maintien.total else "maintien")
+    parametres_paie = (getattr(contexte, "entreprise", None) or {}).get("parametres_paie")
+    if valorisation_des_parametres(parametres_paie) == MAINTIEN:
+        # CP-MAINT : le maintien chaque mois ; le plus avantageux, calculé quand
+        # même, garde son écart pour la fin de la période (L3141-24 II).
+        deja = getattr(contexte, "valorisation_conges_du_mois", None) or {}
+        du_mois = ecart_du_mois(maintien.total, resultat.montant_final)
+        contexte.valorisation_conges_du_mois = {
+            cle: round(float(deja.get(cle) or 0.0) + du_mois[cle], 2) for cle in du_mois
+        }
+        resultat = replace(resultat, montant_final=round(maintien.total, 2), methode_retenue="maintien")
     if alertes:
         existantes = getattr(contexte, "alertes_baremes", None)
         if not isinstance(existantes, list):

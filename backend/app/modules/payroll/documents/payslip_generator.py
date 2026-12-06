@@ -6,6 +6,7 @@
 import calendar
 import json
 import re
+from app.modules.payroll.engine.valorisation_conges import parametres_de_valorisation
 from app.modules.payroll.documents.alertes_d_entree import alertes_d_entree_courantes
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -1657,9 +1658,12 @@ def process_payslip_generation(
         )
         from app.modules.payroll.infrastructure.reference_dixieme import preparer_cumuls_dixieme
 
+        from app.modules.payroll.engine.valorisation_conges import valorisation_de_la_societe
+
         previous_cumuls_data = preparer_cumuls_dixieme(
             supabase, employee_data, str(company_id), year, month, previous_cumuls_data,
             contract_period_id=contract_period_id,
+            valorisation_conges=valorisation_de_la_societe(company_data),
         )
 
         # --- ÉTAPE 3 : ÉCRIRE LES FICHIERS TEMPORAIRES ET EXÉCUTER ---
@@ -1881,6 +1885,8 @@ def process_payslip_generation(
                     "jour_solidarite": (company_data.get("settings") or {}).get(
                         "jour_solidarite"
                     ),
+                    # CP-MAINT : posé seulement au réglage « maintien chaque mois ».
+                    **parametres_de_valorisation(company_data),
                     # Quand payer — indépendant de la date à laquelle la
                     # gestionnaire de paie arrête les variables.
                     "date_paiement": (company_data.get("settings") or {}).get(

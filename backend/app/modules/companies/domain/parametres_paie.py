@@ -43,6 +43,9 @@ CLES_SETTINGS: tuple[str, ...] = (
     "effectif_seuils",
     "compte_bancaire",
     CLE_MISE_A_DISPOSITION,
+    # CP-MAINT : « plus_favorable » (défaut, clé absente) ou « maintien »
+    # (payroll/engine/valorisation_conges.py).
+    "valorisation_conges",
 )
 
 _DATE_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")

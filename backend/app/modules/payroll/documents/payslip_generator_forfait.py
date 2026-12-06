@@ -10,6 +10,7 @@ Ce service détecte automatiquement si un employé est en forfait jour
 et utilise le générateur approprié.
 """
 
+from app.modules.payroll.engine.valorisation_conges import parametres_de_valorisation
 from app.modules.payroll.application import arrets_reportes
 from app.modules.payroll.documents.alertes_d_entree import alertes_d_entree_courantes
 from app.shared.domain.effectif_seuils import (
@@ -646,6 +647,8 @@ def process_payslip_generation_forfait(
                     "jour_solidarite": (company_data.get("settings") or {}).get(
                         "jour_solidarite"
                     ),
+                    # CP-MAINT : posé seulement au réglage « maintien chaque mois ».
+                    **parametres_de_valorisation(company_data),
                     "forfait_jours_ouvres_mois": (company_data.get("settings") or {}).get(
                         "forfait_jours_ouvres_mois"
                     ),
@@ -710,9 +713,12 @@ def process_payslip_generation_forfait(
         )
         from app.modules.payroll.infrastructure.reference_dixieme import preparer_cumuls_dixieme
 
+        from app.modules.payroll.engine.valorisation_conges import valorisation_de_la_societe
+
         previous_cumuls_data = preparer_cumuls_dixieme(
             supabase, employee_data, str(company_id), year, month, previous_cumuls_data,
             contract_period_id=contract_period_id,
+            valorisation_conges=valorisation_de_la_societe(company_data),
         )
 
         write_temp_json(
