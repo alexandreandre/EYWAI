@@ -1119,7 +1119,7 @@ def _calculer_prime_anciennete(
     *,
     date_debut_periode: date,
     date_fin_periode: date,
-    jours_maintien: Optional[set[int]] = None,
+    jours_maintien: Optional[set[int | date]] = None,
     temps_du_mois: Optional[TempsDuMois] = None,
 ) -> Dict[str, Any] | None:
     from app.modules.payroll.engine.prime_anciennete import calculer_ligne_prime_anciennete
@@ -1636,7 +1636,7 @@ def calculer_salaire_brut(
     date_debut_periode: date,
     date_fin_periode: date,
     primes_saisies: List[Dict[str, Any]] = None,
-    jours_maintien: Optional[set[int]] = None,
+    jours_maintien: Optional[set[int | date]] = None,
     actual_hours_all_months: Optional[List[Dict[str, Any]]] = None,
     nb_jours_travail_planifies: Optional[int] = None,
     date_debut_variables: Optional[date] = None,
@@ -2773,15 +2773,15 @@ def calculer_salaire_brut(
             # Une journée d'arrêt non maintenue retire la journée du contrat
             # (7,80 h sur 39 h) : la retenue en compte 7 h de base, plus la
             # quote-part des heures sup structurelles retirée à part. Un jour
-            # d'arrêt reporté d'un bulletin précédent n'y entre pas : ce bulletin
-            # a versé la prime du jour, et le maintien de l'arrêt reporté est
-            # « la rémunération brute que le salarié aurait perçue » (CCN
-            # métallurgie, art. 91.1.3), prime comprise (F.M., octobre 2026 :
-            # 70 h de septembre comptées non payées). Comme au forfait jours.
+            # d'arrêt reporté d'un bulletin précédent y entre à sa date : maintenu
+            # par son bloc (`jours_maintien`, en dates), il garde la prime que le
+            # bulletin d'origine a versée (CCN métallurgie, art. 91.1.3 et 142) ;
+            # non maintenu (carence, droits épuisés), il la retire comme un jour
+            # d'absence non payé. Jamais comparé au jour du mois qui porte le même
+            # numéro (F.M., octobre 2026 : 70 h de septembre comptées non payées).
             jours_arret=tuple(
                 (jour, quantite * max(duree_contrat_hebdo, lc.DUREE_LEGALE_HEBDO) / lc.DUREE_LEGALE_HEBDO)
-                for jour, _nature, quantite, regul in jours_d_arret_a_retenir
-                if regul != "reporte"
+                for jour, _nature, quantite, _regul in jours_d_arret_a_retenir
             ),
             heures_sup_majorees=(
                 heures_travail_hs25_total * (1 + majoration_hs25)

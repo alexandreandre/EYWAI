@@ -43,6 +43,7 @@ from app.modules.payroll.application.arrets_reportes import (
 from app.modules.payroll.documents import payslip_run_heures
 from app.modules.payroll.documents.arrets_reportes_bulletin import (
     appliquer_les_arrets_reportes,
+    jours_reportes_maintenus,
     maintien_des_arrets_reportes,
     poser_la_trace,
     trace_des_arrets,
@@ -693,6 +694,50 @@ def test_le_maintien_du_jour_reporte_porte_sur_ce_seul_jour(sans_base, monkeypat
     assert sans_base, "la chaîne des arrêts connus est posée, comme pour l'arrêt du mois"
     verse = blocs[0].resultat["maintien"]["maintien_verse"]
     assert 0 < verse < (3831.39 if forfait else 2275.0) / 10
+
+
+def _blocs(evenements, **kw):
+    return maintien_des_arrets_reportes(
+        evenements, _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
+        saisie_du_mois={}, avec_arret_du_mois=False, **kw,
+    )
+
+
+def test_les_jours_maintenus_d_un_arret_reporte_sont_ses_dates(sans_base):
+    """La prime d'ancienneté les lit à leur date. Accident du travail : maintenu dès le premier
+    jour. Maladie d'un jour : dans la carence employeur (7 jours au maintien légal)."""
+    at = _blocs([_evenement_reporte(7.0, arret_type="accident_travail")])
+    assert at[0].jours_maintenus == {date(2026, 9, 29)}
+    maladie = _blocs([_evenement_reporte(7.0)])
+    assert maladie[0].jours_maintenus == frozenset()
+
+
+def test_les_jours_reportes_maintenus_se_lisent_avant_le_brut_sans_doubler_les_alertes(sans_base):
+    ctx = _contexte(False)
+    ctx.alertes_baremes = [{"code": "deja_la"}]
+    jours = jours_reportes_maintenus(
+        [_evenement_reporte(7.0, arret_type="accident_travail")], ctx, company_id="societe",
+        employee_id="A", year=2026, month=10, saisie_du_mois={}, avec_arret_du_mois=False,
+    )
+    assert jours == {date(2026, 9, 29)}
+    assert ctx.alertes_baremes == [{"code": "deja_la"}]
+
+
+def test_les_jours_reportes_maintenus_en_echec_n_en_maintiennent_aucun(sans_base, monkeypatch):
+    """Le bloc ne se calcule pas : aucun maintien versé (le bulletin dit le repli), la prime suit."""
+    from app.modules.payroll.documents import arrets_reportes_bulletin as arb
+
+    def panne(*_a, **_k):
+        raise RuntimeError("lecture impossible")
+
+    monkeypatch.setattr(arb, "maintien_des_arrets_reportes", panne)
+    ctx = _contexte(False)
+    ctx.alertes_baremes = []
+    assert jours_reportes_maintenus(
+        [_evenement_reporte(7.0, arret_type="accident_travail")], ctx, company_id="societe",
+        employee_id="A", year=2026, month=10, saisie_du_mois={}, avec_arret_du_mois=False,
+    ) == set()
+    assert ctx.alertes_baremes == []
 
 
 def _report_avec_et_sans_saisie(ev, *, avec_arret_du_mois: bool):

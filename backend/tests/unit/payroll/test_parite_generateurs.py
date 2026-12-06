@@ -206,6 +206,7 @@ COMMUNES: dict[str, dict[str, str]] = {
         "fin_de_la_reprise_au_premier_mois": "premier mois après une reprise : absences déjà traitées (17/11)",
         "arrets_de_l_annee": "carence payée N jours par an : les arrêts de l'année (17/11)",
         "appliquer_les_arrets_reportes": "maintien et IJ de l'arrêt repris du bulletin précédent, sur ses seules dates, un bloc par arrêt (26/11)",
+        "jours_reportes_maintenus": "les jours reportés maintenus gardent la prime d'ancienneté, les autres la retirent, à leur date (05/12)",
         "poser_la_trace": "les jours d'arrêt traités par le bulletin, pour le bulletin suivant (26/11)",
     },
 }

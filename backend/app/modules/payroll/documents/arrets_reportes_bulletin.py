@@ -193,6 +193,8 @@ class BlocReporte:
     absence_id: str
     jours: list[date]
     resultat: dict[str, Any]
+    #: Les jours reportés que l'employeur maintient (prime d'ancienneté, à leur date).
+    jours_maintenus: frozenset[date] = frozenset()
 
 
 def maintien_des_arrets_reportes(
@@ -213,7 +215,11 @@ def maintien_des_arrets_reportes(
     from app.modules.maintenance_settings.application.queries import (
         get_maintenance_settings,
     )
-    from app.modules.payroll.engine.maintien_salaire_service import calculer_maintien
+    from app.modules.payroll.engine.maintien_salaire_service import (
+        calculer_maintien,
+        compute_jours_avec_maintien_mois,
+    )
+    from app.modules.payroll.engine.temps_travail_mois import dates_maintenues
     from app.modules.payroll.infrastructure.salaires_de_reference import (
         poser_salaires_de_reference,
     )
@@ -277,6 +283,11 @@ def maintien_des_arrets_reportes(
             arret["ijss_brut_override"] = override
             saisie_prise_par = jours
         poser_salaires_de_reference(arret, employee_id)
+        # Les jours maintenus, par la même règle que l'arrêt du mois : la prime
+        # d'ancienneté du bulletin les lit à leur date.
+        maintenus = dates_maintenues(
+            compute_jours_avec_maintien_mois(dict(arret), contexte, settings, debut, fin), debut, fin
+        ) & set(jours)
         resultat = calculer_maintien(arret, contexte, settings, debut, fin)
         noter_l_arret_apres_la_sortie(arret, resultat)
         if releve is None and not prend_la_saisie:
@@ -290,13 +301,57 @@ def maintien_des_arrets_reportes(
                 if avec_arret_du_mois or saisie_prise_par is None
                 else f"est celui de l'arrêt reporté {libelle_des_jours(saisie_prise_par)}",
             )
-        blocs.append(BlocReporte(absence_id, jours, resultat))
+        blocs.append(BlocReporte(absence_id, jours, resultat, frozenset(maintenus)))
     if override is not None and not avec_arret_du_mois and saisie_prise_par is None and blocs:
         blocs[-1].resultat.setdefault("alertes", []).append(
             f"Le montant d'IJ saisi pour le mois ({float(override):.2f} €) ne va à aucun arrêt : "
             "les arrêts reportés ont le relevé validé de leur mois."
         )
     return blocs
+
+
+def jours_reportes_maintenus(
+    calendrier: list[dict[str, Any]],
+    contexte: Any,
+    *,
+    company_id: str | None,
+    employee_id: str | None,
+    year: int,
+    month: int,
+    saisie_du_mois: dict[str, Any] | None,
+    avec_arret_du_mois: bool,
+) -> set[date]:
+    """Les jours reportés que l'employeur maintient, lus avant le brut : la prime
+    d'ancienneté les garde, les autres jours reportés la retirent (à leur date).
+
+    Seules les dates servent : les montants se calculent après le brut (le maintien
+    lit l'horaire réel du mois qu'il pose, `coefficient_horaire_reel`), par
+    `appliquer_les_arrets_reportes`. Les alertes de ce premier calcul ne vont pas
+    au bulletin (il les dira une fois). Calcul en échec : aucun jour maintenu, le
+    bulletin dit le repli en appliquant le report."""
+    if not jours_reportes_du_calendrier(calendrier):
+        return set()
+    alertes = getattr(contexte, "alertes_baremes", None)
+    try:
+        if isinstance(alertes, list):
+            contexte.alertes_baremes = []
+        blocs = maintien_des_arrets_reportes(
+            calendrier,
+            contexte,
+            company_id=company_id,
+            employee_id=employee_id,
+            year=year,
+            month=month,
+            saisie_du_mois=saisie_du_mois,
+            avec_arret_du_mois=avec_arret_du_mois,
+        )
+    except Exception:
+        logger.warning("Jours maintenus des arrêts reportés non lus (company_id=%s)", company_id, exc_info=True)
+        return set()
+    finally:
+        if isinstance(alertes, list):
+            contexte.alertes_baremes = alertes
+    return {jour for bloc in blocs for jour in bloc.jours_maintenus}
 
 
 def _suites_consecutives(groupe: list[tuple[date, dict[str, Any]]]) -> list[list[tuple[date, dict[str, Any]]]]:
