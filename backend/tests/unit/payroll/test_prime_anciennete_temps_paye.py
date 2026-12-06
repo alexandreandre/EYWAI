@@ -403,3 +403,58 @@ def test_heures_entree_en_fin_de_mois_la_prime_suit_les_heures_payees():
     assert base["quantite"] == 7.0
     plein = round(5.80 * 2.9 * 4, 2)  # point de mai 2026 : 5,80 € ; 4 ans d'ancienneté
     assert _prime(resultat) == round(plein * round(7.0 / 151.67, 6), 2)
+
+
+# Arrêt reporté d'un autre mois (F.M., octobre 2026) : CCN métallurgie, art. 91.1.3 (le maintien
+# est « la rémunération brute que le salarié aurait perçue s'il avait continué à travailler ») et
+# 142 (la prime varie avec l'horaire). Le bulletin d'octobre a versé la prime de ses jours ; repris
+# sur novembre, ils ne la retirent pas une seconde fois du mois suivant.
+def _jour_reporte(jour: date, heures: float) -> dict:
+    return {
+        "date_complete": jour.isoformat(),
+        "annee": jour.year,
+        "mois": jour.month,
+        "jour": jour.day,
+        "type": "arret_maladie",
+        "heures": heures,
+        "arret_type": "maladie_simple",
+        "subrogation_active": False,
+        "date_debut_arret_reel": "2026-10-12",
+        "date_fin_arret_reel": "2026-11-13",
+        "is_regularisation_anterieure": True,
+        "arret_reporte": True,
+        "absence_id": "arret-reporte",
+    }
+
+
+def _octobre_reporte(heures: float) -> list[dict]:
+    return [_jour_reporte(j, heures) for j in _jours(date(2026, 10, 12), date(2026, 10, 31)) if j.weekday() < 5]
+
+
+def test_heures_les_jours_reportes_d_un_autre_mois_ne_touchent_pas_la_prime():
+    """Arrêt du 12/10 au 13/11, maintenu. Les jours de novembre (2 au 13) sont maintenus ; ceux
+    d'octobre, reportés, ne leur sont pas comparés par leur numéro (le 12/10 n'est pas le 12/11)."""
+    cal = _calendrier_heures(*NOVEMBRE, {d: ARRET for d in range(2, 14)}) + _octobre_reporte(7.0)
+    assert _heures(cal, jours_maintien=set(range(2, 14))) == PLEIN_HEURES
+
+
+def test_heures_un_mois_travaille_garde_sa_prime_malgre_un_arret_reporte():
+    cal = _calendrier_heures(*NOVEMBRE) + _octobre_reporte(7.0)
+    assert _heures(cal) == PLEIN_HEURES
+
+
+def test_forfait_les_jours_reportes_d_un_autre_mois_ne_touchent_pas_la_prime():
+    reportes = [_jour_reporte(j, 1.0) for j in _jours(date(2026, 10, 26), date(2026, 10, 30))]
+    cal = _calendrier_forfait(*PERIODE_19_JOURS, {11: FERIE}) + reportes
+    assert _forfait(cal) == PLEIN_FORFAIT
+
+
+def test_heures_une_regularisation_d_un_autre_mois_n_est_pas_maintenue_par_le_numero_du_jour():
+    """Régularisation saisie à la main d'un jour d'arrêt d'octobre (aucun maintien calculé pour
+    lui) : sa journée retire la prime comme avant. Le 16/11 maintenu ne la couvre pas."""
+    regul = {
+        "date_complete": "2026-10-16", "type": "arret_maladie", "heures": 7.0,
+        "arret_type": "maladie_simple", "is_regularisation_anterieure": True,
+    }
+    cal = _calendrier_heures(*NOVEMBRE, {16: ARRET}) + [regul]
+    assert _heures(cal, jours_maintien={16}) == round(PLEIN_HEURES * round(144.67 / 151.67, 6), 2)

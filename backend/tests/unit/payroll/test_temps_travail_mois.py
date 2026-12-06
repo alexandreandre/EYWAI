@@ -48,17 +48,43 @@ def test_heures_sup_ignorees_si_la_regle_les_exclut():
     assert res.ratio == 1.0
 
 
+def _avril(*jours: int) -> set[date]:
+    return {date(2026, 4, j) for j in jours}
+
+
+def test_un_jour_maintenu_se_reconnait_a_sa_date_pas_a_son_numero():
+    """Le 17/09 reporté sur octobre n'est pas le 17/10 maintenu (F.M., octobre 2026)."""
+    arret = ((date(2026, 9, 17), 7.0),)
+    res = ratio_du_temps_paye(_heures(jours_arret=arret), jours_maintien={date(2026, 10, 17)})
+    assert res.ratio == round(144.67 / 151.67, 6)
+    assert ratio_du_temps_paye(_heures(jours_arret=arret), jours_maintien={date(2026, 9, 17)}).ratio == 1.0
+
+
+def test_les_jours_maintenus_du_maintien_sont_les_dates_de_la_periode():
+    """Le maintien rend les numéros des jours de la période du bulletin : ce sont ses dates."""
+    from app.modules.payroll.engine.temps_travail_mois import dates_maintenues
+
+    assert dates_maintenues({1, 16}, date(2026, 10, 1), date(2026, 10, 31)) == {
+        date(2026, 10, 1), date(2026, 10, 16)
+    }
+    # Période à cheval (26/09 au 25/10) : le 28 est en septembre, le 3 en octobre.
+    assert dates_maintenues({28, 3}, date(2026, 9, 26), date(2026, 10, 25)) == {
+        date(2026, 9, 28), date(2026, 10, 3)
+    }
+    assert dates_maintenues(None, date(2026, 10, 1), date(2026, 10, 31)) == set()
+
+
 def test_arret_maintenu_reste_paye_le_non_maintenu_retire_sa_journee():
     arret = tuple((date(2026, 4, d), 7.0) for d in (15, 16, 17))
-    assert ratio_du_temps_paye(_heures(jours_arret=arret), jours_maintien={15, 16, 17}).ratio == 1.0
-    res = ratio_du_temps_paye(_heures(jours_arret=arret), jours_maintien={16, 17})
+    assert ratio_du_temps_paye(_heures(jours_arret=arret), jours_maintien=_avril(15, 16, 17)).ratio == 1.0
+    res = ratio_du_temps_paye(_heures(jours_arret=arret), jours_maintien=_avril(16, 17))
     assert res.ratio == round(144.67 / 151.67, 6)
     assert res.detail["arret_non_maintenu"] == 7.0
 
 
 def test_arret_maintenu_retire_si_la_regle_ne_le_compte_pas():
     arret = ((date(2026, 4, 15), 7.0),)
-    res = ratio_du_temps_paye(_heures(jours_arret=arret), jours_maintien={15}, maladie_si_maintien=False)
+    res = ratio_du_temps_paye(_heures(jours_arret=arret), jours_maintien=_avril(15), maladie_si_maintien=False)
     assert res.ratio == round(144.67 / 151.67, 6)
 
 
@@ -110,9 +136,9 @@ def test_mois_entierement_absent_le_temps_non_paye_couvre_tout_le_mois():
     arret = tuple((date(2026, 1, d), 7.0) for d in range(2, 31) if date(2026, 1, d).weekday() < 5)  # 147 h
     temps = TempsDuMois(unite="heures", reference=151.67, jours_arret=arret, mois_entierement_absent=True)
     assert ratio_du_temps_paye(temps, jours_maintien=set()).ratio == 0.0
-    assert ratio_du_temps_paye(temps, jours_maintien={j.day for j, _ in arret}).ratio == 1.0
+    assert ratio_du_temps_paye(temps, jours_maintien={j for j, _ in arret}).ratio == 1.0
     # La moitié des journées maintenues : la moitié de la prime.
-    moitie = {j.day for j, _ in arret[: len(arret) // 2 + 1]}
+    moitie = {j for j, _ in arret[: len(arret) // 2 + 1]}
     part = (len(arret) - len(moitie)) / len(arret)
     assert ratio_du_temps_paye(temps, jours_maintien=moitie).ratio == round(1 - part, 6)
     # Sans le drapeau, l'ancien calcul laissait (151,67 − 147) ÷ 151,67.
