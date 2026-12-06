@@ -695,18 +695,160 @@ def test_le_maintien_du_jour_reporte_porte_sur_ce_seul_jour(sans_base, monkeypat
     assert 0 < verse < (3831.39 if forfait else 2275.0) / 10
 
 
-def test_des_ij_saisies_pour_le_mois_ne_s_additionnent_jamais_a_une_estimation(sans_base):
-    ev = _evenement_reporte(7.0, arret_type="accident_travail")
+def _report_avec_et_sans_saisie(ev, *, avec_arret_du_mois: bool):
+    def calcul(saisie):
+        return maintien_des_arrets_reportes(
+            [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
+            saisie_du_mois=saisie, avec_arret_du_mois=avec_arret_du_mois,
+        )
+    return calcul({"ijss_brut_override": 50.0}), calcul({})
+
+
+@pytest.mark.parametrize("subrogation", [True, False], ids=["subrogation", "sans_subrogation"])
+def test_le_montant_saisi_pour_le_mois_couvre_les_jours_du_mois_et_le_report_garde_son_estimation(
+    sans_base, subrogation
+):
+    """Le suivi des IJ demande « les IJ reçues pour les jours de ce mois » (un clic y retient l'estimation
+    des jours du mois) : le montant saisi pour octobre est celui des jours d'octobre de l'arrêt.
+    Les jours reportés de septembre gardent donc leur estimation, des deux côtés : IJ subrogées
+    versées et déduites du maintien, ou déduites une seule fois sans subrogation (F.M., octobre
+    2026 : saisies en octobre, les IJ des jours de septembre étaient déduites deux fois ; avec
+    subrogation, l'estimation restait déduite du maintien sans être versée)."""
+    ev = {**_evenement_reporte(7.0, arret_type="accident_travail"), "subrogation_active": subrogation}
+    avec, sans = _report_avec_et_sans_saisie(ev, avec_arret_du_mois=True)
+    estimees = sans[0].resultat["ijss"]["ijss_theorique"]
+    assert estimees > 0
+    assert avec[0].resultat["ijss"]["ijss_theorique"] == pytest.approx(estimees)
+    assert avec[0].resultat["maintien"]["maintien_verse"] == pytest.approx(
+        sans[0].resultat["maintien"]["maintien_verse"]
+    )
+    alertes = " ".join(avec[0].resultat.get("alertes") or [])
+    assert "ne couvre que les jours du mois" in alertes
+    assert "ajoutez-les" not in alertes
+
+
+def _avec_ij_validees(monkeypatch, montants: dict) -> list:
+    """Le suivi des IJ : montant validé par (arrêt, année, mois) ; trace les lectures."""
+    from app.modules.payroll.documents import arrets_reportes_bulletin as arb
+
+    lectures = []
+
+    def lire(company_id, absence_id, annee, mois):
+        lectures.append((absence_id, annee, mois))
+        return montants.get((absence_id, annee, mois))
+
+    monkeypatch.setattr(arb, "_ij_validees", lire)
+    return lectures
+
+
+def _reporte_du(jour: int, debut: str, fin: str, subrogation: bool = True) -> dict:
+    return {**_evenement_reporte(7.0, jour=jour, arret_type="accident_travail"),
+            "subrogation_active": subrogation, "date_debut_arret_reel": debut, "date_fin_arret_reel": fin}
+
+
+@pytest.mark.parametrize("subrogation", [True, False], ids=["subrogation", "sans_subrogation"])
+def test_le_montant_valide_au_suivi_de_septembre_paie_les_jours_reportes_de_septembre(
+    sans_base, monkeypatch, subrogation
+):
+    """L'écran du suivi montre, sur la ligne de septembre, les IJ de l'arrêt repris par
+    octobre, et y prend le montant reçu « pour les jours de ce mois ». Tous les jours de
+    septembre de l'arrêt sont reportés : ce montant est le leur, déduit une fois (le
+    relevé d'octobre reste celui des jours d'octobre)."""
+    lectures = _avec_ij_validees(monkeypatch, {(ARRET_ID, 2026, 9): 31.5})
+    # Sans subrogation, la société déduit les IJ (sinon il n'y a rien à déduire).
+    monkeypatch.setitem(REGLAGES, "deduire_ijss_sans_subrogation", not subrogation)
+    evs = [_reporte_du(j, "2026-09-29", "2026-10-16", subrogation) for j in (29, 30)]
+    avec = maintien_des_arrets_reportes(
+        evs, _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
+        saisie_du_mois={"ijss_brut_override": 50.0}, avec_arret_du_mois=True,
+    )
+    assert lectures == [(ARRET_ID, 2026, 9)]
+    ijss = avec[0].resultat["ijss"]
+    assert ijss["ijss_theorique"] == pytest.approx(31.5)
+    maintien = avec[0].resultat["maintien"]
+    assert maintien["maintien_verse"] == pytest.approx(round(maintien["maintien_cible"] - 31.5, 2))
+    assert not any("estimés" in a for a in avec[0].resultat.get("alertes") or [])
+
+
+def test_un_montant_de_septembre_qui_paie_aussi_des_jours_du_bulletin_de_septembre_n_est_pas_partage(
+    sans_base, monkeypatch
+):
+    """L'arrêt commence le 21/09 et septembre en a payé le 21 au 28 : le montant validé
+    de septembre paie aussi ces jours-là. Le partage n'est pas sûr (carence, jours
+    indemnisés) : l'estimation reste, le bulletin le dit."""
+    _avec_ij_validees(monkeypatch, {(ARRET_ID, 2026, 9): 300.0})
+    ev = _reporte_du(29, "2026-09-21", "2026-10-16")
+    sans_releve = maintien_des_arrets_reportes(
+        [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
+        saisie_du_mois={}, avec_arret_du_mois=True,
+    )
+    avec = maintien_des_arrets_reportes(
+        [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
+        saisie_du_mois={}, avec_arret_du_mois=True,
+    )
+    assert avec[0].resultat["ijss"]["ijss_theorique"] == pytest.approx(
+        sans_releve[0].resultat["ijss"]["ijss_theorique"]
+    )
+    alertes = " ".join(avec[0].resultat.get("alertes") or [])
+    assert "300.00 € validés au suivi des IJ de septembre" in alertes
+
+
+def test_sans_releve_du_mois_d_origine_le_bulletin_dit_ou_le_saisir(sans_base, monkeypatch):
+    _avec_ij_validees(monkeypatch, {})
+    ev = _reporte_du(29, "2026-09-29", "2026-10-16")
     avec = maintien_des_arrets_reportes(
         [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
         saisie_du_mois={"ijss_brut_override": 50.0}, avec_arret_du_mois=True,
     )
-    assert avec[0].resultat["ijss"]["ijss_theorique"] == 0.0
-    assert any("IJ de l'arrêt reporté" in a for a in avec[0].resultat.get("alertes") or [])
-    # Sans arrêt du mois, la saisie est celle de l'arrêt reporté : elle n'est pas ignorée.
+    alertes = " ".join(avec[0].resultat.get("alertes") or [])
+    assert "au suivi des IJ de septembre" in alertes
+
+
+def test_point_9_un_releve_valide_eteint_l_alerte_de_maintien_sans_ij_de_l_arret_reporte(sans_base, monkeypatch):
+    """Arrêt reporté sans salaire de référence : Martine n'estime pas ses IJ et le maintien
+    part sans déduction, avec l'alerte critique de feat/r0512-moteur (a180bfa6a). Le relevé
+    validé au suivi de septembre paie ses jours : l'alerte s'éteint. Se joue une fois les deux
+    branches réunies (sauté avant : l'alerte n'existe pas encore ici)."""
+    mss = pytest.importorskip("app.modules.payroll.engine.maintien_salaire_service")
+    code = getattr(mss, "CODE_IJSS_NON_CALCULABLES", None)
+    if code is None:
+        pytest.skip("alerte « maintien sans IJSS déduites » de feat/r0512-moteur absente")
+    import app.modules.payroll.infrastructure.salaires_de_reference as salaires
+
+    monkeypatch.setattr(
+        salaires, "poser_salaires_de_reference",
+        lambda arret, eid: arret.__setitem__("salaires_bruts_reference", [0.0, 0.0, 0.0]),
+    )
+    # Maladie (le salaire journalier de base des IJ est celui des trois mois de référence),
+    # du 08/09 au 16/10 : tous les jours de septembre reportés.
+    evs = [
+        {**_reporte_du(j, "2026-09-08", "2026-10-16"), "arret_type": "maladie_simple"}
+        for j in range(8, 31)
+    ]
+
+    def critiques(montants):
+        _avec_ij_validees(monkeypatch, montants)
+        ctx = _contexte(False)
+        ctx.alertes_baremes = []
+        blocs = maintien_des_arrets_reportes(
+            evs, ctx, company_id="societe", employee_id="A", year=2026, month=10,
+            saisie_du_mois={"ijss_brut_override": 50.0}, avec_arret_du_mois=True,
+        )
+        return blocs, [a for a in ctx.alertes_baremes if isinstance(a, dict) and a.get("code") == code]
+
+    sans, alerte = critiques({})
+    assert sans[0].resultat["ijss"]["ijss_theorique"] == 0.0
+    assert len(alerte) == 1
+    avec, alerte = critiques({(ARRET_ID, 2026, 9): 610.0})
+    assert alerte == []
+    assert avec[0].resultat["ijss"]["ijss_theorique"] == pytest.approx(610.0)
+
+
+def test_sans_arret_du_mois_le_montant_saisi_est_celui_de_l_arret_reporte(sans_base):
     seul = maintien_des_arrets_reportes(
-        [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
-        saisie_du_mois={"ijss_brut_override": 50.0}, avec_arret_du_mois=False,
+        [_evenement_reporte(7.0, arret_type="accident_travail")], _contexte(False), company_id="societe",
+        employee_id="A", year=2026, month=10, saisie_du_mois={"ijss_brut_override": 50.0},
+        avec_arret_du_mois=False,
     )
     assert seul[0].resultat["ijss"]["ijss_theorique"] == pytest.approx(50.0)
 
@@ -718,9 +860,17 @@ def test_ij_saisies_sans_arret_du_mois_vont_au_premier_arrete_reporte_seulement(
         [premier, second], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
         saisie_du_mois={"ijss_brut_override": 50.0}, avec_arret_du_mois=False,
     )
+    seul = maintien_des_arrets_reportes(
+        [second], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
+        saisie_du_mois={}, avec_arret_du_mois=False,
+    )
     assert [b.absence_id for b in blocs] == ["premier", "second"]
     assert blocs[0].resultat["ijss"]["ijss_theorique"] == pytest.approx(50.0)
-    assert blocs[1].resultat["ijss"]["ijss_theorique"] == 0.0
+    # Le second garde son estimation, versée et déduite comme elle a été calculée.
+    assert blocs[1].resultat["ijss"]["ijss_theorique"] == pytest.approx(seul[0].resultat["ijss"]["ijss_theorique"])
+    assert blocs[1].resultat["maintien"]["maintien_verse"] == pytest.approx(
+        seul[0].resultat["maintien"]["maintien_verse"]
+    )
     alertes = blocs[1].resultat.get("alertes") or []
     assert "celui de l'arrêt reporté du 08/09/26" in alertes[-1]
 

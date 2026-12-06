@@ -218,6 +218,43 @@ def _cumul_agirc_arrco_debut_mois(
         return 0.0, 0.0, 0.0
 
 
+#: Base de la CET déjà appelée sur l'année civile (régularisation progressive).
+CLE_CUMUL_CET = "cumul_assiette_cet_appliquee"
+
+
+def _cet_appliquee_debut_mois(
+    contexte: ContextePaie, cumul_brut_avant: float, cumul_pss_avant: float
+) -> float | None:
+    """Base de la CET déjà appelée sur l'année, avant ce mois ; None si inconnue.
+
+    Stockée depuis la régularisation de la CET (`CLE_CUMUL_CET`). À défaut :
+    en janvier, rien ; le premier mois après une reprise, celle que l'ancien
+    logiciel a appelée sur ses cumuls (il régularise : LEWIS, octobre 2026,
+    F20) ; sinon inconnue (mois calculés par Martine avant ce mécanisme, qui
+    n'appelait la CET que sur le mois)."""
+    if getattr(contexte, "month", None) == 1:
+        return 0.0
+    cumuls_racine = getattr(contexte, "cumuls", None) or {}
+    cumuls = cumuls_racine.get("cumuls") if isinstance(cumuls_racine, dict) else None
+    if isinstance(cumuls, dict) and cumuls.get(CLE_CUMUL_CET) is not None:
+        try:
+            return float(cumuls.get(CLE_CUMUL_CET) or 0.0)
+        except (TypeError, ValueError):
+            return None
+    if getattr(contexte, "fin_de_la_reprise", None):
+        return _cet_due_sur_le_cumul(cumul_brut_avant, cumul_pss_avant)
+    return None
+
+
+def _cet_due_sur_le_cumul(cumul_brut: float, cumul_pss: float) -> float:
+    """Base de la CET due sur l'année à ce jour : tout le cumul brut, dans la
+    limite de 8 plafonds, quand il dépasse le cumul des plafonds ; rien sinon
+    (Agirc-Arrco, régularisation progressive)."""
+    if cumul_brut <= cumul_pss:
+        return 0.0
+    return min(cumul_brut, lc.FACTEUR_PLAFOND_TRANCHE_2 * cumul_pss)
+
+
 def _cumul_tranche_1_appliquee_debut_mois(
     contexte: ContextePaie, cumul_brut_avant: float, cumul_t2_applique_avant: float
 ) -> float:
@@ -547,8 +584,35 @@ def _calculer_assiettes(
     # dépasse le plafond — apprécié comme les tranches, sur le cumul annuel :
     # tant que le cumul brut reste sous le cumul PSS, pas de CET (AGOUMBI Zone
     # 404 05/2026 : 4 608 € sur un mois, cumul sous le plafond, pas de CET).
-    if cumul_tranche_2_correct > 0:
-        assiette_cet = min(salaire_brut, lc.FACTEUR_PLAFOND_TRANCHE_2 * pss_calcule)
+    # Régularisation progressive (Agirc-Arrco, fiche « Taux de cotisations » :
+    # « calculée sur l'ensemble de la rémunération annuelle du salarié dans le
+    # cadre de la régularisation progressive », lue le 05/12/2026) : ce mois
+    # porte la CET due sur l'année à ce jour moins celle due à la fin du mois
+    # d'avant. Le cumul qui dépasse le plafond la doit sur tout le cumul ; celui
+    # qui repasse dessous la rend (LEWIS, octobre 2026, F20 : −46,28 € rendus
+    # par l'ancien logiciel, rien par Martine). Rémunération stable au-dessus
+    # du plafond : le brut du mois, comme avant.
+    assiette_cet_du_mois = (
+        min(salaire_brut, lc.FACTEUR_PLAFOND_TRANCHE_2 * pss_calcule)
+        if cumul_tranche_2_correct > 0
+        else 0.0
+    )
+    cet_appliquee_avant = _cet_appliquee_debut_mois(
+        contexte, cumul_brut_avant, cumul_pss_avant
+    )
+    cumul_cet_appliquee: float | None = None
+    if cet_appliquee_avant is None or cumul_pss_avant <= 0 < cumul_brut_avant:
+        # CET déjà appelée inconnue (cumuls d'avant ce mécanisme, hors premier
+        # mois après une reprise), ou cumuls incomplets : le mois seul, comme
+        # avant. Jamais rendre une CET que Martine n'a pas appelée.
+        assiette_cet = assiette_cet_du_mois
+        if cet_appliquee_avant is not None:
+            cumul_cet_appliquee = round(cet_appliquee_avant + assiette_cet, 2)
+    else:
+        assiette_cet = round(
+            _cet_due_sur_le_cumul(cumul_brut_incl, cumul_pss_incl) - cet_appliquee_avant, 2
+        )
+        cumul_cet_appliquee = round(cet_appliquee_avant + assiette_cet, 2)
     # Cumuls à jour (année civile), exposés via contexte pour persistance par
     # mettre_a_jour_cumuls (cf. payslip_run_common.py) — jamais un `if` sur un
     # salarié précis, s'applique uniformément à tous.
@@ -563,6 +627,8 @@ def _calculer_assiettes(
                 cumul_t1_applique_avant + assiette_tranche_1, 2
             ),
         }
+        if cumul_cet_appliquee is not None:
+            contexte.agirc_arrco_cumuls_mois_courant[CLE_CUMUL_CET] = cumul_cet_appliquee
     except Exception:
         pass
 
@@ -685,6 +751,9 @@ def _calculer_assiettes(
         "brut_plafonne": brut_plafonne,
         "tranche_2": round(assiette_tranche_2, 2),
         "assiette_cet": round(assiette_cet, 2),
+        # La part du mois seul, sans la régularisation de l'année : la
+        # surcotisation de la retraite progressive la compare au temps plein.
+        "assiette_cet_du_mois": round(assiette_cet_du_mois, 2),
         # Chômage, AGS (code) et APEC (base du barème) : limite de 4 plafonds.
         "brut_4_plafonds": assiette_4_plafonds,
         "brut_cadre_4_plafonds": assiette_4_plafonds,
@@ -949,7 +1018,9 @@ def _surcotisation_retraite_progressive(
         plafond=plafond,
         assiette_plafonnee=float(assiettes.get("brut_plafonne") or 0.0),
         assiette_tranche_2=float(assiettes.get("tranche_2") or 0.0),
-        assiette_cet=float(assiettes.get("assiette_cet") or 0.0),
+        assiette_cet=float(
+            assiettes.get("assiette_cet_du_mois", assiettes.get("assiette_cet")) or 0.0
+        ),
         calculer_ligne=_calculer_une_ligne,
     )
 
@@ -1318,10 +1389,10 @@ def calculer_cotisations(
             taux_salarial,
             taux_patronal_final,
             coti_id=coti_id,
-            # Base "tranche_2" : régularisation progressive Agirc-Arrco, cf.
-            # `_cumul_agirc_arrco_debut_mois` — l'assiette peut légitimement
-            # devenir négative (jamais plafonnée à 0) un mois donné.
-            autoriser_assiette_negative=(base_id == "tranche_2"),
+            # Bases "tranche_2" et "assiette_cet" : régularisation progressive
+            # Agirc-Arrco, cf. `_cumul_agirc_arrco_debut_mois` — l'assiette peut
+            # légitimement devenir négative (jamais plafonnée à 0) un mois donné.
+            autoriser_assiette_negative=(base_id in ("tranche_2", "assiette_cet")),
         )
 
         if ligne_calculee:

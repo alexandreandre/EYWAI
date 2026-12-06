@@ -26,6 +26,7 @@ MAJORATION_FORFAIT_JOURS_METALLURGIE = 0.30
 from app.modules.payroll.engine.salaire_contractuel import salaire_du_mois_complet
 from app.modules.payroll.engine.temps_travail_mois import (
     TempsDuMois,
+    dates_maintenues,
     ratio_du_temps_paye,
 )
 from app.shared.seniority_reference import resolve_date_anciennete_from_contrat
@@ -94,7 +95,7 @@ def _signaler_prime_sur_un_mois_sans_salaire(
     montant: float,
     temps_du_mois: TempsDuMois | None,
     *,
-    jours_maintien: set[int] | None,
+    jours_maintien: set[date] | None,
     maladie_si_maintien: bool,
 ) -> None:
     """Prime versée alors que le salaire du mois est retenu en entier, sans maintien : on le dit.
@@ -203,6 +204,9 @@ def calculer_ligne_prime_anciennete(
     suit le temps payé (`temps_travail_mois.ratio_du_temps_paye`). Sans lui, le
     mois est réputé payé en entier.
     """
+    # Les jours maintenus en dates de la période : un jour d'un autre mois n'est
+    # jamais pris pour celui du mois qui porte le même numéro.
+    maintenus = dates_maintenues(jours_maintien, date_debut_periode, date_fin_periode)
     specificites = contexte.contrat.get("specificites_paie", {}) or {}
     if isinstance(specificites, dict):
         prime_anc_spec = specificites.get("prime_anciennete", {}) or {}
@@ -384,7 +388,7 @@ def calculer_ligne_prime_anciennete(
         )
         temps = ratio_du_temps_paye(
             temps_du_mois,
-            jours_maintien=jours_maintien,
+            jours_maintien=maintenus,
             maladie_si_maintien=prorata_cfg["maladie_si_maintien"],
             inclure_heures_sup=prorata_cfg["inclure_heures_sup"],
             ratio_plafond=plafond_f,
@@ -418,7 +422,7 @@ def calculer_ligne_prime_anciennete(
         contexte,
         montant_final,
         temps_du_mois,
-        jours_maintien=jours_maintien,
+        jours_maintien=maintenus,
         maladie_si_maintien=prorata_cfg["maladie_si_maintien"],
     )
 

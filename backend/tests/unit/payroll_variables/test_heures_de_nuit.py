@@ -200,3 +200,42 @@ class TestLaLigneDuBulletin:
 
     def test_un_montant_corrige_a_la_main_n_affiche_pas_de_taux(self):
         assert base_et_taux_d_une_variable({**self.SAISIE, "manual_override": True}) == {}
+
+
+class TestLeSalaireDuMois:
+    """Octobre relu après le SMIC du 01/12/2026 porté sur la fiche : la
+    majoration se calcule au salaire d'octobre (historique de salaire), celui
+    que le bulletin paie (F6, 05/12/2026)."""
+
+    def test_un_mois_passe_garde_son_taux_horaire(self, monkeypatch):
+        from unittest.mock import MagicMock
+
+        arrivees = dict(zip(SEMAINE[:4], ["20:00", "20:00", "20:00", "20:12"]))
+        prevu, reel = _semaine(arrivees)
+        fiche = {**FICHE, "salaire_de_base": {"valeur": 1897.39}}
+        TestLaRegleLewis()._brancher(monkeypatch, fiche, prevu, reel)
+        historique = MagicMock()
+        historique.select.return_value = historique
+        historique.eq.return_value = historique
+        historique.in_.return_value = historique
+        historique.execute.return_value = MagicMock(
+            data=[
+                {
+                    "id": "h1",
+                    "employee_id": fiche["id"],
+                    "effective_date": "2026-12-01",
+                    "ancien_salaire": {"valeur": 1867.06},
+                    "nouveau_salaire": {"valeur": 1897.39},
+                }
+            ]
+        )
+        employes = gm.supabase.table.return_value
+        gm.supabase.table.side_effect = lambda nom: historique if nom == "salary_history" else employes
+
+        res = gm.generate_monthly_variables("c", 2026, 10, dry_run=True)
+
+        (ligne,) = res["preview"]
+        # 1 867,06 / 151,67 = 12,3103 €/h ; 25 % : 3,0776 € ; 35 h : 107,72 €
+        # (109,47 € au salaire de la fiche, 1 897,39 €).
+        taux = round(resolve_hourly_rate({**fiche, "salaire_de_base": 1867.06}) * 25 / 100, 4)
+        assert ligne["amount"] == round(taux * 35, 2) == 107.72

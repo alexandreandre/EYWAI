@@ -22,13 +22,13 @@ Pour les deux générateurs, heures et forfait jours.
 
 from __future__ import annotations
 
-import copy
 import logging
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
 from app.modules.payroll.application.arrets_reportes import CLE_TRACE, Report
+from app.shared.domain.pluriel import de_mois
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +236,8 @@ def maintien_des_arrets_reportes(
     groupes = [suite for groupe in _regrouper_par_arret(candidats) for suite in _suites_consecutives(groupe)]
     override = saisie.get("ijss_brut_override")
     blocs: list[BlocReporte] = []
+    #: Les jours du bloc qui a pris la saisie du mois (sans arrêt du mois).
+    saisie_prise_par: list[date] | None = None
     for groupe in groupes:
         arret = _arret_de_jours_candidats(groupe, contexte, sortie)
         jours = [d for d, _ in groupe]
@@ -254,25 +256,46 @@ def maintien_des_arrets_reportes(
         if saisie.get("maintien_base_ouvree"):
             arret["maintien_base_ouvree"] = True
             arret["ijss_releve_du_bulletin"] = True
-        # IJ saisies pour le mois : sans arrêt du mois, elles sont celles de
-        # l'arrêt reporté ; avec un arrêt du mois, elles lui reviennent et
-        # l'estimation de l'arrêt reporté ne s'y ajoute pas (dit plus bas).
-        # Plusieurs arrêts reportés sans arrêt du mois : la saisie va au premier,
-        # les autres ne reçoivent pas d'estimation en plus.
-        ij_saisies_ailleurs = override is not None and (avec_arret_du_mois or bool(blocs))
-        if override is not None and not ij_saisies_ailleurs:
+        absence_id = next((str(ev.get("absence_id") or "") for _, ev in groupe if ev.get("absence_id")), "")
+        # Le relevé des IJ se saisit au suivi par arrêt et par mois, « pour les
+        # jours de ce mois » ; la ligne du mois d'origine y montre l'estimation
+        # des jours reportés. Son montant validé paie ces jours quand ils sont
+        # tous reportés : il remplace leur estimation, une fois (F.M., octobre
+        # 2026). Le relevé saisi pour le mois du bulletin est celui de l'arrêt
+        # du mois : les jours reportés n'y sont pas, ils gardent sinon leur
+        # estimation, versée en IJ subrogées et déduite du maintien comme elle a
+        # été calculée. Sans arrêt du mois, la saisie est celle du premier arrêt
+        # reporté qui n'a pas de relevé à lui. Dit au bulletin.
+        releve, partage = releve_des_jours_reportes(company_id, absence_id, groupe)
+        prend_la_saisie = (
+            releve is None and override is not None and not avec_arret_du_mois and saisie_prise_par is None
+        )
+        if releve is not None:
+            arret["ijss_brut_override"] = releve
+            arret.pop("ijss_releve_du_bulletin", None)  # un relevé de la caisse, pas une retenue Cegid
+        elif prend_la_saisie:
             arret["ijss_brut_override"] = override
+            saisie_prise_par = jours
         poser_salaires_de_reference(arret, employee_id)
         resultat = calculer_maintien(arret, contexte, settings, debut, fin)
         noter_l_arret_apres_la_sortie(arret, resultat)
-        if ij_saisies_ailleurs:
-            resultat = _sans_ij_estimees(
+        if releve is None and not prend_la_saisie:
+            _dire_ou_saisir_le_releve(
                 resultat,
                 jours,
-                "celui de l'arrêt du mois" if avec_arret_du_mois else f"celui de l'arrêt reporté {libelle_des_jours(blocs[0].jours)}",
+                partage,
+                None
+                if override is None
+                else "ne couvre que les jours du mois"
+                if avec_arret_du_mois or saisie_prise_par is None
+                else f"est celui de l'arrêt reporté {libelle_des_jours(saisie_prise_par)}",
             )
-        absence_id = next((str(ev.get("absence_id") or "") for _, ev in groupe if ev.get("absence_id")), "")
         blocs.append(BlocReporte(absence_id, jours, resultat))
+    if override is not None and not avec_arret_du_mois and saisie_prise_par is None and blocs:
+        blocs[-1].resultat.setdefault("alertes", []).append(
+            f"Le montant d'IJ saisi pour le mois ({float(override):.2f} €) ne va à aucun arrêt : "
+            "les arrêts reportés ont le relevé validé de leur mois."
+        )
     return blocs
 
 
@@ -287,20 +310,82 @@ def _suites_consecutives(groupe: list[tuple[date, dict[str, Any]]]) -> list[list
     return suites
 
 
-def _sans_ij_estimees(resultat: dict[str, Any], jours: list[date], attribue_a: str) -> dict[str, Any]:
-    """IJ saisies pour le mois : l'estimation de l'arrêt reporté ne s'y ajoute jamais."""
-    resultat = copy.deepcopy(resultat)
-    ijss = resultat.setdefault("ijss", {})
+def _ij_validees(company_id: str, absence_id: str, year: int, month: int) -> float | None:
+    """Le montant validé au suivi des IJ pour cet arrêt et ce mois (lecture seule)."""
+    from app.modules.ijss_tracking.infrastructure.repository import (
+        ij_validees_de_l_arret,
+    )
+
+    return ij_validees_de_l_arret(company_id, absence_id, year, month)
+
+
+def releve_des_jours_reportes(
+    company_id: str | None, absence_id: str, groupe: list[tuple[date, dict[str, Any]]]
+) -> tuple[float | None, str | None]:
+    """Le relevé validé qui paie les jours reportés, et sinon pourquoi il n'est pas pris.
+
+    La ligne du suivi d'un mois porte les IJ des jours de l'arrêt dans ce mois. Tous
+    reportés : son montant est le leur. Une partie payée par le bulletin de ce mois :
+    le partage n'est pas sûr (carence, jours indemnisés), l'estimation reste."""
+    if not company_id or not absence_id or not groupe:
+        return None, None
+    jours = {d for d, _ in groupe}
+    debuts = [d for _, ev in groupe if (d := _date_iso(ev.get("date_debut_arret_reel"))) is not None]
+    fins = [d for _, ev in groupe if (d := _date_iso(ev.get("date_fin_arret_reel"))) is not None]
+    if not debuts or not fins:
+        return None, None
+    debut_arret, fin_arret = min(debuts), max(fins)
+    total = 0.0
+    for annee, mois in sorted({(d.year, d.month) for d in jours}):
+        try:
+            valide = _ij_validees(company_id, absence_id, annee, mois)
+        except Exception:
+            logger.warning("IJ validées de l'arrêt %s non lues : estimation gardée", absence_id, exc_info=True)
+            return None, f"le montant validé au suivi des IJ {de_mois(mois)} n'a pas pu être lu"
+        premier, dernier = _mois_civil(date(annee, mois, 1))
+        jour, du_mois = max(premier, debut_arret), set()
+        while jour <= min(dernier, fin_arret):
+            du_mois.add(jour)
+            jour += timedelta(days=1)
+        if valide is None:
+            return None, None
+        if not du_mois <= jours:
+            return None, (
+                f"les {valide:.2f} € validés au suivi des IJ {de_mois(mois)} paient aussi des jours "
+                f"que le bulletin {de_mois(mois)} a comptés : le partage n'est pas sûr"
+            )
+        total += valide
+    return round(total, 2), None
+
+
+def _date_iso(valeur: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(valeur)[:10]) if valeur else None
+    except ValueError:
+        return None
+
+
+def _dire_ou_saisir_le_releve(
+    resultat: dict[str, Any], jours: list[date], partage: str | None, montant_saisi: str | None
+) -> None:
+    """Jours reportés sans relevé à eux : l'estimation reste, et le bulletin dit où saisir le leur."""
+    ijss = resultat.get("ijss") or {}
     estimees = float(ijss.get("ijss_theorique") or 0.0)
-    ijss["ijss_theorique"] = 0.0
-    ijss["ijss_estimees_non_versees"] = round(estimees, 2)
-    if estimees > 0:
-        resultat.setdefault("alertes", []).append(
-            f"IJ de l'arrêt reporté {libelle_des_jours(jours)} ({estimees:.2f} € estimés) non versées : "
-            f"le montant d'IJ saisi pour le mois est {attribue_a}. "
-            "Si la CPAM les a payées avec, ajoutez-les à la saisie."
-        )
-    return resultat
+    indemnises = int(ijss.get("nb_jours_indemnises") or 0)
+    if montant_saisi is None and partage is None and (estimees > 0 or indemnises == 0):
+        return  # l'estimation, ou rien à verser : comme pour tout arrêt sans relevé
+    origine = sorted({(d.year, d.month) for d in jours})
+    ou = f"au suivi des IJ {de_mois(origine[0][1])}" if len(origine) == 1 else "au suivi des IJ de leur mois"
+    phrases = [
+        f"IJ de l'arrêt reporté {libelle_des_jours(jours)} : "
+        + (f"{estimees:.2f} € estimés, gardés pour ces jours." if estimees > 0 else "non estimées.")
+    ]
+    if partage:
+        phrases.append(f"{partage[0].upper()}{partage[1:]}.")
+    if montant_saisi:
+        phrases.append(f"Le montant d'IJ saisi pour le mois {montant_saisi} : ne les y ajoutez pas.")
+    phrases.append(f"Le relevé de ces jours se saisit {ou}.")
+    resultat.setdefault("alertes", []).append(" ".join(phrases))
 
 
 @dataclass

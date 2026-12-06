@@ -109,6 +109,7 @@ COMMUNES: dict[str, dict[str, str]] = {
         "preparer_cumuls_dixieme": "la base du dixième des congés",
         "base_precarite_du_bulletin": "la base de l'indemnité de fin de CDD",
         "prepare_salary_evolution_for_payslip": "le salaire daté du mois",
+        "fiche_au_salaire_du_mois": "la retenue d'activité partielle au salaire du mois (F6, 05/12)",
         "inject_loan_benefit_in_kind": "l'avantage d'un prêt",
         "normalize_classification_for_payroll": "la classification",
         "build_convention_collective_payload": "la convention collective",

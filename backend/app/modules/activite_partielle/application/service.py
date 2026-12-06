@@ -136,12 +136,20 @@ def _salaries_du_mois(company_id: str, year: int, month: int) -> list[dict[str, 
         .data
         or []
     )
-    return [
+    du_mois = [
         r
         for r in rows
         if str(r.get("hire_date") or "0000")[:10] <= fin
         and str(r.get("employment_status") or "actif") == "actif"
     ]
+    # Le salaire que le bulletin du mois paie, pas celui de la fiche ce jour :
+    # l'onglet posait les heures chômées d'un mois passé au salaire d'après
+    # (SMIC du 01/12/2026 pour octobre, F6 du 05/12/2026).
+    from app.modules.employees.application.salaire_du_mois import (
+        fiches_au_salaire_du_mois,
+    )
+
+    return fiches_au_salaire_du_mois(_db(), company_id, du_mois, year, month)
 
 
 def _lignes_ap_du_mois(company_id: str, year: int, month: int) -> list[dict[str, Any]]:

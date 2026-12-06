@@ -157,6 +157,10 @@ def scene(monkeypatch):
             raise PayslipBadRequestError("Ce bulletin a été remis au salarié.")
 
     monkeypatch.setattr(payslip_cmds, "refuser_si_remis", remis)
+    trace["repris"] = False
+    monkeypatch.setattr(
+        mod, "_repris_par_le_bulletin_suivant", lambda cid, arret, y, m, bulletin: trace["repris"]
+    )
     return lignes, trace
 
 
@@ -189,6 +193,22 @@ def test_ij_recues_bulletin_remis_ne_touche_pas_le_bulletin(scene):
     assert "Rappel de maintien de salaire" in res["message"]
     assert trace["appliquees"] == []
     assert trace["saisies"] == []
+    assert lignes["exp-1"]["ijss_brut_validated"] == 254.1
+
+
+def test_ij_recues_d_un_arret_repris_par_le_bulletin_suivant(scene):
+    """Arrêt saisi après la remise d'octobre, repris par novembre : le montant d'octobre
+    paie ces jours sur le bulletin de novembre. Pas de « Rappel de maintien » à la main,
+    qui les ferait compter deux fois."""
+    lignes, trace = scene
+    trace["bulletin"] = {"id": "ps-1"}
+    trace["remis"] = True
+    trace["repris"] = True
+    res = mod.enregistrer_ij_recues("co-1", "abs-1", 2026, 10, 254.1, "u-1")
+    assert res["statut"] == "repris_par_le_bulletin_suivant"
+    assert "bulletin de novembre" in res["message"]
+    assert "Rappel de maintien" not in res["message"]
+    assert trace["appliquees"] == [] and trace["saisies"] == []
     assert lignes["exp-1"]["ijss_brut_validated"] == 254.1
 
 

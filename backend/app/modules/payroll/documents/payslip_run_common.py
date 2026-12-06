@@ -204,6 +204,15 @@ def mettre_a_jour_cumuls(
                 ),
                 2,
             )
+        # Base de la CET déjà appelée (régularisation progressive, F20) :
+        # posée seulement quand le mois l'a connue ; absente, la CET du mois
+        # suivant reste celle du mois seul.
+        from app.modules.payroll.engine.calcul_cotisations import CLE_CUMUL_CET
+
+        if agirc_arrco_cumuls.get(CLE_CUMUL_CET) is not None:
+            cumuls[CLE_CUMUL_CET] = round(float(agirc_arrco_cumuls[CLE_CUMUL_CET]), 2)
+        elif mois == 1:
+            cumuls.pop(CLE_CUMUL_CET, None)
 
     if reduction_generale_mois:
         nouveau_total = reduction_generale_mois.get(

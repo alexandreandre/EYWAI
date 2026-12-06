@@ -62,8 +62,9 @@ class _Requete:
 
 class _Base:
     def table(self, nom: str) -> _Requete:
-        assert nom == "employees", nom
-        return _Requete(SALARIES)
+        # Les fiches, et leur historique de salaire (aucun ici).
+        assert nom in ("employees", "salary_history"), nom
+        return _Requete(SALARIES if nom == "employees" else [])
 
 
 @pytest.fixture

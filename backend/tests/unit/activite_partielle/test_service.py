@@ -901,3 +901,41 @@ def test_l_ecran_donne_l_indemnite_du_bulletin_quand_il_existe(base):
     assert vue["salaries"][0]["indemnite_bulletin"] == 560.12
     base.tables["payslips"] = []
     assert svc.lister_mois("co", 2026, 11)["salaries"][0]["indemnite_bulletin"] is None
+
+
+def _hausse_au_1er_decembre(base):
+    """La fiche porte le salaire de décembre ; novembre se paie à l'ancien
+    (historique de salaire), comme le bulletin (F6, 05/12/2026)."""
+    base.tables["employees"][0]["salaire_de_base"] = {"type": "mensuel", "valeur": 2216.67}
+    base.tables["salary_history"] = [
+        {
+            "id": "h1",
+            "employee_id": "e1",
+            "company_id": "co",
+            "effective_date": "2026-12-01",
+            "ancien_salaire": {"valeur": 2166.67},
+            "nouveau_salaire": {"valeur": 2216.67},
+        }
+    ]
+
+
+def test_un_mois_passe_se_pose_au_salaire_de_ce_mois(base):
+    _hausse_au_1er_decembre(base)
+    res = svc.poser_heures_du_mois(
+        "co", 2026, 11, [{"employee_id": "e1", "heures": 56}], "u"
+    )
+    (r,) = res["resultats"]
+    # 2 166,67 / 151,67 = 14,2857 €/h, pas 2 216,67 / 151,67 = 14,6154 €/h.
+    assert r["taux_horaire"] == pytest.approx(14.2857, abs=0.0001)
+    assert r["retenue"] == pytest.approx(800.0, abs=0.01)
+    assert svc.lister_mois("co", 2026, 11)["salaries"][0]["taux_horaire"] == pytest.approx(
+        14.2857, abs=0.0001
+    )
+
+
+def test_le_mois_de_la_hausse_se_pose_au_nouveau_salaire(base):
+    _hausse_au_1er_decembre(base)
+    res = svc.poser_heures_du_mois(
+        "co", 2026, 12, [{"employee_id": "e1", "heures": 7}], "u"
+    )
+    assert res["resultats"][0]["taux_horaire"] == pytest.approx(14.6154, abs=0.0001)

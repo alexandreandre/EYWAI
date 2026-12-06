@@ -143,10 +143,25 @@ def activite_partielle_dans_la_reference(temps: TempsDuMois) -> float:
     return chome * float(temps.reference) / float(propre)
 
 
+def dates_maintenues(jours_maintien: Iterable[int | date] | None, debut: date, fin: date) -> set[date]:
+    """Les jours maintenus en dates. Le maintien les rend par leur numéro dans la période du
+    bulletin (`compute_jours_avec_maintien_mois`) : le 17 est le 17 de cette période, jamais le
+    17 du mois d'avant (F.M., octobre 2026 : le 17/09 reporté passait pour le 17/10 maintenu)."""
+    jours = set(jours_maintien or ())
+    dates = {j for j in jours if isinstance(j, date)}
+    numeros = {j for j in jours if isinstance(j, int)}
+    jour = debut
+    while numeros and jour <= fin:
+        if jour.day in numeros:
+            dates.add(jour)
+        jour += timedelta(days=1)
+    return dates
+
+
 def ratio_du_temps_paye(
     temps: TempsDuMois,
     *,
-    jours_maintien: Optional[Set[int]] = None,
+    jours_maintien: set[date] | None = None,
     maladie_si_maintien: bool = True,
     inclure_heures_sup: bool = True,
     ratio_plafond: float | None = None,
@@ -154,14 +169,14 @@ def ratio_du_temps_paye(
     """Ratio de la prime : 1 − temps non payé ÷ référence, plus les heures sup majorées.
 
     Un jour d'arrêt reste payé quand l'employeur le maintient (`jours_maintien`,
-    jours du mois) et que la règle le prévoit (`maladie_si_maintien`).
+    en dates : `dates_maintenues`) et que la règle le prévoit (`maladie_si_maintien`).
     """
     jours_maintien = jours_maintien or set()
     reference = float(temps.reference)
     arret_non_maintenu = sum(
         float(quantite)
         for jour, quantite in temps.jours_arret
-        if not (maladie_si_maintien and jour.day in jours_maintien)
+        if not (maladie_si_maintien and jour in jours_maintien)
     )
     activite_partielle = activite_partielle_dans_la_reference(temps)
     non_paye = (

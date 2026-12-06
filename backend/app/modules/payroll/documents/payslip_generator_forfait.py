@@ -316,6 +316,30 @@ def process_payslip_generation_forfait(
 
         absences_rows = _stamp_source_absence_conges(planned_data_all_months, employee_id)
 
+        # Le salaire du mois (historique de salaire), lu une fois : celui de la
+        # ligne « Salaire de base » et celui de la retenue d'activité partielle,
+        # comme en heures (F6 du 05/12/2026).
+        from app.modules.payroll.application.salary_evolution_payroll import (
+            fiche_au_salaire_du_mois,
+            prepare_salary_evolution_for_payslip,
+        )
+
+        salary_evo = None
+        try:
+            salary_evo = prepare_salary_evolution_for_payslip(
+                employee_id, str(company_id), year, month,
+                persister=bac_a_sable is None,
+            )
+        except LectureIndispensable:
+            # Salaire ou historique illisible : le bulletin n'est pas calculé,
+            # plutôt que payé au salaire de la fiche sans prorata ni rappel.
+            raise
+        except Exception as evo_err:
+            logger.warning(f"Erreur résolution évolution salaire (forfait): {evo_err}")
+            from app.modules.payroll.engine.replis import CODE_REPLI_EVOLUTION_SALAIRE, noter_repli
+
+            noter_repli(CODE_REPLI_EVOLUTION_SALAIRE)
+
         # Activité partielle posée au calendrier : les deux lignes du mois
         # (retenue, indemnité), calculées comme en heures (mêmes fonctions), un
         # jour chômé valant 7 h. En mémoire seulement : le calendrier fait foi.
@@ -350,7 +374,7 @@ def process_payslip_generation_forfait(
         saisies_lues = list(saisies_res.data or [])
         saisies_res.data, alerte_activite_partielle = lignes_du_calendrier(
             str(company_id),
-            {**employee_data, "is_forfait_jour": True},
+            {**fiche_au_salaire_du_mois(employee_data, salary_evo), "is_forfait_jour": True},
             year,
             month,
             prevu_ap,
@@ -528,32 +552,15 @@ def process_payslip_generation_forfait(
             "saisie_du_mois": saisies_data,
         }
 
-        try:
-            from app.modules.payroll.application.salary_evolution_payroll import (
-                prepare_salary_evolution_for_payslip,
-            )
-
-            salary_evo = prepare_salary_evolution_for_payslip(
-                employee_id, str(company_id), year, month,
-                persister=bac_a_sable is None,
-            )
-            if salary_evo:
-                remuneration = contrat_json_content.setdefault("remuneration", {})
-                if salary_evo.get("salaire_de_base"):
-                    remuneration["salaire_de_base"] = salary_evo["salaire_de_base"]
-                if salary_evo.get("evolution_salaire_mois"):
-                    remuneration["evolution_salaire_mois"] = salary_evo[
-                        "evolution_salaire_mois"
-                    ]
-        except LectureIndispensable:
-            # Salaire ou historique illisible : le bulletin n'est pas calculé,
-            # plutôt que payé au salaire de la fiche sans prorata ni rappel.
-            raise
-        except Exception as evo_err:
-            logger.warning(f"Erreur résolution évolution salaire (forfait): {evo_err}")
-            from app.modules.payroll.engine.replis import CODE_REPLI_EVOLUTION_SALAIRE, noter_repli
-
-            noter_repli(CODE_REPLI_EVOLUTION_SALAIRE)
+        # Le salaire du mois, lu avant l'activité partielle (voir plus haut).
+        if salary_evo:
+            remuneration = contrat_json_content.setdefault("remuneration", {})
+            if salary_evo.get("salaire_de_base"):
+                remuneration["salaire_de_base"] = salary_evo["salaire_de_base"]
+            if salary_evo.get("evolution_salaire_mois"):
+                remuneration["evolution_salaire_mois"] = salary_evo[
+                    "evolution_salaire_mois"
+                ]
 
         from app.modules.employee_loans.application.payroll_integration import (
             inject_loan_benefit_in_kind,

@@ -304,7 +304,7 @@ export async function listerArretsDuMois(year: number, month: number): Promise<A
 }
 
 export interface ReponseIjRecues {
-  statut: 'en_attente_du_bulletin' | 'bulletin_recalcule' | 'bulletin_remis';
+  statut: 'en_attente_du_bulletin' | 'bulletin_recalcule' | 'bulletin_remis' | 'repris_par_le_bulletin_suivant';
   message: string;
   montant: number;
 }

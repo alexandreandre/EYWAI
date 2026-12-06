@@ -2772,10 +2772,16 @@ def calculer_salaire_brut(
             hors_contrat=hors_contrat_prime,
             # Une journée d'arrêt non maintenue retire la journée du contrat
             # (7,80 h sur 39 h) : la retenue en compte 7 h de base, plus la
-            # quote-part des heures sup structurelles retirée à part.
+            # quote-part des heures sup structurelles retirée à part. Un jour
+            # d'arrêt reporté d'un bulletin précédent n'y entre pas : ce bulletin
+            # a versé la prime du jour, et le maintien de l'arrêt reporté est
+            # « la rémunération brute que le salarié aurait perçue » (CCN
+            # métallurgie, art. 91.1.3), prime comprise (F.M., octobre 2026 :
+            # 70 h de septembre comptées non payées). Comme au forfait jours.
             jours_arret=tuple(
                 (jour, quantite * max(duree_contrat_hebdo, lc.DUREE_LEGALE_HEBDO) / lc.DUREE_LEGALE_HEBDO)
-                for jour, _nature, quantite, _regul in jours_d_arret_a_retenir
+                for jour, _nature, quantite, regul in jours_d_arret_a_retenir
+                if regul != "reporte"
             ),
             heures_sup_majorees=(
                 heures_travail_hs25_total * (1 + majoration_hs25)
