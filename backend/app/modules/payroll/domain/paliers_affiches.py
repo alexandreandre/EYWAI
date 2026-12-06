@@ -29,6 +29,12 @@ _RAISON_PREMIER_ARRET = "premier_arret"
 _RAISON_RELIQUAT = "reliquat"
 
 ALERTE_STATUT_ABSENT = "Statut absent de la fiche : barème des non-cadres appliqué."
+#: Métallurgie, art. 91.1.3 : un écart sans jour travaillé entre deux arrêts
+#: n'ouvre pas de crédit neuf (`paliers_convention`, `reprise_avant=False`).
+ALERTE_SANS_REPRISE = (
+    "Pas de reprise effective du travail depuis l'arrêt terminé le {fin} : "
+    "pas de nouveau crédit (art. 91.1.3)"
+)
 
 
 def _date_fr(jour: date) -> str:
@@ -110,7 +116,7 @@ def alertes_du_bareme(
     debut_periode: date,
     fin_periode: date,
 ) -> list[str]:
-    """Statut absent, droit fermé, passage de palier, limite atteinte."""
+    """Statut absent, droit fermé, pas de crédit neuf, passage de palier, limite atteinte."""
     alertes: list[str] = []
     if not str(statut or "").strip():
         alertes.append(ALERTE_STATUT_ABSENT)
@@ -120,6 +126,9 @@ def alertes_du_bareme(
         return alertes
     if arret is None or arret.tranche is None:
         return alertes
+    sans_reprise_depuis = getattr(arret, "sans_reprise_depuis", None)
+    if sans_reprise_depuis is not None:
+        alertes.append(ALERTE_SANS_REPRISE.format(fin=_date_fr(sans_reprise_depuis)))
     for jour, taux in arret.bascules[1:]:
         if debut_periode <= jour <= fin_periode:
             alertes.append(f"{bareme.nom_court} : passage à {pourcent(taux)} le {_date_fr(jour)}.")
@@ -173,6 +182,7 @@ def explication_du_maintien_au_bareme(maintien: Optional[Mapping[str, Any]]) -> 
 
 
 __all__ = [
+    "ALERTE_SANS_REPRISE",
     "ALERTE_STATUT_ABSENT",
     "alertes_du_bareme",
     "explication_du_maintien_au_bareme",

@@ -1,0 +1,113 @@
+"""Pas de crédit neuf sans reprise effective du travail : les deux générateurs.
+
+Cartol, J.N.B. (06/12/2026), sans donnée de salarié : arrêt jusqu'au 31/05/2026,
+crédit épuisé ; juin au planning « travail » mais bulletin repris à 0 € et 0 h ;
+nouvel arrêt du 01/07 au 31/10/2026. Martine ouvrait un crédit neuf au 01/07 et
+maintenait le salaire en octobre ; Quadra ne versait rien, à raison
+(métallurgie, art. 91.1.3, avenant du 10/06/2024). Le bulletin le dit.
+
+Heures et forfait jours passent par les mêmes arrêts connus
+(`poser_les_arrets_connus`) : chaque test tourne sur les deux générateurs.
+"""
+
+from __future__ import annotations
+
+import calendar
+from datetime import date
+
+import pytest
+
+from tests.unit.payroll.profils_salaries import DEUX_GENERATEURS, SOCIETE, banc  # noqa: F401
+
+pytestmark = pytest.mark.unit
+
+ALERTE = (
+    "Pas de reprise effective du travail depuis l'arrêt terminé le 31/05/2026 : "
+    "pas de nouveau crédit (art. 91.1.3)"
+)
+
+
+#: Le maintien légal (L1226-1, sept jours de carence) du nouvel arrêt est épuisé
+#: avant la période du bulletin : seul le crédit de la convention est en jeu.
+#: - heures, non-cadre, entré le 03/09/2018 : 120 jours au barème, épuisés le
+#:   29/04/2024 ; 80 jours au légal, jusqu'au 25/09/2026 ;
+#: - forfait jours, cadre, entré le 03/01/2022 : 90 jours à 100 % puis 90 à 50 %
+#:   au barème, épuisés le 28/06/2024 ; 60 jours au légal, jusqu'au 05/09/2026
+#:   (la période du forfait commence le 21/09).
+ENTREE = {"heures": "2018-09-03", "forfait_jours": "2022-01-03"}
+
+
+def _arret(annee: int, mois: int, debut: str, fin: str) -> dict[int, dict]:
+    """Tous les jours du mois dans l'arrêt du `debut` au `fin` (bornes réelles)."""
+    jours = {}
+    for j in range(1, calendar.monthrange(annee, mois)[1] + 1):
+        ouvre = date(annee, mois, j).weekday() < 5
+        jours[j] = {
+            "type": "arret_maladie" if ouvre else "weekend",
+            "arret_type": "maladie_simple",
+            "date_debut_arret_reel": debut,
+            "date_fin_arret_reel": fin,
+        }
+    return jours
+
+
+def _juin(brut: float, heures: float) -> dict:
+    """Le bulletin de juin repris de l'ancien logiciel."""
+    return {
+        "id": "bulletin-juin",
+        "company_id": SOCIETE,
+        "year": 2026,
+        "month": 6,
+        "origine": "importe",
+        "status": "brouillon",
+        "payslip_data": {
+            "salaire_brut": brut,
+            "calcul_du_brut": [
+                {"libelle": "Salaire de base", "quantite": 151.67, "gain": 2500.0},
+                *([{"libelle": "Absence entrée 010626-300626", "quantite": 151.67, "perte": 2500.0}] if not brut else []),
+            ],
+            "cumuls": {"cumuls": {"heures_remunerees": heures}},
+        },
+    }
+
+
+def _octobre(banc, profil, juin: dict) -> dict:  # noqa: F811
+    banc.base.tables["company_maintenance_settings"] = [
+        {"company_id": SOCIETE, "bareme_convention": "metallurgie_3248"}
+    ]
+    banc.base.tables["payslips"] = [{**juin, "employee_id": f"salarie-{profil}"}]
+    second = ("2026-07-01", "2026-10-31")
+    return banc.generer(
+        profil,
+        jours=_arret(2026, 10, *second),
+        jours_des_mois_voisins={(2026, 9): _arret(2026, 9, *second)},
+        autres_mois={
+            (2026, 5): _arret(2026, 5, "2024-01-01", "2026-05-31"),
+            (2026, 6): {},
+            (2026, 7): _arret(2026, 7, *second),
+            (2026, 8): _arret(2026, 8, *second),
+        },
+        fiche_en_plus={"hire_date": ENTREE[profil]},
+    )
+
+
+def _maintien(donnees: dict) -> float:
+    return float(((donnees.get("bloc_maintien") or {}).get("maintien") or {}).get("maintien_verse") or 0.0)
+
+
+def _alertes(donnees: dict) -> list[str]:
+    return list((donnees.get("synthese_net") or {}).get("alertes_maintien") or [])
+
+
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_un_mois_sans_travail_entre_deux_arrets_pas_de_maintien(banc, profil):  # noqa: F811
+    donnees = _octobre(banc, profil, _juin(brut=0.0, heures=0.0))
+    assert _maintien(donnees) == pytest.approx(0.0)
+    assert ALERTE in _alertes(donnees)
+
+
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_temoin_juin_travaille_et_paye_le_credit_repart(banc, profil):  # noqa: F811
+    donnees = _octobre(banc, profil, _juin(brut=2500.0, heures=151.67))
+    assert _maintien(donnees) > 0.0
+    assert ALERTE not in _alertes(donnees)

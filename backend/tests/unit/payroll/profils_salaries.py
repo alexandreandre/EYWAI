@@ -141,6 +141,7 @@ class Banc:
         *,
         jours: dict[int, Any] | None = None,
         jours_des_mois_voisins: dict[tuple[int, int], dict[int, Any]] | None = None,
+        autres_mois: dict[tuple[int, int], dict[int, Any]] | None = None,
         saisies: list[dict[str, Any]] | None = None,
         absences: list[dict[str, Any]] | None = None,
         fiche_en_plus: dict[str, Any] | None = None,
@@ -151,7 +152,9 @@ class Banc:
         """Calcule le bulletin du profil au bac à sable et rend `payslip_data`.
 
         `cumuls_precedents` : le bloc `employee_schedules.cumuls` du mois d'avant
-        (un solde d'ouverture de reprise) ; None, départ à zéro."""
+        (un solde d'ouverture de reprise) ; None, départ à zéro.
+        `autres_mois` : des plannings d'autres mois que le mois et ses voisins
+        (`{(annee, mois): jours}`), pour un arrêt plus ancien."""
         from app.modules.payslips.infrastructure.providers import payslip_generator_provider
 
         salarie = fiche(profil, **(fiche_en_plus or {}))
@@ -165,6 +168,20 @@ class Banc:
             # des mois voisins se typent par `jours_des_mois_voisins[(a, m)]`.
             voisins = (jours_des_mois_voisins or {}).get((a, m))
             prevu, reel = calendrier(salarie, a, m, jours if (a, m) == (annee, mois) else voisins)
+            self.base.tables["employee_schedules"].append(
+                {
+                    "employee_id": salarie["id"],
+                    "company_id": SOCIETE,
+                    "year": a,
+                    "month": m,
+                    "planned_calendar": prevu,
+                    "actual_hours": reel,
+                    "payroll_events": None,
+                    "cumuls": None,
+                }
+            )
+        for (a, m), jours_du_mois in sorted((autres_mois or {}).items()):
+            prevu, reel = calendrier(salarie, a, m, jours_du_mois)
             self.base.tables["employee_schedules"].append(
                 {
                     "employee_id": salarie["id"],

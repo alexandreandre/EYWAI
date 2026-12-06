@@ -23,7 +23,16 @@ Métallurgie, art. 91.1.3 (Légifrance, relu le 03/11/2026, version en vigueur) 
   renvoient à l'année civile que la phrase vient de nommer, et les alinéas
   suivants raisonnent tous en années civiles N et N + 1 ;
 - un crédit neuf suppose une « reprise effective du travail » : sans reprise, un
-  arrêt pour une autre cause qui commence le lendemain continue le même rang.
+  arrêt pour une autre cause qui commence le lendemain continue le même rang ;
+- relu le 06/12/2026 (version modifiée par l'avenant du 10/06/2024, en vigueur
+  depuis le 27/06/2024) : « en cas de nouvel arrêt de travail postérieur à
+  l'arrêt de travail à cheval sur deux années civiles et séparé du précédent par
+  une reprise effective du travail, le salarié bénéficie du crédit total » ; le
+  changement d'année « ne peut avoir pour effet d'allonger, pour un même arrêt
+  de travail, les périodes d'indemnisation ». Un écart sans aucun jour
+  travaillé n'est pas une reprise : l'arrêt qui suit porte `reprise_avant=False`
+  (lu aux plannings et aux bulletins, `infrastructure/arrets_connus.py`) et
+  continue le même rang (Cartol, J.N.B., juin 2026 : bulletin à 0 € et 0 h).
 """
 
 from __future__ import annotations
@@ -59,6 +68,10 @@ class ArretDuPlan:
     debut: date
     fin: date
     type_arret: str
+    #: Un jour travaillé depuis l'arrêt précédent ? False : aucun (pas de crédit
+    #: neuf, comme un arrêt du lendemain) ; None : Martine ne sait pas, la règle
+    #: d'avant (seul l'arrêt du lendemain continue le rang).
+    reprise_avant: Optional[bool] = None
 
 
 @dataclass
@@ -78,6 +91,9 @@ class ArretRejoue:
     #: le maintien alors que l'arrêt continue.
     limite_atteinte: Optional[date] = None
     jours: tuple[date, ...] = ()
+    #: Fin de l'arrêt précédent quand l'écart n'a aucun jour travaillé
+    #: (`reprise_avant=False`) : le rang continue, le bulletin le dit.
+    sans_reprise_depuis: Optional[date] = None
 
     def contient(self, jour: date) -> bool:
         return self.debut <= jour <= self.fin
@@ -124,7 +140,15 @@ def arrets_pour_le_plan(
         f = _date((autre or {}).get("fin")) or d
         if d is None or f is None:
             continue
-        arrets.append(ArretDuPlan(d, f, str(autre.get("type") or "maladie_simple")))
+        reprise = autre.get("reprise_avant")
+        arrets.append(
+            ArretDuPlan(
+                d,
+                f,
+                str(autre.get("type") or "maladie_simple"),
+                reprise_avant=reprise if isinstance(reprise, bool) else None,
+            )
+        )
     if not any(a.debut <= fin and debut <= a.fin for a in arrets):
         arrets.append(ArretDuPlan(debut, fin, type_arret))
     return arrets
@@ -201,12 +225,17 @@ def plan_conventionnel(
 
     for chaine in _chaines(arrets):
         debut = chaine[0].debut
-        # Métallurgie : sans reprise du travail entre deux arrêts de causes
-        # différentes, pas de crédit neuf (art. 91.1.3).
+        # Métallurgie : sans reprise du travail entre deux arrêts, pas de crédit
+        # neuf (art. 91.1.3) : arrêt du lendemain, ou écart sans jour travaillé.
+        ecart_sans_travail = (
+            chaine[0].reprise_avant is False
+            and fin_precedente is not None
+            and (debut - fin_precedente).days > 1
+        )
         sans_reprise = (
             par_annee
             and fin_precedente is not None
-            and (debut - fin_precedente).days == 1
+            and ((debut - fin_precedente).days == 1 or ecart_sans_travail)
         )
         rang_de_depart = rang_precedent if sans_reprise else 0
         type_arret = chaine[0].type_arret
@@ -226,6 +255,7 @@ def plan_conventionnel(
         rejoue = ArretRejoue(
             debut=debut, fin=jours[-1], type_arret=type_arret, famille=famille,
             mois_anciennete=mois, tranche=tranche, jours=jours,
+            sans_reprise_depuis=fin_precedente if sans_reprise and ecart_sans_travail else None,
         )
         rejoues.append(rejoue)
         fin_precedente = jours[-1]

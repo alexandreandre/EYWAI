@@ -1,18 +1,24 @@
 """Métallurgie, art. 91.1.3 : année civile, et pas de crédit neuf sans reprise.
 
 Cas rejoués sur des dates inspirées de l'audit du 02/11/2026 (Cartol), sans
-donnée de salarié. Texte : Légifrance, relu le 03/11/2026.
+donnée de salarié. Texte : Légifrance, relu le 03/11/2026 et le 06/12/2026
+(version modifiée par l'avenant du 10/06/2024, en vigueur depuis le 27/06/2024) :
+« en cas de nouvel arrêt de travail postérieur à l'arrêt de travail à cheval sur
+deux années civiles et séparé du précédent par une reprise effective du travail,
+le salarié bénéficie du crédit total […] ».
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from app.modules.payroll.domain.baremes_maintien import METALLURGIE, PLASTURGIE
+from app.modules.payroll.domain.paliers_affiches import ALERTE_SANS_REPRISE, alertes_du_bareme
 from app.modules.payroll.engine.paliers_convention import (
     ArretDuPlan,
+    arrets_pour_le_plan,
     plan_conventionnel,
 )
 
@@ -97,3 +103,103 @@ def test_la_plasturgie_ne_change_pas():
     )
     premier_de_la_maladie = date(2026, 4, 1)
     assert plan.taux_par_jour.get(premier_de_la_maladie) == 1.0
+
+
+# --- Écart sans aucun jour travaillé (Cartol, J.N.B., 06/12/2026) ---------
+#
+# Arrêt du 01/01/2024 au 31/05/2026, crédit épuisé le 29/04/2024 ; juin 2026 au
+# planning « travail », mais bulletin de Quadra à 0 € et 0 h : aucune reprise
+# effective. Nouvel arrêt dès le 01/07/2026 : pas de crédit neuf (Quadra : rien).
+
+PREMIER = ArretDuPlan(date(2024, 1, 1), date(2026, 5, 31), "maladie_simple")
+
+
+def test_un_mois_sans_travail_entre_deux_arrets_n_ouvre_pas_de_credit():
+    plan = _plan(
+        [
+            PREMIER,
+            ArretDuPlan(date(2026, 7, 1), date(2026, 10, 31), "maladie_simple", reprise_avant=False),
+        ]
+    )
+    assert len(_jours_de(plan, 2024)) == 120
+    assert _jours_de(plan, 2026) == []
+    second = plan.arret_du_jour(date(2026, 10, 1))
+    assert second.sans_reprise_depuis == date(2026, 5, 31)
+
+
+def test_sans_reprise_le_reste_du_credit_continue():
+    """Arrêt chevauchant (31 jours en 2025, 31 en 2026), un mois sans travail,
+    nouvel arrêt : le reste du même crédit (58 jours), pas le crédit de l'année."""
+    premier = ArretDuPlan(date(2025, 12, 1), date(2026, 1, 31), "maladie_simple")
+
+    def second(reprise):
+        return ArretDuPlan(date(2026, 3, 2), date(2026, 9, 30), "maladie_simple", reprise_avant=reprise)
+
+    sans_reprise = _plan([premier, second(False)])
+    assert len(_jours_de(sans_reprise, 2026)) == 31 + 58
+    assert max(sans_reprise.taux_par_jour) == date(2026, 3, 2) + timedelta(days=57)
+    # Témoin : reprise inconnue, le crédit de l'année (120 jours en 2026).
+    assert len(_jours_de(_plan([premier, second(None)]), 2026)) == 120
+
+
+def test_reprise_inconnue_ou_constatee_le_credit_d_avant():
+    """Martine ne sait pas, ou un jour est travaillé : la règle d'avant (crédit neuf)."""
+    for reprise in (None, True):
+        plan = _plan(
+            [
+                PREMIER,
+                ArretDuPlan(date(2026, 7, 1), date(2026, 10, 31), "maladie_simple", reprise_avant=reprise),
+            ]
+        )
+        assert len(_jours_de(plan, 2026)) == 120
+        assert plan.arret_du_jour(date(2026, 10, 1)).sans_reprise_depuis is None
+
+
+def test_sans_reprise_rien_ne_change_pour_la_plasturgie():
+    arrets = [
+        ArretDuPlan(date(2026, 1, 5), date(2026, 3, 31), "accident_travail"),
+        ArretDuPlan(date(2026, 5, 4), date(2026, 5, 31), "maladie_simple", reprise_avant=False),
+    ]
+    plan = plan_conventionnel(
+        arrets, bareme=PLASTURGIE, est_cadre=False, date_anciennete=ANCIENNETE
+    )
+    assert plan.taux_par_jour.get(date(2026, 5, 4)) is not None
+    assert plan.arret_du_jour(date(2026, 5, 4)).sans_reprise_depuis is None
+
+
+def test_la_reprise_avant_se_lit_dans_les_arrets_connus():
+    arrets = arrets_pour_le_plan(
+        [
+            {"debut": "2024-01-01", "fin": "2026-05-31", "type": "maladie_simple"},
+            {"debut": "2026-07-01", "fin": "2026-10-31", "type": "maladie_simple", "reprise_avant": False},
+        ],
+        date(2026, 10, 1),
+        date(2026, 10, 31),
+        "maladie_simple",
+    )
+    assert [a.reprise_avant for a in arrets] == [None, False]
+    assert _jours_de(_plan(arrets), 2026) == []
+
+
+def test_l_alerte_dit_pourquoi_le_credit_ne_repart_pas():
+    plan = _plan(
+        [
+            PREMIER,
+            ArretDuPlan(date(2026, 7, 1), date(2026, 10, 31), "maladie_simple", reprise_avant=False),
+        ]
+    )
+    alertes = alertes_du_bareme(
+        METALLURGIE,
+        {"maintien_applicable": True},
+        plan,
+        date(2026, 10, 1),
+        date(2026, 10, 31),
+        statut="Non-Cadre",
+        debut_periode=date(2026, 10, 1),
+        fin_periode=date(2026, 10, 31),
+    )
+    assert ALERTE_SANS_REPRISE.format(fin="31/05/2026") in alertes
+    assert (
+        "Pas de reprise effective du travail depuis l'arrêt terminé le 31/05/2026 : "
+        "pas de nouveau crédit (art. 91.1.3)"
+    ) in alertes
