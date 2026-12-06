@@ -91,6 +91,7 @@ from .payslip_run_common import (
 from app.modules.activite_partielle.domain.calcul import CLE_CALCUL_INDEMNITE
 from app.modules.payroll.engine.activite_partielle import (
     indemnite_avec_la_prime,
+    indemnite_au_net_horaire,
     est_l_indemnite,
     lignes_csg_de_l_indemnite,
     heures_chomees_de_la_retenue,
@@ -1532,6 +1533,17 @@ def run_payslip_generation_heures(
         )
     if ijss_imposables:
         primes_soumises_impot = list(primes_soumises_impot) + ijss_imposables
+    # Temps partiel : l'indemnité au plus le net horaire habituel (R5122-18,
+    # 6e alinéa), connu une fois les retenues du salaire calculées. Avant la
+    # CSG de l'indemnité et le net : ils prennent le montant borné.
+    for indemnite_ap, calcul_ap in calculs_des_indemnites:
+        indemnite_au_net_horaire(
+            indemnite_ap,
+            calcul_ap,
+            getattr(contexte, "prime_anciennete_plein_mois", None),
+            salaire_brut=salaire_brut_calcule,
+            total_salarial=total_salarial_du_salaire,
+        )
     # CSG/CRDS de l'indemnité d'activité partielle, écrêtée au Smic (même
     # fonction dans les deux moteurs).
     lignes_csg_ap = lignes_csg_de_l_indemnite(
