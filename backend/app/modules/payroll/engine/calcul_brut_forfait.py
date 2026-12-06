@@ -154,7 +154,7 @@ def _calculer_prime_anciennete(
     *,
     date_debut_periode: date,
     date_fin_periode: date,
-    jours_maintien: Optional[set[int]] = None,
+    jours_maintien: Optional[set[int | date]] = None,
     temps_du_mois: Optional[TempsDuMois] = None,
 ) -> Dict[str, Any] | None:
     # La prime d'ancienneté de la CCN plasturgie (IDCC 292) est réservée aux
@@ -450,7 +450,7 @@ def calculer_salaire_brut_forfait(
     date_debut_periode: date,
     date_fin_periode: date,
     primes_saisies: List[Dict[str, Any]] = None,
-    jours_maintien: Optional[set[int]] = None,
+    jours_maintien: Optional[set[int | date]] = None,
     jours_payes_presentes: list[dict[str, Any]] | None = None,
 ) -> Dict[str, Any]:
     """
@@ -754,6 +754,9 @@ def calculer_salaire_brut_forfait(
             continue
         jours_d_arret_reporte.append(jour_arret)
         jours_abs = _jours_evenement_absence(evenement)
+        # La prime d'ancienneté le compte à sa date, comme aux heures : maintenu
+        # par son bloc (`jours_maintien`, en dates), il la garde ; sinon il la retire.
+        jours_arret_prime.append((jour_arret, jours_abs))
         montant_deduction = round(jours_abs * salaire_journalier_absence, 2)
         retenues_absence_mois += montant_deduction
         nature = LIBELLES_ARRET.get(_nature_de_l_arret(evenement), "arrêt de travail")

@@ -407,8 +407,11 @@ def test_heures_entree_en_fin_de_mois_la_prime_suit_les_heures_payees():
 
 # Arrêt reporté d'un autre mois (F.M., octobre 2026) : CCN métallurgie, art. 91.1.3 (le maintien
 # est « la rémunération brute que le salarié aurait perçue s'il avait continué à travailler ») et
-# 142 (la prime varie avec l'horaire). Le bulletin d'octobre a versé la prime de ses jours ; repris
-# sur novembre, ils ne la retirent pas une seconde fois du mois suivant.
+# 142 (la prime varie avec l'horaire). Le bulletin d'octobre a versé la prime de ses jours. Repris
+# sur novembre, un jour maintenu par son bloc la garde ; un jour non maintenu (carence, droits
+# épuisés) la retire comme un jour d'absence non payé. Les jours maintenus du bloc arrivent en
+# dates dans `jours_maintien` (`arrets_reportes_bulletin.jours_reportes_maintenus`) : jamais
+# confondus avec les jours de novembre qui portent le même numéro.
 def _jour_reporte(jour: date, heures: float) -> dict:
     return {
         "date_complete": jour.isoformat(),
@@ -427,26 +430,42 @@ def _jour_reporte(jour: date, heures: float) -> dict:
     }
 
 
+#: Les 15 jours ouvrés reportés, du lundi 12/10 au vendredi 30/10.
+OCTOBRE_REPORTE = [j for j in _jours(date(2026, 10, 12), date(2026, 10, 31)) if j.weekday() < 5]
+
+
 def _octobre_reporte(heures: float) -> list[dict]:
-    return [_jour_reporte(j, heures) for j in _jours(date(2026, 10, 12), date(2026, 10, 31)) if j.weekday() < 5]
+    return [_jour_reporte(j, heures) for j in OCTOBRE_REPORTE]
 
 
-def test_heures_les_jours_reportes_d_un_autre_mois_ne_touchent_pas_la_prime():
-    """Arrêt du 12/10 au 13/11, maintenu. Les jours de novembre (2 au 13) sont maintenus ; ceux
-    d'octobre, reportés, ne leur sont pas comparés par leur numéro (le 12/10 n'est pas le 12/11)."""
+def test_heures_des_jours_reportes_maintenus_gardent_la_prime():
+    """Arrêt du 12/10 au 13/11, maintenu d'un bout à l'autre."""
     cal = _calendrier_heures(*NOVEMBRE, {d: ARRET for d in range(2, 14)}) + _octobre_reporte(7.0)
-    assert _heures(cal, jours_maintien=set(range(2, 14))) == PLEIN_HEURES
+    assert _heures(cal, jours_maintien=set(range(2, 14)) | set(OCTOBRE_REPORTE)) == PLEIN_HEURES
 
 
-def test_heures_un_mois_travaille_garde_sa_prime_malgre_un_arret_reporte():
+def test_heures_des_jours_reportes_non_maintenus_retirent_la_prime_a_leur_date():
+    """Les mêmes jours, aucun maintenu (droits épuisés) : 15 × 7 h non payées. Le 12/10 et le
+    13/10 ne passent pas pour maintenus parce que le 12/11 et le 13/11 le sont."""
+    cal = _calendrier_heures(*NOVEMBRE, {d: ARRET for d in range(2, 14)}) + _octobre_reporte(7.0)
+    attendu = round(PLEIN_HEURES * round((151.67 - 105.0) / 151.67, 6), 2)
+    assert _heures(cal, jours_maintien=set(range(2, 14))) == attendu
+
+
+def test_heures_la_carence_d_un_arret_reporte_retire_ses_jours_seulement():
+    """Carence employeur sur les 12, 13 et 14/10, maintien ensuite : 21 h non payées."""
     cal = _calendrier_heures(*NOVEMBRE) + _octobre_reporte(7.0)
-    assert _heures(cal) == PLEIN_HEURES
+    maintenus = {j for j in OCTOBRE_REPORTE if j >= date(2026, 10, 15)}
+    assert _heures(cal, jours_maintien=maintenus) == round(PLEIN_HEURES * round((151.67 - 21.0) / 151.67, 6), 2)
 
 
-def test_forfait_les_jours_reportes_d_un_autre_mois_ne_touchent_pas_la_prime():
+def test_forfait_des_jours_reportes_comptent_comme_aux_heures():
     reportes = [_jour_reporte(j, 1.0) for j in _jours(date(2026, 10, 26), date(2026, 10, 30))]
     cal = _calendrier_forfait(*PERIODE_19_JOURS, {11: FERIE}) + reportes
-    assert _forfait(cal) == PLEIN_FORFAIT
+    assert _forfait(cal, jours_maintien={date(2026, 10, d) for d in range(26, 31)}) == PLEIN_FORFAIT
+    # Les 26 et 27/10 en carence : deux jours sur les 19 de la période.
+    maintenus = {date(2026, 10, d) for d in range(28, 31)}
+    assert _forfait(cal, jours_maintien=maintenus) == round(PLEIN_FORFAIT * round(17 / 19, 6), 2)
 
 
 def test_heures_une_regularisation_d_un_autre_mois_n_est_pas_maintenue_par_le_numero_du_jour():

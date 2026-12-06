@@ -13,6 +13,7 @@ from jinja2 import Environment, FileSystemLoader
 
 from app.modules.payroll.documents.arrets_reportes_bulletin import (
     appliquer_les_arrets_reportes,
+    jours_reportes_maintenus,
     poser_la_trace,
 )
 from app.modules.payroll.engine.heures_reduction_generale import heures_remunerees_pour_la_reduction
@@ -1182,6 +1183,19 @@ def run_payslip_generation_heures(
         date_fin_periode=date_fin_periode,
         saisie_du_mois=saisie_du_mois,
     )
+    # Arrêt reporté du bulletin précédent : ses jours maintenus gardent la prime
+    # d'ancienneté, les autres la retirent, à leur date (CCN métallurgie, art.
+    # 91.1.3 et 142). Le maintien et les IJ se calculent après le brut.
+    jours_maintien_prime: set = set(jours_maintien) | jours_reportes_maintenus(
+        calendrier_etendu,
+        contexte,
+        company_id=company_id,
+        employee_id=employee_id,
+        year=year,
+        month=month,
+        saisie_du_mois=saisie_du_mois,
+        avec_arret_du_mois=bool(company_id and arret_prefetch),
+    )
 
     hs_conj_decl = saisie_du_mois.get("heures_supplementaires_conjoncturelles")
     hs_conj_decl_50 = saisie_du_mois.get("heures_supplementaires_conjoncturelles_50")
@@ -1244,7 +1258,7 @@ def run_payslip_generation_heures(
         date_debut_periode=date_debut_periode,
         date_fin_periode=date_fin_periode,
         primes_saisies=primes_soumises,
-        jours_maintien=jours_maintien,
+        jours_maintien=jours_maintien_prime,
         nb_jours_travail_planifies=nb_jours_travail_planifies,
         date_debut_variables=date_debut_variables,
         date_fin_variables=date_fin_variables,

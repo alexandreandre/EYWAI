@@ -29,6 +29,13 @@ class _Requete:
         self.filtres.append(lambda r: str(r.get(col)) in vals)
         return self
 
+    def order(self, *_a, **_k):
+        return self
+
+    def range(self, debut, fin):
+        self.bornes = (debut, fin)
+        return self
+
     def insert(self, rows):
         self.op, self.donnees = "insert", rows if isinstance(rows, list) else [rows]
         return self
@@ -57,6 +64,9 @@ class _Requete:
         if self.op == "delete":
             rows[:] = [r for r in rows if r not in ok]
             return type("R", (), {"data": ok})
+        bornes = getattr(self, "bornes", None)
+        if bornes:
+            ok = ok[bornes[0] : bornes[1] + 1]
         return type("R", (), {"data": [dict(r) for r in ok]})
 
 

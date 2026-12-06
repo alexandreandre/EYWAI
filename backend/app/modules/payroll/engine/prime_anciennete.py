@@ -194,7 +194,7 @@ def calculer_ligne_prime_anciennete(
     *,
     date_debut_periode: date,
     date_fin_periode: date,
-    jours_maintien: set[int] | None = None,
+    jours_maintien: set[int | date] | None = None,
     temps_du_mois: TempsDuMois | None = None,
 ) -> dict[str, Any] | None:
     """Calcule la ligne bulletin prime d'ancienneté (avec prorata si activé).
