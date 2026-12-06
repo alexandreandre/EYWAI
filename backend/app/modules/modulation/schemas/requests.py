@@ -160,8 +160,22 @@ class ModulationMovementSchema(BaseModel):
 
 
 class OpeningBalanceCreate(BaseModel):
-    hours: float = Field(..., gt=0, le=2000)
+    """« Solde initial » : remplace le solde repris de l'année. Nul ou négatif
+    permis (un solde repris faux se remet à zéro ; un compteur de modulation
+    peut être sous l'horaire)."""
+
+    hours: float = Field(..., ge=-2000, le=2000)
     note: Optional[str] = None
+    year: Optional[int] = Field(None, ge=2000, le=2100)
+
+
+class SoldeReprisResponse(BaseModel):
+    """Le solde repris d'une année : ce que « Solde initial » remplace."""
+
+    year: int
+    month: Optional[int] = None
+    hours: float
+    notes: list[str] = Field(default_factory=list)
 
 
 class ManualAdjustmentCreate(BaseModel):

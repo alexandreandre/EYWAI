@@ -12,6 +12,12 @@ describe("statuts des mouvements du compte d'heures", () => {
     expect(libelleStatutMouvement("rejected")).toBe("Refusé");
   });
 
+  it("dit « Remplacé » pour un solde repris remplacé, « Annulé » sinon (lot SOLDES)", () => {
+    expect(libelleStatutMouvement("cancelled", { remplace_par: "m-2" })).toBe("Remplacé");
+    expect(libelleStatutMouvement("cancelled", {})).toBe("Annulé");
+    expect(libelleStatutMouvement("cancelled")).toBe("Annulé");
+  });
+
   it("n'affiche jamais un identifiant brut pour un statut inconnu", () => {
     expect(libelleStatutMouvement("zz_inconnu")).toBe("Statut inconnu");
     expect(libelleStatutMouvement("")).toBe("—");

@@ -3,11 +3,22 @@ const STATUTS: Record<string, string> = {
   applied_payroll: "Appliqué à la paie",
   pending: "En attente",
   rejected: "Refusé",
+  cancelled: "Annulé",
 };
 
-/** Libellé français du statut d'un mouvement du compte d'heures. */
-export function libelleStatutMouvement(status: string): string {
+/**
+ * Libellé français du statut d'un mouvement du compte d'heures. Un solde
+ * repris remplacé par « Solde initial » reste au détail : « Remplacé » (lot
+ * SOLDES), hors du solde.
+ */
+export function libelleStatutMouvement(
+  status: string,
+  metadata?: Record<string, unknown> | null,
+): string {
   if (!status) return "—";
+  if (status === "cancelled" && metadata && typeof metadata.remplace_par === "string") {
+    return "Remplacé";
+  }
   return STATUTS[status] ?? "Statut inconnu";
 }
 

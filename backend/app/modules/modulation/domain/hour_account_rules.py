@@ -504,3 +504,62 @@ def heures_en_texte(heures: float) -> str:
     """« 7 h », « 4,38 h » : les heures imprimées sur le bulletin et les messages."""
     texte = f"{float(heures):.2f}".rstrip("0").rstrip(".")
     return f"{texte.replace('.', ',')} h"
+
+
+# ---------------------------------------------------------------------------
+# Solde repris (lot SOLDES, appel du 03/12/2026 : « Donne-nous la main sur les
+# soldes initiaux, on les corrige nous-mêmes »).
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SoldeRepris:
+    """Le solde d'ouverture d'une année : ce que « Solde initial » remplace."""
+
+    annee: int
+    #: Le mois du solde repris (30/09 : 9) ; None = début d'année.
+    mois: int | None
+    heures: float
+    mouvements: tuple[dict[str, Any], ...]
+
+
+def est_mouvement_de_reprise(m: dict[str, Any], annee: int) -> bool:
+    """Un mouvement actif qui fait le solde repris de l'année : un solde
+    initial, ou un ajustement de reprise saisi à part (Cartol, 05/12 : note
+    « … (reprise au 30/09) »). Un ajustement RH ordinaire et les mouvements de
+    la paie n'en sont pas."""
+    if str(m.get("status") or "") not in _ACTIVE_STATUSES:
+        return False
+    if int(m.get("year") or 0) != int(annee):
+        return False
+    mtype = str(m.get("movement_type") or "")
+    if mtype == "opening_balance":
+        return True
+    return (
+        mtype == "adjustment"
+        and str(m.get("source") or "") == "manual_rh"
+        and "reprise" in str(m.get("note") or "").casefold()
+    )
+
+
+def solde_repris_de(movements: list[dict[str, Any]], annee: int) -> SoldeRepris | None:
+    """Le solde repris de l'année, ou None s'il n'y en a pas."""
+    repris = [m for m in movements if est_mouvement_de_reprise(m, annee)]
+    if not repris:
+        return None
+    mois = [int(m["month"]) for m in repris if m.get("month") is not None]
+    return SoldeRepris(
+        annee=int(annee),
+        mois=max(mois) if mois else None,
+        heures=compute_balance_from_movements(repris),
+        mouvements=tuple(repris),
+    )
+
+
+def soldes_repris(movements: list[dict[str, Any]]) -> list[SoldeRepris]:
+    """Les soldes repris de chaque année, la plus récente d'abord."""
+    annees = sorted(
+        {int(m.get("year") or 0) for m in movements if m.get("year") is not None},
+        reverse=True,
+    )
+    return [s for s in (solde_repris_de(movements, a) for a in annees) if s is not None]

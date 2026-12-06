@@ -15,32 +15,95 @@ from app.modules.modulation.infrastructure import repository as repo
 from app.modules.modulation.schemas.requests import ModulationMovementSchema
 
 
-def create_opening_balance(
+def remplacer_solde_initial(
     company_id: str,
     employee_id: str,
     hours: float,
     *,
+    year: int | None = None,
     note: str | None = None,
     validated_by: str | None = None,
-    year: int | None = None,
 ) -> ModulationMovementSchema:
-    ref_year = year or date.today().year
+    """« Solde initial » : REMPLACE le solde repris de l'année choisie (lot
+    SOLDES, appel du 03/12 : « on les corrige nous-mêmes »), il ne s'y ajoute
+    plus.
+
+    Le solde repris (solde initial de l'année, et l'ajustement de reprise de
+    Cartol du 05/12) passe « remplacé » : hors du solde, gardé pour la trace,
+    sa note et ses heures copiées dans le nouveau, qui prend son mois. Rien
+    n'est supprimé. Sans solde repris, le nouveau vaut au début de l'année.
+    Les compteurs (bulletin, compteur reporté, export, écran) le relisent :
+    ils ne comptent que les mouvements actifs."""
+    from app.modules.modulation.domain.hour_account_rules import (
+        heures_en_texte,
+        solde_repris_de,
+    )
+
+    annee = int(year or date.today().year)
+    repris = solde_repris_de(repo.list_movements_for_employee(employee_id), annee)
+    anciens = list(repris.mouvements) if repris else []
+    note_libre = (note or "").strip() or None
+    metadata: dict[str, Any] = {}
+    if repris:
+        metadata = {
+            "solde_repris_avant": repris.heures,
+            "remplace": [
+                {
+                    "id": str(m["id"]),
+                    "movement_type": m.get("movement_type"),
+                    "hours": float(m.get("hours") or 0),
+                    "month": m.get("month"),
+                    "note": m.get("note"),
+                    "metadata": m.get("metadata") or {},
+                }
+                for m in anciens
+            ],
+        }
+        note_libre = " ; ".join(
+            x for x in (f"Remplace le solde repris ({heures_en_texte(repris.heures)})", note_libre) if x
+        )
     row = repo.insert_movement(
         {
             "company_id": company_id,
             "employee_id": employee_id,
-            "year": ref_year,
-            "month": None,
+            "year": annee,
+            "month": repris.mois if repris else None,
             "movement_type": "opening_balance",
             "hours": round(float(hours), 2),
             "status": "validated",
             "source": "manual_rh",
-            "note": note,
+            "note": note_libre,
             "validated_by": validated_by,
+            "metadata": metadata,
         }
     )
-    sync_account_balance_cache(company_id, employee_id, ref_year)
+    if anciens:
+        try:
+            repo.marquer_remplaces([str(m["id"]) for m in anciens], str(row["id"]))
+        except Exception:
+            # Le nouveau ne s'ajoute pas à l'ancien : annulé, gardé pour la trace.
+            repo.annuler_mouvement(
+                str(row["id"]),
+                {**metadata, "annule": "le solde repris n'a pas pu être remplacé"},
+            )
+            raise
+    sync_account_balance_cache(company_id, employee_id, annee)
     return _movement_row_to_schema(row)
+
+
+def soldes_repris_du_salarie(employee_id: str) -> list[dict[str, Any]]:
+    """Le solde repris de chaque année, pour l'écran « Solde initial »."""
+    from app.modules.modulation.domain.hour_account_rules import soldes_repris
+
+    return [
+        {
+            "year": s.annee,
+            "month": s.mois,
+            "hours": s.heures,
+            "notes": [str(m["note"]) for m in s.mouvements if m.get("note")],
+        }
+        for s in soldes_repris(repo.list_movements_for_employee(employee_id))
+    ]
 
 
 def create_manual_adjustment(

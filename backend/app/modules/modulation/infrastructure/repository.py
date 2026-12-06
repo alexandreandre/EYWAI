@@ -456,6 +456,37 @@ def annuler_mouvements_de_reference(
     return resp.data or []
 
 
+def marquer_remplaces(movement_ids: list[str], remplace_par: str) -> list[dict[str, Any]]:
+    """Passe « remplacés » (« cancelled ») les mouvements d'un solde repris, en
+    un seul appel : tous ou aucun. Ils restent, hors du solde, pour la trace ;
+    leur métadonnée d'avant est copiée dans le mouvement qui les remplace."""
+    if not movement_ids:
+        return []
+    now = datetime.now(timezone.utc).isoformat()
+    resp = (
+        supabase.table("employee_modulation_movements")
+        .update(
+            {
+                "status": "cancelled",
+                "metadata": {"remplace_par": remplace_par, "remplace_le": now},
+                "updated_at": now,
+            }
+        )
+        .in_("id", movement_ids)
+        .in_("status", ["validated", "applied_payroll"])
+        .execute()
+    )
+    return resp.data or []
+
+
+def annuler_mouvement(movement_id: str, metadata: dict[str, Any]) -> None:
+    """Un mouvement qui n'a pas pu prendre effet : annulé, gardé pour la trace."""
+    now = datetime.now(timezone.utc).isoformat()
+    supabase.table("employee_modulation_movements").update(
+        {"status": "cancelled", "metadata": metadata, "updated_at": now}
+    ).eq("id", movement_id).execute()
+
+
 def annuler_paiements_du_mois(
     employee_id: str, year: int, month: int
 ) -> list[dict[str, Any]]:

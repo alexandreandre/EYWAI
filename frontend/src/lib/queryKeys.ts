@@ -145,6 +145,8 @@ export const queryKeys = {
     employeeId: string,
     year: number,
   ) => companyQueryKey(companyId, 'modulation', 'movements', employeeId, year),
+  modulationOpeningBalances: (companyId: string | undefined, employeeId: string) =>
+    companyQueryKey(companyId, 'modulation', 'opening-balances', employeeId),
   modulationWorkflowStatus: (companyId: string | undefined) =>
     companyQueryKey(companyId, 'modulation', 'workflow-status'),
   workTimePeriods: (companyId: string | undefined) =>
