@@ -1304,6 +1304,9 @@ TYPES_RATTACHES_AUX_VARIABLES = frozenset(
         # que la semaine du 23 appartient à la fenêtre d'avril — il porte ses
         # propres dates, pour les IJSS comme pour la DSN.
         "evenement_familial",
+        # Absence payée par l'entreprise (ABS-PAYEE) : même nature, un élément
+        # variable arrêté à la date de la gestionnaire.
+        "absence_payee",
         # Congé payé : même chose, le cabinet paie sur le bulletin de mars
         # celui de salarié 140 du 23 février. L'indemnité et le décompte du solde
         # suivent donc la fenêtre, pas le mois civil.
@@ -1315,7 +1318,7 @@ TYPES_RATTACHES_AUX_VARIABLES = frozenset(
 def _est_une_absence(type_ev: str) -> bool:
     """Une journée non travaillée : congé, absence, arrêt — pas une heure faite."""
     return (
-        type_ev in ("conges_payes", "absence_non_remuneree", "evenement_familial")
+        type_ev in ("conges_payes", "absence_non_remuneree", "evenement_familial", "absence_payee")
         or "absence_injustifiee" in type_ev
         or type_ev.startswith("arret")
     )
@@ -1564,7 +1567,8 @@ def _mois_precedent_paye(
     if not du_mois:
         return None
     return any(
-        j.get("type") in ("travail", "work", "conges_payes", "ecole", "activite_partielle")
+        j.get("type")
+        in ("travail", "work", "conges_payes", "ecole", "activite_partielle", "absence_payee")
         for j in du_mois
     )
 
@@ -2086,6 +2090,10 @@ def calculer_salaire_brut(
     #: équivalentes, gardées à part pour remettre exactement la même somme.
     montant_evenement_familial = 0.0
     jours_legaux_evenement_familial = 0.0
+    #: Absence payée par l'entreprise (ABS-PAYEE) : même traitement, à part
+    #: pour garder ses propres libellés.
+    montant_absence_payee = 0.0
+    jours_legaux_absence_payee = 0.0
     jours_absence_legale_equivalents = 0.0
     # Les journees deduites sur la reference legale, ventilees par origine :
     # leur quote-part d'heures sup structurelles n'est comptee dans aucun
@@ -2304,6 +2312,35 @@ def calculer_salaire_brut(
             lignes_composants_brut.append(
                 {
                     "libelle": f"Absence événement familial du {date_absence}",
+                    "quantite": heures_abs,
+                    "taux": round(taux_horaire_de_base, 4),
+                    "gain": None,
+                    "perte": montant_deduction,
+                }
+            )
+        elif type_ev == "absence_payee":
+            # Absence accordée et payée par l'entreprise, hors événements
+            # légaux (ABS-PAYEE, 03/12 : décès d'un grand-parent, que la loi ne
+            # vise pas, C. trav. L3142-1). Payée comme un jour travaillé : la
+            # journée est déduite puis maintenue à l'identique, comme
+            # l'événement familial ci-dessus. Ni le compteur d'heures, ni le
+            # plafond, ni le SMIC de référence ne bougent. Le jour n'entre pas
+            # dans les heures sup de sa semaine (`analyzer`, heures assimilées) :
+            # ce n'est pas du travail effectif (L3121-28, service-public F2391).
+            heures_abs = min(
+                _heures_evenement_absence(evenement, duree_contrat_hebdo),
+                _heures_journalieres_contrat(duree_contrat_hebdo),
+            )
+            montant_deduction = round(heures_abs * taux_horaire_de_base, 2)
+            montant_absence_payee += montant_deduction
+            if not evenement.get("is_regularisation_anterieure"):
+                jours_legaux_absence_payee += heures_abs / lc.DUREE_LEGALE_HEBDO * 5
+            date_absence = date.fromisoformat(evenement["date_complete"]).strftime(
+                "%d/%m/%y"
+            )
+            lignes_composants_brut.append(
+                {
+                    "libelle": f"Absence payée par l'entreprise du {date_absence}",
                     "quantite": heures_abs,
                     "taux": round(taux_horaire_de_base, 4),
                     "gain": None,
@@ -2555,6 +2592,52 @@ def calculer_salaire_brut(
                     "quantite": None,
                     "taux": None,
                     "gain": montant_evenement_familial,
+                    "perte": None,
+                }
+            )
+
+    # Absence payée par l'entreprise : même calcul que l'événement familial
+    # juste au-dessus (quote-part d'heures sup structurelles retirée, puis tout
+    # remis par une ligne de maintien), sous ses propres libellés.
+    if jours_legaux_absence_payee > 0:
+        if heures_sup_structurelles_mensuelles > 0:
+            jours_legaux_mensuels = (
+                jours_ouvres_presence
+                if facteur_prorata < 1.0
+                else heures_mensuelles_legales() / (lc.DUREE_LEGALE_HEBDO / 5)
+            )
+            heures_hs_absence_payee = round(
+                (
+                    heures_sup_structurelles_quote_part
+                    if heures_sup_structurelles_quote_part is not None
+                    else heures_sup_structurelles_mensuelles
+                )
+                * jours_legaux_absence_payee
+                / jours_legaux_mensuels,
+                2,
+            )
+            if heures_hs_absence_payee > 0:
+                montant_hs_absence_payee = round(
+                    heures_hs_absence_payee * taux_horaire_majore, 2
+                )
+                montant_absence_payee += montant_hs_absence_payee
+                lignes_composants_brut.append(
+                    {
+                        "libelle": "Heures sup. du contrat non faites (absence payée)",
+                        "quantite": heures_hs_absence_payee,
+                        "taux": round(taux_horaire_majore, 4),
+                        "gain": None,
+                        "perte": montant_hs_absence_payee,
+                    }
+                )
+        montant_absence_payee = round(montant_absence_payee, 2)
+        if montant_absence_payee > 0:
+            lignes_composants_brut.append(
+                {
+                    "libelle": "Maintien de salaire (absence payée)",
+                    "quantite": None,
+                    "taux": None,
+                    "gain": montant_absence_payee,
                     "perte": None,
                 }
             )

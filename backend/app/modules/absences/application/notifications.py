@@ -27,6 +27,7 @@ ABSENCE_TYPE_LABELS = {
     "repos_compensateur": "repos compensateur",
     "recuperation_modulation": "récupération",
     "evenement_familial": "événement familial",
+    "absence_payee": "absence payée par l'entreprise",
     "arret_maladie": "arrêt maladie",
     "arret_at": "arrêt accident du travail",
     "arret_paternite": "congé paternité",

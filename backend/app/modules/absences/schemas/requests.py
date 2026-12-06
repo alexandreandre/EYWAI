@@ -26,6 +26,7 @@ AbsenceType = Literal[
     "repos_compensateur",
     "recuperation_modulation",
     "evenement_familial",
+    "absence_payee",
     "arret_maladie",
     "arret_at",
     "arret_paternite",
@@ -243,8 +244,9 @@ class AbsenceDateAccidentUpdate(BaseModel):
 
 
 #: Types posables à plusieurs salariés : ceux que propose l'écran (un pont
-#: payé en CP, des RTT, un sans solde). Les autres dépendent du salarié.
-TYPES_POSE_GROUPEE = ("conge_paye", "rtt", "sans_solde")
+#: payé en CP, des RTT, un sans solde, un jour offert par l'entreprise). Les
+#: autres dépendent du salarié.
+TYPES_POSE_GROUPEE = ("conge_paye", "rtt", "sans_solde", "absence_payee")
 
 #: Au plus par appel : chaque salarié passe par la création complète (soldes,
 #: planning, notifications) ; 500 frôlaient le délai de 900 s du serveur.
@@ -287,8 +289,8 @@ class AbsenceRequestBulkCreate(AbsenceRequestCreate):
         if self.type not in TYPES_POSE_GROUPEE:
             raise ValueError(
                 "La pose pour plusieurs salariés est réservée aux congés payés, aux "
-                "RTT et aux congés sans solde ; les autres absences se posent "
-                "salarié par salarié."
+                "RTT, aux congés sans solde et aux absences payées par l'entreprise ; "
+                "les autres absences se posent salarié par salarié."
             )
         if self.event_subtype:
             raise ValueError(

@@ -65,7 +65,8 @@ def test_une_regularisation_anterieure_passe_toujours():
 
 def test_le_catalogue_des_types_variables():
     """Ce que la gestionnaire arrête à sa date : heures sup, absences non
-    rémunérées, congés payés et congés pour événement familial. Fériés et
+    rémunérées, congés payés, congés pour événement familial et absences payées
+    par l'entreprise (ABS-PAYEE, même nature que l'événement familial). Fériés et
     arrêts de travail restent au mois du bulletin — un arrêt porte ses propres
     dates, pour les indemnités journalières comme pour la DSN."""
     assert TYPES_RATTACHES_AUX_VARIABLES == frozenset(
@@ -76,6 +77,7 @@ def test_le_catalogue_des_types_variables():
             "absence_injustifiee_hs25",
             "absence_non_remuneree",
             "evenement_familial",
+            "absence_payee",
             "conges_payes",
         }
     )

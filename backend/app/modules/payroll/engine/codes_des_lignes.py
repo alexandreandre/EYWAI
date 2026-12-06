@@ -99,6 +99,7 @@ _MOTIFS_DE_GAIN: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         # Le congé parental d'éducation est un congé sans solde : même famille.
         ("absence_non_remuneree", r"^Absence (?:non rémunérée|congé parental) du (?P<d>.+)$"),
         ("absence_evenement_familial", r"^Absence événement familial du (?P<d>.+)$"),
+        ("absence_payee", r"^Absence payée par l'entreprise du (?P<d>.+)$"),
         ("absence_ferie_non_paye", r"^Abs\. jour férié non payé du (?P<d>.+)$"),
         ("absence_maladie", r"^Absence maladie du (?P<d>.+)$"),
         # Les bulletins déjà enregistrés gardent l'ancien libellé « Réduction HS
@@ -112,6 +113,8 @@ _MOTIFS_DE_GAIN: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             r"^(Réduction HS structurelles|Heures sup\. du contrat non faites) \(événement familial\)$",
         ),
         ("maintien_evenement_familial", r"^Maintien de salaire \(événement familial\)$"),
+        ("reduction_hs_absence_payee", r"^Heures sup\. du contrat non faites \(absence payée\)$"),
+        ("maintien_absence_payee", r"^Maintien de salaire \(absence payée\)$"),
         ("maintien_employeur", r"^Maintien de salaire employeur$"),
         ("complement_absence_integrale", r"^Complément retenue absence intégrale du mois"),
         ("retenue_absence_integrale", r"^Retenue absence intégrale du mois limitée au salaire mensuel$"),

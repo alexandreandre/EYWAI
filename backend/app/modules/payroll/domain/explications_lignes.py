@@ -431,6 +431,7 @@ def _nature_absence(libelle: str) -> str:
         ("conge supplementaire de naissance", "congé supplémentaire de naissance"),
         ("injustif", "injustifiée"),
         ("evenement familial", "événement familial"),
+        ("absence payee", "absence payée par l'entreprise"),
         ("mois precedent non retenues", "jours du mois précédent non retenus, faute de salaire"),
         ("conge parental", "congé parental d'éducation"),
         ("non remunere", "non rémunérée"),

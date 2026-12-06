@@ -83,7 +83,7 @@ from app.modules.payroll.engine.corrections_manuelles import LignesCorrigees, jo
 #: Jours travaillés ou payés d'un mois au forfait : sans aucun d'eux, le mois
 #: est sans travail (la règle des fériés d'une absence le traite à part).
 TYPES_JOURS_TRAVAILLES_OU_PAYES = frozenset(
-    {"travail_base", "travail", "conges_payes", "ecole", "rtt", "formation"}
+    {"travail_base", "travail", "conges_payes", "ecole", "rtt", "formation", "absence_payee"}
 )
 
 #: Les retenues d'absence qui entrent dans le rapport des salaires de la
@@ -197,12 +197,14 @@ def lignes_des_jours_payes_au_forfait(
     payés », au maintien (salaire ÷ 21,67, la valeur des congés au forfait), du
     même montant. Événement familial : une retenue par jour sur la journée
     d'absence de la société, puis « Maintien de salaire (événement familial) »
-    de leur somme, comme aux heures. Un jour hors de la période, du contrat ou
-    du mois repris, un week-end, ou un jour qui a déjà son événement, n'imprime
-    rien.
+    de leur somme, comme aux heures. Absence payée par l'entreprise
+    (ABS-PAYEE) : de même, sous ses propres libellés. Un jour hors de la
+    période, du contrat ou du mois repris, un week-end, ou un jour qui a déjà
+    son événement, n'imprime rien.
     """
     conges: list[dict[str, Any]] = []
     familiaux: list[tuple[date, dict[str, Any]]] = []
+    payees: list[tuple[date, dict[str, Any]]] = []
     for evenement in sorted(jours, key=lambda e: str(e.get("date_complete") or "")):
         try:
             jour = date.fromisoformat(str(evenement.get("date_complete") or "")[:10])
@@ -218,6 +220,8 @@ def lignes_des_jours_payes_au_forfait(
             conges.append(evenement)
         elif evenement.get("type") == "evenement_familial":
             familiaux.append((jour, evenement))
+        elif evenement.get("type") == "absence_payee":
+            payees.append((jour, evenement))
     lignes: list[dict[str, Any]] = []
     if conges:
         jours_conges = sum(_jours_evenement_conges(ev) for ev in conges)
@@ -248,6 +252,20 @@ def lignes_des_jours_payes_au_forfait(
             ligne_en_jours(
                 "Maintien de salaire (événement familial)", jours_familiaux, gain=round(total, 2)
             )
+        )
+    if payees:
+        total = 0.0
+        jours_payes = 0.0
+        for jour, evenement in payees:
+            quotite = _jours_evenement_conges(evenement)
+            retenue = round(quotite * valeur_jour_absence, 2)
+            total += retenue
+            jours_payes += quotite
+            lignes.append(
+                ligne_en_jours(f"Absence payée par l'entreprise du {jour:%d/%m/%y}", quotite, perte=retenue)
+            )
+        lignes.append(
+            ligne_en_jours("Maintien de salaire (absence payée)", jours_payes, gain=round(total, 2))
         )
     return lignes
 
@@ -600,6 +618,7 @@ def calculer_salaire_brut_forfait(
     )
 
     jours_conges_dans_periode = []
+    jours_absence_payee: list[dict[str, Any]] = []
     nombre_jours_absence_injustifiee = 0
     nombre_jours_travailles = 0
     # Journées retenues (arrêt, non rémunérée, injustifiée, férié non payé) :
@@ -631,6 +650,11 @@ def calculer_salaire_brut_forfait(
             nombre_jours_travailles += heures
         elif type_ev == "conges_payes":
             jours_conges_dans_periode.append(evenement)
+        elif type_ev == "absence_payee":
+            # Payée comme un jour travaillé (ABS-PAYEE) : rien n'est retenu
+            # ici ; ses lignes (retenue et maintien égaux) s'impriment avec les
+            # jours payés du forfait, plus bas.
+            jours_absence_payee.append(evenement)
         elif "absence_injustifiee" in type_ev:
             # Un jour calendaire coûte au plus UNE journée de forfait : le jour
             # posé porte souvent 7 h / 7,8 h « prévues » (gabarit horaire), qui
@@ -893,9 +917,15 @@ def calculer_salaire_brut_forfait(
     # jamais ici, le salaire restait entier, sans ligne. Ils s'impriment en
     # jours, retenue et indemnité égales au maintien : le brut ne change pas
     # (le dixième n'est pas comparé au forfait, CP-MAINT le tranchera).
+    # L'absence payée par l'entreprise arrive par le calendrier du calcul (le
+    # jour est gardé même à 0) : elle s'imprime ici, avec les jours présentés.
     lignes_presentees = lignes_des_jours_payes_au_forfait(
-        jours_payes_presentes or [],
-        deja_au_calendrier={str(ev.get("date_complete") or "")[:10] for ev in jours_dans_periode},
+        [*(jours_payes_presentes or []), *jours_absence_payee],
+        deja_au_calendrier={
+            str(ev.get("date_complete") or "")[:10]
+            for ev in jours_dans_periode
+            if ev.get("type") != "absence_payee"
+        },
         exclus=jours_hors_contrat_set,
         fin_de_la_reprise=getattr(contexte, "fin_de_la_reprise", None),
         date_debut_periode=date_debut_periode,

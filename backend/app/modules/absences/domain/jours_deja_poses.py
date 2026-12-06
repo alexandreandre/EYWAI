@@ -28,9 +28,12 @@ from app.modules.absences.domain.enums import IJSS_ELIGIBLE_TYPES
 from app.shared.domain.conge_parental import est_conge_parental
 
 #: Congés contrôlés : ceux qui se posent jour par jour et débitent un solde
-#: (ou retiennent une journée). Les arrêts, la récupération et le congé
-#: parental ont leur propre contrôle.
-TYPES_CONTROLES = frozenset({"conge_paye", "rtt", "jtc", "repos_senior", "sans_solde"})
+#: (ou retiennent une journée), et l'absence payée par l'entreprise (un jour
+#: offert à toute une équipe ne se pose pas sur un congé déjà posé). Les
+#: arrêts, la récupération et le congé parental ont leur propre contrôle.
+TYPES_CONTROLES = frozenset(
+    {"conge_paye", "rtt", "jtc", "repos_senior", "sans_solde", "absence_payee"}
+)
 
 _MOITIES = frozenset({"matin", "apres_midi"})
 
@@ -43,6 +46,7 @@ _LIBELLES = {
     "repos_compensateur": "repos compensateur",
     "recuperation_modulation": "récupération",
     "evenement_familial": "événement familial",
+    "absence_payee": "absence payée par l'entreprise",
     "arret_maladie": "arrêt maladie",
     "arret_at": "arrêt accident du travail",
     "arret_paternite": "congé paternité",

@@ -37,6 +37,10 @@ TYPES_SIGNIFICATIFS_A_ZERO_HEURE: frozenset[str] = frozenset(
         # journée contractuelle. Sans cette conservation, la retenue n'a
         # jamais lieu.
         "absence_non_remuneree",
+        # Absence payée par l'entreprise (ABS-PAYEE), projetée à 0 h par une
+        # demande validée : sans cette conservation, le bulletin n'en portait
+        # aucune ligne (rien n'était retenu, mais le jour était invisible).
+        "absence_payee",
     }
 )
 

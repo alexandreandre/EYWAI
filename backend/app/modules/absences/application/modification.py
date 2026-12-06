@@ -30,6 +30,7 @@ TYPES_MODIFIABLES = frozenset(
         "repos_compensateur",
         "recuperation_modulation",
         "evenement_familial",
+        "absence_payee",
     }
 )
 

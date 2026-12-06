@@ -85,7 +85,9 @@ def _est_indemnite_de_rupture(texte: str) -> bool:
 
 
 def _complement(texte: str, famille: str) -> bool:
-    if "evenement familial" in texte:
+    # Le maintien d'un jour payé comme travaillé (événement familial, absence
+    # payée par l'entreprise) est le salaire de la période : il reste dans la base.
+    if "evenement familial" in texte or "absence payee" in texte:
         return False
     return famille == "maintien_employeur" or texte.startswith((
         "maintien de salaire", "rappel maintien de salaire", "complement employeur",
@@ -131,13 +133,13 @@ def calculer_base_dixieme(brut: float | None, lignes: Iterable[Mapping[str, Any]
         if not famille and "absence" in texte and not est_libelle_absence(texte):
             annexes.append((perte - gain, ligne.get("dixieme_part_reconstituee"), False))
             continue
-        est_absence = famille in {"arret", "absence_maladie", "absence_ferie_non_paye", "absence_non_remuneree", "absence_injustifiee", "absence_entree_sortie", "absence_conges_payes", "absence_evenement_familial"} or est_libelle_absence(texte)
+        est_absence = famille in {"arret", "absence_maladie", "absence_ferie_non_paye", "absence_non_remuneree", "absence_injustifiee", "absence_entree_sortie", "absence_conges_payes", "absence_evenement_familial", "absence_payee"} or est_libelle_absence(texte)
         if est_absence and perte > 0:
             nature = ligne.get("arret_type") or ligne.get("nature_absence") or texte
             part = part_reconstituee(nature)
             if famille in {"arret", "absence_maladie"} and not part and "therapeutique" not in texte_normalise(nature):
                 part = 0.8
-            hors_annexe = famille in {"absence_conges_payes", "absence_entree_sortie", "absence_evenement_familial"} or any(mot in texte for mot in ("conges payes", "entree ou sortie", "evenement familial"))
+            hors_annexe = famille in {"absence_conges_payes", "absence_entree_sortie", "absence_evenement_familial", "absence_payee"} or any(mot in texte for mot in ("conges payes", "entree ou sortie", "evenement familial", "absence payee"))
             absences.append((perte, part, hors_annexe))
             continue
         if gain > 0 and _complement(texte, famille):

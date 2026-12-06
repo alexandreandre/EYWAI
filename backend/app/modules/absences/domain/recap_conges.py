@@ -64,6 +64,11 @@ COLONNES: tuple[tuple[str, str, str], ...] = (
     ),
     ("evenement_familial", "Événement familial", "Calendrier : jours « Événement familial »"),
     (
+        "absence_payee",
+        "Absence payée (entreprise)",
+        "Calendrier : jours « Absence payée accordée par l'entreprise » (hors événements légaux)",
+    ),
+    (
         "absence_justifiee",
         "Absence justifiée",
         "Calendrier : jours « Absence justifiée » (quelques heures = part de la journée habituelle)",
@@ -99,6 +104,7 @@ _TYPE_VERS_COLONNE: dict[str, str] = {
     "rtt": "rtt",
     "conge": "repos_recup",
     "evenement_familial": "evenement_familial",
+    "absence_payee": "absence_payee",
     "absence_justifiee": "absence_justifiee",
     "activite_partielle": "activite_partielle",
 }
