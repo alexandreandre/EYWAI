@@ -88,6 +88,26 @@ def _motif(planned: dict[str, Any] | None, actual: dict[str, Any] | None) -> Mot
     return "reel_a_zero"
 
 
+def _week_ends_travailles(
+    par_mois: Mapping[tuple[int, int], tuple[dict[int, dict[str, Any]], dict[int, dict[str, Any]]]],
+) -> frozenset[int]:
+    """Les jours du week-end (5 = samedi, 6 = dimanche) que le modèle de semaine
+    du salarié travaille, lu dans son planning : le planning est tiré du modèle,
+    un samedi prévu « travail » sur la période en fait un jour travaillé."""
+    travailles: set[int] = set()
+    for (annee, mois), (prevu, _) in par_mois.items():
+        for numero, entree in prevu.items():
+            if str(entree.get("type") or "") != "travail":
+                continue
+            try:
+                jour_semaine = date(annee, mois, numero).weekday()
+            except ValueError:
+                continue
+            if jour_semaine >= 5:
+                travailles.add(jour_semaine)
+    return frozenset(travailles)
+
+
 def _par_jour(entrees: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
     out: dict[int, dict[str, Any]] = {}
     for entree in entrees:
@@ -116,8 +136,12 @@ def periode_a_saisir(
       d'heures, la fenêtre des variables ne le concerne pas.
     - Rien n'est attendu avant l'entrée ni après la sortie, comme le moteur qui
       écarte tout événement hors contrat.
-    - Un mois sans ligne de planning attend ses jours ouvrés (lundi à vendredi),
-      pas le week-end.
+    - Un jour sans planning n'est attendu qu'un jour ouvré (lundi à vendredi)
+      ou un jour du week-end que le modèle de semaine du salarié travaille (lu
+      dans son planning de la période). Un week-end sans planning, sans heure
+      pointée, d'un salarié qui ne travaille pas le week-end est un repos, que le
+      mois ait ou non une ligne : un planning partiel ne rend plus chaque
+      week-end bloquant (Cartol, octobre 2026 : six refus pour « 26/09–27/09 »).
     - Un jour travaillé sans réel ne manque que chez un salarié qui pointe : une
       heure au moins au réel sur les mois de la période. Le moteur lit alors le
       réel, et un jour vide y vaut 0 h contre l'horaire — une semaine entière à
@@ -143,6 +167,11 @@ def periode_a_saisir(
         if (debut.year, debut.month) <= cle <= (fin.year, fin.month)
     )
 
+    week_ends_travailles = _week_ends_travailles(par_mois)
+
+    def jour_du_modele(d: date) -> bool:
+        return d.weekday() < 5 or d.weekday() in week_ends_travailles
+
     manquants: list[JourASaisir] = []
     absents: list[date] = []
     pointes_sans_prevu: list[date] = []
@@ -157,11 +186,18 @@ def periode_a_saisir(
             if planning is not None and est_absent_a_typer(planning[0].get(jour.day)):
                 absents.append(jour)
             if planning is None:
-                if jour.weekday() < 5:
+                if jour_du_modele(jour):
                     manquants.append(JourASaisir(jour, dans_fenetre, "planning_absent"))
             else:
                 planned, actual = planning[0].get(jour.day), planning[1].get(jour.day)
-                if not is_day_ready_for_payroll(planned, actual, forfait=forfait):
+                repos_du_modele = (
+                    not planned
+                    and not jour_du_modele(jour)
+                    and not (actual and a_des_heures_pointees([actual]))
+                )
+                if not repos_du_modele and not is_day_ready_for_payroll(
+                    planned, actual, forfait=forfait
+                ):
                     motif = _motif(planned, actual)
                     if pointe or motif != "prevu_sans_reel":
                         manquants.append(JourASaisir(jour, dans_fenetre, motif))
