@@ -46,6 +46,7 @@ _MAINTIEN_EVENT_META_KEYS: tuple[str, ...] = (
     "nombre_enfants",
     "is_temps_partiel",
     "quotite_temps_partiel",
+    "quotite_mi_temps",  # mi-temps thérapeutique : fait ÷ prévu du mois (TPT-b)
     "historique_arrets_annee",
     "date_dernier_arret",
     "salaire_periode_reelle",
