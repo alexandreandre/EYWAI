@@ -606,6 +606,13 @@ def generate_monthly_variables(
         requete = requete.eq("id", str(employee_id))
     emp_resp = requete.execute()
     employees = emp_resp.data or []
+    # Le taux horaire des règles (heures de nuit, pause payée, astreinte) au
+    # salaire que le bulletin du mois paie, pas à celui de la fiche ce jour :
+    # octobre relu après le SMIC du 01/12/2026 était majoré au SMIC de décembre
+    # (F6 du 05/12/2026).
+    from app.modules.employees.application.salaire_du_mois import fiches_au_salaire_du_mois
+
+    employees = fiches_au_salaire_du_mois(supabase, company_id, employees, year, month)
     preview: list[dict[str, Any]] = []
     written = 0
     start, end = _bornes_variables(company_id, year, month)

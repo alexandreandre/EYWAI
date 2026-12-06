@@ -125,6 +125,7 @@ class _Requete:
 def _base(saisies: list[str], postes_astreinte: list[str] | None = None):
     tables = {
         "employees": [SALARIE],
+        "salary_history": [],
         "monthly_inputs": [
             {"employee_id": "emp-1", "year": 2026, "month": 11, "name": nom, "amount": 176.18}
             for nom in saisies
@@ -251,6 +252,7 @@ DECEMBRE_CARTOL = (date(2026, 11, 23), date(2026, 12, 20))
 def _base_fenetre(saisies: dict[tuple[int, int], list[str]], postes: list[str] | None = None):
     tables = {
         "employees": [SALARIE],
+        "salary_history": [],
         "monthly_inputs": [
             {"employee_id": "emp-1", "year": a, "month": m, "name": nom, "amount": 176.18}
             for (a, m), noms in saisies.items()

@@ -315,6 +315,23 @@ def construire_evolution_salaire_mois(
     )
 
 
+def salaire_du_bulletin(
+    timeline: list[dict[str, Any]],
+    year: int,
+    month: int,
+    salaire_initial: float | None = None,
+) -> float:
+    """Le salaire de base que le bulletin du mois paie : le prorata d'un
+    changement en cours de mois, sinon le salaire en vigueur à la fin du mois
+    (même lecture que `construire_evolution_salaire_mois`). Jamais celui du jour
+    du calcul : un mois passé relu après une hausse garde son salaire."""
+    evolution = construire_evolution_salaire_mois(timeline, year, month, salaire_initial)
+    prorata = evolution.get("prorata")
+    if prorata:
+        return float(prorata["montant_mois"])
+    return float(evolution["salaire_fin_mois"])
+
+
 def est_augmentation_planifiee(effective_date: date, as_of: date | None = None) -> bool:
     """True si la date d'effet est strictement postérieure à as_of (défaut : aujourd'hui)."""
     ref = as_of or date.today()
@@ -332,4 +349,5 @@ __all__ = [
     "calculer_rappel_mois_anterieurs",
     "construire_evolution_salaire_mois",
     "est_augmentation_planifiee",
+    "salaire_du_bulletin",
 ]

@@ -197,9 +197,10 @@ def test_les_deux_generateurs_tirent_l_activite_partielle_et_les_alertes_du_cale
 
 def test_au_forfait_un_jour_chome_vaut_sept_heures_meme_sans_le_libelle():
     """Le générateur au forfait passe la fiche comme forfait jours : le libellé
-    du statut (« Cadre », « Non-Cadre ») ne fait pas compter le jour en heures."""
+    du statut (« Cadre », « Non-Cadre ») ne fait pas compter le jour en heures.
+    La fiche y porte le salaire du mois (F6, 05/12/2026)."""
     source = inspect.getsource(payslip_generator_forfait.process_payslip_generation_forfait)
-    assert '{**employee_data, "is_forfait_jour": True}' in source
+    assert '{**fiche_au_salaire_du_mois(employee_data, salary_evo), "is_forfait_jour": True}' in source
 
 
 # --- CSG/CRDS de l'indemnité, écrêtée au Smic -----------------------------

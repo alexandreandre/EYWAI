@@ -179,4 +179,20 @@ def prepare_salary_evolution_for_payslip(
     }
 
 
-__all__ = ["prepare_salary_evolution_for_payslip"]
+def fiche_au_salaire_du_mois(
+    employee: Dict[str, Any], salary_evo: Dict[str, Any] | None
+) -> Dict[str, Any]:
+    """La fiche avec le salaire de base que le bulletin du mois paie
+    (`prepare_salary_evolution_for_payslip`), pas celui du jour du calcul.
+
+    La fiche porte le salaire d'aujourd'hui : relu pour un mois passé, il
+    faisait la retenue d'activité partielle au SMIC du 01/12/2026 sur des
+    bulletins d'octobre (LEWIS, 05/12/2026, F6). Sans évolution lisible, la
+    fiche reste telle quelle (le bulletin la paie aussi)."""
+    salaire = (salary_evo or {}).get("salaire_de_base")
+    if not salaire:
+        return employee
+    return {**employee, "salaire_de_base": salaire}
+
+
+__all__ = ["fiche_au_salaire_du_mois", "prepare_salary_evolution_for_payslip"]
