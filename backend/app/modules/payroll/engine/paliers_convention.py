@@ -33,6 +33,8 @@ Métallurgie, art. 91.1.3 (Légifrance, relu le 03/11/2026, version en vigueur) 
   travaillé n'est pas une reprise : l'arrêt qui suit porte `reprise_avant=False`
   (lu aux plannings et aux bulletins, `infrastructure/arrets_connus.py`) et
   continue le même rang (Cartol, J.N.B., juin 2026 : bulletin à 0 € et 0 h).
+  Portée du texte : seulement après un arrêt (sa chaîne) à cheval sur un
+  1er janvier ; sinon, la règle d'avant.
 """
 
 from __future__ import annotations
@@ -174,6 +176,21 @@ def _chaines(arrets: Iterable[ArretDuPlan]) -> list[list[ArretDuPlan]]:
     return chaines
 
 
+def ecarts_entre_chaines(arrets: Iterable[ArretDuPlan]) -> list[tuple[ArretDuPlan, date]]:
+    """(premier arrêt d'une chaîne, fin de la chaîne d'avant), comme le plan les rejoue.
+
+    Lu par `infrastructure/arrets_connus.py` : la reprise se juge sur l'écart
+    même que le plan voit (fin de la dernière chaîne, pas la plus tardive).
+    """
+    ecarts: list[tuple[ArretDuPlan, date]] = []
+    fin_precedente: Optional[date] = None
+    for chaine in _chaines(arrets):
+        if fin_precedente is not None:
+            ecarts.append((chaine[0], fin_precedente))
+        fin_precedente = max(a.fin for a in chaine)
+    return ecarts
+
+
 def _carence(
     categorie: Categorie,
     famille: str,
@@ -221,16 +238,20 @@ def plan_conventionnel(
         return tranche_pour(bareme, est_cadre=est_cadre, mois_anciennete=mois, famille=famille)
 
     fin_precedente: Optional[date] = None
+    debut_precedent: Optional[date] = None
     rang_precedent = 0
 
     for chaine in _chaines(arrets):
         debut = chaine[0].debut
         # Métallurgie : sans reprise du travail entre deux arrêts, pas de crédit
-        # neuf (art. 91.1.3) : arrêt du lendemain, ou écart sans jour travaillé.
+        # neuf (art. 91.1.3) : arrêt du lendemain, ou écart sans jour travaillé
+        # après un arrêt à cheval sur un 1er janvier (la portée du texte).
         ecart_sans_travail = (
             chaine[0].reprise_avant is False
             and fin_precedente is not None
+            and debut_precedent is not None
             and (debut - fin_precedente).days > 1
+            and debut_precedent.year < fin_precedente.year
         )
         sans_reprise = (
             par_annee
@@ -259,6 +280,7 @@ def plan_conventionnel(
         )
         rejoues.append(rejoue)
         fin_precedente = jours[-1]
+        debut_precedent = debut
         rang_precedent = rang_de_depart
         if tranche is None:
             continue
@@ -311,5 +333,6 @@ __all__ = [
     "RAISON_PREMIER_ARRET",
     "RAISON_RELIQUAT",
     "arrets_pour_le_plan",
+    "ecarts_entre_chaines",
     "plan_conventionnel",
 ]

@@ -13,49 +13,65 @@ accident, séparées par une reprise effective du travail, ont été indemnisée
 cours de ces douze mois, la durée totale d'indemnisation ne dépasse pas celle
 définie » ; « en cas de nouvel arrêt de travail postérieur à l'arrêt de travail
 à cheval sur deux années civiles et séparé du précédent par une reprise
-effective du travail, le salarié bénéficie du crédit total ». L'arrêt qui suit
-un écart d'au moins un jour porte `reprise_avant` quand Martine sait le dire :
+effective du travail, le salarié bénéficie du crédit total ». Le premier arrêt
+d'une chaîne séparée de la précédente par au moins un jour (l'écart même que
+rejoue le plan, `paliers_convention.ecarts_entre_chaines`) porte `reprise_avant`
+quand Martine sait le dire :
 
-- False : aucun jour travaillé dans l'écart. Chaque jour y est une absence, un
-  repos, un férié, un jour d'arrêt, ou tombe dans un mois dont le bulletin
-  repris ou validé n'a ni brut, ni heure payée, ni activité partielle, ni
-  prévoyance (Cartol, J.N.B. : juin 2026 au planning « travail », bulletin de
-  Quadra à 0 € et 0 h) ;
-- True : un jour au moins est travaillé au planning ;
+- False : aucun jour travaillé dans l'écart. Chaque jour y est une absence
+  entière, un repos, un férié, un jour d'arrêt, ou tombe dans la période d'un
+  bulletin repris ou validé qui n'a ni brut, ni heure payée, ni activité
+  partielle, ni prévoyance (Cartol, J.N.B. : juin 2026 au planning « travail »,
+  réel recopié du planning, bulletin de Quadra à 0 € et 0 h) ;
+- True : un jour au moins est travaillé : jour « travail » ou école au
+  planning, demi-journée d'absence, absence posée en heures sous les heures
+  prévues ; un réel saisi (heures faites hors repli du planning) l'emporte sur
+  le bulletin ;
 - absent : Martine ne sait pas (jour sans planning, jour d'activité partielle,
   type inconnu) ; le plan garde sa règle d'avant.
 
+Seuls les bulletins des mois antérieurs au bulletin calculé sont lus, et un
+bulletin ne parle que des jours de sa période (forfait jours : période décalée).
+
 Choix prudent (06/12/2026) : un mois d'activité partielle totale ou payé par la
 prévoyance n'est pas lu comme un mois sans travail ; le plan garde sa règle
-d'avant (crédit neuf après un écart).
+d'avant (crédit neuf après un écart). Bulletins illisibles : règle d'avant, et
+le bulletin le dit (`CODE_REPLI_ARRETS_ILLISIBLES`).
 """
 
 from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Callable, Iterable, Mapping, Optional
 
-from app.modules.payroll.domain.baremes_maintien import FAMILLE_PARENTALITE, famille_du_type
+from app.modules.payroll.engine.paliers_convention import ArretDuPlan, ecarts_entre_chaines
 from app.shared.domain.absence_calendar import ABSENCE_CALENDAR_TYPES
 from app.shared.domain.dixieme_conges import texte_normalise
 
 logger = logging.getLogger(__name__)
 
-#: Jours de planning travaillés : un seul dans l'écart, et le travail a repris.
+#: Jours de planning travaillés (l'école d'un apprenti est du travail effectif).
 TYPES_TRAVAILLES = frozenset({"travail", "work", "ecole", "formation"})
-#: Jours de planning sans travail : absences posées, arrêts, repos, fériés.
-TYPES_SANS_TRAVAIL = ABSENCE_CALENDAR_TYPES | frozenset(
-    {"weekend", "repos", "ferie", "absence_justifiee", "absent_a_typer"}
+#: Absences posées : sans travail si elles prennent la journée entière.
+TYPES_ABSENCE = (ABSENCE_CALENDAR_TYPES - {"arret_maladie"}) | frozenset(
+    {"absence_justifiee", "absent_a_typer"}
 )
+#: Jours sans travail, quelle que soit leur durée.
+TYPES_REPOS = frozenset({"weekend", "repos", "ferie", "arret_maladie"})
 
-#: Bulletins qui font foi pour un mois sans travail : repris de l'ancien
+#: Bulletins qui font foi pour une période sans travail : repris de l'ancien
 #: logiciel, ou validés. Un brouillon calculé par Martine ne compte pas.
 ORIGINE_IMPORTE = "importe"
 STATUT_VALIDE = "valide"
 
-_TRAVAILLE, _SANS_TRAVAIL, _INCONNU = "travaille", "sans_travail", "inconnu"
+#: Nature d'un jour d'écart. « Travaillé, réel saisi » : aucun bulletin ne le
+#: contredit ; « travaillé » : un bulletin à 0 € de la période le peut.
+_TRAVAILLE_REEL, _TRAVAILLE, _SANS_TRAVAIL, _INCONNU = (
+    "travaille_reel", "travaille", "sans_travail", "inconnu",
+)
 
 #: Une ligne d'activité partielle ou de prévoyance (libellé normalisé).
 _AP_OU_PREVOYANCE = re.compile(
@@ -85,7 +101,12 @@ def _date(valeur: Any) -> Optional[date]:
         return None
 
 
-# --- Le bulletin d'un mois -------------------------------------------------
+def _mois_voisin(annee: int, mois: int, decalage: int) -> tuple[int, int]:
+    rang = annee * 12 + (mois - 1) + decalage
+    return rang // 12, rang % 12 + 1
+
+
+# --- Le bulletin d'une période ---------------------------------------------
 
 
 def _lignes(valeur: Any, profondeur: int = 0) -> Iterable[Mapping[str, Any]]:
@@ -149,11 +170,33 @@ def bulletin_sans_travail(
     return not _activite_partielle_ou_prevoyance(payslip_data)
 
 
-def mois_sans_travail(bulletins: Iterable[Mapping[str, Any]]) -> set[tuple[int, int]]:
-    """Les mois dont tous les bulletins repris ou validés sont sans travail.
+@dataclass(frozen=True)
+class PeriodeDeBulletin:
+    debut: date
+    fin: date
+    sans_travail: bool
+
+
+def _periode(bulletin: Mapping[str, Any], annee: int, mois: int) -> Optional[tuple[date, date]]:
+    """Les bornes de la période du bulletin ; sans bornes, le mois civil ; illisibles : None."""
+    en_tete = (bulletin.get("payslip_data") or {}).get("en_tete") or {}
+    brut_debut = en_tete.get("date_debut_periode") if isinstance(en_tete, Mapping) else None
+    brut_fin = en_tete.get("date_fin_periode") if isinstance(en_tete, Mapping) else None
+    if brut_debut in (None, "") and brut_fin in (None, ""):
+        suivant = _mois_voisin(annee, mois, 1)
+        return date(annee, mois, 1), date(*suivant, 1) - timedelta(days=1)
+    debut, fin = _date(brut_debut), _date(brut_fin)
+    if debut is None or fin is None or fin < debut:
+        return None
+    return debut, fin
+
+
+def periodes_des_bulletins(bulletins: Iterable[Mapping[str, Any]]) -> list[PeriodeDeBulletin]:
+    """La période de chaque bulletin repris ou validé, et s'il est sans travail.
 
     `bulletins` : lignes de `payslips` (year, month, origine, status,
     payslip_data), avec celles du mois d'avant pour lire les heures du mois.
+    Un bulletin dont la période est illisible ne parle d'aucun jour.
     """
     par_mois: dict[tuple[int, int], list[Mapping[str, Any]]] = {}
     for b in bulletins:
@@ -170,67 +213,109 @@ def mois_sans_travail(bulletins: Iterable[Mapping[str, Any]]) -> set[tuple[int, 
         cumuls = {_heures_cumulees(b.get("payslip_data") or {}) for b in avant}
         return cumuls.pop() if len(cumuls) == 1 else None
 
-    sans: set[tuple[int, int]] = set()
+    periodes: list[PeriodeDeBulletin] = []
     for (annee, mois), lignes in par_mois.items():
-        font_foi = [
-            b for b in lignes
-            if str(b.get("origine") or "") == ORIGINE_IMPORTE or str(b.get("status") or "") == STATUT_VALIDE
-        ]
-        if font_foi and all(
-            bulletin_sans_travail(b.get("payslip_data") or {}, _cumul_avant(annee, mois)) for b in font_foi
-        ):
-            sans.add((annee, mois))
-    return sans
+        for b in lignes:
+            if str(b.get("origine") or "") != ORIGINE_IMPORTE and str(b.get("status") or "") != STATUT_VALIDE:
+                continue
+            bornes = _periode(b, annee, mois)
+            if bornes is None:
+                continue
+            periodes.append(
+                PeriodeDeBulletin(
+                    *bornes,
+                    sans_travail=bulletin_sans_travail(b.get("payslip_data") or {}, _cumul_avant(annee, mois)),
+                )
+            )
+    return periodes
 
 
-# --- Les écarts entre deux arrêts -----------------------------------------
+def _couvert_par_un_bulletin_sans_travail(jour: date, periodes: list[PeriodeDeBulletin]) -> bool:
+    couvrants = [p for p in periodes if p.debut <= jour <= p.fin]
+    return bool(couvrants) and all(p.sans_travail for p in couvrants)
 
 
-def _nature_du_jour(
-    jour: date,
-    planning: Mapping[date, Mapping[str, Any]],
-    mois_lus: set[tuple[int, int]],
-    mois_a_zero: set[tuple[int, int]],
-    arrets: list[tuple[date, date]],
-) -> str:
-    if (jour.year, jour.month) in mois_a_zero:
-        return _SANS_TRAVAIL
+# --- Les jours d'un écart -------------------------------------------------
+
+
+@dataclass
+class Planning:
+    """Le prévu et le réel des mois lus, jour par jour."""
+
+    prevu: dict[date, Mapping[str, Any]]
+    reel: dict[date, Mapping[str, Any]]
+    mois_lus: set[tuple[int, int]]
+
+
+def _reel_saisi(entree: Optional[Mapping[str, Any]]) -> bool:
+    """Des heures faites saisies (pas recopiées du planning faute de pointage)."""
+    if not entree or entree.get("source_repli_planning"):
+        return False
+    return (_nombre(entree.get("heures_faites")) or 0.0) > 0
+
+
+def _absence_partielle(entree: Mapping[str, Any]) -> Optional[bool]:
+    """Une absence d'une partie de la journée : True ; entière : False ; inconnu : None."""
+    quotite = _nombre(entree.get("quotite_absence"))
+    if entree.get("demi_journee") or (quotite is not None and 0 < quotite < 1):
+        return True
+    heures = _nombre(entree.get("heures_prevues"))
+    if heures is None or heures <= 0:
+        return False
+    # Absence posée en heures : rapportée aux heures prévues du jour avant l'absence.
+    avant = entree.get("entree_avant_absence")
+    prevues = _nombre(avant.get("heures_prevues")) if isinstance(avant, Mapping) else None
+    if prevues is None or prevues <= 0:
+        return None
+    return heures < prevues - 0.005
+
+
+def _nature_du_jour(jour: date, planning: Planning, arrets: list[tuple[date, date]]) -> str:
+    """Ce que le planning et le réel disent du jour, avant les bulletins."""
     if any(d <= jour <= f for d, f in arrets):
         return _SANS_TRAVAIL
-    entree = planning.get(jour)
+    entree = planning.prevu.get(jour)
     if entree is None:
         # Mois au planning sans ce jour : un week-end n'est pas travaillé.
-        if (jour.year, jour.month) in mois_lus and jour.weekday() >= 5:
+        if (jour.year, jour.month) in planning.mois_lus and jour.weekday() >= 5:
             return _SANS_TRAVAIL
         return _INCONNU
     type_jour = str(entree.get("type") or "").strip().lower()
     if type_jour in TYPES_TRAVAILLES:
         heures = _nombre(entree.get("heures_prevues"))
-        return _SANS_TRAVAIL if heures is not None and heures <= 0 else _TRAVAILLE
-    if type_jour in TYPES_SANS_TRAVAIL:
+        if heures is not None and heures <= 0:
+            return _SANS_TRAVAIL
+    elif type_jour in TYPES_ABSENCE:
+        partielle = _absence_partielle(entree)
+        if partielle is None:
+            return _INCONNU
+        if not partielle:
+            return _SANS_TRAVAIL
+    elif type_jour in TYPES_REPOS:
         return _SANS_TRAVAIL
-    # Activité partielle, type inconnu : Martine ne tranche pas.
-    return _INCONNU
+    else:
+        # Activité partielle, type inconnu : Martine ne tranche pas.
+        return _INCONNU
+    return _TRAVAILLE_REEL if _reel_saisi(planning.reel.get(jour)) else _TRAVAILLE
 
 
 def _ecarts(arrets: list[dict[str, Any]]) -> list[tuple[dict[str, Any], date, date]]:
-    """(arrêt, premier jour, dernier jour) de chaque écart avant un arrêt.
-
-    L'arrêt précédent est celui que le plan rejoue avant (`paliers_convention`) :
-    les congés de naissance et de maternité n'y comptent pas.
-    """
-    ecarts = []
-    fin_precedente: Optional[date] = None
+    """(premier arrêt d'une chaîne, premier jour, dernier jour) de chaque écart."""
+    par_cle: dict[tuple[date, date, str], dict[str, Any]] = {}
+    plan: list[ArretDuPlan] = []
     for arret in arrets:
-        if famille_du_type(arret.get("type")) == FAMILLE_PARENTALITE:
-            continue
         debut, fin = _date(arret.get("debut")), _date(arret.get("fin"))
         if debut is None or fin is None:
             continue
-        if fin_precedente is not None and (debut - fin_precedente).days > 1:
-            ecarts.append((arret, fin_precedente + timedelta(days=1), debut - timedelta(days=1)))
-        fin_precedente = fin if fin_precedente is None else max(fin_precedente, fin)
-    return ecarts
+        a = ArretDuPlan(debut, fin, str(arret.get("type") or "maladie"))
+        par_cle.setdefault((a.debut, a.fin, a.type_arret), arret)
+        plan.append(a)
+    return [
+        (par_cle[(tete.debut, tete.fin, tete.type_arret)], fin_precedente + timedelta(days=1),
+         tete.debut - timedelta(days=1))
+        for tete, fin_precedente in ecarts_entre_chaines(plan)
+        if (tete.debut - fin_precedente).days > 1
+    ]
 
 
 def _jours(debut: date, fin: date) -> Iterable[date]:
@@ -242,14 +327,15 @@ def _jours(debut: date, fin: date) -> Iterable[date]:
 
 def poser_les_reprises(
     arrets: list[dict[str, Any]],
-    planning: Mapping[date, Mapping[str, Any]],
-    mois_lus: set[tuple[int, int]],
-    lire_les_bulletins,
+    planning: Planning,
+    lire_les_bulletins: Callable[[list[tuple[int, int]]], list[dict[str, Any]]],
+    mois_du_bulletin: tuple[int, int],
 ) -> None:
-    """Pose `reprise_avant` sur chaque arrêt qui suit un écart, quand Martine sait.
+    """Pose `reprise_avant` sur le premier arrêt de chaque chaîne qui suit un écart.
 
     `lire_les_bulletins(mois)` rend les bulletins des mois demandés ; il n'est
-    appelé que si un écart a un jour travaillé ou inconnu au planning.
+    appelé que si un écart a un jour travaillé (sans réel saisi) ou inconnu, et
+    jamais pour le mois du bulletin calculé ni un mois postérieur.
     """
     ecarts = _ecarts(arrets)
     if not ecarts:
@@ -258,20 +344,29 @@ def poser_les_reprises(
         (d, f) for d, f in ((_date(a.get("debut")), _date(a.get("fin"))) for a in arrets)
         if d is not None and f is not None
     ]
-    a_verifier: set[tuple[int, int]] = set()
-    for _arret, debut, fin in ecarts:
-        for jour in _jours(debut, fin):
-            if _nature_du_jour(jour, planning, mois_lus, set(), bornes) != _SANS_TRAVAIL:
-                a_verifier.add((jour.year, jour.month))
-    mois_a_zero: set[tuple[int, int]] = set()
-    if a_verifier:
-        demandes = a_verifier | {(a, m - 1) for a, m in a_verifier if m > 1}
-        mois_a_zero = mois_sans_travail(lire_les_bulletins(sorted(demandes))) & a_verifier
-    for arret, debut, fin in ecarts:
-        natures = {_nature_du_jour(j, planning, mois_lus, mois_a_zero, bornes) for j in _jours(debut, fin)}
-        if _TRAVAILLE in natures:
+    natures = {
+        id(arret): {jour: _nature_du_jour(jour, planning, bornes) for jour in _jours(debut, fin)}
+        for arret, debut, fin in ecarts
+    }
+    # Un bulletin peut couvrir un jour du mois d'avant (période décalée) ; ses
+    # heures du mois se lisent contre le cumul du mois d'avant.
+    a_lire: set[tuple[int, int]] = set()
+    for jours in natures.values():
+        for jour, nature in jours.items():
+            if nature in (_TRAVAILLE, _INCONNU):
+                for decalage in (-1, 0, 1):
+                    a_lire.add(_mois_voisin(jour.year, jour.month, decalage))
+    a_lire = {m for m in a_lire if m < mois_du_bulletin}
+    periodes = periodes_des_bulletins(lire_les_bulletins(sorted(a_lire))) if a_lire else []
+    for arret, _debut, _fin in ecarts:
+        vus = set()
+        for jour, nature in natures[id(arret)].items():
+            if nature in (_TRAVAILLE, _INCONNU) and _couvert_par_un_bulletin_sans_travail(jour, periodes):
+                nature = _SANS_TRAVAIL
+            vus.add(nature)
+        if vus & {_TRAVAILLE, _TRAVAILLE_REEL}:
             arret["reprise_avant"] = True
-        elif _INCONNU not in natures:
+        elif _INCONNU not in vus:
             arret["reprise_avant"] = False
 
 
@@ -292,13 +387,23 @@ def _bulletins_des_mois(employee_id: str, mois: list[tuple[int, int]]) -> list[d
     return lignes
 
 
+def _jours_du_mois(annee: int, mois: int, calendrier: Any) -> dict[date, Mapping[str, Any]]:
+    jours: dict[date, Mapping[str, Any]] = {}
+    for jour in calendrier if isinstance(calendrier, list) else []:
+        try:
+            jours[date(annee, mois, int((jour or {}).get("jour")))] = jour
+        except (TypeError, ValueError):
+            continue
+    return jours
+
+
 def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[dict[str, Any]]:
     """[{debut, fin, type[, reprise_avant]}] des arrêts lus aux calendriers, de l'année d'avant au mois."""
     from app.core.database import supabase
 
     lignes = (
         supabase.table("employee_schedules")
-        .select("year, month, planned_calendar")
+        .select("year, month, planned_calendar, actual_hours")
         .eq("employee_id", employee_id)
         .gte("year", annee - 1)
         .lte("year", annee)
@@ -306,20 +411,20 @@ def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[di
         .data
     ) or []
     arrets: dict[tuple[str, str], str] = {}
-    planning: dict[date, Mapping[str, Any]] = {}
-    mois_lus: set[tuple[int, int]] = set()
+    planning = Planning(prevu={}, reel={}, mois_lus=set())
     for ligne in lignes:
         a, m = int(ligne.get("year") or 0), int(ligne.get("month") or 0)
         if a == annee and m > mois:
             continue
         calendrier: Any = (ligne.get("planned_calendar") or {}).get("calendrier_prevu") or []
         if isinstance(calendrier, list) and calendrier:
-            mois_lus.add((a, m))
+            planning.mois_lus.add((a, m))
+        planning.prevu.update(_jours_du_mois(a, m, calendrier))
+        reel = ligne.get("actual_hours") or {}
+        # Un réel recopié du planning (mois sans pointage) n'est pas un pointage.
+        if isinstance(reel, Mapping) and reel.get("source") != "calendrier_prevu":
+            planning.reel.update(_jours_du_mois(a, m, reel.get("calendrier_reel")))
         for jour in calendrier if isinstance(calendrier, list) else []:
-            try:
-                planning[date(a, m, int((jour or {}).get("jour")))] = jour
-            except (TypeError, ValueError):
-                pass
             debut = (jour or {}).get("date_debut_arret_reel")
             if not debut:
                 continue
@@ -333,9 +438,12 @@ def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[di
     ]
     try:
         poser_les_reprises(
-            connus, planning, mois_lus, lambda demandes: _bulletins_des_mois(employee_id, demandes)
+            connus,
+            planning,
+            lambda demandes: _bulletins_des_mois(employee_id, demandes),
+            (annee, mois),
         )
-    except Exception:  # noqa: BLE001 - sans bulletins lus, la règle d'avant
+    except Exception:  # noqa: BLE001 - sans bulletins lus, la règle d'avant, et le bulletin le dit
         logger.warning(
             "Reprise du travail entre deux arrêts non lue pour le salarié %s : "
             "règle d'avant (crédit neuf après un écart)",
@@ -344,12 +452,17 @@ def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[di
         )
         for arret in connus:
             arret.pop("reprise_avant", None)
+        from app.modules.payroll.engine.replis import CODE_REPLI_ARRETS_ILLISIBLES, noter_repli
+
+        noter_repli(CODE_REPLI_ARRETS_ILLISIBLES)
     return connus
 
 
 __all__ = [
+    "PeriodeDeBulletin",
+    "Planning",
     "arrets_connus_du_salarie",
     "bulletin_sans_travail",
-    "mois_sans_travail",
+    "periodes_des_bulletins",
     "poser_les_reprises",
 ]

@@ -71,7 +71,7 @@ def _juin(brut: float, heures: float) -> dict:
     }
 
 
-def _octobre(banc, profil, juin: dict) -> dict:  # noqa: F811
+def _octobre(banc, profil, juin: dict, *, reel_de_juin_recopie: bool = True) -> dict:  # noqa: F811
     banc.base.tables["company_maintenance_settings"] = [
         {"company_id": SOCIETE, "bareme_convention": "metallurgie_3248"}
     ]
@@ -87,6 +87,8 @@ def _octobre(banc, profil, juin: dict) -> dict:  # noqa: F811
             (2026, 7): _arret(2026, 7, *second),
             (2026, 8): _arret(2026, 8, *second),
         },
+        # Juin sans pointage : le réel n'est qu'une copie du planning (J.N.B.).
+        reels_recopies=((2026, 6),) if reel_de_juin_recopie else (),
         fiche_en_plus={"hire_date": ENTREE[profil]},
     )
 
@@ -111,3 +113,26 @@ def test_temoin_juin_travaille_et_paye_le_credit_repart(banc, profil):  # noqa: 
     donnees = _octobre(banc, profil, _juin(brut=2500.0, heures=151.67))
     assert _maintien(donnees) > 0.0
     assert ALERTE not in _alertes(donnees)
+
+
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_un_reel_saisi_en_juin_l_emporte_sur_le_bulletin_a_zero(banc, profil):  # noqa: F811
+    """Heures faites saisies en juin : la reprise est constatée, le crédit repart."""
+    donnees = _octobre(banc, profil, _juin(brut=0.0, heures=0.0), reel_de_juin_recopie=False)
+    assert _maintien(donnees) > 0.0
+    assert ALERTE not in _alertes(donnees)
+
+
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_bulletins_illisibles_regle_d_avant_et_le_bulletin_le_dit(banc, profil, monkeypatch):  # noqa: F811
+    from app.modules.payroll.infrastructure import arrets_connus
+
+    def en_panne(*_a, **_k):
+        raise ConnectionError("base injoignable")
+
+    monkeypatch.setattr(arrets_connus, "_bulletins_des_mois", en_panne)
+    donnees = _octobre(banc, profil, _juin(brut=0.0, heures=0.0))
+    assert _maintien(donnees) > 0.0
+    assert ALERTE not in _alertes(donnees)
+    codes = [a.get("code") for a in donnees.get("alertes_baremes") or [] if isinstance(a, dict)]
+    assert "repli_arrets_illisibles" in codes

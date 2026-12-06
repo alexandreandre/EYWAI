@@ -142,6 +142,7 @@ class Banc:
         jours: dict[int, Any] | None = None,
         jours_des_mois_voisins: dict[tuple[int, int], dict[int, Any]] | None = None,
         autres_mois: dict[tuple[int, int], dict[int, Any]] | None = None,
+        reels_recopies: tuple[tuple[int, int], ...] = (),
         saisies: list[dict[str, Any]] | None = None,
         absences: list[dict[str, Any]] | None = None,
         fiche_en_plus: dict[str, Any] | None = None,
@@ -154,7 +155,9 @@ class Banc:
         `cumuls_precedents` : le bloc `employee_schedules.cumuls` du mois d'avant
         (un solde d'ouverture de reprise) ; None, départ à zéro.
         `autres_mois` : des plannings d'autres mois que le mois et ses voisins
-        (`{(annee, mois): jours}`), pour un arrêt plus ancien."""
+        (`{(annee, mois): jours}`), pour un arrêt plus ancien.
+        `reels_recopies` : des mois dont le réel n'est qu'une copie du planning
+        (mois sans pointage, `source` « calendrier_prevu »)."""
         from app.modules.payslips.infrastructure.providers import payslip_generator_provider
 
         salarie = fiche(profil, **(fiche_en_plus or {}))
@@ -182,6 +185,13 @@ class Banc:
             )
         for (a, m), jours_du_mois in sorted((autres_mois or {}).items()):
             prevu, reel = calendrier(salarie, a, m, jours_du_mois)
+            if (a, m) in reels_recopies:
+                reel = {
+                    "source": "calendrier_prevu",
+                    "calendrier_reel": [
+                        {**j, "source_repli_planning": True} for j in reel["calendrier_reel"]
+                    ],
+                }
             self.base.tables["employee_schedules"].append(
                 {
                     "employee_id": salarie["id"],

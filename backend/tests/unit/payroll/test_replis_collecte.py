@@ -143,6 +143,7 @@ SITES = [
     ("documents/payslip_run_forfait.py", "CODE_REPLI_FORFAIT_ANCIENNETE", 1),
     ("application/heures_sur_arret.py", "CODE_REPLI_ARRETS_ILLISIBLES", 1),
     ("documents/payslip_run_heures.py", "CODE_REPLI_ARRETS_ILLISIBLES", 1),
+    ("infrastructure/arrets_connus.py", "CODE_REPLI_ARRETS_ILLISIBLES", 1),
     ("engine/maintien_salaire_service.py", "CODE_REPLI_TAUX_MAINTIEN", 2),
     ("engine/maintien_salaire_service.py", "CODE_REPLI_HS_MAINTIEN", 1),
     ("infrastructure/salaires_de_reference.py", "CODE_REPLI_BRUTS_IJSS", 1),

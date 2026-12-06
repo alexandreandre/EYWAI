@@ -19,6 +19,7 @@ from app.modules.payroll.domain.paliers_affiches import ALERTE_SANS_REPRISE, ale
 from app.modules.payroll.engine.paliers_convention import (
     ArretDuPlan,
     arrets_pour_le_plan,
+    ecarts_entre_chaines,
     plan_conventionnel,
 )
 
@@ -163,7 +164,7 @@ def test_sans_reprise_rien_ne_change_pour_la_plasturgie():
     plan = plan_conventionnel(
         arrets, bareme=PLASTURGIE, est_cadre=False, date_anciennete=ANCIENNETE
     )
-    assert plan.taux_par_jour.get(date(2026, 5, 4)) is not None
+    assert plan.taux_par_jour.get(date(2026, 5, 4)) == 1.0
     assert plan.arret_du_jour(date(2026, 5, 4)).sans_reprise_depuis is None
 
 
@@ -203,3 +204,29 @@ def test_l_alerte_dit_pourquoi_le_credit_ne_repart_pas():
         "Pas de reprise effective du travail depuis l'arrêt terminé le 31/05/2026 : "
         "pas de nouveau crédit (art. 91.1.3)"
     ) in alertes
+
+
+def test_sans_arret_a_cheval_sur_un_1er_janvier_la_regle_d_avant():
+    """Portée du texte : arrêt du 03/11 au 19/12/2025, congés du 22/12 au 02/01,
+    arrêt dès le 05/01/2026. L'arrêt d'avant ne chevauche aucun 1er janvier :
+    le crédit de 2026 s'ouvre en entier, même sans reprise."""
+    plan = _plan(
+        [
+            ArretDuPlan(date(2025, 11, 3), date(2025, 12, 19), "maladie_simple"),
+            ArretDuPlan(date(2026, 1, 5), date(2026, 6, 30), "maladie_simple", reprise_avant=False),
+        ]
+    )
+    assert len(_jours_de(plan, 2025)) == 47
+    assert len(_jours_de(plan, 2026)) == 120
+    assert plan.arret_du_jour(date(2026, 1, 5)).sans_reprise_depuis is None
+
+
+def test_l_ecart_est_celui_de_la_derniere_chaine():
+    """Deux familles qui se chevauchent : l'écart part de la fin de la dernière
+    chaîne rejouée (l'accident du 20/01), comme la date de l'alerte."""
+    maladie = ArretDuPlan(date(2025, 10, 1), date(2026, 3, 31), "maladie_simple")
+    accident = ArretDuPlan(date(2025, 12, 15), date(2026, 1, 20), "accident_travail")
+    suivant = ArretDuPlan(date(2026, 5, 4), date(2026, 9, 30), "maladie_simple", reprise_avant=False)
+    assert ecarts_entre_chaines([maladie, accident, suivant])[-1] == (suivant, date(2026, 1, 20))
+    plan = _plan([maladie, accident, suivant])
+    assert plan.arret_du_jour(date(2026, 5, 4)).sans_reprise_depuis == date(2026, 1, 20)
