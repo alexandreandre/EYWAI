@@ -21,6 +21,9 @@ from app.modules.ijss_tracking.domain.arrets_du_mois import (
     ETAT_PORTE_A_LA_MAIN,
     ETAT_PORTE_A_LA_MAIN_APRES,
     ETAT_REMIS_SANS_REPORT,
+    ETAT_REPORT_A_RECALCULER,
+    ETAT_REPORT_AU_PROCHAIN_CALCUL,
+    ETAT_REPORTE,
     TYPES_JUSTIFICATIF,
     bornes_arret,
     bulletin_calcule_avant,
@@ -657,6 +660,22 @@ def enregistrer_ij_recues(
         refuser_si_remis(existant, year, month)
     except PayslipBadRequestError:
         # Le montant reste noté sur l'arrêt ; le bulletin remis ne bouge pas.
+        if _repris_par_le_bulletin_suivant(company_id, arret, year, month, existant):
+            # Arrêt saisi après la remise, repris par le bulletin suivant : ce
+            # montant paie ses jours là-bas (`arrets_reportes_bulletin`). Un
+            # rappel de maintien à la main les compterait deux fois.
+            from app.shared.domain.pluriel import MOIS_FR
+
+            suivant = MOIS_FR[month % 12]
+            return {
+                "statut": "repris_par_le_bulletin_suivant",
+                "message": (
+                    f"IJ enregistrées ({montant:.2f} €). Le bulletin de {MOIS_FR[month - 1]} est remis ; "
+                    f"l'arrêt est repris par le bulletin de {suivant}, qui prend ce montant pour ces "
+                    f"jours à son calcul : recalculez le bulletin de {suivant} s'il est déjà fait."
+                ),
+                "montant": montant,
+            }
         return {
             "statut": "bulletin_remis",
             "message": (
@@ -682,6 +701,27 @@ def enregistrer_ij_recues(
         "message": f"IJ enregistrées ({montant:.2f} €) et bulletin du mois recalculé.",
         "montant": montant,
     }
+
+
+def _repris_par_le_bulletin_suivant(
+    company_id: str, arret: dict[str, Any], year: int, month: int, bulletin: dict[str, Any] | None
+) -> bool:
+    """L'arrêt est-il repris par le bulletin suivant (fait, ou à son prochain calcul) ?
+    Même lecture que l'écran du suivi (`_ReportDesArrets`). Lecture en échec : non."""
+    try:
+        from app.modules.ijss_tracking.application.service import _bulletins_du_mois
+
+        annee_s, mois_s = (year, month + 1) if month < 12 else (year + 1, 1)
+        suivants = _bulletins_du_mois(company_id, annee_s, mois_s)
+        report = _ReportDesArrets(
+            company_id, year, month, lambda eid: suivants.get(eid), _arrets_valides(company_id)
+        )
+        return report.etat(arret, bulletin, True) in (
+            ETAT_REPORTE, ETAT_REPORT_AU_PROCHAIN_CALCUL, ETAT_REPORT_A_RECALCULER
+        )
+    except Exception:
+        logger.warning("Report de l'arrêt %s non lu", arret.get("id"), exc_info=True)
+        return False
 
 
 def ajouter_justificatif(

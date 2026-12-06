@@ -97,6 +97,26 @@ def list_expected_lines(period_id: str) -> List[Dict[str, Any]]:
         return []
 
 
+def ij_validees_de_l_arret(
+    company_id: str, absence_id: str, year: int, month: int
+) -> float | None:
+    """Le montant d'IJ validé au suivi pour cet arrêt et ce mois, ou None (lecture seule)."""
+    resp = (
+        get_supabase_admin_client()
+        .table(EXPECTED)
+        .select("ijss_brut_validated")
+        .eq("company_id", company_id)
+        .eq("absence_request_id", absence_id)
+        .eq("period_year", year)
+        .eq("period_month", month)
+        .limit(1)
+        .execute()
+    )
+    lignes = resp.data or []
+    valeur = lignes[0].get("ijss_brut_validated") if lignes else None
+    return round(float(valeur), 2) if valeur is not None else None
+
+
 def upsert_expected_line(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     client = get_supabase_admin_client()
     existing = (

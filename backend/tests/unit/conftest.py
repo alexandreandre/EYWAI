@@ -126,6 +126,15 @@ def aucun_reglage_de_pointage_lu_en_base(monkeypatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def aucune_ij_validee_lue_en_base(monkeypatch) -> None:
+    """Un arrêt reporté lit au suivi des IJ le montant validé de son mois d'origine
+    (`arrets_reportes_bulletin._ij_validees`) : en test, aucun, sauf doublure explicite."""
+    from app.modules.payroll.documents import arrets_reportes_bulletin
+
+    monkeypatch.setattr(arrets_reportes_bulletin, "_ij_validees", lambda *_a, **_k: None, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def aucun_depart_ni_contrat_passe_lu_en_base(monkeypatch) -> None:
     """La sortie d'un salarié parti se lit sur son départ (`employee_exits`) : en
     test, aucune, sauf doublure explicite (`patch(...lecteur_contrats...)`) ou
