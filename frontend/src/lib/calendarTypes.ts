@@ -22,6 +22,9 @@ export const CALENDAR_TYPE_LABELS: Record<string, string> = {
   // (cas Marion 30/06, retour Gaëlle 07/09).
   absence_non_remuneree: 'Absence non rémunérée',
   absence_justifiee: 'Absence justifiée',
+  // Hors événements légaux (décès d'un grand-parent, appel du 03/12) : payée
+  // comme un jour travaillé (ABS-PAYEE).
+  absence_payee: "Absence payée accordée par l'entreprise",
   ecole: 'École',
   // Case « absent » de l'import (retour d'Elsa du 28/10) : rouge vif, bloque la paie.
   absent_a_typer: 'Absent — type à donner',
@@ -40,6 +43,7 @@ export const CALENDAR_TYPE_BAR_COLORS: Record<string, string> = {
   repos: 'bg-slate-400',
   absence_non_remuneree: 'bg-orange-500',
   absence_justifiee: 'bg-amber-500',
+  absence_payee: 'bg-lime-500',
   ecole: 'bg-indigo-500',
   absent_a_typer: 'bg-red-600',
   activite_partielle: 'bg-yellow-500',
@@ -58,6 +62,7 @@ export const CALENDAR_TYPE_BG_COLORS: Record<string, string> = {
   repos: 'bg-slate-50 hover:bg-slate-100 border-slate-200/60',
   absence_non_remuneree: 'bg-orange-50 hover:bg-orange-100 border-orange-200/60',
   absence_justifiee: 'bg-amber-50 hover:bg-amber-100 border-amber-200/60',
+  absence_payee: 'bg-lime-50 hover:bg-lime-100 border-lime-200/60',
   ecole: 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200/60',
   absent_a_typer: 'bg-red-100 hover:bg-red-200 border-red-500 ring-2 ring-red-500',
   activite_partielle: 'bg-yellow-50 hover:bg-yellow-100 border-yellow-200/60',
@@ -95,6 +100,7 @@ export const CALENDAR_LEGEND_ITEMS: {
   { key: 'weekend', label: 'Week-end', colorClass: 'bg-slate-400' },
   { key: 'repos', label: 'Repos', colorClass: 'bg-slate-400' },
   { key: 'ecole', label: 'École', colorClass: 'bg-indigo-500' },
+  { key: 'absence_payee', label: 'Absence payée (entreprise)', colorClass: 'bg-lime-500' },
   { key: 'absent_a_typer', label: 'Absent, type à donner', colorClass: 'bg-red-600' },
   { key: 'today', label: "Aujourd'hui", colorClass: 'ring-2 ring-primary' },
 ];
@@ -120,6 +126,7 @@ export const CALENDAR_EDITABLE_TYPE_OPTIONS: { value: string; label: string }[] 
   { value: 'ferie', label: 'Férié' },
   { value: 'weekend', label: 'Week-end' },
   { value: 'absence_non_remuneree', label: 'Absence non rémunérée' },
+  { value: 'absence_payee', label: "Absence payée accordée par l'entreprise" },
   { value: 'ecole', label: 'École' },
 ];
 
@@ -129,12 +136,14 @@ const OPTION_REPOS = { value: 'repos', label: 'Repos' };
 /** Types qu'une COPIE de mois ne doit jamais répliquer : les jours CP/RTT du
  * mois source viennent de demandes validées — les recopier créerait autant de
  * nouvelles demandes validées (la saisie calendrier en matérialise une par
- * jour) ; l'ancien `conge` (hors paie) ne doit plus se propager. */
+ * jour) ; l'ancien `conge` (hors paie) ne doit plus se propager ; une absence
+ * payée par l'entreprise est accordée pour un jour daté, pas chaque mois. */
 export const NON_COPYABLE_DAY_TYPES: ReadonlySet<string> = new Set([
   'conges_payes',
   'rtt',
   'conge',
   'ecole',
+  'absence_payee',
 ]);
 
 /** Jour chômé d'activité partielle : proposé seulement quand la société l'a

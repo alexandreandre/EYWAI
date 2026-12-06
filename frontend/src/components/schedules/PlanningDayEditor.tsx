@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Loader2, ExternalLink, Eraser, Siren, Briefcase, TreePalm, Sparkles, Stethoscope, Coffee, Leaf, Ban, Moon, GraduationCap, PauseCircle, Hourglass, type LucideIcon } from 'lucide-react';
+import { Loader2, ExternalLink, Eraser, Siren, Briefcase, TreePalm, Sparkles, Stethoscope, Coffee, Leaf, Ban, Moon, GraduationCap, PauseCircle, Hourglass, HandCoins, type LucideIcon } from 'lucide-react';
 import { useActivitePartielleActive } from '@/hooks/useActivitePartielleActive';
 import { editableTypeOptionsFor, reelApresChangementDeType } from '@/lib/calendarTypes';
 import { estAbsentATyper } from '@/lib/absentATyper';
@@ -24,6 +24,7 @@ const APPARENCE: Record<string, { label?: string; icon: LucideIcon; cls: string 
   weekend: { icon: Coffee, cls: 'bg-slate-100 text-slate-600 border-slate-200' },
   repos: { label: 'Repos', icon: Moon, cls: 'bg-slate-100 text-slate-700 border-slate-300' },
   absence_non_remuneree: { label: 'Abs. non payée', icon: Ban, cls: 'bg-orange-100 text-orange-700 border-orange-200' },
+  absence_payee: { label: 'Abs. payée', icon: HandCoins, cls: 'bg-lime-100 text-lime-800 border-lime-200' },
   ecole: { icon: GraduationCap, cls: 'bg-indigo-100 text-indigo-700 border-indigo-200' },
   activite_partielle: { label: 'Act. partielle', icon: PauseCircle, cls: 'bg-amber-100 text-amber-800 border-amber-200' },
   arret_maladie: { label: 'Arrêt', icon: Stethoscope, cls: 'bg-red-100 text-red-700 border-red-200' },

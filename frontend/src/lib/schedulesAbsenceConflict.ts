@@ -10,6 +10,7 @@ const ABSENCE_CALENDAR_TYPES = new Set([
   'arret_maladie',
   'ferie',
   'absence_non_remuneree',
+  'absence_payee',
 ]);
 
 // Le JTC et le repos senior n'écrivent jamais le calendrier : leurs jours
