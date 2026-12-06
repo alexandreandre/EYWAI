@@ -588,22 +588,45 @@ def _signaler_minimum_ij_absent(contexte: ContextePaie, annee: int) -> None:
 CODE_IJSS_NON_CALCULABLES = "maintien_sans_ijss_deduites"
 
 
-def _signaler_maintien_sans_ijss(contexte: ContextePaie, maintien_verse: float) -> None:
+CLE_MAINTIEN_SANS_IJSS = "maintien_sans_ijss_deduites"
+
+
+def _cause_ijss_nulles(ijss: Dict[str, Any]) -> str:
+    """Pourquoi des jours indemnisables donnent 0 € d'IJSS : dite telle quelle."""
+    if float(ijss.get("salaire_journalier_base") or 0) <= 0:
+        return (
+            "faute de salaire sur les trois mois avant l'arrêt (ou de salaire de base "
+            "sur la fiche)"
+        )
+    if float(ijss.get("base_plafonnee") or 0) <= 0:
+        return (
+            "faute du plafond de la Sécurité sociale dans les barèmes (à signaler au "
+            "support)"
+        )
+    return "le salaire journalier de base ne donne aucune IJSS (à vérifier)"
+
+
+def _signaler_maintien_sans_ijss(contexte: ContextePaie, resultat: Dict[str, Any]) -> None:
     """Alerte critique (une par bulletin) : maintien versé sans IJSS déduites.
 
     L'employeur ne verse que le complément des IJSS (CCN métallurgie art.
-    91.1.3 ; service-public F3053), mais Martine ne peut pas les estimer : aucun
-    salaire sur les trois mois de référence (Cartol, octobre 2026, arrêts
-    antérieurs). Le montant est celui de la CPAM, que Martine ne devine pas :
-    l'argent ne change pas, le bulletin ne part pas sans qu'on l'ait vu.
+    91.1.3 ; service-public F3053), mais Martine ne peut pas les estimer (Cartol,
+    octobre 2026 : aucun salaire sur les trois mois de référence). Le montant est
+    celui de la CPAM, que Martine ne devine pas : l'argent ne change pas, le
+    bulletin ne part pas sans qu'on l'ait vu. Posée depuis le résultat final du
+    mois (`calculer_maintien`), jamais depuis un calcul intermédiaire : le
+    calcul d'estimation d'un relevé réparti entre deux arrêts la levait à tort.
     """
+    constat = resultat.get(CLE_MAINTIEN_SANS_IJSS)
+    if not isinstance(constat, dict) or float(constat.get("montant") or 0.0) <= 0:
+        return
     alertes = getattr(contexte, "alertes_baremes", None)
     if not isinstance(alertes, list):
         alertes = []
         contexte.alertes_baremes = alertes
     if any(isinstance(a, dict) and a.get("code") == CODE_IJSS_NON_CALCULABLES for a in alertes):
         return
-    montant = f"{maintien_verse:,.2f}".replace(",", " ").replace(".", ",")
+    montant = f"{float(constat['montant']):,.2f}".replace(",", " ").replace(".", ",")
     alertes.append(
         {
             "code": CODE_IJSS_NON_CALCULABLES,
@@ -611,10 +634,9 @@ def _signaler_maintien_sans_ijss(contexte: ContextePaie, maintien_verse: float) 
             "severity": "warning",
             "message": (
                 f"Maintien de salaire versé en entier ({montant} €) sans déduire les IJSS : "
-                "Martine ne peut pas les estimer, faute de salaire sur les trois mois "
-                "avant l'arrêt. L'employeur ne doit que le complément des IJSS. Saisissez "
-                "au suivi des IJSS le montant du relevé de la CPAM (0 € si elle ne verse "
-                "rien), puis recalculez le bulletin."
+                f"Martine ne peut pas les estimer, {constat.get('cause')}. L'employeur ne "
+                "doit que le complément des IJSS. Saisissez au suivi des IJSS le montant du "
+                "relevé de la CPAM (0 € si elle ne verse rien), puis recalculez le bulletin."
             ),
         }
     )
@@ -2462,7 +2484,7 @@ def _releve_ijss_du_mois(
         sous = _arret_du_segment(arret, segment)
         sous.pop("ijss_brut_override", None)
         estimes.append(
-            calculer_maintien(sous, contexte, settings, date_debut_periode, date_fin_periode)
+            _calculer_maintien(sous, contexte, settings, date_debut_periode, date_fin_periode)
         )
     return (
         valide,
@@ -2559,7 +2581,7 @@ def _calculer_maintien_des_arrets_du_mois(
         if override is not None:
             sous["ijss_brut_override"] = override if rang == 0 else 0.0
         resultats.append(
-            calculer_maintien(
+            _calculer_maintien(
                 sous, contexte, settings, date_debut_periode, date_fin_periode,
                 releve_ijss_du_mois=releve,
             )
@@ -2572,6 +2594,13 @@ def _calculer_maintien_des_arrets_du_mois(
         return sum(int((r.get(bloc) or {}).get(cle) or 0) for r in resultats)
 
     fusion: Dict[str, Any] = {**resultats[0]}
+    fusion.pop(CLE_MAINTIEN_SANS_IJSS, None)
+    constats = [r[CLE_MAINTIEN_SANS_IJSS] for r in resultats if r.get(CLE_MAINTIEN_SANS_IJSS)]
+    if constats:
+        fusion[CLE_MAINTIEN_SANS_IJSS] = {
+            "montant": round(sum(float(c.get("montant") or 0.0) for c in constats), 2),
+            "cause": ", et ".join(dict.fromkeys(str(c.get("cause")) for c in constats)),
+        }
     ijss = dict(resultats[0].get("ijss") or {})
     ijss["ijss_theorique"] = _somme("ijss", "ijss_theorique")
     ijss["nb_jours_indemnises"] = _somme_entiere("ijss", "nb_jours_indemnises")
@@ -2708,7 +2737,7 @@ def compute_jours_avec_maintien_mois(
         return set()
     if not qualification.get("est_maternite") and bareme_des_reglages(settings) is not None:
         # Sous le barème : les jours des paliers de la règle retenue (barème ou légal).
-        resultat = calculer_maintien(arret, contexte, settings, date_debut_periode, date_fin_periode)
+        resultat = _calculer_maintien(arret, contexte, settings, date_debut_periode, date_fin_periode)
         jours_bareme: set[int] = set()
         for palier in (resultat.get("maintien") or {}).get("paliers") or []:
             du, au = _parse_date(palier.get("du")), _parse_date(palier.get("au"))
@@ -2809,6 +2838,25 @@ def compute_jours_avec_maintien_mois(
 
 
 def calculer_maintien(
+    arret: Dict[str, Any],
+    contexte: ContextePaie,
+    settings: Dict[str, Any],
+    date_debut_periode: date,
+    date_fin_periode: date,
+    *,
+    releve_ijss_du_mois: Optional[ReleveIjss] = None,
+) -> Dict[str, Any]:
+    """Le maintien du mois (`_calculer_maintien`), puis les alertes du bulletin qui
+    se lisent sur son résultat final, tous arrêts du mois réunis."""
+    resultat = _calculer_maintien(
+        arret, contexte, settings, date_debut_periode, date_fin_periode,
+        releve_ijss_du_mois=releve_ijss_du_mois,
+    )
+    _signaler_maintien_sans_ijss(contexte, resultat)
+    return resultat
+
+
+def _calculer_maintien(
     arret: Dict[str, Any],
     contexte: ContextePaie,
     settings: Dict[str, Any],
@@ -3117,7 +3165,8 @@ def calculer_maintien(
         alertes.append(alerte_ij)
     # Des IJSS à déduire, des jours indemnisés, aucune IJSS estimée ni validée,
     # et un maintien versé : le garanti part en entier. Le montant de la CPAM
-    # manque à Martine ; l'argent reste, l'alerte devient critique.
+    # manque à Martine ; l'argent reste. Le constat va au résultat, l'alerte
+    # critique se pose sur le résultat final du mois (`calculer_maintien`).
     ijss_a_deduire = bool(arret.get("subrogation_active")) or deduire_ijss_sans_subrogation(
         settings
     )
@@ -3128,7 +3177,12 @@ def calculer_maintien(
         and int(ijss.get("nb_jours_indemnises") or 0) > 0
         and float(maintien.get("maintien_verse") or 0.0) > 0
     ):
-        _signaler_maintien_sans_ijss(contexte, float(maintien.get("maintien_verse") or 0.0))
+        maintien_sans_ijss = {
+            "montant": round(float(maintien.get("maintien_verse") or 0.0), 2),
+            "cause": _cause_ijss_nulles(ijss),
+        }
+    else:
+        maintien_sans_ijss = None
     # Un arrêt tout entier dans la carence n'a aucun jour indemnisé : 0 € est
     # alors la bonne réponse, pas un calcul impossible.
     if (
@@ -3182,6 +3236,8 @@ def calculer_maintien(
         "statut": statut,
         "est_cadre": est_cadre,
     }
+    if maintien_sans_ijss:
+        result[CLE_MAINTIEN_SANS_IJSS] = maintien_sans_ijss
     if arret.get("ijss_releve_du_bulletin"):
         # Reconstitution d'un bulletin Cegid : IJSS hors bulletin.
         result["ijss_releve_du_bulletin"] = True
@@ -3215,8 +3271,8 @@ def calculer_regularisation_at(
     arret_ms = {**arret_original, "arret_type": "maladie_simple"}
     arret_at = {**arret_original, "arret_type": "accident_travail"}
 
-    res_ms = calculer_maintien(arret_ms, contexte, settings, date_debut, date_fin)
-    res_at = calculer_maintien(arret_at, contexte, settings, date_debut, date_fin)
+    res_ms = _calculer_maintien(arret_ms, contexte, settings, date_debut, date_fin)
+    res_at = _calculer_maintien(arret_at, contexte, settings, date_debut, date_fin)
 
     ij_ms = float(res_ms["ijss"]["ijss_theorique"])
     ij_at = float(res_at["ijss"]["ijss_theorique"])

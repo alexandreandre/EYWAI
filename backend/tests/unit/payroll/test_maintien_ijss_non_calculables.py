@@ -132,3 +132,61 @@ def test_une_alerte_par_bulletin():
     _calcul(ctx, subrogation_active=True, **SANS_SALAIRE_DE_REFERENCE)
 
     assert len(_critiques(ctx)) == 1
+
+
+# --- Deux arrêts dans le mois (relecture du 05/12) ---------------------------
+#
+# Un arrêt puis sa prolongation, le même mois : chacun se calcule seul. Pour
+# répartir un relevé validé, Martine recalcule d'abord chaque arrêt sans lui ;
+# ce calcul d'estimation levait l'alerte, que le relevé n'éteignait plus. Sans
+# relevé, l'alerte ne disait que le maintien du premier arrêt.
+
+DEUX_ARRETS = {
+    "date_debut": "2025-06-02",
+    "date_fin": "2025-06-30",
+    "arrets_du_mois": [
+        {"date_debut": "2025-06-02", "date_fin": "2025-06-12"},
+        {"date_debut": "2025-06-13", "date_fin": "2025-06-30"},
+    ],
+}
+
+
+@pytest.mark.parametrize("releve", [0.0, 312.5])
+def test_deux_arrets_un_releve_valide_eteint_l_alerte(releve):
+    ctx = _ctx()
+    _calcul(
+        ctx, subrogation_active=True, ijss_brut_override=releve,
+        **SANS_SALAIRE_DE_REFERENCE, **DEUX_ARRETS,
+    )
+
+    assert _critiques(ctx) == []
+
+
+def test_deux_arrets_sans_releve_l_alerte_dit_le_maintien_des_deux():
+    ctx = _ctx()
+    r = _calcul(ctx, subrogation_active=True, **SANS_SALAIRE_DE_REFERENCE, **DEUX_ARRETS)
+
+    [alerte] = _critiques(ctx)
+    total = f"{r['maintien']['maintien_verse']:,.2f}".replace(",", " ").replace(".", ",")
+    assert r["maintien"]["maintien_verse"] > 0
+    assert f"({total} €)" in alerte["message"]
+
+
+def test_l_alerte_dit_la_vraie_cause_plafond_de_la_securite_sociale_absent():
+    ctx = _ctx()
+    ctx.baremes = {}  # ni plafond de la Sécurité sociale, ni Smic
+    r = _calcul(ctx, subrogation_active=True)
+
+    assert r["ijss"]["salaire_journalier_base"] > 0
+    assert r["ijss"]["ijss_theorique"] == 0.0
+    [alerte] = _critiques(ctx)
+    assert "plafond de la Sécurité sociale" in alerte["message"]
+    assert "trois mois" not in alerte["message"]
+
+
+def test_sans_salaire_de_reference_l_alerte_le_dit():
+    ctx = _ctx()
+    _calcul(ctx, subrogation_active=True, **SANS_SALAIRE_DE_REFERENCE)
+
+    [alerte] = _critiques(ctx)
+    assert "trois mois avant l'arrêt" in alerte["message"]
