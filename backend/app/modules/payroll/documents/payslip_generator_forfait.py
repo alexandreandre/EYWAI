@@ -115,6 +115,7 @@ from app.modules.schedules.domain.conflits_arret import (
 )
 from app.modules.payroll.engine.mi_temps_therapeutique import (
     alerte_mi_temps_paye,
+    alerte_mi_temps_sans_saisie,
     appliquer_mi_temps_therapeutique,
 )
 
@@ -411,6 +412,8 @@ def process_payslip_generation_forfait(
             journee=1.0,
         )
         alerte_mi_temps = alerte_mi_temps_paye(mi_temps_par_mois.get((year, month)))
+        # Jours du mi-temps sans rien au réel : nommés (50 % retenus, comme aux heures).
+        alerte_mi_temps_non_saisi = alerte_mi_temps_sans_saisie(mi_temps_par_mois.get((year, month)))
         expense_reports_res = (
             supabase.table("expense_reports")
             .select("type, amount, date")
@@ -804,6 +807,7 @@ def process_payslip_generation_forfait(
             alerte_subrogation,
             alerte_arret_sans_type,
             alerte_mi_temps,
+            alerte_mi_temps_non_saisi,
             alerte_activite_partielle,
         ):
             if alerte_du_calendrier and isinstance(payslip_json_data, dict):

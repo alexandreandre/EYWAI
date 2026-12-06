@@ -150,6 +150,8 @@ COMMUNES: dict[str, dict[str, str]] = {
         "bornes_du_bulletin": "les jours d'activité partielle du bulletin : le mois civil, jusqu'à la sortie (02/12)",
         "alerte_arret_sans_demande": "arrêt posé au calendrier sans demande, ou sans type : alerte",
         "alerte_arrets_contradictoires": "subrogation contradictoire entre deux arrêts : alerte",
+        "alerte_mi_temps_paye": "mi-temps thérapeutique : ce qui a été payé et retenu (TPT-b)",
+        "alerte_mi_temps_sans_saisie": "mi-temps thérapeutique : jours sans rien au réel, 50 % retenus par défaut (06/12)",
         "ecarter_apres_la_sortie": "rien après la sortie (au forfait : pour l'activité partielle)",
         "date_de_sortie": "la date de sortie du planning",
         "alerte_planning_apres_sortie": "le planning laissé après la sortie est dit (17/11)",

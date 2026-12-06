@@ -68,6 +68,7 @@ from app.modules.schedules.domain.conflits_arret import (
 )
 from app.modules.payroll.engine.mi_temps_therapeutique import (
     alerte_mi_temps_paye,
+    alerte_mi_temps_sans_saisie,
     appliquer_mi_temps_therapeutique,
 )
 from app.modules.payroll.domain.report_nap_negatif import (
@@ -1426,6 +1427,8 @@ def process_payslip_generation(
         )
         # Mi-temps thérapeutique : ce que le bulletin a payé et retenu (TPT-b).
         alerte_mi_temps = alerte_mi_temps_paye(mi_temps_par_mois.get((year, month)))
+        # Jours du mi-temps sans rien au réel : 50 % retenus par défaut, nommés.
+        alerte_mi_temps_non_saisi = alerte_mi_temps_sans_saisie(mi_temps_par_mois.get((year, month)))
         # Un « Arrêt maladie » posé au calendrier sans demande est retenu sans
         # maintien ni IJSS : on le dit, sans créer la demande à sa place.
         alerte_arret_sans_type = alerte_arret_sans_demande(
@@ -2021,12 +2024,13 @@ def process_payslip_generation(
                 *(payslip_json_data.get("alertes_baremes") or []),
                 alerte_subrogation,
             ]
-        if alerte_mi_temps and isinstance(payslip_json_data, dict):
-            payslip_json_data = dict(payslip_json_data)
-            payslip_json_data["alertes_baremes"] = [
-                *(payslip_json_data.get("alertes_baremes") or []),
-                alerte_mi_temps,
-            ]
+        for alerte_du_mi_temps in (alerte_mi_temps, alerte_mi_temps_non_saisi):
+            if alerte_du_mi_temps and isinstance(payslip_json_data, dict):
+                payslip_json_data = dict(payslip_json_data)
+                payslip_json_data["alertes_baremes"] = [
+                    *(payslip_json_data.get("alertes_baremes") or []),
+                    alerte_du_mi_temps,
+                ]
         if alerte_arret_sans_type and isinstance(payslip_json_data, dict):
             payslip_json_data = dict(payslip_json_data)
             payslip_json_data["alertes_baremes"] = [
