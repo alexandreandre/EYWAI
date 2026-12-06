@@ -695,18 +695,43 @@ def test_le_maintien_du_jour_reporte_porte_sur_ce_seul_jour(sans_base, monkeypat
     assert 0 < verse < (3831.39 if forfait else 2275.0) / 10
 
 
-def test_des_ij_saisies_pour_le_mois_ne_s_additionnent_jamais_a_une_estimation(sans_base):
-    ev = _evenement_reporte(7.0, arret_type="accident_travail")
-    avec = maintien_des_arrets_reportes(
-        [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
-        saisie_du_mois={"ijss_brut_override": 50.0}, avec_arret_du_mois=True,
+def _report_avec_et_sans_saisie(ev, *, avec_arret_du_mois: bool):
+    def calcul(saisie):
+        return maintien_des_arrets_reportes(
+            [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
+            saisie_du_mois=saisie, avec_arret_du_mois=avec_arret_du_mois,
+        )
+    return calcul({"ijss_brut_override": 50.0}), calcul({})
+
+
+@pytest.mark.parametrize("subrogation", [True, False], ids=["subrogation", "sans_subrogation"])
+def test_le_montant_saisi_pour_le_mois_couvre_les_jours_du_mois_et_le_report_garde_son_estimation(
+    sans_base, subrogation
+):
+    """Le suivi des IJ demande « les IJ reçues pour les jours de ce mois » (un clic y retient l'estimation
+    des jours du mois) : le montant saisi pour octobre est celui des jours d'octobre de l'arrêt.
+    Les jours reportés de septembre gardent donc leur estimation, des deux côtés : IJ subrogées
+    versées et déduites du maintien, ou déduites une seule fois sans subrogation (F.M., octobre
+    2026 : saisies en octobre, les IJ des jours de septembre étaient déduites deux fois ; avec
+    subrogation, l'estimation restait déduite du maintien sans être versée)."""
+    ev = {**_evenement_reporte(7.0, arret_type="accident_travail"), "subrogation_active": subrogation}
+    avec, sans = _report_avec_et_sans_saisie(ev, avec_arret_du_mois=True)
+    estimees = sans[0].resultat["ijss"]["ijss_theorique"]
+    assert estimees > 0
+    assert avec[0].resultat["ijss"]["ijss_theorique"] == pytest.approx(estimees)
+    assert avec[0].resultat["maintien"]["maintien_verse"] == pytest.approx(
+        sans[0].resultat["maintien"]["maintien_verse"]
     )
-    assert avec[0].resultat["ijss"]["ijss_theorique"] == 0.0
-    assert any("IJ de l'arrêt reporté" in a for a in avec[0].resultat.get("alertes") or [])
-    # Sans arrêt du mois, la saisie est celle de l'arrêt reporté : elle n'est pas ignorée.
+    alertes = " ".join(avec[0].resultat.get("alertes") or [])
+    assert "ne couvre que les jours du mois" in alertes
+    assert "ajoutez-les" not in alertes
+
+
+def test_sans_arret_du_mois_le_montant_saisi_est_celui_de_l_arret_reporte(sans_base):
     seul = maintien_des_arrets_reportes(
-        [ev], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
-        saisie_du_mois={"ijss_brut_override": 50.0}, avec_arret_du_mois=False,
+        [_evenement_reporte(7.0, arret_type="accident_travail")], _contexte(False), company_id="societe",
+        employee_id="A", year=2026, month=10, saisie_du_mois={"ijss_brut_override": 50.0},
+        avec_arret_du_mois=False,
     )
     assert seul[0].resultat["ijss"]["ijss_theorique"] == pytest.approx(50.0)
 
@@ -718,9 +743,17 @@ def test_ij_saisies_sans_arret_du_mois_vont_au_premier_arrete_reporte_seulement(
         [premier, second], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
         saisie_du_mois={"ijss_brut_override": 50.0}, avec_arret_du_mois=False,
     )
+    seul = maintien_des_arrets_reportes(
+        [second], _contexte(False), company_id="societe", employee_id="A", year=2026, month=10,
+        saisie_du_mois={}, avec_arret_du_mois=False,
+    )
     assert [b.absence_id for b in blocs] == ["premier", "second"]
     assert blocs[0].resultat["ijss"]["ijss_theorique"] == pytest.approx(50.0)
-    assert blocs[1].resultat["ijss"]["ijss_theorique"] == 0.0
+    # Le second garde son estimation, versée et déduite comme elle a été calculée.
+    assert blocs[1].resultat["ijss"]["ijss_theorique"] == pytest.approx(seul[0].resultat["ijss"]["ijss_theorique"])
+    assert blocs[1].resultat["maintien"]["maintien_verse"] == pytest.approx(
+        seul[0].resultat["maintien"]["maintien_verse"]
+    )
     alertes = blocs[1].resultat.get("alertes") or []
     assert "celui de l'arrêt reporté du 08/09/26" in alertes[-1]
 

@@ -22,7 +22,6 @@ Pour les deux générateurs, heures et forfait jours.
 
 from __future__ import annotations
 
-import copy
 import logging
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -254,11 +253,14 @@ def maintien_des_arrets_reportes(
         if saisie.get("maintien_base_ouvree"):
             arret["maintien_base_ouvree"] = True
             arret["ijss_releve_du_bulletin"] = True
-        # IJ saisies pour le mois : sans arrêt du mois, elles sont celles de
-        # l'arrêt reporté ; avec un arrêt du mois, elles lui reviennent et
-        # l'estimation de l'arrêt reporté ne s'y ajoute pas (dit plus bas).
-        # Plusieurs arrêts reportés sans arrêt du mois : la saisie va au premier,
-        # les autres ne reçoivent pas d'estimation en plus.
+        # IJ saisies pour le mois : le suivi des IJ les demande « pour les jours
+        # de ce mois » (un clic y retient l'estimation des jours du mois). Avec
+        # un arrêt du mois, elles sont donc les siennes, et les jours reportés
+        # gardent leur estimation, versée en IJ subrogées et déduite du maintien
+        # comme elle a été calculée : jamais l'une sans l'autre, jamais deux fois
+        # (F.M., octobre 2026). Sans arrêt du mois, la saisie est celle de
+        # l'arrêt reporté ; plusieurs arrêts reportés : le premier, les autres
+        # gardent leur estimation. Dit au bulletin.
         ij_saisies_ailleurs = override is not None and (avec_arret_du_mois or bool(blocs))
         if override is not None and not ij_saisies_ailleurs:
             arret["ijss_brut_override"] = override
@@ -266,10 +268,12 @@ def maintien_des_arrets_reportes(
         resultat = calculer_maintien(arret, contexte, settings, debut, fin)
         noter_l_arret_apres_la_sortie(arret, resultat)
         if ij_saisies_ailleurs:
-            resultat = _sans_ij_estimees(
+            _dire_l_estimation_gardee(
                 resultat,
                 jours,
-                "celui de l'arrêt du mois" if avec_arret_du_mois else f"celui de l'arrêt reporté {libelle_des_jours(blocs[0].jours)}",
+                "ne couvre que les jours du mois : ne les y ajoutez pas"
+                if avec_arret_du_mois
+                else f"est celui de l'arrêt reporté {libelle_des_jours(blocs[0].jours)}",
             )
         absence_id = next((str(ev.get("absence_id") or "") for _, ev in groupe if ev.get("absence_id")), "")
         blocs.append(BlocReporte(absence_id, jours, resultat))
@@ -287,20 +291,14 @@ def _suites_consecutives(groupe: list[tuple[date, dict[str, Any]]]) -> list[list
     return suites
 
 
-def _sans_ij_estimees(resultat: dict[str, Any], jours: list[date], attribue_a: str) -> dict[str, Any]:
-    """IJ saisies pour le mois : l'estimation de l'arrêt reporté ne s'y ajoute jamais."""
-    resultat = copy.deepcopy(resultat)
-    ijss = resultat.setdefault("ijss", {})
-    estimees = float(ijss.get("ijss_theorique") or 0.0)
-    ijss["ijss_theorique"] = 0.0
-    ijss["ijss_estimees_non_versees"] = round(estimees, 2)
+def _dire_l_estimation_gardee(resultat: dict[str, Any], jours: list[date], montant_saisi: str) -> None:
+    """IJ saisies pour le mois, qui ne sont pas celles de l'arrêt reporté : son estimation reste, dite."""
+    estimees = float((resultat.get("ijss") or {}).get("ijss_theorique") or 0.0)
     if estimees > 0:
         resultat.setdefault("alertes", []).append(
-            f"IJ de l'arrêt reporté {libelle_des_jours(jours)} ({estimees:.2f} € estimés) non versées : "
-            f"le montant d'IJ saisi pour le mois est {attribue_a}. "
-            "Si la CPAM les a payées avec, ajoutez-les à la saisie."
+            f"IJ de l'arrêt reporté {libelle_des_jours(jours)} : {estimees:.2f} € estimés, gardés pour ces jours. "
+            f"Le montant d'IJ saisi pour le mois {montant_saisi}."
         )
-    return resultat
 
 
 @dataclass
