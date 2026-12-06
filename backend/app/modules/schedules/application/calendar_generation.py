@@ -18,8 +18,10 @@ from app.core.logging import get_logger
 from app.modules.schedules.domain.calendar_generation_rules import (
     OVERWRITE_ALL,
     OVERWRITE_MODES,
+    SCOPE_ORDER,
     build_month_calendrier_prevu,
     day_config_map,
+    plan_couvre,
     resolve_cycle_week_index,
     weekly_totals_from_entries,
 )
@@ -285,9 +287,8 @@ def generate_from_plan(
     return result
 
 
-# Précédence de portée : le plus spécifique passe EN DERNIER pour écraser le plus
-# large (ex. l'exception salarié Rina/Sihem écrase le modèle société MBC).
-_SCOPE_ORDER = {"company": 0, "team": 1, "service": 2, "employees": 3}
+# Précédence de portée : le plus spécifique passe EN DERNIER (domaine).
+_SCOPE_ORDER = SCOPE_ORDER
 
 
 def generate_all_active_plans(
@@ -358,18 +359,7 @@ __all__ = [
 ]
 
 
-def _plan_couvre(plan: Dict[str, Any], salarie: Dict[str, Any]) -> bool:
-    portee = plan.get("scope_type") or "company"
-    ref = plan.get("scope_ref") or {}
-    if portee == "company":
-        return True
-    if portee == "team":
-        return bool(ref.get("team_id")) and str(ref.get("team_id")) == str(salarie.get("team_id") or "")
-    if portee == "service":
-        return bool(ref.get("service_id")) and str(ref.get("service_id")) == str(salarie.get("service_id") or "")
-    if portee == "employees":
-        return str(salarie.get("id")) in {str(x) for x in (ref.get("employee_ids") or [])}
-    return False
+_plan_couvre = plan_couvre
 
 
 def appliquer_les_plans_a_un_salarie(

@@ -177,3 +177,61 @@ def test_des_arrets_obligatoires_illisibles_levent_une_erreur_dediee(
         charger_periode_a_saisir(
             "c1", {"id": "e1", "statut": "Non-Cadre"}, 2026, 7, arrets_obligatoires=True
         )
+
+
+@patch(f"{SERVICE}.modeles_de_semaine_reader")
+@patch(f"{SERVICE}.arrets_valides_reader")
+@patch(f"{SERVICE}.schedule_repository")
+@patch(f"{SERVICE}.resoudre_fenetre_variables", return_value=FENETRE_JUILLET)
+def test_le_modele_de_semaine_du_salarie_dit_ses_week_ends(mock_fenetre, mock_repo, mock_arrets, mock_modeles):
+    """Juin sans ligne : un salarié dont le plan travaille le samedi attend ses
+    samedis (27/06), les autres non."""
+    from app.modules.schedules.application.periode_a_saisir_service import (
+        charger_periodes_a_saisir,
+    )
+
+    mock_repo.list_schedules_for_employees.side_effect = lambda ids, y, m: (
+        {"e1": _juillet_saisi_jusqu_au_24(), "e2": _juillet_saisi_jusqu_au_24()} if (y, m) == (2026, 7) else {}
+    )
+    mock_arrets.par_salarie.return_value = {}
+    samedi = {"day_configs": [{"day": d, "type": "travail", "hours": 7.0} for d in range(2, 7)]}
+    mock_modeles.plans_et_modeles.return_value = (
+        [
+            {
+                "scope_type": "employees",
+                "scope_ref": {"employee_ids": ["e1"]},
+                "template_cycle": ["samedi"],
+                "start_date": "2026-01-01",
+                "end_date": "2026-12-31",
+                "is_active": True,
+            }
+        ],
+        {"samedi": samedi},
+    )
+    employes = [{"id": "e1", "statut": "Non-Cadre"}, {"id": "e2", "statut": "Non-Cadre"}]
+
+    periodes = charger_periodes_a_saisir("c1", employes, 2026, 7)
+
+    mock_modeles.plans_et_modeles.assert_called_once_with("c1")
+    assert date(2026, 6, 27) in [j.jour for j in periodes["e1"].manquants]
+    assert date(2026, 6, 27) not in [j.jour for j in periodes["e2"].manquants]
+
+
+@patch(f"{SERVICE}.modeles_de_semaine_reader")
+@patch(f"{SERVICE}.arrets_valides_reader")
+@patch(f"{SERVICE}.schedule_repository")
+@patch(f"{SERVICE}.resoudre_fenetre_variables", return_value=FENETRE_JUILLET)
+def test_des_modeles_illisibles_laissent_les_week_ends_en_repos(mock_fenetre, mock_repo, mock_arrets, mock_modeles):
+    from app.modules.schedules.application.periode_a_saisir_service import (
+        charger_periode_a_saisir,
+    )
+
+    mock_repo.list_schedules_for_employees.side_effect = lambda ids, y, m: (
+        {"e1": _juillet_saisi_jusqu_au_24()} if (y, m) == (2026, 7) else {}
+    )
+    mock_arrets.par_salarie.return_value = {}
+    mock_modeles.plans_et_modeles.side_effect = RuntimeError("réseau")
+
+    periode = charger_periode_a_saisir("c1", {"id": "e1", "statut": "Non-Cadre"}, 2026, 7, arrets_obligatoires=True)
+
+    assert all(j.jour.weekday() < 5 for j in periode.manquants)

@@ -101,6 +101,21 @@ def get_templates_by_ids(company_id: str, ids: List[str]) -> Dict[str, Dict[str,
     return {str(row["id"]): row for row in (resp.data or [])}
 
 
+class ModelesDeSemaineReader:
+    """Les plans actifs de la société et leurs modèles de semaine (lecture seule),
+    pour juger quels week-ends un salarié travaille (`periode_a_saisir`)."""
+
+    def plans_et_modeles(
+        self, company_id: str
+    ) -> tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+        plans = [p for p in list_plans(company_id, active_only=True) if p.get("template_cycle")]
+        ids = [str(t) for p in plans for t in p.get("template_cycle") or []]
+        return plans, get_templates_by_ids(company_id, ids)
+
+
+modeles_de_semaine_reader = ModelesDeSemaineReader()
+
+
 def find_template_by_name(company_id: str, name: str) -> Optional[Dict[str, Any]]:
     resp = (
         supabase.table(_TEMPLATES)
