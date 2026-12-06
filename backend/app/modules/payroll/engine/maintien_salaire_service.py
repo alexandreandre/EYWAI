@@ -585,6 +585,41 @@ def _signaler_minimum_ij_absent(contexte: ContextePaie, annee: int) -> None:
     )
 
 
+CODE_IJSS_NON_CALCULABLES = "maintien_sans_ijss_deduites"
+
+
+def _signaler_maintien_sans_ijss(contexte: ContextePaie, maintien_verse: float) -> None:
+    """Alerte critique (une par bulletin) : maintien versé sans IJSS déduites.
+
+    L'employeur ne verse que le complément des IJSS (CCN métallurgie art.
+    91.1.3 ; service-public F3053), mais Martine ne peut pas les estimer : aucun
+    salaire sur les trois mois de référence (Cartol, octobre 2026, arrêts
+    antérieurs). Le montant est celui de la CPAM, que Martine ne devine pas :
+    l'argent ne change pas, le bulletin ne part pas sans qu'on l'ait vu.
+    """
+    alertes = getattr(contexte, "alertes_baremes", None)
+    if not isinstance(alertes, list):
+        alertes = []
+        contexte.alertes_baremes = alertes
+    if any(isinstance(a, dict) and a.get("code") == CODE_IJSS_NON_CALCULABLES for a in alertes):
+        return
+    montant = f"{maintien_verse:,.2f}".replace(",", " ").replace(".", ",")
+    alertes.append(
+        {
+            "code": CODE_IJSS_NON_CALCULABLES,
+            "critique": True,
+            "severity": "warning",
+            "message": (
+                f"Maintien de salaire versé en entier ({montant} €) sans déduire les IJSS : "
+                "Martine ne peut pas les estimer, faute de salaire sur les trois mois "
+                "avant l'arrêt. L'employeur ne doit que le complément des IJSS. Saisissez "
+                "au suivi des IJSS le montant du relevé de la CPAM (0 € si elle ne verse "
+                "rien), puis recalculez le bulletin."
+            ),
+        }
+    )
+
+
 def _calculer_ijss(
     arret: Dict[str, Any],
     qualification: Dict[str, Any],
@@ -3080,6 +3115,20 @@ def calculer_maintien(
     )
     if alerte_ij:
         alertes.append(alerte_ij)
+    # Des IJSS à déduire, des jours indemnisés, aucune IJSS estimée ni validée,
+    # et un maintien versé : le garanti part en entier. Le montant de la CPAM
+    # manque à Martine ; l'argent reste, l'alerte devient critique.
+    ijss_a_deduire = bool(arret.get("subrogation_active")) or deduire_ijss_sans_subrogation(
+        settings
+    )
+    if (
+        ijss_a_deduire
+        and not ijss.get("ijss_brut_override")
+        and float(ijss.get("ijss_theorique") or 0) == 0
+        and int(ijss.get("nb_jours_indemnises") or 0) > 0
+        and float(maintien.get("maintien_verse") or 0.0) > 0
+    ):
+        _signaler_maintien_sans_ijss(contexte, float(maintien.get("maintien_verse") or 0.0))
     # Un arrêt tout entier dans la carence n'a aucun jour indemnisé : 0 € est
     # alors la bonne réponse, pas un calcul impossible.
     if (
@@ -3091,8 +3140,9 @@ def calculer_maintien(
         bp = float(ijss.get("base_plafonnee") or 0)
         if sjb <= 0:
             alertes.append(
-                "IJSS non calculables : salaire de base absent ou à 0 € "
-                "(renseignez la fiche salarié ou le paramètre what-if « Salaire brut mensuel »)"
+                "IJSS non calculables : aucun salaire sur les trois mois avant l'arrêt, "
+                "ou salaire de base absent (fiche salarié, ou paramètre what-if « Salaire "
+                "brut mensuel »). Saisissez le relevé de la CPAM au suivi des IJSS."
             )
         elif bp <= 0:
             alertes.append(
