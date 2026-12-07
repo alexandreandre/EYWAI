@@ -27,7 +27,7 @@ import { useToast } from "@/components/ui/use-toast";
 import * as absencesApi from "@/api/absences";
 import { fetchEmployees, type EmployeeLite } from "@/api/employees";
 import { filterEmployeesSaisissables } from "@/lib/employmentStatus";
-import { displayNamePrenomNom, nomAffiche } from '@/lib/employeeName';
+import { compareTextes, displayNamePrenomNom, nomAffiche, searchableName } from '@/lib/employeeName';
 import { moisDePaieRetenu } from "@/features/payroll/utils/moisDePaie";
 import { moisDePaieParDefaut } from "@/features/payroll/utils/payrollMonth";
 import { useEmployeeAbsenceBalancesQuery } from "@/hooks/queries/useEmployeeAbsenceBalancesQuery";
@@ -328,7 +328,7 @@ export function AbsenceRequestModal({
   const enGroupe = poseGroupeePossible && plusieurs;
   const nomDuSalarie = (id: string) => {
     const e = employees.find((x) => x.id === id);
-    return e ? displayNamePrenomNom(e) : "Salarié";
+    return e ? nomAffiche(e) : "Salarié";
   };
 
   // Réinitialiser les états à l'ouverture du modal
@@ -671,7 +671,13 @@ export function AbsenceRequestModal({
         void invaliderApresAbsence(queryClient);
         // La fenêtre reste ouverte sur le résultat ; « Fermer » rafraîchit l'écran.
         setBilanGroupe(
-          bilanPoseGroupee(groupe.data.resultats ?? [], nomDuSalarie, groupe.data.notes ?? []),
+          bilanPoseGroupee(
+            [...(groupe.data.resultats ?? [])].sort((a, b) =>
+              compareTextes(nomDuSalarie(a.employee_id), nomDuSalarie(b.employee_id)),
+            ),
+            nomDuSalarie,
+            groupe.data.notes ?? [],
+          ),
         );
         return;
       }
@@ -1112,7 +1118,7 @@ export function AbsenceRequestModal({
                       .normalize("NFD")
                       .replace(/[\u0300-\u036f]/g, "");
                     const visibles = employees.filter((e) =>
-                      displayNamePrenomNom(e)
+                      searchableName(e)
                         .toLowerCase()
                         .normalize("NFD")
                         .replace(/[\u0300-\u036f]/g, "")
@@ -1159,7 +1165,7 @@ export function AbsenceRequestModal({
                                     )
                                   }
                                 />
-                                {displayNamePrenomNom(salarie)}
+                                {nomAffiche(salarie)}
                               </label>
                             ))
                           )}

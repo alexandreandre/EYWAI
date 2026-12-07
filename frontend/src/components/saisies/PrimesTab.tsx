@@ -46,6 +46,7 @@ import { FiltresPrimes } from './FiltresPrimes';
 import {
   filtrerSaisies,
   messageAucuneSaisieFiltree,
+  salarieDuMois,
   salariesDesSaisies,
   texteDuFiltre,
   typesDesSaisies,
@@ -346,7 +347,7 @@ export function PrimesTab({
   const salariesDuMois = salariesDesSaisies(monthlyInputs, employees);
   // Le salarié de l'adresse reste choisissable même sans saisie ce mois-ci.
   if (focusEmployeeId && !salariesDuMois.some((s) => s.id === focusEmployeeId) && salarieFocus) {
-    salariesDuMois.unshift({ id: salarieFocus.id, nom: `${salarieFocus.last_name} ${salarieFocus.first_name}`, nombre: 0 });
+    salariesDuMois.unshift(salarieDuMois(salarieFocus.id, salarieFocus, 0));
   }
   const typesDuMois = typesDesSaisies(
     focusEmployeeId ? monthlyInputs.filter((m) => m.employee_id === focusEmployeeId) : monthlyInputs,
@@ -623,7 +624,7 @@ export function PrimesTab({
                     <TableCell colSpan={6} className="text-center h-24">
                       {filtreActif
                         ? messageAucuneSaisieFiltree({
-                            salarie: salarieFocus ? `${salarieFocus.first_name} ${salarieFocus.last_name}` : null,
+                            salarie: salarieFocus ? displayNamePrenomNom(salarieFocus) : null,
                             type: typeFiltre,
                           })
                         : messageAucuneSaisie(selectedYear, selectedMonth, regles, {

@@ -28,7 +28,7 @@ import { PayrollEmployeeReadinessAlert } from '@/features/payroll/components/Pay
 import type { PayrollGenerateEmployee } from '@/features/payroll/types';
 import type { EmployeeListItem } from '@/hooks/queries/useEmployeesQuery';
 import { cn } from '@/lib/utils';
-import { nomAffiche, searchableName } from '@/lib/employeeName';
+import { displayNamePrenomNom, nomAffiche, searchableName } from '@/lib/employeeName';
 
 export type { PayrollGenerateEmployee } from '@/features/payroll/types';
 
@@ -222,7 +222,7 @@ export function GeneratePayrollModal({
       ids: Array.from(selectedEmployees),
       nomDe: (employeeId) => {
         const employee = employees.find((e) => e.id === employeeId);
-        return employee ? `${employee.first_name} ${employee.last_name}` : employeeId;
+        return employee ? displayNamePrenomNom(employee) : employeeId;
       },
       year: parseInt(yearStr, 10),
       month: parseInt(monthStr, 10),

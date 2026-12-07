@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { champsManquants } from '@/features/payroll/utils/ficheIncomplete';
 import type { PayrollGenerateEmployee } from '@/features/payroll/types';
+import { nomAffiche } from '@/lib/employeeName';
 
 type PayrollIncompleteEmployeeListProps = {
   employees: PayrollGenerateEmployee[];
@@ -24,7 +25,7 @@ export function PayrollIncompleteEmployeeList({
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 space-y-2">
                 <p className="text-sm font-medium leading-tight text-foreground">
-                  {emp.first_name} {emp.last_name}
+                  {nomAffiche(emp)}
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {missing.length === 0 && (

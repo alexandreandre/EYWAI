@@ -13,6 +13,7 @@ import { getExportHistory, marquerDsnHorsMartine } from '@/api/exports';
 import { getNetEntreprisesTransmissions } from '@/api/netEntreprises';
 import { getPasRates } from '@/api/pasRates';
 import { fetchCompanyDetails } from '@/api/company';
+import { displayNamePrenomNom } from '@/lib/employeeName';
 import { queryKeys } from '@/lib/queryKeys';
 import { showErrorToast } from '@/lib/errorMessages';
 import { toast } from '@/hooks/use-toast';
@@ -118,7 +119,7 @@ import {
 type PayrollView = VuePaie;
 
 function employeeDisplayName(emp: EmployeeListItem): string {
-  return `${emp.first_name} ${emp.last_name}`;
+  return displayNamePrenomNom(emp);
 }
 
 function buildRowState(

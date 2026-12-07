@@ -34,6 +34,7 @@ import {
 } from '@/features/payroll/components/PayrollPayslipRow';
 import { ReportsNetNegatifDuMois } from '@/features/payroll/components/ReportNetNegatif';
 import { libelleBoutonRecalculerTout } from '@/features/payroll/utils/bulletinARecalculer';
+import { displayNamePrenomNom, nomAffiche, searchableName } from '@/lib/employeeName';
 
 export type EmployeeMonthState = {
   employee: EmployeeListItem;
@@ -91,7 +92,7 @@ export type PayrollMonthExplorerProps = {
 function matchesSearch(emp: EmployeeListItem, q: string): boolean {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
-  const full = `${emp.first_name} ${emp.last_name}`.toLowerCase();
+  const full = searchableName(emp).toLowerCase();
   const job = (emp.job_title ?? '').toLowerCase();
   return full.includes(needle) || job.includes(needle);
 }
@@ -285,7 +286,7 @@ export function PayrollMonthExplorer({
         {filtered.map(({ employee, state, ecart, bulletinsContratPrecedent }) => (
           <Fragment key={employee.id}>
             <PayrollPayslipRow
-              name={`${employee.first_name} ${employee.last_name}`}
+              name={nomAffiche(employee)}
               state={state}
               ecart={ecart}
               onGenerate={() => onGenerateEmployee(employee.id)}
@@ -293,7 +294,7 @@ export function PayrollMonthExplorer({
               deletingPayslipId={deletingPayslipId}
               deleteDescription={
                 <>
-                  Le bulletin {deDevant(`${employee.first_name} ${employee.last_name}`)} pour{' '}
+                  Le bulletin {deDevant(displayNamePrenomNom(employee))} pour{' '}
                   {monthYearLabel(selectedMonth, selectedYear)} sera supprimé définitivement.
                 </>
               }

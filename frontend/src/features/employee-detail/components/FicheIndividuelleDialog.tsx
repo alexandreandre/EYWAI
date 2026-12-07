@@ -33,6 +33,7 @@ import {
   type OptionsFiche,
 } from '@/features/employee-detail/utils/ficheIndividuelle';
 import { useEmployeesSummaryQuery } from '@/hooks/queries/useEmployeesQuery';
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 interface Props {
   open: boolean;
@@ -78,10 +79,6 @@ export function FicheIndividuelleDialog({ open, onOpenChange, employeeId = null 
     }
   };
 
-  const listeDesSalaries = [...(salaries.data ?? [])].sort((a, b) =>
-    `${a.last_name} ${a.first_name}`.localeCompare(`${b.last_name} ${b.first_name}`, 'fr'),
-  );
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg" data-testid="fiche-individuelle-fenetre">
@@ -102,9 +99,9 @@ export function FicheIndividuelleDialog({ open, onOpenChange, employeeId = null 
                   <SelectValue placeholder={salaries.isLoading ? 'Chargement des salariés…' : 'Choisir un salarié'} />
                 </SelectTrigger>
                 <SelectContent>
-                  {listeDesSalaries.map((e) => (
+                  {trierSalaries(salaries.data).map((e) => (
                     <SelectItem key={e.id} value={e.id}>
-                      {e.last_name.toUpperCase()} {e.first_name}
+                      {nomAffiche(e)}
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -33,9 +33,15 @@ export const displayNamePrenomNom = (e: NamedEmployee): string =>
 /** Le « nom affiché » des listes : nom d'usage (sinon de naissance), puis prénom. */
 export const nomAffiche = displayNameNomPrenom;
 
-/** Chaîne de recherche : couvre nom d'usage ET nom de naissance. */
-export const searchableName = (e: NamedEmployee): string =>
-  `${e.first_name ?? ''} ${e.last_name ?? ''} ${e.nom_usage ?? ''}`.trim();
+/**
+ * Chaîne de recherche : nom d'usage ET nom de naissance, dans les deux ordres
+ * (« MODELE Marie » comme la liste l'affiche, « Marie MODELE » comme on le dit).
+ */
+export const searchableName = (e: NamedEmployee): string => {
+  const prenom = e.first_name?.trim() ?? '';
+  const noms = [...new Set([e.nom_usage?.trim(), e.last_name?.trim()].filter(Boolean))];
+  return [prenom, ...noms.flatMap((nom) => [nom, prenom])].filter(Boolean).join(' ');
+};
 
 const collateur = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
 

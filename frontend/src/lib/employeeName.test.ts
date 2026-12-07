@@ -29,6 +29,16 @@ describe('employeeName', () => {
     expect(s).toContain('EXEMPLE');
     expect(s).toContain('MODELE');
   });
+
+  it('la recherche trouve chaque nom dans les deux ordres', () => {
+    const s = searchableName({ first_name: 'Marie', last_name: 'EXEMPLE', nom_usage: 'MODELE' });
+    for (const cherche of ['MODELE Marie', 'Marie MODELE', 'EXEMPLE Marie', 'Marie EXEMPLE']) {
+      expect(s).toContain(cherche);
+    }
+    const sansUsage = searchableName({ first_name: 'Paul', last_name: 'BERNARD', nom_usage: null });
+    expect(sansUsage).toBe('Paul BERNARD Paul');
+    expect(searchableName({ last_name: 'BERNARD' })).toBe('BERNARD');
+  });
 });
 
 describe('ordre des listes de salariés', () => {
