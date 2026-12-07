@@ -1,0 +1,54 @@
+# Serveur de test gardé allumé le 08/12/2026 de 6 h 30 à 18 h (Paris), puis rendu à la mise en veille.
+# L'heure vient du délai d'attente des environnements seance-allumer et seance-eteindre (aucune machine ne tourne pendant l'attente).
+# Branche à part : ne contient que ce fichier, ne déploie rien.
+name: Serveur de test, séance du 08/12
+on:
+  push:
+    branches: [ci/serveur-seance]
+permissions: {}
+env:
+  SERVICE: sirh-backend-test
+jobs:
+  essai:
+    name: Essai (lecture seule)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - run: gcloud run services describe "$SERVICE" --region europe-west1 --format='value(status.latestReadyRevisionName)'
+  allumer:
+    name: Allumer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: seance-allumer
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - name: Garder une instance, sauf si la séance est finie
+        run: |
+          if [ "$(date -u +%Y%m%d%H%M)" -ge 202612081655 ]; then echo "séance finie, rien fait"; exit 0; fi
+          for k in 1 2 3 4 5; do gcloud run services update "$SERVICE" --region europe-west1 --min 1 --quiet --format=none && exit 0; sleep 60; done; exit 1
+  eteindre:
+    name: Éteindre
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: seance-eteindre
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - name: Ne plus garder d'instance
+        run: |
+          for k in 1 2 3 4 5; do gcloud run services update "$SERVICE" --region europe-west1 --min default --quiet --format=none && exit 0; sleep 60; done; exit 1
