@@ -51,8 +51,17 @@ from app.modules.payroll.engine import legal_constants as lc
 
 # Jours qui empêchent la retenue « absence intégrale du mois ».
 # `ecole` : journée payée hors entreprise (alternant). Sans elle, un mois
-# sans jour « travail » effacerait aussi ces journées.
+# sans jour « travail » effacerait aussi ces journées. Un jour de mi-temps
+# thérapeutique où du temps est fait ou payé compte aussi (marque
+# `temps_mi_temps_paye`, posée par le générateur sur le planning du mois).
 TYPES_JOURS_COUVERTS = frozenset({"travail", "conges_payes", "ecole", "activite_partielle"})
+
+
+def jour_couvert(jour: Dict[str, Any]) -> bool:
+    """Un jour du planning qui empêche la retenue « absence intégrale du mois »."""
+    from app.modules.payroll.engine.mi_temps_therapeutique import CLE_TEMPS_PAYE
+
+    return jour.get("type") in TYPES_JOURS_COUVERTS or bool(jour.get(CLE_TEMPS_PAYE))
 from app.modules.payroll.engine.exoneration_jei import (
     calculer_exoneration_jei,
     jei_applicable,
@@ -280,8 +289,9 @@ def _arret_de_jours_candidats(
             or 1.0
         ),
         # Mi-temps thérapeutique : la quotité travaillée du mois (TPT-b).
+        # Arrêt à cheval sur deux mois : celle du mois du bulletin (ses derniers jours).
         "quotite_mi_temps": next(
-            (ev.get("quotite_mi_temps") for _, ev in candidats if ev.get("quotite_mi_temps")),
+            (ev.get("quotite_mi_temps") for _, ev in reversed(candidats) if ev.get("quotite_mi_temps")),
             None,
         ),
         "historique_arrets_annee": first_ev.get("historique_arrets_annee") or [],
@@ -1250,9 +1260,7 @@ def run_payslip_generation_heures(
                 chemin_calendrier_prevu_mois.read_text(encoding="utf-8")
             ).get("calendrier_prevu", [])
             nb_jours_travail_planifies = sum(
-                1
-                for j in calendrier_prevu_mois
-                if j.get("type") in TYPES_JOURS_COUVERTS
+                1 for j in calendrier_prevu_mois if isinstance(j, dict) and jour_couvert(j)
             )
         except (json.JSONDecodeError, OSError):
             nb_jours_travail_planifies = None

@@ -2,24 +2,30 @@
 
 Un jour de mi-temps thérapeutique est un jour d'arrêt où le salarié travaille
 une partie du temps (demande d'arrêt de type « Mi-temps thérapeutique », saisie
-jour par jour). TPT-a laissait générer le bulletin mais écartait ces heures,
-sous une alerte critique. Ici, avant l'analyse des horaires :
+jour par jour). Avant TPT-b, le bulletin se générait mais ces heures étaient
+écartées, sous une alerte critique. Ici, avant l'analyse des horaires :
 
 - **aux heures** : la retenue du jour est le prévu moins le fait (le prévu est
   l'horaire du jour avant l'arrêt, sinon la journée du contrat) ; les heures
   faites restent au réel et se paient comme des heures normales (heures sup
-  seulement au-delà de la durée de la semaine, comme tout jour). Un jour sans
-  aucune saisie au réel (ni entrée, ni heures ; le repli sur le planning n'en
-  est pas une) retient 50 % de la journée prévue, comme au forfait et comme
-  Quadra (Cartol, octobre 2026 : du 26 au 30/10, après la fenêtre de pointage) ;
-  le bulletin nomme ces jours. Un jour saisi à 0 h reste un arrêt entier ;
+  seulement au-delà de la durée de la semaine, comme tout jour). Un jour saisi
+  à 0 h retient le prévu du jour (arrêt entier) ;
+- **jour sans saisie** (ni entrée, ni heures ; le repli sur le planning n'en est
+  pas une) : dans une semaine (lundi-dimanche) dont AUCUN jour du mi-temps n'a de
+  saisie au réel, 50 % de la journée prévue, comme Quadra (Cartol, octobre 2026 :
+  du 26 au 30/10, après la fenêtre de pointage) ; dans une semaine où un jour du
+  mi-temps est saisi ou pointé, un arrêt entier (la badgeuse n'écrit rien un jour
+  sans badge). Le bulletin nomme ces jours (décisions du 06/12/2026) ;
 - **au forfait jours** : le réel ne dit que « jour travaillé » (1) ou non (0).
   Un jour du mi-temps retient la part non travaillée, `1 − quotité`, avec une
   quotité de 50 % par défaut (rien en base ne dit la quotité prescrite) ; un
-  jour marqué 0 au réel est un jour d'arrêt entier ;
+  jour marqué 0 au réel est un jour d'arrêt entier ; un jour sans saisie suit la
+  règle de la semaine ci-dessus ;
 - la **quotité du mois** (fait ÷ prévu sur les jours du mi-temps) est posée sur
   ces jours (`quotite_mi_temps`) : le maintien ne garantit que la part non
-  travaillée, et l'IJ est plafonnée à la perte de gain (CSS R323-3).
+  travaillée (légal et barème), et l'IJ est plafonnée à la perte de gain (CSS R323-3) ;
+- un jour du mi-temps où du temps est fait ou payé porte `temps_mi_temps_paye` :
+  le moteur le compte comme un jour couvert (pas d'« absence intégrale du mois »).
 
 Module pur : le générateur lui passe le prévu, le réel et les arrêts validés, et
 garde les siens intacts (l'empreinte d'entrée lit les lignes de la base).
@@ -44,8 +50,12 @@ QUOTITE_FORFAIT_PAR_DEFAUT = QUOTITE_PAR_DEFAUT
 
 #: Code de l'alerte (non critique) qui dit comment le mi-temps a été payé.
 CODE_ALERTE_MI_TEMPS_PAYE = "mi_temps_therapeutique_paye"
-#: Code de l'alerte (non critique) qui nomme les jours retenus à 50 % faute de saisie.
+#: Code de l'alerte (non critique) qui nomme les jours du mi-temps sans saisie au réel.
 CODE_ALERTE_MI_TEMPS_SANS_SAISIE = "mi_temps_therapeutique_sans_saisie"
+#: Marque d'un jour du mi-temps où du temps est fait ou payé (jour couvert du mois).
+CLE_TEMPS_PAYE = "temps_mi_temps_paye"
+#: Clé des saisies du mois : les arrêts de mi-temps validés, passés au calcul du forfait.
+CLE_SAISIE_MI_TEMPS_VALIDES = "mi_temps_therapeutique_valides"
 
 
 @dataclass(frozen=True)
@@ -57,10 +67,12 @@ class MiTempsDuMois:
     prevu: float = 0.0
     fait: float = 0.0
     forfait: bool = False
-    #: Jours sans aucune saisie au réel, retenus à 50 % par défaut.
+    #: Jours sans aucune saisie au réel (à 50 % ou entiers, voir `jours_par_defaut`).
     jours_sans_saisie: tuple[date, ...] = ()
     #: Aux heures : la part de `fait` posée par défaut sur ces jours.
     fait_par_defaut: float = 0.0
+    #: Parmi eux, ceux d'une semaine sans aucune saisie : retenus à 50 %.
+    jours_par_defaut: tuple[date, ...] = ()
 
     @property
     def quotite(self) -> float | None:
@@ -81,6 +93,11 @@ def _cle(entree: Mapping[str, Any]) -> tuple[int, int, int] | None:
         return int(entree["annee"]), int(entree["mois"]), int(entree["jour"])
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def _lundi(cle: tuple[int, int, int]) -> date:
+    d = date(*cle)
+    return date.fromordinal(d.toordinal() - d.weekday())
 
 
 def _prevu_du_jour(entree: Mapping[str, Any], journee: float) -> float:
@@ -124,6 +141,9 @@ def appliquer_mi_temps_therapeutique(
             continue
         fait_par_cle[cle] = round(fait_par_cle.get(cle, 0.0) + _nombre(entree.get("heures_faites")), 2)
     zero_explicite = {cle for cle, fait in fait_par_cle.items() if fait == 0}
+    # Semaines dont un jour du mi-temps est saisi ou pointé : un jour sans saisie
+    # y est un arrêt entier ; ailleurs, 50 % par défaut.
+    semaines_saisies = {_lundi(cle) for cle in fait_par_cle}
 
     par_mois: dict[tuple[int, int], dict[str, Any]] = {}
     nouveau_prevu: list[dict] = []
@@ -136,15 +156,18 @@ def appliquer_mi_temps_therapeutique(
             continue
         cumul = par_mois.setdefault(
             (cle[0], cle[1]),
-            {"jours": [], "prevu": 0.0, "fait": 0.0, "sans_saisie": [], "defaut": 0.0},
+            {"jours": [], "prevu": 0.0, "fait": 0.0, "sans_saisie": [], "par_defaut": [], "defaut": 0.0},
         )
         cumul["jours"].append(date(*cle))
         sans_saisie = cle not in fait_par_cle
+        par_defaut = sans_saisie and _lundi(cle) not in semaines_saisies
         if sans_saisie:
             cumul["sans_saisie"].append(date(*cle))
+        if par_defaut:
+            cumul["par_defaut"].append(date(*cle))
         copie = dict(entree)
         if forfait:
-            travaille = cle not in zero_explicite
+            travaille = (not sans_saisie and cle not in zero_explicite) or par_defaut
             part = QUOTITE_PAR_DEFAUT if travaille else 0.0
             cumul["prevu"] += 1.0
             cumul["fait"] += part
@@ -153,12 +176,19 @@ def appliquer_mi_temps_therapeutique(
                 # pour que l'arrêt du jour atteigne le bulletin.
                 copie["heures_prevues"] = round(1.0 - part, 4)
                 retires_du_reel.add(cle)
+            else:
+                # Arrêt entier : la journée (0 au planning du forfait = 1 jour).
+                copie["heures_prevues"] = 0.0
+            fait = part
         else:
             heures_prevues = _prevu_du_jour(entree, journee)
-            if sans_saisie:
-                # Rien au réel : 50 % de la journée prévue, comme au forfait.
+            if par_defaut:
+                # Semaine sans rien au réel : 50 % de la journée prévue.
                 fait = heures_prevues * QUOTITE_PAR_DEFAUT
                 cumul["defaut"] += fait
+            elif sans_saisie:
+                # Semaine pointée, ce jour sans rien : arrêt entier.
+                fait = 0.0
             else:
                 fait = min(fait_par_cle[cle], heures_prevues)
             cumul["prevu"] += heures_prevues
@@ -170,7 +200,13 @@ def appliquer_mi_temps_therapeutique(
             elif fait > 0:
                 # Journée entière travaillée : aucune retenue ce jour-là.
                 copie["heures_prevues"] = 0.0
+            else:
+                # Arrêt entier (saisi à 0 h, ou sans saisie dans une semaine
+                # pointée) : le prévu DU JOUR, pas la journée du contrat.
+                copie["heures_prevues"] = round(heures_prevues, 2)
         copie["mi_temps_therapeutique"] = True
+        if fait > 0:
+            copie[CLE_TEMPS_PAYE] = True
         nouveau_prevu.append(copie)
 
     mois = {
@@ -181,6 +217,7 @@ def appliquer_mi_temps_therapeutique(
             forfait=forfait,
             jours_sans_saisie=tuple(sorted(c["sans_saisie"])),
             fait_par_defaut=round(c["defaut"], 2),
+            jours_par_defaut=tuple(sorted(c["par_defaut"])),
         )
         for cle_mois, c in par_mois.items()
     }
@@ -258,7 +295,8 @@ def _plages(jours: Sequence[date]) -> str:
 
 
 def alerte_mi_temps_sans_saisie(mi_temps: MiTempsDuMois | None) -> dict[str, Any] | None:
-    """Les jours du mi-temps sans rien au réel, retenus à 50 % (avertissement)."""
+    """Les jours du mi-temps sans rien au réel (avertissement) : à 50 % dans une
+    semaine sans aucune saisie, entiers dans une semaine pointée."""
     if mi_temps is None or not mi_temps.jours_sans_saisie:
         return None
     if mi_temps.forfait:
@@ -267,19 +305,51 @@ def alerte_mi_temps_sans_saisie(mi_temps: MiTempsDuMois | None) -> dict[str, Any
     else:
         quoi = "heures non saisies"
         suite = "saisissez le réel pour un calcul exact"
+    defaut = set(mi_temps.jours_par_defaut)
+    entiers = [j for j in mi_temps.jours_sans_saisie if j not in defaut]
+    parties = []
+    if defaut:
+        parties.append(f"{_plages(sorted(defaut))} : {_pourcent(1 - QUOTITE_PAR_DEFAUT)} retenus par défaut")
+    if entiers:
+        parties.append(f"{_plages(entiers)}, dans une semaine pointée : journée entière retenue")
     return {
         "code": CODE_ALERTE_MI_TEMPS_SANS_SAISIE,
         "severity": "warning",
         "critique": False,
-        "message": (
-            f"Mi-temps thérapeutique : {quoi} {_plages(mi_temps.jours_sans_saisie)} : "
-            f"{_pourcent(1 - QUOTITE_PAR_DEFAUT)} retenus par défaut, {suite}."
-        ),
+        "message": f"Mi-temps thérapeutique : {quoi} {' ; '.join(parties)}, {suite}.",
         "jours": [{"annee": j.year, "mois": j.month, "jour": j.day} for j in mi_temps.jours_sans_saisie],
     }
 
 
+def marquer_les_jours_payes(
+    planned_calendar: Mapping[str, Any] | None,
+    prevu_corrige: Sequence[Mapping[str, Any]],
+    annee: int,
+    mois: int,
+) -> dict[str, Any]:
+    """Le planning du mois (tel qu'en base), où chaque jour du mi-temps qui paie du
+    temps porte `temps_mi_temps_paye` : le moteur le compte comme un jour couvert.
+    Rien d'autre ne change (les heures du planning restent celles de la base)."""
+    payes = {
+        int(e["jour"])
+        for e in prevu_corrige
+        if e.get(CLE_TEMPS_PAYE) and _cle(e) is not None and (int(e["annee"]), int(e["mois"])) == (annee, mois)
+    }
+    donnees = dict(planned_calendar or {})
+    if not payes:
+        return donnees
+    donnees["calendrier_prevu"] = [
+        {**e, CLE_TEMPS_PAYE: True}
+        if isinstance(e, Mapping) and str(e.get("jour") or "").isdigit() and int(e["jour"]) in payes
+        else e
+        for e in donnees.get("calendrier_prevu") or []
+    ]
+    return donnees
+
+
 __all__ = [
+    "CLE_SAISIE_MI_TEMPS_VALIDES",
+    "CLE_TEMPS_PAYE",
     "CODE_ALERTE_MI_TEMPS_PAYE",
     "CODE_ALERTE_MI_TEMPS_SANS_SAISIE",
     "QUOTITE_FORFAIT_PAR_DEFAUT",
@@ -288,4 +358,5 @@ __all__ = [
     "alerte_mi_temps_paye",
     "alerte_mi_temps_sans_saisie",
     "appliquer_mi_temps_therapeutique",
+    "marquer_les_jours_payes",
 ]

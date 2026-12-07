@@ -1938,6 +1938,9 @@ class BaseDesJours:
     quote-part d'heures sup structurelles, comptées par bloc comme le cabinet ;
     sinon salaire / 30,42 par jour calendaire. La quotité d'un temps partiel ne
     s'applique qu'à la journée : le salaire du mois est déjà au temps partiel.
+    Mi-temps thérapeutique : le temps travaillé est payé au bulletin, chaque jour
+    ne vaut que sa part non travaillée (`part_non_travaillee` = 1 − quotité du
+    mois), mois entier compris, comme le maintien légal (relecture du 06/12).
     """
 
     contexte: Any
@@ -1948,6 +1951,7 @@ class BaseDesJours:
     taux_horaire_base: float
     duree_hebdo: float
     quotite: float
+    part_non_travaillee: float = 1.0
 
     def compte(self, jour: date) -> bool:
         return not self.jours_ouvres or jour.weekday() < 5
@@ -1956,7 +1960,9 @@ class BaseDesJours:
         if nb_jours <= 0:
             return 0.0
         if self.mois_entier and self.jours_du_mois > 0:
-            return round(self.salaire_du_mois * nb_jours / self.jours_du_mois, 2)
+            return round(
+                self.salaire_du_mois * nb_jours / self.jours_du_mois * self.part_non_travaillee, 2
+            )
         if self.jours_ouvres:
             brut = _valeur_de_jours_ouvres(
                 self.contexte, self.duree_hebdo, self.taux_horaire_base, nb_jours
@@ -1964,7 +1970,7 @@ class BaseDesJours:
         else:
             salaire = float(self.contexte.salaire_base_mensuel or 0.0)
             brut = salaire / lc.DIVISEUR_JOURS_CALENDAIRES * nb_jours
-        return round(brut * self.quotite, 2)
+        return round(brut * self.quotite * self.part_non_travaillee, 2)
 
 
 def _base_des_jours(
@@ -2022,6 +2028,9 @@ def _base_des_jours(
         * float(getattr(contexte, "coefficient_horaire_reel", 1.0) or 1.0),
         duree_hebdo=duree_hebdo,
         quotite=quotite,
+        part_non_travaillee=(
+            1.0 - _quotite_mi_temps(arret) if _quotite_mi_temps(arret) is not None else 1.0
+        ),
     )
 
 

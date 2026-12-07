@@ -608,7 +608,11 @@ def evenements_du_report(
     - un samedi, un dimanche ou un jour de repos du planning : un jour de repos
       de l'arrêt, sans retenue, qui porte ses IJ et son maintien (week-end en
       bord d'arrêt compris) ;
-    - un jour ouvré sans événement d'arrêt dans l'analyse : un jour d'arrêt.
+    - un jour ouvré sans événement d'arrêt dans l'analyse : un jour d'arrêt ;
+      sauf un jour de mi-temps thérapeutique : l'analyse (planning corrigé par le
+      mi-temps) n'en donne pas quand il a été travaillé en entier, rien n'est à
+      retenir (un jour de repos de l'arrêt, avec ses IJ). Un jour travaillé en
+      partie garde son événement : prévu − fait.
     Les données de l'arrêt viennent du jour d'arrêt le plus proche (celui du
     même arrêt reporté d'abord) : un week-end seul de prolongation a les siennes.
     """
@@ -643,6 +647,12 @@ def evenements_du_report(
             # jour de repos de l'arrêt, sans retenue, avec ses IJ.
             if jour.weekday() >= 5 or type_ev in ("repos", "weekend"):
                 base = {**donnees, "type": "repos", "heures": 0.0, "repos_dans_l_arret": True}
+            elif type_ev == "" and m.get("arret_type") == "mi_temps_therapeutique":
+                # Mi-temps travaillé en entier ce jour-là : aucune retenue.
+                base = {
+                    **donnees, "type": "repos", "heures": 0.0, "repos_dans_l_arret": True,
+                    "mi_temps_therapeutique": True,
+                }
             elif type_ev in ("", "ferie"):
                 base = {**donnees, "type": m.get("type") or "arret_maladie", "heures": 0.0}
                 if type_ev == "ferie":
@@ -666,17 +676,38 @@ def evenements_du_report(
     return reportes
 
 
+#: Au forfait jours, le réel du jour porté par le planning du report (`lire_le_planning`).
+CLE_REEL_DU_JOUR = "reel_heures_faites"
+
+
 def evenements_du_planning(
     entrees: Mapping[str, Mapping[str, Any]], jours: Iterable[JourReporte]
 ) -> list[dict[str, Any]]:
-    """Au forfait jours : les jours reportés tirés du planning de leur mois (un jour = 1)."""
-    origine = []
+    """Au forfait jours : les jours reportés tirés du planning de leur mois (un jour = 1).
+
+    Un jour de mi-temps thérapeutique ne retient que sa part non travaillée, comme
+    au bulletin du mois (`appliquer_mi_temps_therapeutique`, sur le planning repris
+    et son réel)."""
+    from app.modules.payroll.engine.mi_temps_therapeutique import (
+        appliquer_mi_temps_therapeutique,
+    )
+
+    prevu, reel = [], []
     for iso, entree in entrees.items():
         try:
             d = date.fromisoformat(str(iso)[:10])
         except ValueError:
             continue
-        origine.append({**dict(entree), "date_complete": d.isoformat(), "heures": 0.0})
+        date_ = {"annee": d.year, "mois": d.month, "jour": d.day}
+        prevu.append({**{k: v for k, v in dict(entree).items() if k != CLE_REEL_DU_JOUR}, **date_})
+        if CLE_REEL_DU_JOUR in entree:
+            reel.append({**date_, "heures_faites": entree.get(CLE_REEL_DU_JOUR)})
+    prevu, _, _ = appliquer_mi_temps_therapeutique(prevu, reel, None, forfait=True, journee=1.0)
+    origine = []
+    for e in prevu:
+        d = date(int(e["annee"]), int(e["mois"]), int(e["jour"]))
+        part = float(e.get("heures_prevues") or 0.0) if e.get("mi_temps_therapeutique") else 0.0
+        origine.append({**e, "date_complete": d.isoformat(), "heures": part})
     return evenements_du_report(origine, jours, 0, 0)
 
 
@@ -829,23 +860,34 @@ def _mois_civils(debut: date, fin: date) -> list[tuple[int, int]]:
 def lire_le_planning(
     client: Any, employee_id: str, debut: date, fin: date
 ) -> dict[str, dict[str, Any]]:
-    """Les jours du planning entre deux dates, par date (mois d'avant compris)."""
+    """Les jours du planning entre deux dates, par date (mois d'avant compris).
+
+    Chaque jour porte son réel (`reel_heures_faites`) quand le réel en a une ligne :
+    le mi-temps thérapeutique s'y lit (`evenements_du_planning`)."""
     entrees: dict[str, dict[str, Any]] = {}
     for annee, mois in _mois_civils(debut, fin):
         ligne = (
             client.table("employee_schedules")
-            .select("planned_calendar")
+            .select("planned_calendar, actual_hours")
             .eq("employee_id", employee_id)
             .eq("year", annee)
             .eq("month", mois)
             .maybe_single()
             .execute()
         )
-        donnees = (getattr(ligne, "data", None) or {}).get("planned_calendar") or {}
+        lu = getattr(ligne, "data", None) or {}
+        donnees = lu.get("planned_calendar") or {}
+        reel = {
+            int(r["jour"]): r.get("heures_faites")
+            for r in ((lu.get("actual_hours") or {}).get("calendrier_reel") or [])
+            if isinstance(r, dict) and str(r.get("jour") or "").isdigit()
+        }
         for e in donnees.get("calendrier_prevu") or []:
             d = _date_sure(annee, mois, int(e.get("jour") or 0)) if e.get("jour") else None
             if d and debut <= d <= fin:
                 entrees[d.isoformat()] = dict(e)
+                if d.day in reel:
+                    entrees[d.isoformat()][CLE_REEL_DU_JOUR] = reel[d.day]
     return entrees
 
 

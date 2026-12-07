@@ -70,6 +70,7 @@ from app.modules.payroll.engine.mi_temps_therapeutique import (
     alerte_mi_temps_paye,
     alerte_mi_temps_sans_saisie,
     appliquer_mi_temps_therapeutique,
+    marquer_les_jours_payes,
 )
 from app.modules.payroll.domain.report_nap_negatif import (
     CLE_BULLETIN as CLE_REPORTS_NAP_NEGATIF,
@@ -1905,9 +1906,17 @@ def process_payslip_generation(
         log_payroll_debug(logger, '=' * 80 + '\n')
 
         write_temp_json(entreprise_json_path, entreprise_json_content)
+        # Le planning du mois, où les jours du mi-temps thérapeutique qui paient
+        # du temps sont marqués : le moteur les compte comme couverts (un mois
+        # entier de mi-temps n'est pas une absence intégrale, relecture du 06/12).
         write_temp_json(
             employee_path / "calendriers" / f"{month:02d}.json",
-            (db_data_map.get((year, month)) or {}).get("planned_calendar") or {},
+            marquer_les_jours_payes(
+                (db_data_map.get((year, month)) or {}).get("planned_calendar"),
+                prevu_a_analyser,
+                year,
+                month,
+            ),
         )
         # Le planning des deux mois voisins, déjà lu : l'horaire d'un mois
         # d'entrée ou de sortie se lit parfois chez eux (entrée le 28 : le jeudi
