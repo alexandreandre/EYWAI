@@ -1670,12 +1670,9 @@ def process_payslip_generation(
         )
         from app.modules.payroll.infrastructure.reference_dixieme import preparer_cumuls_dixieme
 
-        from app.modules.payroll.engine.valorisation_conges import valorisation_de_la_societe
-
         previous_cumuls_data = preparer_cumuls_dixieme(
             supabase, employee_data, str(company_id), year, month, previous_cumuls_data,
             contract_period_id=contract_period_id,
-            valorisation_conges=valorisation_de_la_societe(company_data),
         )
 
         # --- ÉTAPE 3 : ÉCRIRE LES FICHIERS TEMPORAIRES ET EXÉCUTER ---

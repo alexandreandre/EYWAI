@@ -32,6 +32,7 @@ import {
   MISE_A_DISPOSITION_DES_LA_VALIDATION,
   MISE_A_DISPOSITION_JOUR_MAX,
   avertissementJourSolidarite,
+  avertissementValorisationConges,
   champsNonRelus,
   construireMiseAJour,
   libelleMiseADisposition,
@@ -115,6 +116,8 @@ export function CompanyPayrollParamsEditCard({
   };
 
   const avertissementSolidarite = avertissementJourSolidarite(saisie.jourSolidarite, anneeCourante);
+  // CP-MAINT : quitter le maintien laisse dus les écarts déjà gardés.
+  const avertissementConges = avertissementValorisationConges(reference, saisie.valorisationConges);
 
   const handleSave = async () => {
     const { corps, erreurs: erreursReglages } = construireMiseAJour(reference, saisie);
@@ -323,6 +326,9 @@ export function CompanyPayrollParamsEditCard({
             </SelectContent>
           </Select>
           <Aide>{DESCRIPTIONS_VALORISATION_CONGES[saisie.valorisationConges]}</Aide>
+          {avertissementConges ? (
+            <p className="text-xs font-medium text-amber-700">{avertissementConges}</p>
+          ) : null}
         </div>
 
         <div className="space-y-1">

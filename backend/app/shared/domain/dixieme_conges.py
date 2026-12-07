@@ -18,6 +18,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+#: Libellé normalisé de la ligne « Régularisation de congés payés » (CP-MAINT).
+_REGULARISATION_DE_CONGES = "regularisation de conges payes"
+
 
 def texte_normalise(valeur: Any) -> str:
     texte = unicodedata.normalize("NFKD", str(valeur or "")).encode("ascii", "ignore").decode()
@@ -156,7 +159,11 @@ def calculer_base_dixieme(brut: float | None, lignes: Iterable[Mapping[str, Any]
             exclusions += gain
         elif "exceptionnel" in texte or "13e mois" in texte or "13eme mois" in texte or "treizieme mois" in texte:
             alertes.append(f"Prime {ligne.get('libelle') or ''} conservée : conditions d'inclusion dans le dixième à vérifier.")
-        if "regul" in texte or "rappel salaire" in texte or "rappel de salaire" in texte:
+        # La « Régularisation de congés payés » (CP-MAINT) est une indemnité de
+        # congés : elle entre au brut de la période sans rien reconstituer.
+        if ("regul" in texte or "rappel salaire" in texte or "rappel de salaire" in texte) and not texte.startswith(
+            _REGULARISATION_DE_CONGES
+        ):
             deja = ligne.get("dixieme_reconstitution_deja_comptee")
             if isinstance(deja, (int, float)) and 0 <= deja <= gain:
                 regularisation += float(deja)

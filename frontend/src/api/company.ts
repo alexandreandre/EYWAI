@@ -101,6 +101,9 @@ export interface CompanyDetails {
   dsn_sync_mode?: DsnSyncMode | null;
   /** Bascule de reprise (`company_payroll_takeover`), lue seulement ; null sans reprise. */
   reprise_paie?: ReprisePaie | null;
+  /** CP-MAINT, au réglage « maintien » seulement : ce que les écarts gardés laissent à
+   * verser (montant null : bulletins illisibles). Lu seulement. */
+  valorisation_conges_reste_du?: { montant: number | null; salaries: number | null } | null;
 }
 
 /** Compte bancaire de la société (`settings.compte_bancaire`). BIC et titulaire peuvent être vides. */

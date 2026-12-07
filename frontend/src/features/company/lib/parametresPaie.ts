@@ -63,7 +63,7 @@ export const DESCRIPTIONS_VALORISATION_CONGES: Record<ValorisationConges, string
   plus_favorable:
     'Chaque mois, Martine compare le maintien de salaire et la règle du dixième, et verse le plus avantageux (C. trav. L3141-24).',
   maintien:
-    'Chaque mois, les congés sont payés au maintien de salaire. Martine calcule quand même le dixième : à la fin de la période (31 mai) et à la sortie, une alerte donne le montant à verser par une ligne « Régularisation de congés payés ». La loi veut le plus avantageux. L’indemnité de départ compare toujours les deux.',
+    'Chaque mois, les congés sont payés au maintien de salaire. Martine calcule quand même le dixième : au dernier mois de la période de référence des congés et à la sortie, une alerte donne le montant à verser par une ligne « Régularisation de congés payés ». La loi veut le plus avantageux. L’indemnité de départ compare toujours les deux.',
 };
 
 export interface SaisieParametresPaie {
@@ -240,10 +240,15 @@ export function construireMiseAJour(
   company: CompanyDetails,
   saisie: SaisieParametresPaie,
   annee: number = anneeEnCours(),
-): { corps: MiseAJourParametresPaie; erreurs: ErreursParametresPaie } {
+): {
+  corps: MiseAJourParametresPaie;
+  erreurs: ErreursParametresPaie;
+  avertissements: AvertissementsParametresPaie;
+} {
   const avant = enregistres(company, annee);
   const corps: MiseAJourParametresPaie = {};
   const erreurs: ErreursParametresPaie = {};
+  const avertissements: AvertissementsParametresPaie = {};
 
   const taux = saisie.tauxChomage.trim().replace(',', '.');
   if (taux === '') {
@@ -321,8 +326,37 @@ export function construireMiseAJour(
     corps.valorisation_conges =
       saisie.valorisationConges === VALORISATION_CONGES_PAR_DEFAUT ? null : saisie.valorisationConges;
   }
+  const quitterLeMaintien = avertissementValorisationConges(company, saisie.valorisationConges);
+  if (quitterLeMaintien) avertissements.valorisationConges = quitterLeMaintien;
 
-  return { corps, erreurs };
+  return { corps, erreurs, avertissements };
+}
+
+/** Ce qui ne bloque pas l'enregistrement mais doit être lu avant. */
+export type AvertissementsParametresPaie = Partial<Record<'valorisationConges', string>>;
+
+function euros(montant: number): string {
+  return `${montant.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[\u202f\u00a0]/g, ' ')} €`;
+}
+
+/**
+ * CP-MAINT : quitter le maintien ne verse pas les écarts déjà gardés. Martine
+ * continue de les signaler ; l'écran le dit avant l'enregistrement.
+ */
+export function avertissementValorisationConges(
+  company: CompanyDetails,
+  choix: ValorisationConges,
+): string | null {
+  if (choix !== 'plus_favorable' || company.settings?.valorisation_conges !== 'maintien') return null;
+  const reste = company.valorisation_conges_reste_du;
+  const suite =
+    'Revenir au plus favorable ne les verse pas : Martine continue de les signaler à la fin de la période et à la sortie, jusqu’à une ligne « Régularisation de congés payés ».';
+  if (!reste || reste.montant == null) {
+    return `Les bulletins n’ont pas pu être relus : des écarts gardés au maintien restent peut-être à verser. ${suite}`;
+  }
+  if (reste.montant < 0.01) return null;
+  const salaries = reste.salaries ?? 0;
+  return `Écarts gardés au maintien, encore à verser : ${euros(reste.montant)} pour ${salaries} salarié${salaries > 1 ? 's' : ''}. ${suite}`;
 }
 
 /** La date réglée sert une seule année : on prévient quand elle a vieilli. */
