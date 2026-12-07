@@ -29,7 +29,8 @@ import { isDayReadyForPayroll } from '@/lib/calendarStats';
 import { estAbsentATyper } from '@/lib/absentATyper';
 import { libelleApresSortie } from '@/lib/employmentStatus';
 import { estAvantLEntree, jourHorsContratAvecSaisie, libelleAvantEntree } from '@/lib/joursHorsContrat';
-import { libelleArrivee } from '@/lib/horairesDuJour';
+import { enRetard, retardProposable } from '@/lib/arrondiDuJour';
+import { ArriveeDuJour } from '@/components/schedules/ArriveeDuJour';
 import { REFUS_VIDER_ABSENCE, jourGardeParLeVidage, typeDuJourVide } from '@/lib/viderCalendrier';
 import {
   TITRE_INFO_BULLE_CONFLIT,
@@ -48,7 +49,11 @@ interface CalendarDayCellProps {
   plannedCalendar: PlannedEventData[];
   actualHours: ActualHoursData[];
   updateDayData: (
-    day: Partial<DayData> & { demi_journee?: 'matin' | 'apres_midi' | null; vider?: boolean }
+    day: Partial<DayData> & {
+      demi_journee?: 'matin' | 'apres_midi' | null;
+      vider?: boolean;
+      retard?: boolean;
+    }
   ) => void;
   selectedDays?: number[];
   /** `plage` : Maj+clic, toute la période depuis le dernier jour cliqué. */
@@ -576,6 +581,20 @@ export function CalendarDayCell({
               </div>
             ))}
             <div className="my-1 border-t" />
+            {!isForfaitJour && retardProposable(actualDay, actualHours) && (
+              <button
+                type="button"
+                data-testid="retard-du-jour"
+                className="w-full text-left text-xs px-2 py-1.5 rounded hover:bg-muted"
+                title="Un retard fait perdre les primes réglées ainsi ; les heures du jour ne changent pas."
+                onClick={() => {
+                  setTypePopoverOpen(false);
+                  updateDayData({ jour: dayNumber, retard: !enRetard(actualDay) });
+                }}
+              >
+                {enRetard(actualDay) ? 'Retirer le retard' : 'Marquer en retard'}
+              </button>
+            )}
             {onSignalerArret && (
               <button
                 type="button"
@@ -727,13 +746,8 @@ export function CalendarDayCell({
             actual={actualDay.heures_faites}
             isForfaitJour={isForfaitJour}
           />
-          {!isForfaitJour && libelleArrivee(actualDay) && (
-            <p
-              className="px-2 pl-3 pb-1.5 -mt-1 text-[10px] tabular-nums text-muted-foreground"
-              data-testid="arrivee-du-jour"
-            >
-              {libelleArrivee(actualDay)}
-            </p>
+          {!isForfaitJour && (
+            <ArriveeDuJour jour={actualDay} className="px-2 pl-3 pb-1.5 -mt-1" />
           )}
         </>
       )}

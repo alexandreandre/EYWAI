@@ -46,6 +46,9 @@ CLES_SETTINGS: tuple[str, ...] = (
     # CP-MAINT : « plus_favorable » (défaut, clé absente) ou « maintien »
     # (payroll/engine/valorisation_conges.py).
     "valorisation_conges",
+    # IMP-ARR : arrondi des arrivées et des départs des relevés importés
+    # (schedules/domain/arrondi_pointages.py) ; clé absente : rien ne change.
+    "arrondi_pointages",
 )
 
 _DATE_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")

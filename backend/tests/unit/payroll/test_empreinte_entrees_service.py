@@ -606,3 +606,19 @@ def test_l_heure_de_debut_pointee_ne_change_pas_l_empreinte():
     a = _calendriers_de_la_fenetre({(2026, 10): sans}, [], 2026, 10)
     b = _calendriers_de_la_fenetre({(2026, 10): avec}, [], 2026, 10)
     assert a == b
+
+
+def test_l_arrondi_du_releve_ne_change_pas_l_empreinte():
+    """07/12 : la note d'arrondi (arrivée et départ arrondis, retard) informe ; ce
+    sont les heures du jour qui font le bulletin."""
+    from app.modules.payroll.application.empreinte_entrees_service import _calendriers_de_la_fenetre
+
+    jour = {"jour": 5, "type": "travail", "heures_faites": 8.0}
+    note = {"debut": "06:00", "fin": "14:30", "pause": 30, "releve": 8.18, "heures": 8.0, "retard": 6}
+
+    def empreinte(reel):
+        lecture = {"actual_hours": {"calendrier_reel": [reel]}}
+        return _calendriers_de_la_fenetre({(2026, 10): lecture}, [], 2026, 10)
+
+    assert empreinte(jour) == empreinte({**jour, "arrondi": note})
+    assert empreinte(jour) != empreinte({**jour, "heures_faites": 8.18, "arrondi": note})

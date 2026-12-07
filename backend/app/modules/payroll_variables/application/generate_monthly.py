@@ -924,6 +924,7 @@ def generate_monthly_variables(
                         proratiser_temps_partiel=conditions.get("proratiser_temps_partiel", True) is not False,
                         types=types,
                         jours_demandes_qui_font_perdre=jours_demandes,
+                        retard_fait_perdre=conditions.get("retard_fait_perdre") is True,
                     )
                 else:
                     resultat = evaluer_assiduite_des_semaines(
@@ -938,6 +939,7 @@ def generate_monthly_variables(
                         types=types,
                         jours_demandes_qui_font_perdre=jours_demandes,
                         debut_contrat=debut_c if debut_c > start else None,
+                        retard_fait_perdre=conditions.get("retard_fait_perdre") is True,
                     )
                 if dry_run and resultat["amount"] <= 0:
                     preview.append(
@@ -1020,6 +1022,7 @@ def generate_monthly_variables(
                     fin_c,
                     min_heures=conditions.get("min_heures"),
                     plages_debut=conditions.get("plages_debut") or None,
+                    retard_fait_perdre=conditions.get("retard_fait_perdre") is True,
                 )
                 jours = detail["jours"]
                 unitaire = float(rule["amount"]) if rule.get("amount") is not None else None
@@ -1042,12 +1045,16 @@ def generate_monthly_variables(
                         infos["aucun_badge"] = True
                     if detail.get("repris_de_la_semaine"):
                         infos["jours_repris_de_la_semaine"] = len(detail["repris_de_la_semaine"])
+                if detail["dates_en_retard"]:
+                    infos["dates_en_retard"] = detail["dates_en_retard"]
                 if heures_par_jour:
                     infos["heures_par_jour"] = float(heures_par_jour)
                     if not unitaire:
                         infos["skip_reason"] = "taux_horaire_inconnu"
-                if dry_run and amount <= 0 and (detail["sans_heure_de_debut"] or infos.get("skip_reason")):
-                    # Rien de calculé faute d'heure de début : le dire à la RH.
+                if dry_run and amount <= 0 and (
+                    detail["sans_heure_de_debut"] or detail["dates_en_retard"] or infos.get("skip_reason")
+                ):
+                    # Rien de calculé (heure de début absente, retard) : le dire à la RH.
                     preview.append(
                         {
                             "employee_id": eid,
@@ -1075,7 +1082,11 @@ def generate_monthly_variables(
                     quantity=float(jours),
                     name_suffix="",
                     details=infos,
-                    retirer_si_zero=bool(conditions.get("plages_debut") or heures_par_jour),
+                    retirer_si_zero=bool(
+                        conditions.get("plages_debut")
+                        or heures_par_jour
+                        or conditions.get("retard_fait_perdre") is True
+                    ),
                 )
                 continue
 

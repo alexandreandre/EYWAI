@@ -3,6 +3,7 @@ import { messageEnregistrementImpossible } from './bilanEnregistrement';
 import {
   joursEcritsDuLot,
   phraseAlertesMasquees,
+  phraseArrondis,
   phraseEcartsOcr,
   phraseEnregistrement,
   phraseEnregistrementPartiel,
@@ -22,6 +23,30 @@ describe('joursEcritsDuLot', () => {
         { days: [{ nature: 'reel' }, { nature: 'prevu' }, { nature: 'reel' }, { nature: 'prevu' }] },
       ]),
     ).toBe(2);
+  });
+});
+
+describe('phraseArrondis', () => {
+  const jour = (j: number) => ({ employee_id: 'e1', annee: 2026, mois: 10, jour: j });
+
+  it('se tait quand la société n’arrondit pas', () => {
+    expect(phraseArrondis(undefined)).toBe('');
+    expect(phraseArrondis({ jours: 0, retards: [], gardes: [] })).toBe('');
+  });
+
+  it('dit les jours arrondis, les retards et les jours laissés au relevé', () => {
+    expect(
+      phraseArrondis({
+        jours: 37,
+        retards: [{ ...jour(1), retard: 12 }, { ...jour(2), retard: 5 }],
+        gardes: [{ ...jour(3), motif: 'depart_manquant' }],
+      }),
+    ).toBe(
+      ' Arrivées et départs arrondis : 37 jours, dont 2 retards. 1 jour garde les heures du relevé, sans arrondi (la raison est au calendrier).',
+    );
+    expect(phraseArrondis({ jours: 1, retards: [], gardes: [] })).toBe(
+      ' Arrivées et départs arrondis : 1 jour, aucun retard.',
+    );
   });
 });
 

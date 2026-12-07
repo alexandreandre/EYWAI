@@ -18,6 +18,7 @@ export interface PresenceWeekRuleConditions {
   periode_assiduite?: 'semaine' | 'mois';
   types_qui_font_perdre?: string[];
   proratiser_temps_partiel?: boolean;
+  retard_fait_perdre?: boolean;
   amount_per_week?: number;
   absence_types?: string[];
   workflow_steps?: string[];
@@ -73,6 +74,8 @@ export interface PayrollVariablePreviewDetails {
   dates_sans_heure_de_debut?: string[];
   /** Badge oublié (21/11) : jours dont le poste est repris des autres jours de la semaine. */
   jours_repris_de_la_semaine?: number;
+  /** Jours qu'un retard a fait perdre (`retard_fait_perdre`), AAAA-MM-JJ. */
+  dates_en_retard?: string[];
   /** Aucun badge de toute la période : relevé absent ou salarié hors badgeuse. */
   aucun_badge?: boolean;
   jours_travailles?: number;

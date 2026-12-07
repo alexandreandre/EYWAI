@@ -289,6 +289,7 @@ export function useCalendar(
           // telle quelle (cf. `horairesAEnvoyer`).
           ...(apiDay?.debut ? { debut: apiDay.debut } : {}),
           ...(apiDay?.fin ? { fin: apiDay.fin } : {}),
+          ...(apiDay?.arrondi ? { arrondi: apiDay.arrondi } : {}),
         };
       });
 
@@ -548,6 +549,8 @@ export function useCalendar(
       demi_journee?: 'matin' | 'apres_midi' | null;
       /** « Vider ce jour » : le jour reste vide, sans les heures du modèle. */
       vider?: boolean;
+      /** Retard marqué (vrai) ou retiré (faux) à la main. */
+      retard?: boolean;
     }
   ) => {
     if (!context.active || !isMonthDataReady || updatedDay.jour === undefined) return;
@@ -589,7 +592,8 @@ export function useCalendar(
         if (updatedDay.heures_faites !== undefined)
           newActualData.heures_faites = updatedDay.heures_faites;
         // Vidé : arrivée et départ partent vides, le serveur les efface.
-        if (updatedDay.vider) return { ...a, ...newActualData, debut: null, fin: null };
+        if (updatedDay.vider) return { ...a, ...newActualData, debut: null, fin: null, arrondi: null };
+        if (updatedDay.retard !== undefined) newActualData.retard = updatedDay.retard;
         return { ...a, ...newActualData };
       })
     );

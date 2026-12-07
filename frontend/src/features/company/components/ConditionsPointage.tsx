@@ -114,6 +114,27 @@ export function HeuresParJour({ conditions, onChange }: Props) {
   );
 }
 
+/** Un retard noté au calendrier (arrondi des pointages, ou à la main) fait perdre la prime. */
+export function RetardFaitPerdre({ conditions, onChange }: Props) {
+  return (
+    <div className="space-y-1" data-testid="retard-fait-perdre">
+      <label className="flex items-center gap-2 text-sm cursor-pointer">
+        <Checkbox
+          checked={conditions.retard_fait_perdre === true}
+          onCheckedChange={(v) =>
+            onChange(v ? { ...conditions, retard_fait_perdre: true } : sansCle(conditions, 'retard_fait_perdre'))
+          }
+        />
+        Un retard fait perdre la prime
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Les retards sont ceux du calendrier : notés à l&apos;import des pointages quand l&apos;arrondi est réglé, ou
+        marqués à la main sur le jour.
+      </p>
+    </div>
+  );
+}
+
 const EXCLUSIONS: { cle: string; libelle: string }[] = [
   { cle: 'exclure_forfait_jours', libelle: 'Hors forfait jours' },
   { cle: 'exclure_cadres', libelle: 'Hors cadres' },

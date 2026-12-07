@@ -29,6 +29,7 @@ import WeekTemplatesSettingsCard from "@/features/company/components/WeekTemplat
 import { CompanySetupCalendarsPanel } from "@/features/admin-import/components/CompanySetupCalendarsPanel";
 import TimesheetImportSettingsCard from "@/features/company/components/TimesheetImportSettingsCard";
 import PunchAccountingSettingsCard from "@/features/company/components/PunchAccountingSettingsCard";
+import ArrondiPointagesCard from "@/features/company/components/ArrondiPointagesCard";
 import IjssImportProfileCard from "@/features/company/components/IjssImportProfileCard";
 import PayrollVariableRulesCard from "@/features/company/components/PayrollVariableRulesCard";
 import PayrollSpecialDaysCard from "@/features/company/components/PayrollSpecialDaysCard";
@@ -377,6 +378,11 @@ export function CompanyPayrollTab({
           >
             <IjssImportProfileCard />
             <PunchAccountingSettingsCard />
+            <ArrondiPointagesCard
+              company={company}
+              canEdit={canEditPayrollParams}
+              onSaved={onPayrollParamsUpdated}
+            />
             <TimesheetImportSettingsCard />
           </PayrollSettingsSection>
         </div>,

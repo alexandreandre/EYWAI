@@ -1,3 +1,4 @@
+import type { BilanArrondis } from '@/api/calendar';
 import { messageDeLErreur } from './aiFillUtils';
 /**
  * Ce que dit le toast après l'enregistrement d'un relevé : le vrai nombre de
@@ -20,6 +21,29 @@ const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? pl
 
 export function phraseEnregistrement(salaries: number, jours: number): string {
   return `${pluriel(salaries, 'salarié', 'salariés')} · ${pluriel(jours, 'jour', 'jours')} mis à jour.`;
+}
+
+/**
+ * L'arrondi des arrivées et des départs (réglage de la société), dit après
+ * l'enregistrement : les heures du calendrier ne sont plus celles du relevé.
+ */
+export function phraseArrondis(bilan: BilanArrondis | null | undefined): string {
+  if (!bilan) return '';
+  const phrases: string[] = [];
+  if (bilan.jours > 0) {
+    const retards = bilan.retards.length;
+    phrases.push(
+      `Arrivées et départs arrondis : ${pluriel(bilan.jours, 'jour', 'jours')}` +
+        (retards > 0 ? `, dont ${pluriel(retards, 'retard', 'retards')}.` : ', aucun retard.'),
+    );
+  }
+  const gardes = bilan.gardes.length;
+  if (gardes > 0) {
+    phrases.push(
+      `${pluriel(gardes, 'jour garde', 'jours gardent')} les heures du relevé, sans arrondi (la raison est au calendrier).`,
+    );
+  }
+  return phrases.length ? ` ${phrases.join(' ')}` : '';
 }
 
 export function phraseJoursEnConflit(n: number): string {

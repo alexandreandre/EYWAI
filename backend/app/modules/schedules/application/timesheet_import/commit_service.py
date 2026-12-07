@@ -6,7 +6,7 @@ import calendar as cal_mod
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Sequence, Set
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
 from app.modules.schedules.application.exceptions import ScheduleAppError
 from app.modules.schedules.application.persist_timesheet import (
@@ -20,6 +20,7 @@ from app.modules.schedules.application.service import get_employee_company_and_s
 from app.modules.schedules.application.punch_accounting_service import (
     enregistrer_heures_en_plus_a_valider,
 )
+from app.modules.schedules.domain.arrondi_pointages import ReglageArrondi, reglage_arrondi
 from app.modules.schedules.domain.punch_accounting_entities import (
     PunchAccountingSettings,
 )
@@ -30,6 +31,10 @@ from app.modules.schedules.domain.rules import coerce_jour
 from app.modules.admin_import.infrastructure import repository as admin_repo
 from app.modules.schedules.infrastructure.arrets_valides import arrets_valides_reader
 from app.modules.schedules.infrastructure.repository import schedule_repository
+from app.modules.schedules.application.timesheet_import.arrondi_du_lot import (
+    ArrondiDuLot,
+    lot_avec_horaires,
+)
 from app.modules.schedules.application.timesheet_import.reimport_service import (
     GardesDesFichiers,
 )
@@ -282,6 +287,30 @@ def _reglage_de_pointage(company_id: str) -> PunchAccountingSettings:
     return punch_accounting_repository.get_settings(company_id)
 
 
+def _reglage_d_arrondi(company_id: str) -> ReglageArrondi | None:
+    """L'arrondi des arrivées et des départs de la société, ou None (rien ne change)."""
+    from app.modules.companies.infrastructure.repository import company_repository
+    from app.modules.schedules.infrastructure import punch_accounting_repository
+
+    settings = company_repository.get_settings(company_id)
+    if reglage_arrondi(settings) is None:
+        return None
+    return reglage_arrondi(
+        settings, [s.entry_minutes for s in punch_accounting_repository.list_slots(company_id)]
+    )
+
+
+def _arrondi_du_lot(
+    company_id: str, employees: Iterable[PersistTimesheetEmployee]
+) -> ArrondiDuLot | None:
+    """L'arrondi à appliquer au lot, réglage lu une fois par enregistrement ; un lot
+    sans aucune arrivée ni départ n'en a pas besoin."""
+    if not lot_avec_horaires(employees):
+        return None
+    reglage = _reglage_d_arrondi(company_id)
+    return ArrondiDuLot(reglage) if reglage is not None else None
+
+
 def _dans_la_tolerance(
     reel_days: List[AiDayEntry],
     planned: List[Dict[str, Any]],
@@ -323,6 +352,7 @@ def _upsert_employees_for_month(
     existing_rows: Dict[str, Dict[str, Any]],
     arrets_valides: Dict[str, List[Dict[str, Any]]] | None = None,
     reglage_pointage: PunchAccountingSettings | None = None,
+    arrondi: ArrondiDuLot | None = None,
 ) -> tuple[
     List[Dict[str, Any]],
     int,
@@ -390,9 +420,17 @@ def _upsert_employees_for_month(
                 )
             if reel_days:
                 reel_days = _en_jours_si_forfait(reel_days, forfait, prevu=merged_planned)
+                # L'arrondi dit les heures du jour ; la tolérance passe ensuite.
+                notes: Dict[int, Dict[str, Any]] = {}
+                if not forfait and arrondi is not None:
+                    reel_days, notes = arrondi.arrondir(year, month, reel_days, merged_planned)
                 if not forfait:
                     reel_days = _dans_la_tolerance(reel_days, merged_planned, reglage_pointage)
                 merged_actual = _merge_days(actual_existing, reel_days, "reel")
+                if arrondi is not None:
+                    merged_actual = arrondi.poser(
+                        emp.employee_id, year, month, merged_actual, notes
+                    )
                 days_written += len(reel_days)
                 conflits.append(
                     (
@@ -448,6 +486,7 @@ def _upsert_employees_for_month_fast(
     arrets_valides: Dict[str, List[Dict[str, Any]]] | None = None,
     au_forfait: Set[str] | None = None,
     reglage_pointage: PunchAccountingSettings | None = None,
+    arrondi: ArrondiDuLot | None = None,
 ) -> tuple[
     List[Dict[str, Any]],
     int,
@@ -514,9 +553,17 @@ def _upsert_employees_for_month_fast(
                 )
             if reel_days:
                 reel_days = _en_jours_si_forfait(reel_days, forfait, prevu=merged_planned)
+                # L'arrondi dit les heures du jour ; la tolérance passe ensuite.
+                notes: Dict[int, Dict[str, Any]] = {}
+                if not forfait and arrondi is not None:
+                    reel_days, notes = arrondi.arrondir(year, month, reel_days, merged_planned)
                 if not forfait:
                     reel_days = _dans_la_tolerance(reel_days, merged_planned, reglage_pointage)
                 merged_actual = _merge_days(actual_existing, reel_days, "reel")
+                if arrondi is not None:
+                    merged_actual = arrondi.poser(
+                        emp.employee_id, year, month, merged_actual, notes
+                    )
                 days_written += len(reel_days)
                 conflits.append(
                     (
@@ -812,6 +859,7 @@ def _commit_multi_month_batch(
     processed_employee_ids: Set[str] = set()
     # La tolérance de pointage de la société, comme pour les badges (F13).
     reglage_pointage = _reglage_de_pointage(company_id)
+    arrondi = _arrondi_du_lot(company_id, [e for emps in by_month.values() for e in emps])
     for month_index, (year, month) in enumerate(month_keys):
         if timesheet_import_repository.is_cancel_requested(batch_id):
             raise CommitCancelled(
@@ -857,6 +905,7 @@ def _commit_multi_month_batch(
             arrets_valides=arrets_valides,
             au_forfait=au_forfait,
             reglage_pointage=reglage_pointage,
+            arrondi=arrondi,
         )
         errors.extend(group_errors)
         warnings.extend(group_warnings)
@@ -948,6 +997,7 @@ def _commit_multi_month_batch(
                 "employees_done": len({p["employee_id"] for p in upsert_payloads}),
             },
             **(garde.resume() if garde is not None else {}),
+            **(arrondi.resume() if arrondi is not None else {}),
         },
     )
     _valider_les_lots_fusionnes(batch_id, summary, company_id=company_id, request=request)
@@ -975,6 +1025,7 @@ def _commit_multi_month_batch(
         "warnings": warnings,
         "jours_en_conflit": jours_en_conflit,
         **(garde.resume() if garde is not None else {}),
+        **(arrondi.resume() if arrondi is not None else {}),
     }
 
 
@@ -1016,7 +1067,15 @@ _NOTES_DU_JOUR_TRAVAILLE = (
 )
 
 
+def _heures_changees(relu: Any, du_lot: Any) -> bool:
+    if relu is None or du_lot is None:
+        return relu is not du_lot
+    return abs(float(relu) - float(du_lot)) > 0.01
+
+
 def _avec_notes_du_serveur(relu: Dict[str, Any], du_lot: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Le jour relu avec les notes du jour lu ; `heures_corrigees` dit si la
+    gestionnaire en a changé (ou ajouté) les heures, ce que l'écran ne décide pas."""
     cle = (relu.get("jour"), relu.get("nature"), relu.get("year"), relu.get("month"))
     for jour in du_lot:
         if (jour.get("jour"), jour.get("nature"), jour.get("year"), jour.get("month")) != cle:
@@ -1027,8 +1086,11 @@ def _avec_notes_du_serveur(relu: Dict[str, Any], du_lot: List[Dict[str, Any]]) -
                 if champ in _NOTES_DU_JOUR_TRAVAILLE and relu.get("type") != "travail":
                     continue
                 out[champ] = jour[champ]
+        out["heures_corrigees"] = bool(jour.get("heures_corrigees")) or _heures_changees(
+            relu.get("heures"), jour.get("heures")
+        )
         return out
-    return relu
+    return {**relu, "heures_corrigees": True}
 
 
 def _reporter_revue_dans_les_groupes(
@@ -1452,6 +1514,7 @@ def commit_batch_bulk(
     garde = GardesDesFichiers.du_lot(batch, company_id=company_id)
     # La tolérance de pointage de la société, comme pour les badges (F13).
     reglage_pointage = _reglage_de_pointage(company_id)
+    arrondi = _arrondi_du_lot(company_id, employees)
     for (annee, mois), employes_du_mois in sorted(par_mois.items()):
         existing_rows = schedule_repository.list_schedules_for_employees(
             [e.employee_id for e in employes_du_mois], annee, mois
@@ -1482,6 +1545,7 @@ def commit_batch_bulk(
             existing_rows=existing_rows,
             arrets_valides=arrets_valides,
             reglage_pointage=reglage_pointage,
+            arrondi=arrondi,
         )
         if payloads:
             schedule_repository.bulk_upsert_schedules(payloads)
@@ -1521,6 +1585,7 @@ def commit_batch_bulk(
                 "employees_done": len(upsert_payloads),
             },
             **(garde.resume() if garde is not None else {}),
+            **(arrondi.resume() if arrondi is not None else {}),
         },
     )
     _valider_les_lots_fusionnes(batch_id, summary, company_id=company_id, request=request)
@@ -1548,6 +1613,7 @@ def commit_batch_bulk(
         "warnings": warnings,
         "jours_en_conflit": jours_en_conflit,
         **(garde.resume() if garde is not None else {}),
+        **(arrondi.resume() if arrondi is not None else {}),
     }
 
 

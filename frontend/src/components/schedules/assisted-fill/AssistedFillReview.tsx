@@ -84,6 +84,7 @@ import {
   joursEcritsDuLot,
   messageEnregistrementImpossible,
   phraseAlertesMasquees,
+  phraseArrondis,
   phraseEcartsOcr,
   phraseEnregistrement,
   phraseEnregistrementPartiel,
@@ -1003,14 +1004,15 @@ export function AssistedFillReview({
           result.jours_en_conflit,
           committed.summary?.commit_jours_en_conflit,
         );
+        const arrondis = phraseArrondis(committed.summary?.commit_arrondis);
         // Relecture : ce que le serveur a vraiment écrit et gardé (la garde se
         // recalcule à l'enregistrement contre le calendrier du moment).
         finishSave(
           preserved,
           conflits,
           reimport
-            ? `${libelleImportRefait(committed.summary)}.${suiteIgnorees}${suiteNonLus}${suiteRemplaces}`
-            : `${phraseEnregistrement(savableRows.length, days)}${suiteIgnorees}${suiteNonLus}${suiteRemplaces}`,
+            ? `${libelleImportRefait(committed.summary)}.${arrondis}${suiteIgnorees}${suiteNonLus}${suiteRemplaces}`
+            : `${phraseEnregistrement(savableRows.length, days)}${arrondis}${suiteIgnorees}${suiteNonLus}${suiteRemplaces}`,
           applyMeta,
           reimport ? 'Import refait' : undefined,
         );
