@@ -31,6 +31,14 @@ Corrections de la relecture du 06/12 :
   qu'il ajoute aux périodes se déduit du reste dû (D4) ;
 - bulletins d'avant illisibles : une alerte le dit (D6).
 
+Deuxième relecture (07/12) :
+- une ligne « Régularisation de congés payés » s'inscrit toujours au bloc,
+  quel que soit le réglage, lecture échouée comprise (R2) ;
+- au maintien, le minimum du CDD compare aussi les régularisations versées
+  pendant le contrat : il ne les repaie pas ; un trop-versé s'affiche (R3) ;
+- seuls les bulletins du contrat en cours sont relus (période ≥ son début,
+  contrat nul compris), sur trois ans glissants (R4, R5).
+
 L'indemnité compensatrice de fin de contrat compare toujours les deux règles
 (`calcul_indemnites_sortie`), quel que soit le réglage.
 """
@@ -147,25 +155,35 @@ def mouvement_du_bulletin(annee: int, mois: int, bloc: Mapping[str, Any] | None)
     }
 
 
+def _solder(restes: dict[date, float], periodes: Iterable[date], montant: float) -> float:
+    """Solde le reste positif des `periodes`, dans l'ordre ; rend ce qui n'a rien soldé."""
+    for periode in periodes:
+        if montant <= 0:
+            break
+        pris = min(max(restes.get(periode, 0.0), 0.0), montant)
+        restes[periode] = restes.get(periode, 0.0) - pris
+        montant -= pris
+    return montant
+
+
 def restes_par_periode(mouvements: Iterable[Mapping[str, Any]], mois_debut: int) -> dict[date, float]:
     """Le reste dû de chaque période, mouvement par mouvement, dans l'ordre des mois.
 
-    L'écart d'un mois va à sa période. Ce qui est versé (régularisation, plancher
-    du CDD) va d'abord au reste des périodes closes, la plus ancienne en premier ;
-    seul l'excédent compte pour la période du mois.
+    L'écart d'un mois va à sa période. Une régularisation va d'abord au reste des
+    périodes closes, la plus ancienne en premier ; seul l'excédent compte pour la
+    période du mois, qui peut passer en négatif (trop-versé, ou avance que les
+    écarts suivants rattrapent). Ce que le minimum du CDD ajoute (`absorbe`) ne
+    solde que des restes positifs : au-delà, il est dû par la loi, ce n'est pas
+    un trop-versé.
     """
     restes: dict[date, float] = {}
     for mv in sorted(mouvements or [], key=lambda m: (int(m["annee"]), int(m["mois"]))):
         periode = periode_du_mois(int(mv["annee"]), int(mv["mois"]), mois_debut)
         restes[periode] = restes.get(periode, 0.0) + float(mv.get("ecart") or 0.0)
-        a_repartir = float(mv.get("regularise") or 0.0) + float(mv.get("absorbe") or 0.0)
-        for close in sorted(q for q in restes if q < periode):
-            if a_repartir <= 0:
-                break
-            pris = min(max(restes[close], 0.0), a_repartir)
-            restes[close] -= pris
-            a_repartir -= pris
-        restes[periode] -= a_repartir
+        closes = sorted(q for q in restes if q < periode)
+        excedent = _solder(restes, closes, float(mv.get("regularise") or 0.0))
+        restes[periode] -= excedent
+        _solder(restes, [*closes, periode], float(mv.get("absorbe") or 0.0))
     return {q: round(v, 2) for q, v in sorted(restes.items())}
 
 
@@ -226,6 +244,42 @@ def alerte_de_regularisation(
         "message": message,
         "montant": total,
         "periodes": [{"debut": q.isoformat(), "fin": fin_de_periode(q).isoformat(), "reste": r} for q, r in dus],
+    }
+
+
+CODE_ALERTE_TROP_VERSE = "conges_regularisation_trop_versee"
+
+
+def alerte_de_trop_verse(
+    mouvements: Iterable[Mapping[str, Any]],
+    *,
+    mois_debut: int,
+    annee: int,
+    mois: int,
+    sortie: bool,
+) -> dict[str, Any] | None:
+    """Un reste dû négatif (régularisation au-delà des écarts gardés) s'affiche,
+    jamais tu : au dernier mois de la période pour celle-ci, à la sortie pour
+    toutes. En cours de période, une avance n'est pas encore un trop-versé."""
+    restes = restes_par_periode(mouvements, mois_debut)
+    courante = periode_du_mois(annee, mois, mois_debut)
+    dernier_mois = (fin_de_periode(courante).year, fin_de_periode(courante).month) == (annee, mois)
+    trop = [(q, round(-r, 2)) for q, r in restes.items() if r <= -0.01 and (sortie or (dernier_mois and q == courante))]
+    if not trop:
+        return None
+    total = round(sum(t for _, t in trop), 2)
+    detail = " ; ".join(f"période {_periode_en_clair(q)} : {_euros(t)}" for q, t in trop)
+    quand = "à la sortie" if sortie else "à la fin de la période"
+    return {
+        "code": CODE_ALERTE_TROP_VERSE,
+        "severity": "info",
+        "critique": False,
+        "message": (
+            f"Congés payés : les lignes « {LIBELLE_REGULARISATION_CONGES} » dépassent les écarts gardés "
+            f"au maintien ({quand}). Trop-versé — {detail}. Montants mois par mois : {OU_LIRE}."
+        ),
+        "montant": total,
+        "periodes": [{"debut": q.isoformat(), "fin": fin_de_periode(q).isoformat(), "trop_verse": t} for q, t in trop],
     }
 
 
@@ -324,6 +378,25 @@ def absorbe_par_le_plancher(detail_fin_contrat: Mapping[str, Any] | None) -> flo
     return round(max(float(detail_fin_contrat.get("total") or 0.0) - par_periode, 0.0), 2)
 
 
+def _photographie(contexte: Any) -> Mapping[str, Any] | None:
+    """Ce que la photographie du dixième a relu des bulletins d'avant (None : rien)."""
+    photographie = (getattr(contexte, "cumuls", None) or {}).get("reference_dixieme_conges")
+    lue = photographie.get(CLE_PHOTOGRAPHIE) if isinstance(photographie, Mapping) else None
+    return lue if isinstance(lue, Mapping) else None
+
+
+def regularise_pendant_le_contrat(contexte: Any, lignes_du_brut: Iterable[Any]) -> float:
+    """Au maintien : les régularisations de congés versées pendant le contrat
+    (bulletins d'avant, relus, et lignes du mois). Le minimum L1242-16 les
+    compare : il ne repaie pas ce qui a déjà été versé. Au défaut : 0, le
+    minimum ne change pas."""
+    if _mode_du_contexte(contexte) != MAINTIEN:
+        return 0.0
+    historique = (_photographie(contexte) or {}).get("historique") or []
+    avant = sum(float(m.get("regularise") or 0.0) for m in historique if isinstance(m, Mapping))
+    return round(avant + montant_regularise(lignes_du_brut), 2)
+
+
 def bloc_et_alerte_du_bulletin(
     contexte: Any,
     lignes_du_brut: Iterable[Any],
@@ -332,26 +405,29 @@ def bloc_et_alerte_du_bulletin(
     *,
     sortie: bool,
     detail_fin_contrat: Mapping[str, Any] | None = None,
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """(bloc `valorisation_conges` du bulletin, alerte de régularisation).
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """(bloc `valorisation_conges` du bulletin, alertes : reste dû, trop-versé,
+    ou bulletins d'avant illisibles).
 
-    Les écarts gardés et l'alerte ne dépendent pas du réglage du moment : ils se
-    lisent sur les bulletins (photographie `valorisation` des cumuls). Une société
-    qui n'a jamais gardé d'écart n'a ni bloc ni alerte : son bulletin est inchangé.
+    Les écarts gardés et les alertes ne dépendent pas du réglage du moment : ils
+    se lisent sur les bulletins (photographie `valorisation` des cumuls). Au
+    défaut, une société sans écart gardé ni ligne « Régularisation de congés
+    payés » n'a ni bloc ni alerte : son bulletin est inchangé. Une ligne de
+    régularisation, elle, s'inscrit toujours au bloc : sans quoi elle ne serait
+    comptée nulle part, et le reste réclamé chaque mois.
     """
     lignes = [l for l in lignes_du_brut or [] if isinstance(l, Mapping)]
     mode = _mode_du_contexte(contexte)
-    photographie = (getattr(contexte, "cumuls", None) or {}).get("reference_dixieme_conges")
-    lue = (photographie or {}).get(CLE_PHOTOGRAPHIE) if isinstance(photographie, Mapping) else None
-    lue = lue if isinstance(lue, Mapping) else None
+    lue = _photographie(contexte)
     historique = list((lue or {}).get("historique") or [])
     mois_debut = int((lue or {}).get("mois_debut") or 6)
     calcule = getattr(contexte, "valorisation_conges_du_mois", None)
     garde_avant = any(float(m.get("ecart") or 0.0) for m in historique)
-    if mode != MAINTIEN and not garde_avant:
-        # Au défaut, une société qui n'a jamais gardé d'écart n'a rien à relire :
-        # son bulletin reste celui d'avant le réglage, même si la lecture a échoué.
-        return None, None
+    regularise = montant_regularise(lignes)
+    if mode != MAINTIEN and not garde_avant and not regularise:
+        # Au défaut, rien à relire ni à inscrire : le bulletin reste celui d'avant
+        # le réglage, même si la lecture a échoué.
+        return None, []
     du_mois = dict(calcule or ecart_du_mois(0.0, 0.0))
     if calcule:
         verse, corrigee = indemnite_versee(lignes)
@@ -360,21 +436,25 @@ def bloc_et_alerte_du_bulletin(
             # aurait versé au-delà de l'indemnité réellement versée.
             du_mois["verse"] = verse
             du_mois["ecart"] = round(max(float(du_mois["plus_favorable"]) - verse, 0.0), 2)
-    regularise = montant_regularise(lignes)
     absorbe = absorbe_par_le_plancher(detail_fin_contrat) if sortie else 0.0
     courant = {"annee": annee, "mois": mois, "ecart": du_mois["ecart"], "regularise": regularise, "absorbe": absorbe}
+    alertes: list[dict[str, Any]] = []
     if lue is None or lue.get("lecture") == "echec":
         # Jamais d'état silencieux : sans les bulletins d'avant, le reste dû est inconnu.
-        alerte = alerte_de_lecture_impossible()
+        alertes.append(alerte_de_lecture_impossible())
         if not (calcule or regularise or absorbe):
-            return None, alerte
+            return None, alertes
     else:
-        alerte = alerte_de_regularisation(
-            [*historique, courant], mois_debut=mois_debut, annee=annee, mois=mois, sortie=sortie
-        )
+        mouvements = [*historique, courant]
+        for alerte in (
+            alerte_de_regularisation(mouvements, mois_debut=mois_debut, annee=annee, mois=mois, sortie=sortie),
+            alerte_de_trop_verse(mouvements, mois_debut=mois_debut, annee=annee, mois=mois, sortie=sortie),
+        ):
+            if alerte:
+                alertes.append(alerte)
     # Un bulletin sans congé calculé, sans régularisation ni alerte reste identique à la clé.
-    if not (calcule or regularise or absorbe or alerte):
-        return None, None
+    if not (calcule or regularise or absorbe or alertes):
+        return None, []
     bloc = {
         "mode": mode,
         "periode": periode_du_mois(annee, mois, mois_debut).isoformat(),
@@ -383,4 +463,4 @@ def bloc_et_alerte_du_bulletin(
     }
     if absorbe:
         bloc["absorbe_par_plancher"] = absorbe
-    return bloc, alerte
+    return bloc, alertes

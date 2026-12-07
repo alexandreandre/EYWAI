@@ -95,9 +95,10 @@ def _reste_du_valorisation_conges(company_id: str, company_data: dict) -> dict |
         )
 
         mois_debut = int(get_leave_policy(company_id).cp_reference_period_start_month or 6)
+        maintenant = datetime.now(ZoneInfo("Europe/Paris"))
         return reste_du_de_la_societe(
             get_supabase_admin_client(), company_id, mois_debut,
-            annee=datetime.now(ZoneInfo("Europe/Paris")).year,
+            annee=maintenant.year, mois=maintenant.month,
         )
     except Exception:  # l'écran prévient sans montant
         logger.warning("Reste dû de valorisation des congés illisible", exc_info=True)

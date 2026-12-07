@@ -1006,7 +1006,7 @@ def creer_bulletin_final(
     # CP-MAINT : l'écart du mois au bulletin ; le reste dû des périodes closes
     # chaque mois, celui de la période en cours à sa fin ou à la sortie. Lus sur
     # les bulletins : un retour au défaut ne les efface pas.
-    bloc_valorisation, alerte_valorisation = bloc_et_alerte_du_bulletin(
+    bloc_valorisation, alertes_valorisation = bloc_et_alerte_du_bulletin(
         contexte,
         details_brut,
         annee,
@@ -1014,8 +1014,7 @@ def creer_bulletin_final(
         sortie=bool(bulletin_de_sortie),
         detail_fin_contrat=detail_indemnite_cp_fin_contrat(contexte),
     )
-    if alerte_valorisation:
-        alertes_baremes.append(alerte_valorisation)
+    alertes_baremes.extend(alertes_valorisation)
     sortie_du_bulletin = date_de_sortie_du_bulletin(
         contexte, annee, mois, bulletin_de_sortie
     )
