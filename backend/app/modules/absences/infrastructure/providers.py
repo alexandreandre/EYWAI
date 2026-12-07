@@ -23,13 +23,16 @@ from app.modules.absences.domain.enums import (
 from app.shared.domain.absence_calendar import (
     ABSENCE_TYPE_TO_CALENDAR_TYPE,
     ORIGINE_ABSENCE,
+    TYPES_REMPLACES_PAR_UN_ARRET,
     strip_server_owned_keys,
 )
 from app.modules.absences.domain.jour_rendu_au_planning import (
+    TYPES_TRAVAIL,
     heures_connues,
     heures_jour_temps_plein,
     jour_rendu_au_planning,
 )
+from app.modules.schedules.domain.conflits_arret import TYPE_MI_TEMPS_THERAPEUTIQUE
 from app.shared.domain.employment_rules import is_forfait_jour
 from app.modules.absences.domain.interfaces import (
     ICalendarUpdateService,
@@ -175,6 +178,27 @@ class CalendarUpdateProvider(ICalendarUpdateService):
         if periode_absence:
             entry["periode_absence"] = dict(periode_absence)
 
+    @staticmethod
+    def _jours_d_une_autre_absence(employee_id: str) -> set[str]:
+        """Jours (ISO) d'une demande validée autre qu'un arrêt qui écrit le
+        calendrier (congé, RTT, récupération, sans solde…) : ils lui restent."""
+        resp = (
+            supabase.table("absence_requests")
+            .select("type, selected_days, heures_par_jour")
+            .eq("employee_id", employee_id)
+            .eq("status", "validated")
+            .execute()
+        )
+        return {
+            str(d)[:10]
+            for r in resp.data or []
+            # Prise en heures : la journée reste celle du planning.
+            if not r.get("heures_par_jour")
+            and r.get("type") not in IJSS_ELIGIBLE_TYPES
+            and type_calendrier_projete(str(r.get("type") or ""))
+            for d in r.get("selected_days") or []
+        }
+
     def update_calendar_from_days(
         self,
         employee_id: str,
@@ -251,6 +275,12 @@ class CalendarUpdateProvider(ICalendarUpdateService):
             )
         )
         mois_a_saisir: List[tuple] = []
+        # Un arrêt est prioritaire : il remplace aussi l'activité partielle,
+        # l'absence non payée, l'école… Pas un mi-temps thérapeutique, où le
+        # salarié travaille une partie du jour. Demandes lues au premier jour
+        # concerné seulement.
+        arret_prioritaire = is_arret and arret_type != TYPE_MI_TEMPS_THERAPEUTIQUE
+        jours_d_une_autre_absence: Optional[set[str]] = None
 
         grouped_by_month: Dict[tuple, List[int]] = {}
         for d in days:
@@ -354,6 +384,19 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                     # type du modèle tel quel, un jour 'work' doit aussi
                     # pouvoir devenir une absence.
                     est_conversion = entry.get("type") in ("travail", "work")
+                    if (
+                        arret_prioritaire
+                        and entry.get("type") in TYPES_REMPLACES_PAR_UN_ARRET
+                        and entry.get("origine") != ORIGINE_ABSENCE
+                    ):
+                        if jours_d_une_autre_absence is None:
+                            jours_d_une_autre_absence = self._jours_d_une_autre_absence(
+                                employee_id
+                            )
+                        est_conversion = (
+                            date(year, month, int(entry["jour"])).isoformat()
+                            not in jours_d_une_autre_absence
+                        )
                     # Saisie RH au calendrier : le jour porte déjà le type
                     # cible — on l'ADOPTE (origine + photo) au lieu de le
                     # sauter, sinon il reste orphelin (cf. docstring kwargs).
@@ -618,7 +661,7 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                         forfait_jours=forfait,
                         mois_en_heures=mois_en_heures,
                     )
-                    if entry["heures_prevues"] is None:
+                    if entry["heures_prevues"] is None and entry["type"] in TYPES_TRAVAIL:
                         a_saisir.append(date(year, month, jour))
                     strip_server_owned_keys(entry)
                 elif is_arret and entry.get("type") in ("weekend", "repos", "ferie"):
