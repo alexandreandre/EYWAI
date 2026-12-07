@@ -36,11 +36,13 @@ import {
 } from '@/components/ui/table';
 import { MaintenanceDetailModal } from '@/components/payslip/MaintenanceDetailModal';
 import { accord } from '@/lib/pluriel';
+import { nomAffiche } from '@/lib/employeeName';
 
 interface Employee {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
   statut?: string;
   salaire_de_base?: { valeur?: number | string | null };
 }
@@ -175,9 +177,9 @@ export function ArretMaladieSimulationTab({ employees }: ArretMaladieSimulationT
               <SelectValue placeholder="Sélectionner un employé…" />
             </SelectTrigger>
             <SelectContent>
-              {employees.map((e) => (
-                <SelectItem key={e.id} value={e.id}>
-                  {e.first_name} {e.last_name}
+              {employees.map((salarie) => (
+                <SelectItem key={salarie.id} value={salarie.id}>
+                  {nomAffiche(salarie)}
                 </SelectItem>
               ))}
             </SelectContent>

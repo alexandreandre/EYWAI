@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { format, parseISO } from "date-fns";
 import { fr } from "date-fns/locale";
 import { type DateRange } from "react-day-picker";
-import { Calendar as CalendarIcon, Loader2 } from "lucide-react";
+import { Calendar as CalendarIcon, Loader2, X } from "lucide-react";
 import axios from "axios";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +27,7 @@ import { useToast } from "@/components/ui/use-toast";
 import * as absencesApi from "@/api/absences";
 import { fetchEmployees, type EmployeeLite } from "@/api/employees";
 import { filterEmployeesSaisissables } from "@/lib/employmentStatus";
-import { displayNamePrenomNom } from "@/lib/employeeName";
+import { compareTextes, displayNamePrenomNom, nomAffiche, searchableName } from '@/lib/employeeName';
 import { moisDePaieRetenu } from "@/features/payroll/utils/moisDePaie";
 import { moisDePaieParDefaut } from "@/features/payroll/utils/payrollMonth";
 import { useEmployeeAbsenceBalancesQuery } from "@/hooks/queries/useEmployeeAbsenceBalancesQuery";
@@ -63,6 +63,7 @@ import {
   joursOuvresDeLaPeriode,
   phrasePeriodeAjoutee,
   refusTropDeSalaries,
+  retirerUnJour,
   type BilanPoseGroupee,
 } from "@/lib/poseDeConges";
 import { useObservedPublicHolidays } from "@/hooks/useObservedPublicHolidays";
@@ -222,6 +223,24 @@ function getApiErrorMessage(err: unknown): string | null {
   return null;
 }
 
+/** Croix d'une ligne de la liste des jours : retire ce jour, choisi par erreur. */
+function BoutonRetirerJour({ jour, onRetirer }: { jour: Date; onRetirer: (jour: Date) => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+      aria-label={`Retirer le ${format(jour, 'EEEE d MMMM', { locale: fr })}`}
+      title="Retirer ce jour"
+      data-testid="retirer-jour"
+      onClick={() => onRetirer(jour)}
+    >
+      <X className="h-4 w-4" aria-hidden />
+    </Button>
+  );
+}
+
 export function AbsenceRequestModal({
   isOpen,
   onClose,
@@ -328,7 +347,7 @@ export function AbsenceRequestModal({
   const enGroupe = poseGroupeePossible && plusieurs;
   const nomDuSalarie = (id: string) => {
     const e = employees.find((x) => x.id === id);
-    return e ? displayNamePrenomNom(e) : "Salarié";
+    return e ? nomAffiche(e) : "Salarié";
   };
 
   // Réinitialiser les états à l'ouverture du modal
@@ -535,6 +554,18 @@ export function AbsenceRequestModal({
     setSelectedDays(dates);
   };
 
+  /** Croix « Retirer » : enlève ce jour, avec sa demi-journée ou ses heures. */
+  const retirerJour = (jour: Date) => {
+    const iso = format(jour, 'yyyy-MM-dd');
+    const sansCeJour = <V,>(parJour: Record<string, V>) =>
+      Object.fromEntries(Object.entries(parJour).filter(([cle]) => cle !== iso)) as Record<string, V>;
+    setError("");
+    setNotePeriode(null);
+    setSelectedDays((jours) => retirerUnJour(jours, jour));
+    setDemiJournees(sansCeJour);
+    setHeuresParJour(sansCeJour);
+  };
+
   /** « Du … au … » : les jours ouvrés de la période s'ajoutent à la sélection. */
   const ajouterPeriode = () => {
     const estFerie = (d: Date) =>
@@ -671,7 +702,13 @@ export function AbsenceRequestModal({
         void invaliderApresAbsence(queryClient);
         // La fenêtre reste ouverte sur le résultat ; « Fermer » rafraîchit l'écran.
         setBilanGroupe(
-          bilanPoseGroupee(groupe.data.resultats ?? [], nomDuSalarie, groupe.data.notes ?? []),
+          bilanPoseGroupee(
+            [...(groupe.data.resultats ?? [])].sort((a, b) =>
+              compareTextes(nomDuSalarie(a.employee_id), nomDuSalarie(b.employee_id)),
+            ),
+            nomDuSalarie,
+            groupe.data.notes ?? [],
+          ),
         );
         return;
       }
@@ -1112,7 +1149,7 @@ export function AbsenceRequestModal({
                       .normalize("NFD")
                       .replace(/[\u0300-\u036f]/g, "");
                     const visibles = employees.filter((e) =>
-                      displayNamePrenomNom(e)
+                      searchableName(e)
                         .toLowerCase()
                         .normalize("NFD")
                         .replace(/[\u0300-\u036f]/g, "")
@@ -1159,7 +1196,7 @@ export function AbsenceRequestModal({
                                     )
                                   }
                                 />
-                                {displayNamePrenomNom(salarie)}
+                                {nomAffiche(salarie)}
                               </label>
                             ))
                           )}
@@ -1185,7 +1222,7 @@ export function AbsenceRequestModal({
                   <SelectContent>
                     {employees.map((salarie) => (
                       <SelectItem key={salarie.id} value={salarie.id}>
-                        {displayNamePrenomNom(salarie)}
+                        {nomAffiche(salarie)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1543,7 +1580,7 @@ export function AbsenceRequestModal({
                 </div>
                 <p role="status" className="text-xs text-muted-foreground" data-testid="note-periode">
                   {notePeriode ??
-                    "Ou une période : les jours du lundi au vendredi s’ajoutent, hors fériés ; ajustez ensuite au calendrier."}
+                    "Ou une période : les jours du lundi au vendredi s’ajoutent, hors fériés ; retirez ensuite un jour avec sa croix."}
                 </p>
               </div>
             )}
@@ -1584,22 +1621,25 @@ export function AbsenceRequestModal({
                         <span className="text-sm capitalize">
                           {format(day, 'EEEE d MMMM', { locale: fr })}
                         </span>
-                        <Input
-                          type="number"
-                          min={0.5}
-                          max={12}
-                          step={0.5}
-                          inputMode="decimal"
-                          placeholder="journée"
-                          className="h-8 w-28 text-right tabular-nums"
-                          value={heuresParJour[iso] ?? ''}
-                          onChange={(e) =>
-                            setHeuresParJour((prev) => ({
-                              ...prev,
-                              [iso]: e.target.value,
-                            }))
-                          }
-                        />
+                        <span className="flex items-center gap-1">
+                          <Input
+                            type="number"
+                            min={0.5}
+                            max={12}
+                            step={0.5}
+                            inputMode="decimal"
+                            placeholder="journée"
+                            className="h-8 w-28 text-right tabular-nums"
+                            value={heuresParJour[iso] ?? ''}
+                            onChange={(e) =>
+                              setHeuresParJour((prev) => ({
+                                ...prev,
+                                [iso]: e.target.value,
+                              }))
+                            }
+                          />
+                          <BoutonRetirerJour jour={day} onRetirer={retirerJour} />
+                        </span>
                       </div>
                     );
                   })}
@@ -1628,32 +1668,35 @@ export function AbsenceRequestModal({
                         <span className="text-sm capitalize">
                           {format(day, 'EEEE d MMMM', { locale: fr })}
                         </span>
-                        <Select
-                          value={valeur}
-                          onValueChange={(v) => {
-                            // Une demi-journée peut faire repasser la quotité
-                            // sous le solde : l'erreur affichée est périmée.
-                            setError('');
-                            setDemiJournees((prev) => {
-                              const next = { ...prev };
-                              if (v === 'matin' || v === 'apres_midi') {
-                                next[iso] = v;
-                              } else {
-                                delete next[iso];
-                              }
-                              return next;
-                            });
-                          }}
-                        >
-                          <SelectTrigger className="h-8 w-40">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="journee">Journée entière</SelectItem>
-                            <SelectItem value="matin">½ — Matin</SelectItem>
-                            <SelectItem value="apres_midi">½ — Après-midi</SelectItem>
-                          </SelectContent>
-                        </Select>
+                        <span className="flex items-center gap-1">
+                          <Select
+                            value={valeur}
+                            onValueChange={(v) => {
+                              // Une demi-journée peut faire repasser la quotité
+                              // sous le solde : l'erreur affichée est périmée.
+                              setError('');
+                              setDemiJournees((prev) => {
+                                const next = { ...prev };
+                                if (v === 'matin' || v === 'apres_midi') {
+                                  next[iso] = v;
+                                } else {
+                                  delete next[iso];
+                                }
+                                return next;
+                              });
+                            }}
+                          >
+                            <SelectTrigger className="h-8 w-40">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="journee">Journée entière</SelectItem>
+                              <SelectItem value="matin">½ — Matin</SelectItem>
+                              <SelectItem value="apres_midi">½ — Après-midi</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <BoutonRetirerJour jour={day} onRetirer={retirerJour} />
+                        </span>
                       </div>
                     );
                   })}
@@ -1664,6 +1707,29 @@ export function AbsenceRequestModal({
                 </p>
               </div>
             )}
+            {!isSaisiePeriode &&
+              !typeAvecDemiJournees &&
+              !priseEnHeures(absenceType) &&
+              selectedDaysCount > 0 && (
+                <div className="space-y-1 rounded-md border p-2" data-testid="jours-choisis">
+                  <p className="text-xs text-muted-foreground">Jours choisis :</p>
+                  <div className="max-h-56 overflow-y-auto">
+                    {[...(selectedDays ?? [])]
+                      .sort((a, b) => a.getTime() - b.getTime())
+                      .map((day) => (
+                        <div
+                          key={format(day, 'yyyy-MM-dd')}
+                          className="flex items-center justify-between gap-2"
+                        >
+                          <span className="text-sm capitalize">
+                            {format(day, 'EEEE d MMMM', { locale: fr })}
+                          </span>
+                          <BoutonRetirerJour jour={day} onRetirer={retirerJour} />
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
           </div>
 
           )}

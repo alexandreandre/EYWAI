@@ -27,8 +27,11 @@ type Salarie = {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
   employment_status?: string | null;
 };
+/** Le nom que les listes affichent : nom d'usage s'il existe. */
+const nomDeFamille = (e: Salarie) => e.nom_usage?.trim() || e.last_name;
 type BulletinDuSalarie = { id: string; year: number; month: number };
 type Saisie = { id: string; employee_id: string; name: string };
 type Detail = {
@@ -250,8 +253,8 @@ test('primes : chercher un salarié filtre la liste et dit « N saisies affiché
       const salarie = salaries.find(
         (e) =>
           parSalarie.has(e.id) &&
-          e.last_name &&
-          salaries.filter((x) => parSalarie.has(x.id) && x.last_name === e.last_name).length === 1,
+          nomDeFamille(e) &&
+          salaries.filter((x) => parSalarie.has(x.id) && nomDeFamille(x) === nomDeFamille(e)).length === 1,
       );
       if (!salarie) continue;
       choix = {
@@ -276,16 +279,16 @@ test('primes : chercher un salarié filtre la liste et dit « N saisies affiché
   await expect(page.getByTestId('filtre-primes-compte')).toHaveCount(0);
 
   await filtres.getByTestId('filtre-primes-salarie').click();
-  await page.getByPlaceholder('Rechercher un salarié…').fill(salarie.last_name);
+  await page.getByPlaceholder('Rechercher un salarié…').fill(nomDeFamille(salarie));
   await page
-    .getByRole('option', { name: new RegExp(`${salarie.last_name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} `) })
+    .getByRole('option', { name: new RegExp(`${nomDeFamille(salarie).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} `) })
     .first()
     .click();
 
   await expect(page).toHaveURL(new RegExp(`employee=${salarie.id}`));
   const attendu = `${siennes === 1 ? '1 saisie affichée' : `${siennes} saisies affichées`} sur ${total} ce mois-ci.`;
   await expect(page.getByTestId('filtre-primes-compte')).toHaveText(attendu, { timeout: 30_000 });
-  await expect(filtres.getByTestId('filtre-primes-salarie')).toContainText(salarie.last_name);
+  await expect(filtres.getByTestId('filtre-primes-salarie')).toContainText(nomDeFamille(salarie));
 
   // Rouverte, la liste repart d'une recherche vide et propose « Tous les
   // salariés » (elle gardait le nom cherché).

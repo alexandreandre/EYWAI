@@ -5,6 +5,7 @@ import { log } from '@/lib/logger';
 import { AvertissementIban } from '@/components/employees/AvertissementIban';
 import { ConfirmationIbanDialog } from '@/components/employees/ConfirmationIbanDialog';
 import { normalizeIban, problemeIbanSaisi } from '@/lib/iban';
+import { CodePostalVilleFields } from '@/components/employees/CodePostalVilleFields';
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1305,8 +1306,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                       <h3 className="font-semibold pt-4">Adresse</h3>
                       <FormField control={form.control} name="adresse.rue" render={({ field }) => (<FormItem><FormLabel>Rue</FormLabel><FormControl><Input placeholder="1 Rue de la Paix" {...field} /></FormControl><FormMessage /></FormItem>)} />
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <FormField control={form.control} name="adresse.code_postal" render={({ field }) => (<FormItem><FormLabel>Code Postal</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>)} />
-                        <FormField control={form.control} name="adresse.ville" render={({ field }) => (<FormItem><FormLabel>Ville</FormLabel><FormControl><Input {...field} /></FormControl><FormMessage /></FormItem>)} />
+                        <CodePostalVilleFields />
                       </div>
                       <h3 className="font-semibold pt-4">Coordonnées bancaires</h3>
                       <FormField control={form.control} name="coordonnees_bancaires.iban" render={({ field }) => (<FormItem><FormLabel>IBAN</FormLabel><FormControl><Input placeholder="FR76..." {...field} /></FormControl><FormMessage /><AvertissementIban iban={field.value} /></FormItem>)} />

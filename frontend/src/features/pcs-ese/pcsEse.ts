@@ -97,7 +97,7 @@ function motsTrouves(cherches: string[], texte: string): number {
 export function filtrerRubriques(
   rubriques: RubriquePcs[],
   recherche: string,
-  options: { poste?: string; proposes?: CodePropose[] } = {},
+  options: { poste?: string; proposes?: CodePropose[]; groupeEnTete?: string } = {},
 ): LigneTrouvee[] {
   const q = simple(recherche);
   const cherches = mots(recherche);
@@ -114,7 +114,9 @@ export function filtrerRubriques(
       continue;
     }
     if (!q) {
-      rangees.push({ rang: 0, score: 0, ligne: { rubrique, metier: null, propose: null } });
+      // Un cadre : la liste s'ouvre sur les codes des cadres (groupe 3), les autres suivent.
+      const horsGroupe = !!options.groupeEnTete && !rubrique.code.startsWith(options.groupeEnTete);
+      rangees.push({ rang: horsGroupe ? 1 : 0, score: 0, ligne: { rubrique, metier: null, propose: null } });
       continue;
     }
     if (rubrique.code.toLowerCase().startsWith(q)) {
@@ -152,6 +154,37 @@ export function filtrerRubriques(
     .map((r, i) => ({ ...r, i }))
     .sort((a, b) => a.rang - b.rang || b.score - a.score || a.i - b.i)
     .map((r) => r.ligne);
+}
+
+/** « Cadre », « Assimilé cadre » ; pas « Non-Cadre » (même lecture que le serveur). */
+export function estCadre(statut: string | null | undefined): boolean {
+  const mots = simple(statut ?? '').split(/[^a-z0-9]+/);
+  return mots.includes('cadre') && !mots.includes('non');
+}
+
+const GROUPES_NON_CADRES: Record<string, string> = {
+  '4': 'de profession intermédiaire (groupe 4)',
+  '5': "d'employé (groupe 5)",
+  '6': "d'ouvrier (groupe 6)",
+};
+
+/**
+ * Un code d'employé, d'ouvrier ou de profession intermédiaire, ou « 9999 », sur une fiche de
+ * cadre : signalé, jamais refusé (MAJI, 03/12 : codes repris de Quadra). Un cadre se déclare
+ * dans le groupe 3 ; l'Insee exclut les cadres des catégories 46 à 69.
+ */
+export function alerteCodePcsCadre(code: string | null | undefined, statut: string | null | undefined): string | null {
+  const valeur = (code ?? '').trim();
+  if (!valeur || !estCadre(statut)) return null;
+  if (valeur === '9999') {
+    return 'Code PCS-ESE « 9999 » (profession inconnue) sur un cadre : choisissez un code des cadres (groupe 3).';
+  }
+  const groupe = GROUPES_NON_CADRES[valeur[0]];
+  if (!groupe) return null;
+  return (
+    `Code PCS-ESE « ${valeur} » : c'est un code ${groupe}, la fiche dit cadre. ` +
+    'Un cadre se déclare dans le groupe 3 : vérifiez le code ou le statut.'
+  );
 }
 
 /** Martine pré-remplit seulement un code vide ou « 9999 », et seulement quand elle est sûre. */
@@ -226,6 +259,13 @@ export function prochainEtat(p: {
 export function libelleCode(rubriques: RubriquePcs[], code: string): string {
   const rubrique = rubriques.find((r) => r.code === code);
   return rubrique ? `${rubrique.code} — ${rubrique.libelle}` : code;
+}
+
+/** Le code PCS-ESE rangé dans la classification de la fiche, sinon null. */
+export function codePcsDe(classification: unknown): string | null {
+  if (!classification || typeof classification !== 'object') return null;
+  const pcs = (classification as Record<string, unknown>).pcs;
+  return typeof pcs === 'string' ? pcs : null;
 }
 
 /** Le changement de code noté par le serveur dans la classification de la fiche. */

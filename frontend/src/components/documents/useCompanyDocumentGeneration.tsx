@@ -45,11 +45,13 @@ import {
   AVENANT_TYPES,
   type DocumentGenMode,
 } from '@/lib/documentGenerationConfig';
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 interface SimpleEmployee {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
   employment_status?: string | null;
   exit_last_working_day?: string | null;
 }
@@ -80,7 +82,7 @@ export function useCompanyDocumentGeneration() {
     queryKey: ['employees', 'company-documents-gen'],
     queryFn: async () => {
       const r = await apiClient.get<SimpleEmployee[]>('/api/employees', { params: { limit: 500 } });
-      return r.data ?? [];
+      return trierSalaries(r.data);
     },
   });
 
@@ -320,7 +322,7 @@ export function useCompanyDocumentGeneration() {
         <SelectContent className="max-h-72">
           {employees.map((e) => (
             <SelectItem key={e.id} value={e.id}>
-              {e.first_name} {e.last_name}
+              {nomAffiche(e)}
             </SelectItem>
           ))}
         </SelectContent>

@@ -46,6 +46,7 @@ import {
 import { PrevoyanceAffiliationFields } from '@/features/employees/components/PrevoyanceAffiliationFields';
 import type { FichePrevoyance } from '@/features/employees/utils/formulesPrevoyance';
 import { AvertissementIban } from '@/components/employees/AvertissementIban';
+import { CodePostalVilleFields } from '@/components/employees/CodePostalVilleFields';
 import { EmployeeContractConfigFormFields } from '@/features/employees/components/EmployeeContractConfigFields';
 import { getCollectiveAgreementLabel } from '@/lib/employeeDisplayUtils';
 import {
@@ -340,28 +341,7 @@ export function EmployeeProfileEditForm({
               </FormItem>
             )}
           />
-          <FormField
-            control={control}
-            name="adresse.code_postal"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Code postal</FormLabel>
-                <FormControl><Input {...field} /></FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={control}
-            name="adresse.ville"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Ville</FormLabel>
-                <FormControl><Input {...field} /></FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          <CodePostalVilleFields />
           <FormField
             control={control}
             name="salary_payment_method"

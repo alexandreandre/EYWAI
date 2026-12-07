@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  alerteCodePcsCadre,
   changementPcsDe,
+  codePcsDe,
   doitPreRemplir,
+  estCadre,
   prochainEtat,
   filtrerRubriques,
   libelleCode,
@@ -153,5 +156,54 @@ describe('prochainEtat : le pré-remplissage suit la proposition sans écraser l
     expect(prochainEtat({ valeur: '674a', prerempli: { code: '674a', avant: '' }, rhAChoisi: false, proposition: undefined })).toBeNull();
     expect(prochainEtat({ valeur: '625h', prerempli: null, rhAChoisi: false, proposition: sure('674a') })).toBeNull();
     expect(prochainEtat({ valeur: '674a', prerempli: { code: '674a', avant: '' }, rhAChoisi: false, proposition: sure('674a') })).toBeNull();
+  });
+});
+
+describe('PCS-CADRE (MAJI et Zone 404, 03/12)', () => {
+  it('estCadre lit le statut comme le serveur', () => {
+    expect(estCadre('Cadre')).toBe(true);
+    expect(estCadre('Assimilé cadre')).toBe(true);
+    expect(estCadre('Non-Cadre')).toBe(false);
+    expect(estCadre('')).toBe(false);
+    expect(estCadre(null)).toBe(false);
+  });
+
+  it('un code d’employé, d’ouvrier ou de profession intermédiaire sur un cadre est signalé', () => {
+    expect(alerteCodePcsCadre('543b', 'Cadre')).toBe(
+      'Code PCS-ESE « 543b » : c\'est un code d\'employé (groupe 5), la fiche dit cadre. ' +
+        'Un cadre se déclare dans le groupe 3 : vérifiez le code ou le statut.',
+    );
+    expect(alerteCodePcsCadre('461d', 'Cadre')).toContain('de profession intermédiaire (groupe 4)');
+    expect(alerteCodePcsCadre('674a', 'Cadre')).toContain("d'ouvrier (groupe 6)");
+  });
+
+  it('« 9999 » sur un cadre est signalé ; rien pour un code de cadre ni pour un non-cadre', () => {
+    expect(alerteCodePcsCadre('9999', 'Cadre')).toBe(
+      'Code PCS-ESE « 9999 » (profession inconnue) sur un cadre : choisissez un code des cadres (groupe 3).',
+    );
+    expect(alerteCodePcsCadre('375b', 'Cadre')).toBeNull();
+    expect(alerteCodePcsCadre('543b', 'Non-Cadre')).toBeNull();
+    expect(alerteCodePcsCadre('9999', 'Non-Cadre')).toBeNull();
+    expect(alerteCodePcsCadre('', 'Cadre')).toBeNull();
+    expect(alerteCodePcsCadre(null, 'Cadre')).toBeNull();
+  });
+
+  it('pour un cadre, la liste s’ouvre sur le groupe 3, les autres codes suivent', () => {
+    const liste: RubriquePcs[] = [
+      ...RUBRIQUES,
+      { code: '375b', libelle: 'Cadres des relations publiques et de la communication', metiers: [], ecap: false, public: false },
+    ];
+    expect(filtrerRubriques(liste, '', { groupeEnTete: '3' }).map((x) => x.rubrique.code)).toEqual([
+      '375b', '623e', '674a', '674b', '9999',
+    ]);
+    // Sans groupe, l'ordre de la table ; une recherche n'est pas changée.
+    expect(filtrerRubriques(liste, '').map((x) => x.rubrique.code)[0]).toBe('623e');
+    expect(filtrerRubriques(liste, '674', { groupeEnTete: '3' }).map((x) => x.rubrique.code)).toEqual(['674a', '674b']);
+  });
+
+  it('codePcsDe lit le code de la classification', () => {
+    expect(codePcsDe({ pcs: '543b' })).toBe('543b');
+    expect(codePcsDe({ pcs: null })).toBeNull();
+    expect(codePcsDe(null)).toBeNull();
   });
 });

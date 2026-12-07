@@ -5,6 +5,7 @@ import {
   joursOuvresDeLaPeriode,
   phrasePeriodeAjoutee,
   refusTropDeSalaries,
+  retirerUnJour,
   selectionAvecPlage,
 } from './poseDeConges';
 
@@ -32,6 +33,18 @@ describe('congé « du … au … » (04/12)', () => {
     expect(joursOuvresDeLaPeriode('2026-11-12', '')?.jours.map(iso)).toEqual(['2026-11-12']);
     expect(joursOuvresDeLaPeriode('12/11/2026', '2026-11-13')).toBeNull();
     expect(joursOuvresDeLaPeriode('2026-01-01', '2027-06-01')).toBeNull();
+  });
+
+  it('la croix « Retirer » enlève ce jour, et seulement lui', () => {
+    const jours = joursOuvresDeLaPeriode('2026-11-09', '2026-11-13')!.jours;
+    // L'heure ne compte pas : le calendrier et la période ne rendent pas la même.
+    expect(retirerUnJour(jours, new Date(2026, 10, 10, 15)).map(iso)).toEqual([
+      '2026-11-09', '2026-11-11', '2026-11-12', '2026-11-13',
+    ]);
+    expect(jours).toHaveLength(5);
+    expect(retirerUnJour(jours, new Date(2026, 10, 20))).toHaveLength(5);
+    expect(retirerUnJour([jours[0]], jours[0])).toEqual([]);
+    expect(retirerUnJour(undefined, jours[0])).toEqual([]);
   });
 
   it('un week-end seul : rien n’est ajouté, et c’est dit', () => {

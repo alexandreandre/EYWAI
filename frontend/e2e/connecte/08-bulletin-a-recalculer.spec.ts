@@ -76,7 +76,7 @@ test('un bulletin périmé se dit À recalculer, puis le badge disparaît', asyn
   await preparerPaiePerimee(page);
   await page.goto('/payroll?view=month&month=2026-05');
   await expect(page.getByText(/gestion de la paie/i).first()).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('Jeanne Essai').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Essai Jeanne').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('À recalculer').first()).toBeVisible();
   await expect(page.getByRole('button', { name: /Recalculer tout ce qui a changé/i }).first()).toBeVisible();
 

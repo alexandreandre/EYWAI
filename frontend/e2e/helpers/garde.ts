@@ -261,12 +261,23 @@ export const test = base.extend<{ gardeEcritures: string[] }>({
   ],
 });
 
+/** Le cache des lectures que l'écran garde 24 h (src/lib/queryClient.ts, QUERY_CACHE_KEY). */
+const CACHE_DES_LECTURES = /^martine-rq-cache/;
+
 /**
  * Le jeton de renouvellement change à chaque usage (rotation) : si un test a
  * renouvelé la session, les suivants, repartis du fichier d'origine, en
  * présenteraient un périmé (401 sur /api/auth/refresh, puis session effacée).
  * On reporte donc la session à jour dans le fichier, test après test
  * (workers: 1). Une session effacée n'est jamais reportée.
+ *
+ * Seule la session passe d'un test à l'autre, jamais le cache des lectures : une
+ * fiche lue (ou simulée) par un test et encore fraîche y était reprise par le
+ * suivant sans appel au serveur, et la simulation de ce test ne servait jamais.
+ * 12-code-pcs était rouge depuis le 27/11, premier passage avec ce report : la
+ * fiche que 11-dispense-mutuelle venait de simuler (premier non-cadre, code PCS
+ * vidé), encore fraîche (60 s), s'affichait à la place de la sienne
+ * (« Choisir un code PCS-ESE » au lieu de 461d).
  */
 async function reporterLaSession(page: import('@playwright/test').Page) {
   try {
@@ -274,7 +285,12 @@ async function reporterLaSession(page: import('@playwright/test').Page) {
     const encoreConnecte = await page.evaluate(
       () => !!window.localStorage.getItem('authToken') && !!window.localStorage.getItem('refreshToken'),
     );
-    if (encoreConnecte) await page.context().storageState({ path: ETAT_AUTH });
+    if (!encoreConnecte) return;
+    const etat = await page.context().storageState();
+    for (const origine of etat.origins) {
+      origine.localStorage = origine.localStorage.filter((entree) => !CACHE_DES_LECTURES.test(entree.name));
+    }
+    fs.writeFileSync(ETAT_AUTH, JSON.stringify(etat, null, 2));
   } catch {
     // page fermée ou navigation en cours : on garde le fichier tel quel.
   }

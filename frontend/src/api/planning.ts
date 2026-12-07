@@ -102,6 +102,8 @@ export interface EmployeeForPlanning {
   id: string;
   first_name: string;
   last_name: string;
+  /** Nom d'usage (affichage prioritaire) — cf. lib/employeeName. */
+  nom_usage?: string | null;
   duree_hebdomadaire?: number;
   job_title?: string;
 }
@@ -283,6 +285,7 @@ export async function getEmployeesForPlanning(): Promise<EmployeeForPlanning[]> 
       id: String(r.id),
       first_name: r.first_name ?? '',
       last_name: r.last_name ?? '',
+      nom_usage: r.nom_usage ?? null,
       duree_hebdomadaire:
         r.duree_hebdomadaire !== undefined && r.duree_hebdomadaire !== null
           ? Number(r.duree_hebdomadaire)

@@ -23,11 +23,13 @@ import {
   ADVANCE_TYPE_DESCRIPTIONS,
   ADVANCE_TYPE_LABELS,
 } from '@/lib/employeeSalaryAdvancesUtils';
+import { nomAffiche, trierSalaries } from '@/lib/employeeName';
 
 interface Employee {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
 }
 
 interface SalaryAdvanceRequestFormProps {
@@ -110,7 +112,7 @@ export function SalaryAdvanceRequestForm({
       const fetchEmployees = async () => {
         try {
           const response = await apiClient.get('/api/employees');
-          setEmployees(response.data || []);
+          setEmployees(trierSalaries(response.data as Employee[] | undefined));
         } catch (error) {
           log.error('Erreur chargement employés:', error);
         }
@@ -323,7 +325,7 @@ export function SalaryAdvanceRequestForm({
                 <SelectContent>
                   {employees.map((emp) => (
                     <SelectItem key={emp.id} value={emp.id}>
-                      {emp.first_name} {emp.last_name}
+                      {nomAffiche(emp)}
                     </SelectItem>
                   ))}
                 </SelectContent>

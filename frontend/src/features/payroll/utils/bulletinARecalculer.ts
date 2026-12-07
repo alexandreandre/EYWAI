@@ -7,6 +7,7 @@
  * dit ce qui a changé (« La mutuelle a changé… »).
  */
 
+import { displayNamePrenomNom } from '@/lib/employeeName';
 import { accord, pluriel } from '@/lib/pluriel';
 
 import { bulletinDuMois } from './bulletinDuMois';
@@ -50,6 +51,7 @@ export type SalariePourRelance = {
   id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
 };
 
 export type JobBulletinPerime = {
@@ -228,7 +230,7 @@ export function libelleBoutonRecalculerTout(n: number): string {
 }
 
 function nomDuSalarie(salarie: SalariePourRelance): string {
-  return `${salarie.first_name} ${salarie.last_name}`.trim();
+  return displayNamePrenomNom(salarie);
 }
 
 const estValide = (ligne: { status?: string | null }): boolean => ligne.status === 'valide';

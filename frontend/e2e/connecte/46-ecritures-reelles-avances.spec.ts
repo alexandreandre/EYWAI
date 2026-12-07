@@ -110,7 +110,7 @@ test('avances : acompte d’un mois passé déjà versé, retenu sur son mois ; 
   await formulaire.getByRole('combobox').nth(0).click();
   await page.getByRole('option', { name: 'Acompte sur salaire', exact: true }).click();
   await formulaire.getByRole('combobox').nth(1).click();
-  await page.getByRole('option', { name: 'Camille ACOMPTE' }).click();
+  await page.getByRole('option', { name: 'ACOMPTE Camille' }).click();
   await formulaire.locator('#avance-montant').fill('300');
   await formulaire.locator('#avance-date-demandee').fill('2026-10-14');
   const dejaVerse = formulaire.getByRole('checkbox', { name: 'Déjà versé le' });

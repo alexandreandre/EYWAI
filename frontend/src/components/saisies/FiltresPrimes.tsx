@@ -91,7 +91,7 @@ export function FiltresPrimes({
                 {salaries.map((s) => (
                   <CommandItem
                     key={s.id}
-                    value={`${s.nom} ${s.id}`}
+                    value={`${s.recherche} ${s.id}`}
                     onSelect={() => {
                       onSalarie(s.id);
                       setOuvert(false);

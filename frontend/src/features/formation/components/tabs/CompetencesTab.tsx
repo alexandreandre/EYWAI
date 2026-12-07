@@ -67,6 +67,7 @@ import { useViewOptional } from "@/contexts/ViewContext";
 import { cn } from "@/lib/utils";
 import { isPlatformAdmin } from '@/lib/platformAdmin';
 import { invalidateFormationHub } from "@/features/formation/formationQueryInvalidation";
+import { nomAffiche, compareSalaries } from '@/lib/employeeName';
 
 const CATEGORIES: { value: string; label: string }[] = [
   { value: "technique", label: "Technique" },
@@ -359,6 +360,18 @@ export default function CompetencesTab({
     return m;
   }, [matrix]);
 
+  // Mobilité : le nom vient de la matrice (« prénom nom ») ; la fiche donne le
+  // nom affiché (nom d'usage) et l'ordre des listes.
+  const salariesMobilite = useMemo(() => {
+    const fiches = new Map((employeesQuery.data ?? []).map((e) => [e.id, e]));
+    return (matrix?.employees ?? [])
+      .map((e) => {
+        const fiche = fiches.get(e.id);
+        return { id: e.id, libelle: fiche ? nomAffiche(fiche) : e.name, cle: fiche ?? { last_name: e.name } };
+      })
+      .sort((a, b) => compareSalaries(a.cle, b.cle));
+  }, [matrix, employeesQuery.data]);
+
   if (!activeCompany) {
     return (
       <p className="text-sm text-muted-foreground">Sélectionnez une entreprise pour continuer.</p>
@@ -586,9 +599,9 @@ export default function CompetencesTab({
                       <SelectValue placeholder="Choisir un collaborateur…" />
                     </SelectTrigger>
                     <SelectContent>
-                      {matrix.employees.map((e) => (
+                      {salariesMobilite.map((e) => (
                         <SelectItem key={e.id} value={e.id}>
-                          {e.name}
+                          {e.libelle}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -886,7 +899,7 @@ export default function CompetencesTab({
                 <SelectContent>
                   {(employeesQuery.data ?? []).map((e) => (
                     <SelectItem key={e.id} value={e.id}>
-                      {e.first_name} {e.last_name}
+                      {nomAffiche(e)}
                     </SelectItem>
                   ))}
                 </SelectContent>

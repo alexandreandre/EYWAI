@@ -312,8 +312,8 @@ test('société de test : tableau de bord, mois de paie de la fiche, semaine typ
   await conge.getByTestId('pose-plusieurs-salaries').click();
   const choix = conge.getByTestId('choix-des-salaries');
   await expect(choix).toBeVisible();
-  await choix.getByText('Camille SEMAINE').click();
-  await choix.getByText('Dominique PREVOYANCE').click();
+  await choix.getByText('SEMAINE Camille').click();
+  await choix.getByText('PREVOYANCE Dominique').click();
   await conge.locator('#absence-type').click();
   await page.getByRole('option', { name: 'Congé sans solde' }).click();
   await expect(conge.getByTestId('periode-du-au')).toBeVisible();
@@ -330,7 +330,7 @@ test('société de test : tableau de bord, mois de paie de la fiche, semaine typ
   const bilan = conge.getByTestId('bilan-pose-groupee');
   await expect(bilan).toBeVisible({ timeout: 60_000 });
   console.log(`[congés] bilan : ${(await bilan.innerText()).replace(/\s+/g, ' ')}`);
-  await expect(bilan).toContainText('Camille SEMAINE');
+  await expect(bilan).toContainText('SEMAINE Camille');
   // Le bilan ne conseille que des gestes des écrans de la RH (« Ne remplir que
   // les jours vides » n'existe qu'à l'import de la plateforme).
   await expect(bilan).not.toContainText('jours vides');

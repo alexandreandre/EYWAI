@@ -22,11 +22,19 @@ const SAISIES = [
 
 describe('filtres de la liste des primes (04/12/2026)', () => {
   it('liste les salariés du mois par nom, avec leur nombre de saisies', () => {
-    expect(salariesDesSaisies(SAISIES, SALARIES)).toEqual([
+    expect(salariesDesSaisies(SAISIES, SALARIES)).toMatchObject([
       { id: 'b', nom: 'Abel Bruno', nombre: 1 },
       { id: 'x', nom: 'Salarié inconnu', nombre: 1 },
       { id: 'a', nom: 'Zola Anne', nombre: 2 },
     ]);
+  });
+
+  it("affiche et range sur le nom d'usage ; la recherche trouve aussi le nom de naissance", () => {
+    const salaries = [{ ...SALARIES[0], nom_usage: 'Aubry' }, { ...SALARIES[1], nom_usage: 'Morel' }];
+    const liste = salariesDesSaisies(SAISIES, salaries);
+    expect(liste.map((s) => s.nom)).toEqual(['Aubry Anne', 'Morel Bruno', 'Salarié inconnu']);
+    expect(liste[0].recherche).toContain('Zola Anne');
+    expect(liste[0].recherche).toContain('Aubry Anne');
   });
 
   it('liste les types de prime du mois, espaces de fin compris', () => {
