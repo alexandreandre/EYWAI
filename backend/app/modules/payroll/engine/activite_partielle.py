@@ -148,87 +148,170 @@ def indemnite_avec_la_prime(
     indemnite: Dict[str, Any],
     calcul: Dict[str, Any] | None,
     prime_mensuelle: float | None,
+    *,
+    smic_horaire: float | None = None,
 ) -> None:
-    """Recalcule, avec la prime d'ancienneté du mois dans l'assiette, l'indemnité
-    d'activité partielle calculée au calendrier (`calcul`, posé par
+    """Recalcule au bulletin l'indemnité d'activité partielle calculée au
+    calendrier (`calcul`, posé par
     `activite_partielle.application.service.lignes_du_calendrier`).
 
     R5122-18 : 60 % (ou le taux de la société) de la rémunération servant
     d'assiette de l'indemnité de congés payés (L3141-24, II), prime d'ancienneté
     comprise, avec le plancher, le plafond et jamais plus que l'assiette. La
     retenue des heures chômées reste au salaire horaire : la prime du mois en est
-    déjà diminuée (`temps_travail_mois`). Une indemnité saisie à la main n'a pas
-    de `calcul` : elle reste telle quelle. Sans prime, rien ne change.
+    déjà diminuée (`temps_travail_mois`).
+
+    `smic_horaire` : le SMIC des barèmes du mois. Il fait le plafond (2,7 SMIC,
+    2e alinéa ; un plafond posé à la main plus haut est gardé) et le SMIC du
+    temps partiel (7e alinéa). Le plancher (SMIC net publié) reste celui du
+    calendrier. Une indemnité saisie à la main n'a pas de `calcul` : elle reste
+    telle quelle. Montant inchangé : la ligne n'est pas touchée.
     """
     from app.modules.activite_partielle.domain.calcul import (
         assiette_horaire_avec_prime,
         indemnite_du_mois,
         indemnite_par_heure,
+        plafond_au_smic,
     )
 
-    if not calcul or not prime_mensuelle or prime_mensuelle <= 0:
+    if not calcul:
         return
+    prime = prime_mensuelle if prime_mensuelle and prime_mensuelle > 0 else None
     try:
         heures = float(calcul["heures"])
         taux = float(calcul["taux_horaire"])
-        assiette = assiette_horaire_avec_prime(taux, calcul.get("salaire_mensuel"), prime_mensuelle)
+        plafond = float(calcul["plafond"])
+        smic_temps_partiel = calcul.get("smic_temps_partiel")
+        smic = float(smic_horaire or 0.0)
+        if smic > 0:
+            plafond = plafond_au_smic(smic)
+            if calcul.get("plafond_a_la_main"):
+                plafond = max(plafond, float(calcul["plafond_a_la_main"]))
+            if smic_temps_partiel:
+                smic_temps_partiel = smic
+        assiette = assiette_horaire_avec_prime(taux, calcul.get("salaire_mensuel"), prime)
         horaire, _regle = indemnite_par_heure(
             assiette,
             taux_indemnite=float(calcul["taux_indemnite"]),
             plancher=float(calcul["plancher"]),
-            plafond=float(calcul["plafond"]),
-            smic_temps_partiel=calcul.get("smic_temps_partiel"),
+            plafond=plafond,
+            smic_temps_partiel=smic_temps_partiel,
         )
     except (KeyError, TypeError, ValueError):
         return
     if heures <= 0:
         return
-    indemnite["montant"] = indemnite_du_mois(heures, horaire)
+    montant = indemnite_du_mois(heures, horaire)
+    if abs(montant - float(indemnite.get("montant") or 0.0)) < 0.005:
+        return
+    indemnite["montant"] = montant
     indemnite.update(heures_et_taux(indemnite["montant"], heures))
+
+
+def net_horaire_habituel(
+    contexte: Any, calcul: Dict[str, Any] | None, prime_mensuelle: float | None
+) -> float | None:
+    """La rémunération nette horaire habituelle d'un salarié à temps partiel
+    (R5122-18, 6e alinéa) : le net d'un mois NORMAL, sans chômage, divisé par
+    les heures du contrat.
+
+    Le mois normal : le salaire mensuel du contrat (prime d'ancienneté d'un mois
+    travaillé comprise, quand le bulletin la connaît), cotisé par le vrai calcul
+    des cotisations de ce salarié (`calculer_cotisations`, mutuelle fixe et
+    prévoyance comprises), sur une copie du contexte : plafond de la sécurité
+    sociale entier, sans journal de corrections ni alerte (même sonde que
+    `garantie_nette.taux_salarial_marginal`). Pas sur le mois chômé : un mois
+    tout chômé a un brut nul (aucune borne) et la mutuelle fixe y pèse plus
+    lourd (relecture du 07/12). Arrondi au dix-millième inférieur : l'indemnité
+    ne dépasse jamais ce net. None hors temps partiel, ou si le calcul échoue.
+    """
+    import copy
+    import logging
+    import math
+
+    from .calcul_cotisations import calculer_cotisations
+
+    if not calcul or not calcul.get("smic_temps_partiel"):
+        return None
+    try:
+        salaire = float(calcul["salaire_mensuel"])
+        taux = float(calcul["taux_horaire"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if salaire <= 0 or taux <= 0:
+        return None
+    prime = float(prime_mensuelle) if prime_mensuelle and prime_mensuelle > 0 else 0.0
+    brut_normal = round(salaire + prime, 2)
+    heures_du_contrat = salaire / taux
+    try:
+        sonde = copy.copy(contexte)
+        sonde.corrections_du_mois = None
+        sonde.alertes_baremes = []
+        sonde.ratio_plafond_ss = 1.0
+        _lignes, retenues = calculer_cotisations(sonde, brut_normal)
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Activité partielle : net horaire habituel non calculé"
+        )
+        return None
+    retenues = float(retenues)
+    if not 0 <= retenues < brut_normal or heures_du_contrat <= 0:
+        return None
+    return math.floor((brut_normal - retenues) / heures_du_contrat * 10000) / 10000
+
+
+def alerte_smic_de_l_activite_partielle(
+    calculs: list, smic_horaire: float | None, annee: int, mois: int
+) -> Dict[str, Any] | None:
+    """Le SMIC des barèmes du mois n'est pas celui de la ligne de la table des
+    planchers (`BORNES_LEGALES`), ou le mois est avant la table : le plancher
+    (SMIC net publié) est peut-être périmé. Rien sans indemnité calculée au
+    calendrier (une saisie à la main n'a pas de calcul)."""
+    from app.modules.activite_partielle.domain.calcul import smic_de_la_table
+
+    if not any(calcul for _indemnite, calcul in calculs or []):
+        return None
+    smic = round(float(smic_horaire or 0.0), 2)
+    table = smic_de_la_table(annee, mois)
+    if table is not None and abs(table - smic) < 0.005:
+        return None
+    return {
+        "code": "activite_partielle_plancher_a_mettre_a_jour",
+        "severity": "warning",
+        "critique": False,
+        "message": f"Plancher d'activité partielle à mettre à jour (SMIC du mois {smic:.2f} €).".replace(
+            ".", ",", 1
+        ),
+    }
 
 
 def indemnite_au_net_horaire(
     indemnite: Dict[str, Any],
     calcul: Dict[str, Any] | None,
-    prime_mensuelle: float | None,
     *,
-    salaire_brut: float,
-    total_salarial: float,
+    net_horaire: float | None,
 ) -> None:
     """Borne l'indemnité d'un salarié à temps partiel à son net horaire habituel.
 
     R5122-18 (version du 01/01/2023, Légifrance lu le 06/12/2026) : au temps
     partiel, le taux horaire de l'indemnité ne descend pas sous le SMIC horaire
-    (7e alinéa, posé au calendrier : `smic_temps_partiel` dans `calcul`), mais
-    « l'indemnité nette versée par l'employeur ne peut excéder la rémunération
-    nette horaire habituelle du salarié » (6e alinéa). Le net horaire habituel
-    est l'assiette horaire (prime d'ancienneté comprise, comme
-    `indemnite_avec_la_prime`) diminuée du taux des retenues salariales du
-    salaire du mois (`total_salarial` ÷ `salaire_brut`, avant la CSG des IJSS et
-    de l'indemnité). L'indemnité n'est pas cotisée : la borner ne change pas les
-    cotisations. Temps plein, saisie à la main, ou indemnité déjà sous ce net :
-    rien ne change.
+    (7e alinéa : `smic_temps_partiel` dans `calcul`), mais « l'indemnité nette
+    versée par l'employeur ne peut excéder la rémunération nette horaire
+    habituelle du salarié » (6e alinéa) : `net_horaire`, celui d'un mois normal
+    (`net_horaire_habituel`). L'indemnité n'est pas cotisée : la borner ne
+    change pas les cotisations. Temps plein, saisie à la main, net inconnu ou
+    indemnité déjà sous ce net : rien ne change.
     """
-    from app.modules.activite_partielle.domain.calcul import (
-        assiette_horaire_avec_prime,
-        indemnite_du_mois,
-    )
+    from app.modules.activite_partielle.domain.calcul import indemnite_du_mois
 
-    if not calcul or not calcul.get("smic_temps_partiel"):
+    if not calcul or not calcul.get("smic_temps_partiel") or not net_horaire:
         return
     try:
         heures = float(calcul["heures"])
-        taux = float(calcul["taux_horaire"])
-        brut = float(salaire_brut)
-        retenues = float(total_salarial)
         montant = float(indemnite.get("montant") or 0.0)
     except (KeyError, TypeError, ValueError):
         return
-    if heures <= 0 or brut <= 0 or not 0 <= retenues < brut or montant <= 0:
+    if heures <= 0 or montant <= 0 or montant / heures <= float(net_horaire):
         return
-    assiette = assiette_horaire_avec_prime(taux, calcul.get("salaire_mensuel"), prime_mensuelle)
-    net_horaire = round(assiette * (1 - retenues / brut), 4)
-    if montant / heures <= net_horaire:
-        return
-    indemnite["montant"] = indemnite_du_mois(heures, net_horaire)
+    indemnite["montant"] = indemnite_du_mois(heures, float(net_horaire))
     indemnite.update(heures_et_taux(indemnite["montant"], heures))

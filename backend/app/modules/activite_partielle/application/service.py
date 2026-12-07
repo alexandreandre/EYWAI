@@ -30,6 +30,7 @@ from app.modules.activite_partielle.domain.calcul import (
     bornes_du_mois,
     bornes_legales,
     calculer,
+    plafond_pose_a_la_main,
     smic_horaire_du_mois,
     heures_retenues,
     refus_periode,
@@ -816,6 +817,11 @@ def _calcul_de_l_indemnite(
     if calcul["smic_temps_partiel"] is None:
         # Clé absente au temps plein : le calcul porté reste celui d'avant.
         del calcul["smic_temps_partiel"]
+    a_la_main = plafond_pose_a_la_main(reglage)
+    if a_la_main is not None:
+        # Le bulletin recalcule le plafond au SMIC de ses barèmes (2,7 SMIC) ; un
+        # plafond posé à la main le garde s'il est plus haut.
+        calcul["plafond_a_la_main"] = a_la_main
     return calcul
 
 

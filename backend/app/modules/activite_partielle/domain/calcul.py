@@ -35,45 +35,84 @@ TAUX_LEGAL = 60.0
 PLANCHER_LEGAL = 9.74
 PLAFOND_LEGAL = 33.24
 
-#: (date d'effet, plancher, plafond, SMIC horaire brut) de l'indemnité horaire,
-#: palier en vigueur le dernier jour du mois du bulletin. Sources ouvertes le
-#: 06/12/2026 :
+#: (date d'effet, plancher, SMIC horaire brut) de l'indemnité horaire, palier
+#: en vigueur le dernier jour du mois du bulletin. Le plancher est le SMIC
+#: horaire NET publié, qu'aucun barème de Martine ne porte : il reste ici. Le
+#: SMIC brut de la ligne ne sert qu'à l'écran et au calcul du calendrier ; au
+#: bulletin, le SMIC du temps partiel et le plafond se lisent dans le SMIC des
+#: barèmes du mois (`engine.activite_partielle.indemnite_avec_la_prime`), et un
+#: écart avec cette ligne se signale (`alerte_smic_de_l_activite_partielle`).
+#: Sources ouvertes le 06/12/2026 :
 #: - service-public F13898 (indemnité) : 9,40 € et 32,08 € (copie Web Archive du
 #:   28/11/2025) ; 9,52 € et 32,45 € (copie du 06/03/2026) ; 9,90 € et 33,78 €
 #:   (page vérifiée le 01/12/2026). Aucune copie entre mars et décembre 2026 ;
 #: - service-public F2300 (SMIC brut et net de l'heure) : 11,88 € et 9,40 €
 #:   (vérifiée le 13/06/2025) ; 12,02 € et 9,52 € (vérifiée le 01/01/2026) ;
 #:   12,31 € et 9,74 € (vérifiée le 01/06/2026, copie du 04/07/2026) ; 12,51 € et
-#:   9,90 € (vérifiée le 01/12/2026). Le plancher publié est le SMIC horaire net ;
+#:   9,90 € (vérifiée le 01/12/2026) ;
 #: - R5122-18, 2e alinéa : rémunération prise en compte au plus 4,5 SMIC
-#:   horaires ; le plafond vaut 60 % × 4,5 = 2,7 SMIC (33,24 € au SMIC de
-#:   12,31 €, d'où la valeur de juin à novembre 2026).
-#: Le premier palier (2025) n'a pas de date d'effet sourcée : il vaut pour tout
-#: mois avant le 01/01/2026.
-BORNES_LEGALES: tuple[tuple[date, float, float, float], ...] = (
-    (date.min, 9.40, 32.08, 11.88),
-    (date(2026, 1, 1), 9.52, 32.45, 12.02),
-    (date(2026, 6, 1), 9.74, 33.24, 12.31),
-    (date(2026, 12, 1), 9.90, 33.78, 12.51),
+#:   horaires ; le plafond vaut 60 % × 4,5 = 2,7 SMIC (`plafond_au_smic`).
+#: Le premier palier ne vaut que pour 2025 (sa date d'effet n'est pas sourcée) :
+#: avant, la table ne sait pas (`smic_de_la_table` rend None, le bulletin le dit).
+BORNES_LEGALES: tuple[tuple[date, float, float], ...] = (
+    (date(2025, 1, 1), 9.40, 11.88),
+    (date(2026, 1, 1), 9.52, 12.02),
+    (date(2026, 6, 1), 9.74, 12.31),
+    (date(2026, 12, 1), 9.90, 12.51),
 )
-_PLANCHERS_LEGAUX = frozenset(p for _d, p, _f, _s in BORNES_LEGALES)
-_PLAFONDS_LEGAUX = frozenset(f for _d, _p, f, _s in BORNES_LEGALES)
 
 
-def _palier(annee: int, mois: int) -> tuple[date, float, float, float]:
-    fin = date(annee, mois, calendar.monthrange(annee, mois)[1])
-    return [p for p in BORNES_LEGALES if p[0] <= fin][-1]
+def plafond_au_smic(smic_horaire: float) -> float:
+    """Plafond de l'indemnité horaire : 60 % de 4,5 SMIC horaires (R5122-18, 2e alinéa)."""
+    return round(2.7 * float(smic_horaire) + 1e-9, 2)
+
+
+_PLANCHERS_LEGAUX = frozenset(p for _d, p, _s in BORNES_LEGALES)
+_PLAFONDS_LEGAUX = frozenset(plafond_au_smic(s) for _d, _p, s in BORNES_LEGALES)
+
+
+def _fin_du_mois(annee: int, mois: int) -> date:
+    return date(annee, mois, calendar.monthrange(annee, mois)[1])
+
+
+def _palier(annee: int, mois: int) -> tuple[date, float, float]:
+    """Le palier du mois ; avant le premier, le premier (le bulletin le signale)."""
+    fin = _fin_du_mois(annee, mois)
+    connus = [p for p in BORNES_LEGALES if p[0] <= fin]
+    return connus[-1] if connus else BORNES_LEGALES[0]
+
+
+def smic_de_la_table(annee: int, mois: int) -> float | None:
+    """SMIC brut de la ligne de la table pour ce mois ; None avant le premier palier."""
+    fin = _fin_du_mois(annee, mois)
+    connus = [p for p in BORNES_LEGALES if p[0] <= fin]
+    return connus[-1][2] if connus else None
 
 
 def bornes_legales(annee: int, mois: int) -> tuple[float, float]:
-    """(plancher, plafond) légaux de l'indemnité horaire du mois du bulletin."""
-    _d, plancher, plafond, _s = _palier(annee, mois)
-    return plancher, plafond
+    """(plancher, plafond) légaux de l'indemnité horaire du mois, selon la table."""
+    _d, plancher, smic = _palier(annee, mois)
+    return plancher, plafond_au_smic(smic)
 
 
 def smic_horaire_du_mois(annee: int, mois: int) -> float:
-    """SMIC horaire brut du mois (plancher du temps partiel, R5122-18, 7e alinéa)."""
-    return _palier(annee, mois)[3]
+    """SMIC horaire brut du mois selon la table (calcul du calendrier et de l'écran ;
+    le bulletin prend celui de ses barèmes)."""
+    return _palier(annee, mois)[2]
+
+
+def valeur_posee_a_la_main(valeur: Any, legales: frozenset[float]) -> float | None:
+    """Une valeur du réglage qui n'est égale à aucune valeur légale d'un palier :
+    elle a été posée à la main. None sinon (pré-remplie par l'écran, ou vide)."""
+    try:
+        v = round(float(valeur), 2)
+    except (TypeError, ValueError):
+        return None
+    return None if v in legales or v <= 0 else v
+
+
+def plafond_pose_a_la_main(reglage: dict[str, Any]) -> float | None:
+    return valeur_posee_a_la_main(reglage.get("plafond_horaire"), _PLAFONDS_LEGAUX)
 
 
 def bornes_du_mois(reglage: dict[str, Any], annee: int, mois: int) -> tuple[float, float]:
@@ -82,22 +121,15 @@ def bornes_du_mois(reglage: dict[str, Any], annee: int, mois: int) -> tuple[floa
     Une valeur enregistrée égale à une valeur légale d'un palier (celle que
     l'écran pré-remplit, 9,74 € et 33,24 € chez LEWIS) n'est pas un choix : la
     valeur légale du mois la remplace. Une autre valeur a été posée à la main
-    (accord, décision de l'employeur) : elle garde la priorité.
+    (accord, décision de l'employeur) : elle garde la priorité, sans jamais
+    descendre sous la valeur légale du mois (le plus haut des deux).
     """
     plancher, plafond = bornes_legales(annee, mois)
-
-    def _choisie(valeur: Any, legales: frozenset[float]) -> float | None:
-        try:
-            v = round(float(valeur), 2)
-        except (TypeError, ValueError):
-            return None
-        return None if v in legales or v <= 0 else v
-
-    pose_plancher = _choisie(reglage.get("plancher_horaire"), _PLANCHERS_LEGAUX)
-    pose_plafond = _choisie(reglage.get("plafond_horaire"), _PLAFONDS_LEGAUX)
+    pose_plancher = valeur_posee_a_la_main(reglage.get("plancher_horaire"), _PLANCHERS_LEGAUX)
+    pose_plafond = plafond_pose_a_la_main(reglage)
     return (
-        plancher if pose_plancher is None else pose_plancher,
-        plafond if pose_plafond is None else pose_plafond,
+        plancher if pose_plancher is None else max(plancher, pose_plancher),
+        plafond if pose_plafond is None else max(plafond, pose_plafond),
     )
 
 
