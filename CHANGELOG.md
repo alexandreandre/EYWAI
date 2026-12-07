@@ -3,6 +3,16 @@
 Chaque déploiement du site de paie porte une étiquette `paie-AAAA-MM-JJ.N`, affichée en bas du menu.
 Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
+## [Non publié]
+
+### Ajouté
+- Arrondi des arrivées et des départs des relevés de pointage, réglable par société ; retard affiché au calendrier, et prime perdue si la règle le dit. Sans réglage, rien ne change.
+- « Valider les bulletins prêts » : liste à cocher, un salarié décoché reste en brouillon.
+
+### Corrigé
+- Un arrêt remplace l'activité partielle, l'absence non payée ou l'école au calendrier ; l'annuler rend le jour d'avant.
+- Bulletin et onglet Détail : plus de « (import DSN) », classe de la métallurgie lisible, mutuelle nommée. Tableaux PDF : ni nom ni montant coupé.
+
 ## Pas encore déployé
 
 ## paie-2026-11-13.4
