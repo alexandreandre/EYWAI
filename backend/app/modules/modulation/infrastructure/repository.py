@@ -479,12 +479,41 @@ def marquer_remplaces(movement_ids: list[str], remplace_par: str) -> list[dict[s
     return resp.data or []
 
 
-def annuler_mouvement(movement_id: str, metadata: dict[str, Any]) -> None:
-    """Un mouvement qui n'a pas pu prendre effet : annulé, gardé pour la trace."""
+def annuler_mouvement(movement_id: str, metadata: dict[str, Any]) -> list[dict[str, Any]]:
+    """Un mouvement qui n'a pas pu prendre effet : annulé, gardé pour la trace.
+    Rend la ligne annulée (vide si rien n'a été annulé)."""
     now = datetime.now(timezone.utc).isoformat()
-    supabase.table("employee_modulation_movements").update(
-        {"status": "cancelled", "metadata": metadata, "updated_at": now}
-    ).eq("id", movement_id).execute()
+    resp = (
+        supabase.table("employee_modulation_movements")
+        .update({"status": "cancelled", "metadata": metadata, "updated_at": now})
+        .eq("id", movement_id)
+        .in_("status", ["validated", "applied_payroll"])
+        .execute()
+    )
+    return resp.data or []
+
+
+def remettre_mouvements(lignes: list[dict[str, Any]]) -> int:
+    """Remet des mouvements passés « remplacés » dans leur état d'avant (statut
+    et métadonnée lus avant le remplacement). Rend le nombre remis."""
+    now = datetime.now(timezone.utc).isoformat()
+    remis = 0
+    for ligne in lignes:
+        resp = (
+            supabase.table("employee_modulation_movements")
+            .update(
+                {
+                    "status": ligne.get("status") or "validated",
+                    "metadata": ligne.get("metadata") or {},
+                    "updated_at": now,
+                }
+            )
+            .eq("id", str(ligne["id"]))
+            .eq("status", "cancelled")
+            .execute()
+        )
+        remis += len(resp.data or [])
+    return remis
 
 
 def annuler_paiements_du_mois(

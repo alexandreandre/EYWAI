@@ -3,17 +3,22 @@ import { ecrireDans, expect, lireDans, test } from '../helpers/societeDeTest';
 
 /*
  * Lot SOLDES, partie modulation (appel du 03/12 : « Donne-nous la main sur les
- * soldes initiaux, on les corrige nous-mêmes, on n'en parle plus »), joué pour
- * de vrai dans une société de test créée, puis réinitialisée et supprimée par la
- * fixture `societeDeTest` (helpers/societeDeTest.ts), même si le test échoue.
+ * soldes initiaux, on les corrige nous-mêmes, on n'en parle plus »), à jouer
+ * pour de vrai dans une société de test créée, puis réinitialisée et supprimée
+ * par la fixture `societeDeTest` (helpers/societeDeTest.ts), même si le test
+ * échoue.
+ *
+ * ÉTAT : écrite le 06/12, PAS ENCORE JOUÉE sur le site de test (le commit
+ * 9b2960a70 dit « joué dans une société de test » : c'est ce qu'elle fera).
  *
  * Avant : « Solde initial » AJOUTAIT un mouvement au solde repris, daté de
  * l'année en cours. Maintenant, il le REMPLACE pour l'année choisie :
  * 1. le compteur reporté de Cartol (account_all, surplus au-delà du modulé,
  *    plafond 14 h) est réglé dans la société de test ; un salarié y a un
  *    solde repris de 54,55 h (posé par l'API, comme la reprise) ;
- * 2. l'écran le dit avant d'enregistrer : « Remplace le solde repris
- *    (54,55 h) », bouton « Remplacer le solde » ;
+ * 2. l'écran le dit avant d'enregistrer : « Remplace le solde repris au
+ *    01/01/AAAA (54,55 h) ; les autres mouvements du compteur restent. »,
+ *    bouton « Remplacer le solde » ; seule l'année du solde repris est au choix ;
  * 3. 60,25 tapé à la française, lettre par lettre : le serveur répond, le
  *    message dit l'ancien et le nouveau solde ;
  * 4. le détail garde l'ancien, « Remplacé », et le nouveau porte sa note ;
@@ -98,8 +103,9 @@ test('société de test : « Solde initial » remplace le solde repris de l’an
   await ouvrir.click();
   const dialogue = page.getByRole('dialog');
   await expect(dialogue.getByLabel('Année')).toHaveValue(String(annee));
+  await expect(dialogue.getByLabel('Année').locator('option')).toHaveCount(1);
   await expect(dialogue.getByTestId('solde-initial-remplace')).toHaveText(
-    `Remplace le solde repris (54,55 h) au début de ${annee}. L'ancien reste dans le détail du compteur, marqué « Remplacé ».`,
+    `Remplace le solde repris au 01/01/${annee} (54,55 h) ; les autres mouvements du compteur restent.`,
     { timeout: 30_000 },
   );
   const remplacer = dialogue.getByRole('button', { name: 'Remplacer le solde' });
@@ -153,7 +159,7 @@ test('société de test : « Solde initial » remplace le solde repris de l’an
   // 5. Rouvert : l'écran dit le nouveau solde repris ; on ferme sans rien changer.
   await ouvrir.click();
   await expect(page.getByRole('dialog').getByTestId('solde-initial-remplace')).toContainText(
-    'Remplace le solde repris (60,25 h)',
+    `Remplace le solde repris au 01/01/${annee} (60,25 h)`,
     { timeout: 30_000 },
   );
   await page.keyboard.press('Escape');

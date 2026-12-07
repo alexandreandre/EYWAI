@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -523,34 +524,61 @@ class SoldeRepris:
     mouvements: tuple[dict[str, Any], ...]
 
 
-def est_mouvement_de_reprise(m: dict[str, Any], annee: int) -> bool:
-    """Un mouvement actif qui fait le solde repris de l'année : un solde
-    initial, ou un ajustement de reprise saisi à part (Cartol, 05/12 : note
-    « … (reprise au 30/09) »). Un ajustement RH ordinaire et les mouvements de
-    la paie n'en sont pas."""
-    if str(m.get("status") or "") not in _ACTIVE_STATUSES:
-        return False
-    if int(m.get("year") or 0) != int(annee):
-        return False
-    mtype = str(m.get("movement_type") or "")
-    if mtype == "opening_balance":
-        return True
-    return (
-        mtype == "adjustment"
-        and str(m.get("source") or "") == "manual_rh"
-        and "reprise" in str(m.get("note") or "").casefold()
-    )
+#: Le marqueur des ajustements de reprise du script de Cartol (05/12), tel que
+#: les 64 lignes de la base le portent (lecture du 06/12) :
+#: « modul-cartol-reprise-quadra-20-09 — solde Quadra au 20/09 = 23.50 h
+#: (reprise au 30/09) ». Le mot « reprise » seul ne suffit pas : « correction
+#: reprise Quadra », « reprise du travail » sont des ajustements ordinaires.
+_REPRISE_MARQUEE = re.compile(
+    r"^modul-cartol-reprise-quadra-\S*\s.*\(reprise au \d{2}/(\d{2})\)\s*$"
+)
+
+
+def mois_de_la_reprise_marquee(m: dict[str, Any]) -> int | None:
+    """Le mois de reprise que porte un ajustement du script de reprise (« (reprise
+    au 30/09) » : 9) ; None pour tout autre mouvement."""
+    if str(m.get("movement_type") or "") != "adjustment":
+        return None
+    if str(m.get("source") or "") != "manual_rh":
+        return None
+    trouve = _REPRISE_MARQUEE.match(str(m.get("note") or ""))
+    return int(trouve.group(1)) if trouve else None
+
+
+def _mois_du_plus_recent(lignes: list[dict[str, Any]]) -> int | None:
+    dernier = max(lignes, key=lambda m: str(m.get("created_at") or ""))
+    return int(dernier["month"]) if dernier.get("month") is not None else None
 
 
 def solde_repris_de(movements: list[dict[str, Any]], annee: int) -> SoldeRepris | None:
-    """Le solde repris de l'année, ou None s'il n'y en a pas."""
-    repris = [m for m in movements if est_mouvement_de_reprise(m, annee)]
-    if not repris:
+    """Le solde repris de l'année, ou None s'il n'y en a pas.
+
+    Ses mouvements : les soldes initiaux actifs de l'année, et les ajustements
+    du script de reprise datés du mois de la reprise (le mois de leur note).
+    Le mois de la reprise est celui du solde initial (le plus récent s'il y en
+    a plusieurs), sinon celui des ajustements de reprise ; jamais le plus
+    tardif des mouvements."""
+    actifs = [
+        m
+        for m in movements
+        if str(m.get("status") or "") in _ACTIVE_STATUSES and int(m.get("year") or 0) == int(annee)
+    ]
+    ouvertures = [m for m in actifs if str(m.get("movement_type") or "") == "opening_balance"]
+    marquees = [
+        m
+        for m in actifs
+        if m.get("month") is not None and mois_de_la_reprise_marquee(m) == int(m["month"])
+    ]
+    if ouvertures:
+        mois = _mois_du_plus_recent(ouvertures)
+    elif marquees:
+        mois = _mois_du_plus_recent(marquees)
+    else:
         return None
-    mois = [int(m["month"]) for m in repris if m.get("month") is not None]
+    repris = ouvertures + [m for m in marquees if mois is not None and int(m["month"]) == mois]
     return SoldeRepris(
         annee=int(annee),
-        mois=max(mois) if mois else None,
+        mois=mois,
         heures=compute_balance_from_movements(repris),
         mouvements=tuple(repris),
     )

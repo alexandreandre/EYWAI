@@ -17,27 +17,30 @@ const REPRIS_2026: SoldeRepris = {
 };
 
 describe('« Solde initial » remplace le solde repris (lot SOLDES)', () => {
-  it('le dit avant d’enregistrer, avec le solde repris et sa date', () => {
+  it('le dit avant d’enregistrer, avec la date et le solde repris, sans rien promettre de plus', () => {
     expect(messageSoldeInitial([REPRIS_2026], 2026)).toBe(
-      'Remplace le solde repris (54,55 h) au 30/09/2026. ' +
-        "L'ancien reste dans le détail du compteur, marqué « Remplacé ».",
+      'Remplace le solde repris au 30/09/2026 (54,55 h) ; les autres mouvements du compteur restent.',
     );
-    expect(messageSoldeInitial([{ ...REPRIS_2026, month: null }], 2026)).toContain(
-      'Remplace le solde repris (54,55 h) au début de 2026.',
-    );
-  });
-
-  it('sans solde repris pour l’année, le dit aussi', () => {
-    expect(messageSoldeInitial([REPRIS_2026], 2025)).toBe(
-      'Aucun solde repris pour 2025 : ce solde sera le solde de départ du compteur au début de 2025.',
+    expect(messageSoldeInitial([{ ...REPRIS_2026, month: null }], 2026)).toBe(
+      'Remplace le solde repris au 01/01/2026 (54,55 h) ; les autres mouvements du compteur restent.',
     );
   });
 
-  it('propose l’année du dernier solde repris, sinon l’année en cours', () => {
+  it('sans solde repris, dit où le solde s’enregistre, sans parler de solde de départ', () => {
+    const texte = messageSoldeInitial([], 2026);
+    expect(texte).toBe(
+      'Aucun solde repris en 2026 : ce solde initial s’enregistre au 01/01/2026 ; ' +
+        'les autres mouvements du compteur restent.',
+    );
+    expect(texte).not.toContain('solde de départ');
+  });
+
+  it('ne propose que les années d’un solde repris ; sans aucune, l’année en cours', () => {
     expect(anneeParDefaut([REPRIS_2026], 2027)).toBe(2026);
     expect(anneeParDefaut([], 2027)).toBe(2027);
-    expect(anneesProposees([REPRIS_2026], 2027)).toEqual([2027, 2026]);
-    expect(anneesProposees([{ ...REPRIS_2026, year: 2024 }], 2026)).toEqual([2026, 2025, 2024]);
+    expect(anneesProposees([REPRIS_2026], 2027)).toEqual([2026]);
+    expect(anneesProposees([REPRIS_2026, { ...REPRIS_2026, year: 2024 }], 2026)).toEqual([2026, 2024]);
+    expect(anneesProposees([], 2026)).toEqual([2026]);
   });
 
   it('lit les heures tapées à la française, négatives et nulles comprises', () => {

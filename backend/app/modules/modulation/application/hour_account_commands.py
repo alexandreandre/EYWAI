@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date
 from typing import Any
 
@@ -14,13 +15,67 @@ from app.modules.modulation.infrastructure import overtime_routing_repository as
 from app.modules.modulation.infrastructure import repository as repo
 from app.modules.modulation.schemas.requests import ModulationMovementSchema
 
+logger = logging.getLogger(__name__)
+
+
+class SoldeInitialNonRemplace(RuntimeError):
+    """Le solde repris n'a pas pu être remplacé ; le message dit ce qui en reste."""
+
+
+def _defaire_le_remplacement(
+    nouveau: dict[str, Any],
+    metadata: dict[str, Any],
+    anciens: list[dict[str, Any]],
+    marques: list[dict[str, Any]],
+) -> None:
+    """Le remplacement n'est pas complet : le nouveau solde est annulé (gardé
+    pour la trace) et les lignes déjà passées « remplacées » reviennent. Lève
+    toujours, avec un message qui dit l'état laissé : jamais de double compte
+    silencieux."""
+    nouveau_annule = False
+    try:
+        nouveau_annule = len(
+            repo.annuler_mouvement(
+                str(nouveau["id"]),
+                {**metadata, "annule": "le solde repris n'a pas pu être remplacé"},
+            )
+        ) == 1
+    except Exception:
+        logger.exception("Solde initial : le nouveau solde n'a pas pu être annulé")
+    ids_marques = {str(m.get("id")) for m in marques}
+    a_remettre = [m for m in anciens if str(m["id"]) in ids_marques]
+    anciens_remis = not a_remettre
+    if a_remettre:
+        try:
+            anciens_remis = repo.remettre_mouvements(a_remettre) == len(a_remettre)
+        except Exception:
+            logger.exception("Solde initial : le solde repris n'a pas pu être remis")
+    if nouveau_annule and anciens_remis:
+        raise SoldeInitialNonRemplace(
+            "Le solde repris n'a pas pu être remplacé : rien n'a changé. Réessayez."
+        )
+    from app.modules.modulation.domain.hour_account_rules import heures_en_texte
+
+    if not nouveau_annule:
+        raise SoldeInitialNonRemplace(
+            "Le solde repris n'a pas pu être remplacé, et le nouveau solde "
+            f"({heures_en_texte(float(nouveau.get('hours') or 0))}) n'a pas pu être annulé : "
+            "il est compté deux fois. Ouvrez le détail du compteur et prévenez le support "
+            "avant de calculer un bulletin."
+        )
+    raise SoldeInitialNonRemplace(
+        "Le solde repris n'a pas pu être remplacé, et une partie est restée « remplacée » : "
+        "le compteur est trop bas. Ouvrez le détail du compteur et prévenez le support "
+        "avant de calculer un bulletin."
+    )
+
 
 def remplacer_solde_initial(
     company_id: str,
     employee_id: str,
     hours: float,
     *,
-    year: int | None = None,
+    year: int | None,
     note: str | None = None,
     validated_by: str | None = None,
 ) -> ModulationMovementSchema:
@@ -28,18 +83,26 @@ def remplacer_solde_initial(
     SOLDES, appel du 03/12 : « on les corrige nous-mêmes »), il ne s'y ajoute
     plus.
 
-    Le solde repris (solde initial de l'année, et l'ajustement de reprise de
-    Cartol du 05/12) passe « remplacé » : hors du solde, gardé pour la trace,
-    sa note et ses heures copiées dans le nouveau, qui prend son mois. Rien
-    n'est supprimé. Sans solde repris, le nouveau vaut au début de l'année.
+    Le solde repris (solde initial de l'année, et l'ajustement du script de
+    reprise de Cartol du 05/12, au mois de la reprise) passe « remplacé » :
+    hors du solde, gardé pour la trace, sa note et ses heures copiées dans le
+    nouveau, qui prend le mois de la reprise. Rien n'est supprimé ; les autres
+    mouvements restent. Sans solde repris, le nouveau vaut au début de l'année.
     Les compteurs (bulletin, compteur reporté, export, écran) le relisent :
-    ils ne comptent que les mouvements actifs."""
+    ils ne comptent que les mouvements actifs.
+
+    Sans année, refusé (ValueError). Remplacement incomplet : défait, et
+    `SoldeInitialNonRemplace` dit l'état laissé."""
     from app.modules.modulation.domain.hour_account_rules import (
         heures_en_texte,
         solde_repris_de,
     )
 
-    annee = int(year or date.today().year)
+    if year is None:
+        raise ValueError(
+            "Choisissez l'année du solde initial : il remplace le solde repris de cette année-là."
+        )
+    annee = int(year)
     repris = solde_repris_de(repo.list_movements_for_employee(employee_id), annee)
     anciens = list(repris.mouvements) if repris else []
     note_libre = (note or "").strip() or None
@@ -78,15 +141,22 @@ def remplacer_solde_initial(
         }
     )
     if anciens:
+        ids = sorted(str(m["id"]) for m in anciens)
+        marques: list[dict[str, Any]] = []
         try:
-            repo.marquer_remplaces([str(m["id"]) for m in anciens], str(row["id"]))
+            marques = repo.marquer_remplaces(ids, str(row["id"]))
+            complet = sorted(str(m.get("id")) for m in marques) == ids
         except Exception:
-            # Le nouveau ne s'ajoute pas à l'ancien : annulé, gardé pour la trace.
-            repo.annuler_mouvement(
-                str(row["id"]),
-                {**metadata, "annule": "le solde repris n'a pas pu être remplacé"},
-            )
-            raise
+            logger.exception("Solde initial : le solde repris n'a pas pu passer « remplacé »")
+            complet = False
+        if not complet:
+            try:
+                _defaire_le_remplacement(row, metadata, anciens, marques)
+            finally:
+                try:
+                    sync_account_balance_cache(company_id, employee_id, annee)
+                except Exception:
+                    logger.exception("Solde initial : cache du compteur non recalé")
     sync_account_balance_cache(company_id, employee_id, annee)
     return _movement_row_to_schema(row)
 
