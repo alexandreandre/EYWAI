@@ -230,17 +230,23 @@ def post_opening_balance(
     company_id: str | None = None,
     current_user: User = Depends(get_current_user),
 ):
-    """Remplace le solde repris de l'année choisie (l'ancien reste, « remplacé »)."""
+    """Remplace le solde repris de l'année choisie (l'ancien reste, « remplacé »).
+    Sans année : 400. Remplacement incomplet, défait : 409 avec l'état laissé."""
     cid = _resolve_company_id(company_id, current_user)
     _require_rh_on_employee(current_user, cid, employee_id)
-    return hour_account_commands.remplacer_solde_initial(
-        str(cid),
-        employee_id,
-        body.hours,
-        year=body.year,
-        note=body.note,
-        validated_by=str(current_user.id),
-    )
+    try:
+        return hour_account_commands.remplacer_solde_initial(
+            str(cid),
+            employee_id,
+            body.hours,
+            year=body.year,
+            note=body.note,
+            validated_by=str(current_user.id),
+        )
+    except hour_account_commands.SoldeInitialNonRemplace as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(

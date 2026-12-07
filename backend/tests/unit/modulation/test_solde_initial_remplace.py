@@ -6,9 +6,10 @@ mouvement de plus, daté de l'année en cours : le solde repris restait, et le
 nouveau s'y ajoutait.
 
 Désormais : le solde repris de l'année (solde initial, et l'ajustement de
-reprise de Cartol du 05/12) passe « remplacé », gardé pour la trace, et un
-seul solde initial le remplace, au même mois. Les compteurs (bulletin,
-compteur reporté de Cartol, cache de l'écran) relisent le nouveau.
+reprise de Cartol du 05/12, reconnu à son marqueur et au mois de la reprise)
+passe « remplacé », gardé pour la trace, et un seul solde initial le remplace,
+au mois de la reprise. Les compteurs (bulletin, compteur reporté de Cartol,
+cache de l'écran) relisent le nouveau. Jamais de double compte silencieux.
 """
 
 from __future__ import annotations
@@ -36,7 +37,8 @@ _SALARIE = "bbbbbbbb-2222-2222-2222-222222222222"
 _AILLEURS = "cccccccc-3333-3333-3333-333333333333"
 _T = "employee_modulation_movements"
 
-#: La note de la reprise de Cartol du 05/12 (script modulation-cartol/appliquer.py).
+#: La note de la reprise de Cartol du 05/12 (script modulation-cartol/appliquer.py),
+#: telle que les 64 lignes de la base la portent (lecture du 06/12).
 _NOTE_REPRISE_CARTOL = (
     "modul-cartol-reprise-quadra-20-09 — solde Quadra au 20/09 = 23.50 h (reprise au 30/09)"
 )
@@ -87,6 +89,30 @@ def test_l_ajustement_de_reprise_de_cartol_fait_partie_du_solde_repris():
     repris = solde_repris_de(mvts, 2026)
     assert (repris.mois, repris.heures) == (9, 23.5)
     assert len(repris.mouvements) == 1
+
+
+def test_le_mot_reprise_seul_ne_fait_pas_un_solde_repris():
+    """Seul le marqueur du script de reprise compte, au mois de la reprise."""
+    mvts = [
+        _mvt("opening_balance", 54.55, 2026, 9),
+        _mvt("adjustment", 3.0, 2026, 12, note="correction reprise Quadra"),
+        _mvt("adjustment", -2.0, 2026, 12, note="reprise du travail"),
+        _mvt("adjustment", 1.0, 2026, 9, note="Reprise Quadra"),
+        # Le marqueur, mais pas au mois de sa reprise : pas un solde repris.
+        _mvt("adjustment", 4.0, 2026, 10, note=_NOTE_REPRISE_CARTOL),
+    ]
+    repris = solde_repris_de(mvts, 2026)
+    assert (repris.mois, repris.heures) == (9, 54.55)
+    assert [m["movement_type"] for m in repris.mouvements] == ["opening_balance"]
+
+
+def test_sans_solde_initial_le_mois_est_celui_de_la_reprise_de_cartol():
+    mvts = [
+        _mvt("adjustment", 23.5, 2026, 9, note=_NOTE_REPRISE_CARTOL),
+        _mvt("adjustment", 3.0, 2026, 12, note="correction reprise Quadra"),
+    ]
+    repris = solde_repris_de(mvts, 2026)
+    assert (repris.mois, repris.heures) == (9, 23.5)
 
 
 def test_un_solde_deja_remplace_ne_compte_plus():
@@ -161,12 +187,18 @@ def test_la_reprise_de_cartol_est_remplacee_en_entier(monkeypatch):
         _mvt("opening_balance", 54.55, 2026, 9, id="ouverture"),
         _mvt("adjustment", -31.05, 2026, 9, id="reprise", note=_NOTE_REPRISE_CARTOL),
         _mvt("adjustment", 2.0, 2026, 9, id="rh", note="Oubli de septembre"),
+        _mvt("adjustment", 3.0, 2026, 12, id="correction", note="correction reprise Quadra"),
+        _mvt("adjustment", -2.0, 2026, 12, id="travail", note="reprise du travail"),
     ])
     nouveau = cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 20.0, year=2026, note="Relevé Quadra corrigé")
     assert {m["id"] for m in b.base.lignes(_T, status="cancelled")} == {"ouverture", "reprise"}
-    assert b.base.ligne(_T, id="rh")["status"] == "validated"
+    for garde in ("rh", "correction", "travail"):
+        assert b.base.ligne(_T, id=garde)["status"] == "validated"
+    # Daté du mois de la reprise (30/09), jamais de décembre.
+    assert nouveau.month == 9
     assert nouveau.note == "Remplace le solde repris (23,5 h) ; Relevé Quadra corrigé"
     assert solde_au(b.base.lignes(_T), 2026, 9) == 22.0
+    assert solde_au(b.base.lignes(_T), 2026, 12) == 23.0
 
 
 def test_l_annee_choisie_est_celle_du_mouvement(monkeypatch):
@@ -178,20 +210,51 @@ def test_l_annee_choisie_est_celle_du_mouvement(monkeypatch):
     assert b.base.ligne(_T, id="2026")["status"] == "validated"
 
 
-def test_sans_annee_c_est_l_annee_en_cours(monkeypatch):
-    _Base(monkeypatch, [])
-    nouveau = cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 0.0)
-    assert nouveau.year == date.today().year and nouveau.hours == 0.0
+def test_sans_annee_le_geste_est_refuse(monkeypatch):
+    b = _Base(monkeypatch, [])
+    with pytest.raises(ValueError, match="année"):
+        cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 0.0, year=None)
+    assert b.base.lignes(_T) == []
 
 
 def test_si_le_remplacement_echoue_le_nouveau_solde_ne_s_ajoute_pas(monkeypatch):
     b = _Base(monkeypatch, [_mvt("opening_balance", 54.55, 2026, 9, id="ancien")])
     with patch(f"{cmd.__name__}.repo.marquer_remplaces", side_effect=RuntimeError("réseau")):
-        with pytest.raises(RuntimeError):
+        with pytest.raises(cmd.SoldeInitialNonRemplace, match="rien n'a changé"):
             cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 60.0, year=2026)
     # Le nouveau est annulé, gardé pour la trace ; l'ancien fait toujours le solde.
     assert [m["id"] for m in b.actifs()] == ["ancien"]
     assert solde_au(b.base.lignes(_T), 2026, 9) == 54.55
+
+
+def test_un_remplacement_partiel_est_defait(monkeypatch):
+    """Une ligne du solde repris a changé entre la lecture et le remplacement :
+    une seule des deux passe « remplacée ». Rien ne reste à moitié fait."""
+    b = _Base(monkeypatch, [
+        _mvt("opening_balance", 54.55, 2026, 9, id="ouverture"),
+        _mvt("adjustment", -31.05, 2026, 9, id="reprise", note=_NOTE_REPRISE_CARTOL),
+    ])
+    vrai = cmd.repo.marquer_remplaces
+
+    def une_seule(ids, par):
+        return vrai(ids[:1], par)
+
+    with patch(f"{cmd.__name__}.repo.marquer_remplaces", side_effect=une_seule):
+        with pytest.raises(cmd.SoldeInitialNonRemplace, match="rien n'a changé"):
+            cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 60.0, year=2026)
+    assert sorted(m["id"] for m in b.actifs()) == ["ouverture", "reprise"]
+    assert b.base.ligne(_T, id="ouverture")["metadata"] == {}
+    assert solde_au(b.base.lignes(_T), 2026, 9) == 23.5
+
+
+def test_si_le_nouveau_solde_ne_peut_pas_etre_annule_l_appel_le_dit(monkeypatch):
+    _Base(monkeypatch, [_mvt("opening_balance", 54.55, 2026, 9, id="ancien")])
+    with (
+        patch(f"{cmd.__name__}.repo.marquer_remplaces", return_value=[]),
+        patch(f"{cmd.__name__}.repo.annuler_mouvement", side_effect=RuntimeError("réseau")),
+    ):
+        with pytest.raises(cmd.SoldeInitialNonRemplace, match="compté deux fois"):
+            cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 60.0, year=2026)
 
 
 def test_le_compteur_reporte_de_cartol_relit_le_nouveau_solde(monkeypatch):
@@ -276,6 +339,24 @@ def test_l_ecran_lit_le_solde_repris_puis_le_remplace(monkeypatch, perimetre):
     assert r.json()["metadata"]["solde_repris_avant"] == 54.55
     assert client.get(url).json()[0]["hours"] == 60.25
     assert len([m for m in b.actifs() if m["movement_type"] == "opening_balance"]) == 1
+
+
+def test_une_requete_sans_annee_est_refusee(monkeypatch, perimetre):
+    b = _Base(monkeypatch, [])
+    r = _client().post(f"/api/modulation/employees/{_SALARIE}/opening-balance", json={"hours": 5})
+    assert r.status_code == 400
+    assert "année" in r.json()["detail"]
+    assert b.base.lignes(_T) == []
+
+
+def test_un_echec_du_remplacement_repond_un_message_clair(monkeypatch, perimetre):
+    _Base(monkeypatch, [_mvt("opening_balance", 54.55, 2026, 9, id="ancien")])
+    with patch(f"{cmd.__name__}.repo.marquer_remplaces", return_value=[]):
+        r = _client().post(
+            f"/api/modulation/employees/{_SALARIE}/opening-balance", json={"hours": 5, "year": 2026}
+        )
+    assert r.status_code == 409
+    assert "rien n'a changé" in r.json()["detail"]
 
 
 def test_un_solde_nul_ou_negatif_se_saisit(monkeypatch, perimetre):
