@@ -41,6 +41,7 @@ import {
   messageSoldeInitial,
 } from '@/features/work-time-tracking/lib/soldeInitial';
 import { workTimeHubPath } from '@/features/work-time-tracking/lib/workTimeTabRouting';
+import { apiErrorDetail } from '@/lib/badgeuseApiUtils';
 import { useToast } from '@/hooks/use-toast';
 import { queryKeys } from '@/lib/queryKeys';
 import { ArrowRight } from 'lucide-react';
@@ -180,12 +181,21 @@ export function HourAccountTab({
         }),
       ]);
       refetchMovements();
-    } catch {
+    } catch (erreur) {
+      // Le serveur dit l'état laissé (rien n'a changé, ou compté deux fois) :
+      // jamais un « rien n'a changé » inventé par l'écran.
       toast({
-        title: 'Erreur',
-        description: 'Impossible d\'enregistrer le solde initial : rien n\'a changé.',
+        title: 'Solde initial non enregistré',
+        description: apiErrorDetail(
+          erreur,
+          'Le serveur n’a pas répondu : ouvrez le détail du compteur pour voir où en est le solde.',
+        ),
         variant: 'destructive',
       });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.modulationOpeningBalances(companyId, selectedEmployeeId),
+      });
+      refetchMovements();
     } finally {
       setOpeningSaving(false);
     }
@@ -457,9 +467,8 @@ export function HourAccountTab({
             <DialogTitle>Solde initial (reprise)</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Le solde du compteur au moment de la reprise (relevé de l&apos;ancien logiciel ou du
-            tableau de suivi). Il remplace le solde repris de l&apos;année : il ne s&apos;y ajoute
-            pas.
+            Le solde repris de l&apos;ancien logiciel (relevé ou tableau de suivi). Il remplace le
+            solde repris de l&apos;année choisie, pas les autres mouvements du compteur.
           </p>
           <div className="space-y-3">
             <div className="space-y-2">

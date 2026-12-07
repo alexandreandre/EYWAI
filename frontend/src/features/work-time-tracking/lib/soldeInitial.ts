@@ -25,26 +25,34 @@ export function anneeParDefaut(soldes: SoldeRepris[], anneeEnCours: number): num
   return soldes.length ? Math.max(...soldes.map((s) => s.year)) : anneeEnCours;
 }
 
-/** Les années au choix : celles d'un solde repris, l'année en cours et la précédente. */
+/**
+ * Les années au choix : celles qui ont un solde repris (le serveur ne remplace
+ * que celui-là) ; sans aucune, l'année en cours seulement.
+ */
 export function anneesProposees(soldes: SoldeRepris[], anneeEnCours: number): number[] {
-  return [...new Set([anneeEnCours, anneeEnCours - 1, ...soldes.map((s) => s.year)])].sort((a, b) => b - a);
+  if (!soldes.length) return [anneeEnCours];
+  return [...new Set(soldes.map((s) => s.year))].sort((a, b) => b - a);
 }
 
-function finDuMois(annee: number, mois: number): string {
+/** « 30/09/2026 » pour le mois 9 ; « 01/01/2026 » sans mois (début d'année). */
+function dateDuSolde(annee: number, mois: number | null): string {
+  if (!mois) return `01/01/${annee}`;
   const jour = new Date(annee, mois, 0).getDate();
   return `${String(jour).padStart(2, '0')}/${String(mois).padStart(2, '0')}/${annee}`;
 }
 
-/** Ce que l'enregistrement fera, dit avant d'enregistrer. */
+/** Ce que l'enregistrement fera, dit avant d'enregistrer : rien de plus que le serveur. */
 export function messageSoldeInitial(soldes: SoldeRepris[], annee: number): string {
   const repris = soldes.find((s) => s.year === annee);
   if (!repris) {
-    return `Aucun solde repris pour ${annee} : ce solde sera le solde de départ du compteur au début de ${annee}.`;
+    return (
+      `Aucun solde repris en ${annee} : ce solde initial s’enregistre au ${dateDuSolde(annee, null)} ; ` +
+      'les autres mouvements du compteur restent.'
+    );
   }
-  const quand = repris.month ? `au ${finDuMois(annee, repris.month)}` : `au début de ${annee}`;
   return (
-    `Remplace le solde repris (${heuresEnTexte(repris.hours)}) ${quand}. ` +
-    "L'ancien reste dans le détail du compteur, marqué « Remplacé »."
+    `Remplace le solde repris au ${dateDuSolde(annee, repris.month)} (${heuresEnTexte(repris.hours)}) ; ` +
+    'les autres mouvements du compteur restent.'
   );
 }
 
