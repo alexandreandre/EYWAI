@@ -604,7 +604,8 @@ def evenements_du_report(
 
     Chaque jour reporté donne un événement, avec les données de l'arrêt :
     - un jour d'arrêt, tel quel ;
-    - un férié compris dans l'arrêt : retenu comme un jour d'arrêt ;
+    - un férié compris dans l'arrêt : retenu comme un jour d'arrêt ; dans un
+      mi-temps thérapeutique, pour sa seule part non travaillée ;
     - un samedi, un dimanche ou un jour de repos du planning : un jour de repos
       de l'arrêt, sans retenue, qui porte ses IJ et son maintien (week-end en
       bord d'arrêt compris) ;
@@ -616,6 +617,8 @@ def evenements_du_report(
     Les données de l'arrêt viennent du jour d'arrêt le plus proche (celui du
     même arrêt reporté d'abord) : un week-end seul de prolongation a les siennes.
     """
+    from app.modules.payroll.engine.mi_temps_therapeutique import CLE_FERIE_RETENU
+
     par_date = {j.jour: j for j in jours}
     if not par_date:
         return []
@@ -654,7 +657,18 @@ def evenements_du_report(
                     "mi_temps_therapeutique": True,
                 }
             elif type_ev in ("", "ferie"):
-                base = {**donnees, "type": m.get("type") or "arret_maladie", "heures": 0.0}
+                # Férié d'un mi-temps thérapeutique : seule sa part non travaillée
+                # est retenue (`CLE_FERIE_RETENU`, décision du 07/12) ; rien
+                # quand le mi-temps est travaillé en entier.
+                part = ev.get(CLE_FERIE_RETENU) if type_ev == "ferie" else None
+                if part is not None and _nombre_sur(part) <= 0:
+                    base = {**donnees, "type": "repos", "heures": 0.0, "repos_dans_l_arret": True}
+                else:
+                    base = {
+                        **donnees,
+                        "type": m.get("type") or "arret_maladie",
+                        "heures": _nombre_sur(part) if part is not None else 0.0,
+                    }
                 if type_ev == "ferie":
                     base["ferie_dans_l_arret"] = True
             else:
@@ -676,18 +690,27 @@ def evenements_du_report(
     return reportes
 
 
+def _nombre_sur(valeur: Any) -> float:
+    try:
+        return float(valeur or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 #: Au forfait jours, le réel du jour porté par le planning du report (`lire_le_planning`).
 CLE_REEL_DU_JOUR = "reel_heures_faites"
 
 
 def evenements_du_planning(
-    entrees: Mapping[str, Mapping[str, Any]], jours: Iterable[JourReporte]
+    entrees: Mapping[str, Mapping[str, Any]],
+    jours: Iterable[JourReporte],
+    mi_temps_valides: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Au forfait jours : les jours reportés tirés du planning de leur mois (un jour = 1).
 
     Un jour de mi-temps thérapeutique ne retient que sa part non travaillée, comme
-    au bulletin du mois (`appliquer_mi_temps_therapeutique`, sur le planning repris
-    et son réel)."""
+    au bulletin du mois (`appliquer_mi_temps_therapeutique`, sur le planning repris,
+    semaines entières, son réel et les arrêts de mi-temps validés)."""
     from app.modules.payroll.engine.mi_temps_therapeutique import (
         appliquer_mi_temps_therapeutique,
     )
@@ -702,7 +725,9 @@ def evenements_du_planning(
         prevu.append({**{k: v for k, v in dict(entree).items() if k != CLE_REEL_DU_JOUR}, **date_})
         if CLE_REEL_DU_JOUR in entree:
             reel.append({**date_, "heures_faites": entree.get(CLE_REEL_DU_JOUR)})
-    prevu, _, _ = appliquer_mi_temps_therapeutique(prevu, reel, None, forfait=True, journee=1.0)
+    prevu, _, _ = appliquer_mi_temps_therapeutique(
+        prevu, reel, list(mi_temps_valides or []), forfait=True, journee=1.0
+    )
     origine = []
     for e in prevu:
         d = date(int(e["annee"]), int(e["mois"]), int(e["jour"]))
@@ -1102,8 +1127,15 @@ def _preparer_le_report(
     )
     planning: dict[str, dict[str, Any]] = {}
     if forfait_jours and analyse.jours:
+        # Semaines entières (lundi-dimanche), comme le bulletin du mois juge le
+        # mi-temps thérapeutique, pas seulement du premier au dernier jour repris.
+        premier = min(j.jour for j in analyse.jours)
+        dernier = max(j.jour for j in analyse.jours)
         planning = lire_le_planning(
-            client, employee_id, min(j.jour for j in analyse.jours), max(j.jour for j in analyse.jours)
+            client,
+            employee_id,
+            premier - timedelta(days=premier.weekday()),
+            dernier + timedelta(days=6 - dernier.weekday()),
         )
     return analyse.jours, planning, analyse.alertes
 
@@ -1114,18 +1146,21 @@ def appliquer_le_report_aux_evenements(
     report: Report,
     annee: int,
     mois: int,
+    mi_temps_valides: Iterable[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Les événements du mois sans les jours que le bulletin suivant a repris,
     plus les jours d'arrêt reportés du bulletin précédent (à leur date).
 
     Au forfait jours, les jours reportés se tirent du planning porté par le
-    report (`planning`), qui couvre aussi le mois d'avant la période."""
+    report (`planning`), qui couvre aussi le mois d'avant la période ; le
+    mi-temps thérapeutique s'y lit avec les arrêts validés, comme au bulletin du
+    mois (`mi_temps_valides`)."""
     annee_o, mois_o = (annee, mois - 1) if mois > 1 else (annee - 1, 12)
     evenements = sans_les_jours_deja_reportes(list(evenements_du_mois), set(report.repris), annee, mois)
     if not report.jours:
         return evenements
     if report.planning:
-        return evenements + evenements_du_planning(report.planning, report.jours)
+        return evenements + evenements_du_planning(report.planning, report.jours, mi_temps_valides)
     return evenements + evenements_du_report(evenements_precedents, report.jours, annee_o, mois_o)
 
 

@@ -115,13 +115,73 @@ def test_au_forfait_le_mi_temps_repris_ne_retient_que_la_part_non_travaillee():
     planning = {
         "2026-09-28": _planning_du_jour(1),  # travaillé : la moitié
         "2026-09-29": _planning_du_jour(0),  # marqué 0 : la journée
-        "2026-09-30": _planning_du_jour(None, avec_reel=False),  # semaine saisie : la journée
+        # Sans saisie : la moitié par défaut, même dans une semaine saisie (07/12).
+        "2026-09-30": _planning_du_jour(None, avec_reel=False),
     }
     jours = [JourReporte(date(2026, 9, d), ID) for d in (28, 29, 30)]
 
     evs = {e["jour"]: _jours_evenement_absence(e) for e in evenements_du_planning(planning, jours)}
 
-    assert evs == {28: 0.5, 29: 1.0, 30: 1.0}
+    assert evs == {28: 0.5, 29: 1.0, 30: 0.5}
+
+
+def test_au_forfait_le_report_lit_les_demandes_validees_comme_le_bulletin_du_mois():
+    """Le planning repris a perdu le type d'arrêt : la demande validée dit le mi-temps."""
+    from app.modules.payroll.engine.calcul_brut_forfait import _jours_evenement_absence
+
+    sans_type = {k: v for k, v in _planning_du_jour(1).items() if k != "arret_type"}
+    planning = {"2026-09-28": sans_type, "2026-09-29": dict(sans_type)}
+    jours = [JourReporte(date(2026, 9, d), ID) for d in (28, 29)]
+    demande = {"type": "arret_maladie", "arret_type": TPT, "status": "validated",
+               "selected_days": ["2026-09-28", "2026-09-29"]}
+
+    sans_demande = [_jours_evenement_absence(e) for e in evenements_du_planning(planning, jours)]
+    avec_demande = [_jours_evenement_absence(e) for e in evenements_du_planning(planning, jours, [demande])]
+
+    assert sans_demande == [1.0, 1.0]
+    assert avec_demande == [0.5, 0.5]
+
+
+def test_au_forfait_un_ferie_repris_dans_le_mi_temps_retient_une_demi_journee():
+    from app.modules.payroll.engine.calcul_brut_forfait import _jours_evenement_absence
+
+    planning = {
+        "2026-09-28": _planning_du_jour(1),
+        "2026-09-29": {**_planning_du_jour(None, avec_reel=False), "type": "ferie"},
+        "2026-09-30": _planning_du_jour(1),
+    }
+    jours = [JourReporte(date(2026, 9, d), ID) for d in (28, 29, 30)]
+
+    evs = {e["jour"]: e for e in evenements_du_planning(planning, jours)}
+
+    assert evs[29]["type"] == "arret_maladie" and _jours_evenement_absence(evs[29]) == 0.5
+    assert evs[29].get("ferie_dans_l_arret")
+
+
+def test_au_forfait_le_report_lit_le_planning_par_semaines_entieres(monkeypatch):
+    """Mardi 29 et mercredi 30/09 repris : le planning (et son réel) se lit du lundi 28/09
+    au dimanche 04/10, comme le bulletin du mois juge une semaine entière."""
+    from types import SimpleNamespace
+
+    from app.modules.payroll.application import arrets_reportes
+
+    lu = []
+    jours = (JourReporte(date(2026, 9, 29), ID), JourReporte(date(2026, 9, 30), ID))
+    monkeypatch.setattr(arrets_reportes, "_touche", lambda *a, **k: True)
+    monkeypatch.setattr(arrets_reportes, "lire_les_bulletins", lambda *a, **k: [])
+    monkeypatch.setattr(
+        arrets_reportes, "analyser_le_report", lambda *a, **k: SimpleNamespace(jours=jours, alertes=())
+    )
+    monkeypatch.setattr(
+        arrets_reportes, "lire_le_planning", lambda client, employee_id, debut, fin: lu.append((debut, fin)) or {}
+    )
+
+    arrets_reportes._preparer_le_report(
+        None, "salarie", [], 2026, 9, (date(2026, 9, 1), date(2026, 9, 30)),
+        forfait_jours=True, planned_calendar_du_mois=None, regularisations_heures=[], heures_par_jour=7.0,
+    )
+
+    assert lu == [(date(2026, 9, 28), date(2026, 10, 4))]
 
 
 def test_au_forfait_un_arret_ordinaire_repris_compte_toujours_un_jour():

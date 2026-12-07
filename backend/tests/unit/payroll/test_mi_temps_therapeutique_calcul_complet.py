@@ -187,23 +187,25 @@ METALLURGIE = {"bareme_convention": "metallurgie_3248", "deduire_ijss_sans_subro
 def test_un_mois_entier_de_mi_temps_paie_les_heures_faites(calcul, reglages):
     d = calcul(reglages=reglages)
 
-    # 20 jours ouvrés hors férié, 3,5 h faites sur 7 : 3,5 h retenues par jour, et
-    # le férié du 11/11, compris dans l'arrêt, retenu avec lui (7 h) comme dans un
-    # arrêt ordinaire. Pas de retenue du mois entier : les 70 h faites sont payées.
+    # 20 jours ouvrés hors férié, 3,5 h faites sur 7 : 3,5 h retenues par jour.
+    # Le férié du 11/11, compris dans le mi-temps, est un jour du mi-temps : sa
+    # part travaillée (50 % × 7 h) est payée comme férié chômé, seules 3,5 h sont
+    # retenues (décision du 07/12 ; 7 h avant). Pas de retenue du mois entier.
     assert _lignes(d, "absence intégrale") == []
     retenues = [l for l in d.get("details_absences") or [] if l.get("perte") and "arrêt" in str(l.get("libelle")).lower()]
-    assert round(sum(float(l.get("quantite") or 0) for l in retenues), 2) == 20 * 3.5 + 7.0
+    assert round(sum(float(l.get("quantite") or 0) for l in retenues), 2) == 20 * 3.5 + 3.5
     # La quotité du mois, 50 %, tient le maintien à la part non travaillée.
     maintien = (d.get("bloc_maintien") or {}).get("maintien") or {}
     assert 0 < float(maintien.get("maintien_cible") or 0) <= SALAIRE / 2 + 0.01
     if reglages:
         assert maintien.get("bareme") == "metallurgie_3248"
-    # Le brut : les 70 h faites au taux horaire du mois, plus le maintien versé
-    # (rien sans réglage : les IJSS estimées couvrent la cible, déduites).
+    # Le brut : les 70 h faites et la moitié payée du férié (3,5 h) au taux
+    # horaire du mois, plus le maintien versé (rien sans réglage : les IJSS
+    # estimées couvrent la cible, déduites).
     taux = float(retenues[0]["taux"])
     verse = float(maintien.get("maintien_verse") or 0)
     assert (verse > 0) == bool(reglages)
-    assert float(d["salaire_brut"]) == pytest.approx(20 * 3.5 * taux + verse, abs=0.02)
+    assert float(d["salaire_brut"]) == pytest.approx((20 * 3.5 + 3.5) * taux + verse, abs=0.02)
 
 
 def test_un_mois_entier_sans_rien_fait_reste_une_absence_integrale(calcul):
@@ -218,6 +220,12 @@ def test_au_forfait_un_mois_entier_de_mi_temps_retient_la_moitie(calcul):
 
     assert _lignes(d, "absence intégrale") == []
     assert float(d["salaire_brut"]) > SALAIRE / 2 - 1
+    # Chaque jour ouvré de la période (jusqu'au 20/11 au forfait) retient une
+    # demi-journée ; le férié du 11/11, jour du mi-temps, aussi (une journée
+    # avant la décision du 07/12).
+    retenues = {l["libelle"]: float(l["quantite"]) for l in _lignes(d, "Absence maladie du")}
+    assert retenues["Absence maladie du 11/11/26"] == 0.5
+    assert len(retenues) == 15 and set(retenues.values()) == {0.5}
 
 
 def test_au_forfait_planning_sans_type_d_arret_la_demande_validee_suffit(calcul, monkeypatch):

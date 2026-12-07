@@ -11,16 +11,25 @@ jour par jour). Avant TPT-b, le bulletin se générait mais ces heures étaient
   seulement au-delà de la durée de la semaine, comme tout jour). Un jour saisi
   à 0 h retient le prévu du jour (arrêt entier) ;
 - **jour sans saisie** (ni entrée, ni heures ; le repli sur le planning n'en est
-  pas une) : dans une semaine (lundi-dimanche) dont AUCUN jour du mi-temps n'a de
-  saisie au réel, 50 % de la journée prévue, comme Quadra (Cartol, octobre 2026 :
-  du 26 au 30/10, après la fenêtre de pointage) ; dans une semaine où un jour du
-  mi-temps est saisi ou pointé, un arrêt entier (la badgeuse n'écrit rien un jour
-  sans badge). Le bulletin nomme ces jours (décisions du 06/12/2026) ;
+  pas une) : dans une semaine (lundi-dimanche) sans AUCUNE saisie au réel, 50 % de
+  la journée prévue, comme Quadra (Cartol, octobre 2026 : du 26 au 30/10, après
+  la fenêtre de pointage) ; dans une semaine pointée, un arrêt entier : celui qui
+  badge et ne badge pas ce jour-là n'est pas venu (la badgeuse n'écrit rien un
+  jour sans badge). Une semaine est pointée dès qu'un jour quelconque y est
+  saisi : un jour du mi-temps (0 compris), ou un autre jour avec des heures (un
+  0 projeté sur un congé ou un week-end n'est pas un pointage). Le bulletin
+  nomme ces jours (décisions des 06 et 07/12/2026) ;
 - **au forfait jours** : le réel ne dit que « jour travaillé » (1) ou non (0).
   Un jour du mi-temps retient la part non travaillée, `1 − quotité`, avec une
   quotité de 50 % par défaut (rien en base ne dit la quotité prescrite) ; un
-  jour marqué 0 au réel est un jour d'arrêt entier ; un jour sans saisie suit la
-  règle de la semaine ci-dessus ;
+  jour marqué 0 au réel est un jour d'arrêt entier, et ce jour-là seulement : un
+  jour sans saisie reste à 50 %, quelle que soit la semaine (seul un 0 posé dit
+  « non travaillé », `planning_repli`) ;
+- **férié chômé compris dans le mi-temps** : un jour du mi-temps. Sa part
+  travaillée (quotité du mois × prévu du jour) est payée comme un férié chômé
+  (C. trav. L3133-3) ; seule la part non travaillée est retenue, et couverte
+  par l'arrêt (`CLE_FERIE_RETENU`, lue par `feries_retenus_avec_leur_absence`).
+  Au forfait, une demi-journée à 50 % (décision du 07/12/2026) ;
 - la **quotité du mois** (fait ÷ prévu sur les jours du mi-temps) est posée sur
   ces jours (`quotite_mi_temps`) : le maintien ne garantit que la part non
   travaillée (légal et barème), et l'IJ est plafonnée à la perte de gain (CSS R323-3) ;
@@ -56,6 +65,9 @@ CODE_ALERTE_MI_TEMPS_SANS_SAISIE = "mi_temps_therapeutique_sans_saisie"
 CLE_TEMPS_PAYE = "temps_mi_temps_paye"
 #: Clé des saisies du mois : les arrêts de mi-temps validés, passés au calcul du forfait.
 CLE_SAISIE_MI_TEMPS_VALIDES = "mi_temps_therapeutique_valides"
+#: Sur un férié compris dans le mi-temps : la part retenue avec l'arrêt (heures, ou
+#: jour au forfait) ; le reste du férié est payé. 0 : rien n'est retenu.
+CLE_FERIE_RETENU = "ferie_mi_temps_retenu"
 
 
 @dataclass(frozen=True)
@@ -107,6 +119,36 @@ def _prevu_du_jour(entree: Mapping[str, Any], journee: float) -> float:
     return heures if heures > 0 else journee
 
 
+def _prevu_du_ferie(entree: Mapping[str, Any], journee: float, *, forfait: bool) -> float:
+    """Ce que le férié aurait été travaillé : au forfait, la journée ; aux heures,
+    l'horaire du jour (avant l'arrêt, sinon au planning), sinon la journée du contrat."""
+    if forfait:
+        return journee
+    prevu = _prevu_du_jour(entree, 0.0)
+    if prevu <= 0:
+        prevu = _nombre(entree.get("heures_prevues"))
+    return prevu if prevu > 0 else journee
+
+
+def _semaines_pointees(
+    reel: Sequence[Mapping[str, Any]], jours_du_mi_temps: set[tuple[int, int, int]]
+) -> set[date]:
+    """Les lundis des semaines où le salarié a saisi quelque chose au réel : un jour
+    d'arrêt du mi-temps saisi (0 compris), ou un autre jour avec des heures. Un 0 projeté sur
+    un congé, un repos ou un week-end n'est pas un pointage (décision du 07/12/2026)."""
+    lundis: set[date] = set()
+    for entree in reel:
+        cle = _cle(entree)
+        if cle is None or entree.get("source_repli_planning"):
+            continue
+        heures = entree.get("heures_faites")
+        if heures in (None, ""):
+            continue
+        if cle in jours_du_mi_temps or _nombre(heures) > 0:
+            lundis.add(_lundi(cle))
+    return lundis
+
+
 def appliquer_mi_temps_therapeutique(
     calendrier_prevu: Sequence[Mapping[str, Any]],
     calendrier_reel: Sequence[Mapping[str, Any]],
@@ -141,16 +183,29 @@ def appliquer_mi_temps_therapeutique(
             continue
         fait_par_cle[cle] = round(fait_par_cle.get(cle, 0.0) + _nombre(entree.get("heures_faites")), 2)
     zero_explicite = {cle for cle, fait in fait_par_cle.items() if fait == 0}
-    # Semaines dont un jour du mi-temps est saisi ou pointé : un jour sans saisie
-    # y est un arrêt entier ; ailleurs, 50 % par défaut.
-    semaines_saisies = {_lundi(cle) for cle in fait_par_cle}
+    # Aux heures, semaines pointées (un jour quelconque saisi) : un jour du
+    # mi-temps sans saisie y est un arrêt entier ; ailleurs, 50 % par défaut. Au
+    # forfait, un 0 posé ne vaut que pour son jour : sans saisie, toujours 50 %.
+    derniere = {(_cle(e)): i for i, e in enumerate(prevu) if _cle(e) is not None}
+    jours_d_arret = {
+        cle for cle in cles if cle in derniere and est_un_arret(str(prevu[derniere[cle]].get("type") or ""))
+    }
+    semaines_saisies = set() if forfait else _semaines_pointees(reel, jours_d_arret)
 
     par_mois: dict[tuple[int, int], dict[str, Any]] = {}
     nouveau_prevu: list[dict] = []
+    feries: list[dict] = []
     retires_du_reel: set[tuple[int, int, int]] = set()
-    derniere = {(_cle(e)): i for i, e in enumerate(prevu) if _cle(e) is not None}
     for i, entree in enumerate(prevu):
         cle = _cle(entree)
+        if cle in cles and derniere.get(cle) == i and entree.get("type") == "ferie":
+            # Férié chômé du mi-temps : sa part retenue se pose une fois la
+            # quotité du mois connue (plus bas).
+            copie = {**entree, "mi_temps_therapeutique": True}
+            copie["_prevu_du_ferie"] = _prevu_du_ferie(entree, journee, forfait=forfait)
+            feries.append(copie)
+            nouveau_prevu.append(copie)
+            continue
         if cle not in cles or derniere.get(cle) != i or not est_un_arret(str(entree.get("type") or "")):
             nouveau_prevu.append(entree)
             continue
@@ -222,10 +277,21 @@ def appliquer_mi_temps_therapeutique(
         for cle_mois, c in par_mois.items()
     }
     for entree in nouveau_prevu:
-        if entree.get("mi_temps_therapeutique"):
+        if entree.get("mi_temps_therapeutique") and entree.get("type") != "ferie":
             quotite = mois[(int(entree["annee"]), int(entree["mois"]))].quotite
             if quotite is not None:
                 entree["quotite_mi_temps"] = quotite
+    for ferie in feries:
+        # La quotité du mois (tirée des jours travaillés), 50 % sans elle.
+        du_mois = mois.get((int(ferie["annee"]), int(ferie["mois"])))
+        quotite = du_mois.quotite if du_mois is not None else None
+        if quotite is None:
+            quotite = QUOTITE_PAR_DEFAUT
+        prevu_du_ferie = ferie.pop("_prevu_du_ferie")
+        ferie["quotite_mi_temps"] = quotite
+        ferie[CLE_FERIE_RETENU] = round((1.0 - quotite) * prevu_du_ferie, 4 if forfait else 2)
+        if quotite > 0:
+            ferie[CLE_TEMPS_PAYE] = True
     if retires_du_reel:
         reel = [e for e in reel if _cle(e) not in retires_du_reel]
     return nouveau_prevu, reel, mois
@@ -348,6 +414,7 @@ def marquer_les_jours_payes(
 
 
 __all__ = [
+    "CLE_FERIE_RETENU",
     "CLE_SAISIE_MI_TEMPS_VALIDES",
     "CLE_TEMPS_PAYE",
     "CODE_ALERTE_MI_TEMPS_PAYE",

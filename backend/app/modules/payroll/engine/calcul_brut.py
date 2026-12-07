@@ -1489,27 +1489,51 @@ def feries_retenus_avec_leur_absence(
         if evenement.get("type") == "ferie"
         and not evenement.get("is_regularisation_anterieure")
         and date.fromisoformat(evenement["date_complete"]) in dans_une_absence
+        # Férié d'un mi-temps entièrement travaillé : rien n'est retenu, il reste payé.
+        and _part_du_ferie_du_mi_temps(evenement) != 0
         else evenement
         for evenement in jours
     ], entier
 
 
+def _part_du_ferie_du_mi_temps(ferie: dict[str, Any]) -> float | None:
+    """Férié compris dans un mi-temps thérapeutique : la part retenue avec l'arrêt
+    (heures, ou jour au forfait), le reste étant payé comme un férié chômé (C. trav.
+    L3133-3, décision du 07/12/2026). None : un férié d'un autre arrêt."""
+    from app.modules.payroll.engine.mi_temps_therapeutique import CLE_FERIE_RETENU
+
+    part = ferie.get(CLE_FERIE_RETENU)
+    if part is None:
+        return None
+    try:
+        return max(float(part), 0.0)
+    except (TypeError, ValueError):
+        return None
+
+
 def _ferie_retenu_avec_son_absence(
     ferie: dict[str, Any], absence: dict[str, Any]
 ) -> dict[str, Any]:
-    """Le férié devient un jour de l'absence qui le couvre, retenu pour une journée."""
+    """Le férié devient un jour de l'absence qui le couvre, retenu pour une journée ;
+    dans un mi-temps thérapeutique, pour sa seule part non travaillée."""
     jour = {
         cle: valeur
         for cle, valeur in absence.items()
         if cle not in ("quotite_absence", "demi_journee", "jour", "mois", "annee")
     }
+    part = _part_du_ferie_du_mi_temps(ferie)
     jour.update(
         {
             "date_complete": ferie["date_complete"],
-            "heures": 0.0,
+            # 0 h : la journée (repli sur la durée du contrat ; 1 jour au forfait).
+            "heures": part if part else 0.0,
             "ferie_compris_dans_l_absence": True,
         }
     )
+    if part:
+        jour["mi_temps_therapeutique"] = True
+        if ferie.get("quotite_mi_temps") is not None:
+            jour["quotite_mi_temps"] = ferie["quotite_mi_temps"]
     return jour
 
 

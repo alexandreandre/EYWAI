@@ -47,6 +47,7 @@ _MAINTIEN_EVENT_META_KEYS: tuple[str, ...] = (
     "is_temps_partiel",
     "quotite_temps_partiel",
     "quotite_mi_temps",  # mi-temps thérapeutique : fait ÷ prévu du mois (TPT-b)
+    "ferie_mi_temps_retenu",  # férié du mi-temps : la part retenue avec l'arrêt (CLE_FERIE_RETENU)
     "historique_arrets_annee",
     "date_dernier_arret",
     "salaire_periode_reelle",
