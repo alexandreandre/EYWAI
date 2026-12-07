@@ -8,6 +8,7 @@ import calendar
 
 from .cotisations_rubriques import construire_cotisations_officielles
 from .report_conges_arret import alerte_report_conges_apres_arret
+from .valorisation_conges import bloc_et_alerte_du_bulletin, texte_du_maintien
 from .calcul_reduction_generale import smic_de_reference_pour_explication
 from app.modules.payroll.application.compensation_semaines import avec_saisie_manuelle
 from app.modules.payroll.domain.explications_lignes import (
@@ -684,6 +685,7 @@ def creer_bulletin_final(
     # annoncer une comparaison entre le maintien et le dixième. Le texte du
     # bulletin de sortie, lui, est écrit plus bas depuis la méthode réellement
     # retenue par l'arbitrage.
+    du_maintien = texte_du_maintien(contexte, indemnite_conges)
     if lignes_conges and (indemnite_conges > 0.0 or retenue_conges > 0.0):
         if dixieme_non_compare:
             texte_arbitrage = (
@@ -691,6 +693,9 @@ def creer_bulletin_final(
                 f"({_euros_fr(indemnite_conges)}) ; au forfait jours, le dixième n'est pas "
                 "encore comparé."
             )
+        elif du_maintien:
+            # CP-MAINT : le maintien par réglage ; la comparaison se fait en fin de période.
+            texte_arbitrage = du_maintien
         elif indemnite_conges > retenue_conges:
             texte_arbitrage = f"L'indemnité de congés payés a été calculée selon la règle du 1/10ème (soit {_euros_fr(indemnite_conges)}), plus favorable que le maintien de salaire ({_euros_fr(retenue_conges)})."
         else:
@@ -998,6 +1003,13 @@ def creer_bulletin_final(
         )
         if alerte_solde:
             alertes_baremes.append(alerte_solde)
+    # CP-MAINT : l'écart du mois au bulletin, et le reste dû en fin de période
+    # ou à la sortie (posés seulement au réglage « maintien chaque mois »).
+    bloc_valorisation, alerte_valorisation = bloc_et_alerte_du_bulletin(
+        contexte, details_brut, annee, mois, sortie=bool(bulletin_de_sortie)
+    )
+    if alerte_valorisation:
+        alertes_baremes.append(alerte_valorisation)
     sortie_du_bulletin = date_de_sortie_du_bulletin(
         contexte, annee, mois, bulletin_de_sortie
     )
@@ -1168,6 +1180,8 @@ def creer_bulletin_final(
     hc_declarees = getattr(contexte, "heures_complementaires_declarees", None)
     if isinstance(hc_declarees, dict):
         bulletin["heures_complementaires_declarees"] = dict(hc_declarees)
+    if bloc_valorisation is not None:
+        bulletin["valorisation_conges"] = bloc_valorisation
     poser_explications(
         bulletin,
         evenements=getattr(contexte, "evenements_paie", None),

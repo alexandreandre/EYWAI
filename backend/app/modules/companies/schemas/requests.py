@@ -20,6 +20,7 @@ from app.modules.companies.domain.parametres_paie import (
     valider_jour_solidarite,
     valider_taux_assurance_chomage,
 )
+from app.modules.payroll.engine.valorisation_conges import valider_valorisation_conges
 
 
 # ----- Company settings (PATCH /api/company/settings) -----
@@ -181,6 +182,15 @@ class CompanyDetailsUpdate(BaseModel):
             "les salaires (donneur d'ordre des remises SEPA). null retire la clé."
         ),
     )
+    valorisation_conges: Optional[str] = Field(
+        None,
+        description=(
+            "settings.valorisation_conges : plus_favorable | maintien. « maintien » : "
+            "congés payés au maintien chaque mois, le dixième comparé à la fin de la "
+            "période et à la sortie (alerte, ligne « Régularisation de congés payés »). "
+            "null retire la clé (le plus favorable chaque mois)."
+        ),
+    )
     bulletins_mise_a_disposition_jour: Optional[int] = Field(
         None,
         description=(
@@ -189,6 +199,11 @@ class CompanyDetailsUpdate(BaseModel):
             "null retire la clé (le 1er du mois suivant)."
         ),
     )
+
+    @field_validator("valorisation_conges", mode="before")
+    @classmethod
+    def _valorisation_conges(cls, valeur: Any) -> Optional[str]:
+        return _en_erreur_lisible(valider_valorisation_conges, valeur)
 
     @field_validator("bulletins_mise_a_disposition_jour", mode="before")
     @classmethod

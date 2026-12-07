@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
+from app.modules.payroll.engine.valorisation_conges import parametres_de_valorisation
 from app.modules.collective_agreements.domain.convention_datee import classification_du_mois
 from app.shared.domain.effectif_seuils import effectif_retenu, palier_effectif
 from app.shared.pas_taux import zone_du_code_postal
@@ -325,6 +326,8 @@ def parametres_societe_pour_empreinte(
     # bulletins déjà générés.
     if reglages.get("taux_assurance_chomage") is not None:
         parametres["taux_assurance_chomage"] = reglages.get("taux_assurance_chomage")
+    # CP-MAINT : de même, le réglage ne compte que posé (« maintien chaque mois »).
+    parametres.update(parametres_de_valorisation(societe))
     return parametres
 
 
