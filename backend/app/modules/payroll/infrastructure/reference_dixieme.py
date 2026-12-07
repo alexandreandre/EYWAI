@@ -135,16 +135,37 @@ def _jour(valeur: Any) -> date | None:
         return None
 
 
-#: Prescription des salaires (C. trav. L3245-1) : trois ans d'écarts relus au plus.
-ANNEES_DE_VALORISATION_RELUES = 3
+#: Prescription des salaires (C. trav. L3245-1) : trois ans glissants avant le mois.
+MOIS_DE_VALORISATION_RELUS = 36
+
+
+def _rang(annee: int, mois: int) -> int:
+    return annee * 12 + mois - 1
+
+
+def _mois_relu(annee: int, mois: int, *, year: int, month: int, debut_contrat: date | None) -> bool:
+    """Un mois d'avant le bulletin, des trois dernières années, du contrat en cours."""
+    rang = _rang(annee, mois)
+    if not _rang(year, month) - MOIS_DE_VALORISATION_RELUS <= rang < _rang(year, month):
+        return False
+    return debut_contrat is None or rang >= _rang(debut_contrat.year, debut_contrat.month)
+
+
+def debut_du_contrat_en_cours(employee: Mapping[str, Any]) -> date | None:
+    """Le début d'exécution, à défaut la date d'entrée de la fiche (comme
+    `employment_rules.premier_mois_du_contrat`)."""
+    return _jour(employee.get("date_debut_execution") or employee.get("hire_date"))
 
 
 def lire_historique_valorisation(
-    client: Any, employee_id: str, year: int, month: int, *, contract_period_id: str | None = None,
+    client: Any, employee_id: str, year: int, month: int, *,
+    contract_period_id: str | None = None, debut_contrat: date | None = None,
 ) -> list[dict[str, Any]]:
     """CP-MAINT : ce que les bulletins d'avant le mois ont gardé (écart) et versé
     (régularisation, plancher du CDD), lu dans leur bloc `valorisation_conges`,
-    quel que soit le réglage du moment."""
+    quel que soit le réglage du moment. Seulement le contrat en cours (période ≥
+    son début, contrat nul compris : une réembauche sur la même fiche n'hérite
+    de rien), sur trois ans glissants."""
     from app.modules.payroll.engine.valorisation_conges import (
         CLE_BULLETIN,
         mouvement_du_bulletin,
@@ -155,13 +176,13 @@ def lire_historique_valorisation(
     while True:
         requete = (client.table("payslips").select(f"year, month, valorisation:payslip_data->{CLE_BULLETIN}")
                    .eq("employee_id", employee_id)
-                   .gte("year", year - ANNEES_DE_VALORISATION_RELUES - 1).lte("year", year))
+                   .gte("year", year - MOIS_DE_VALORISATION_RELUS // 12).lte("year", year))
         requete = requete.eq("contract_period_id", contract_period_id) if contract_period_id else requete.is_("contract_period_id", "null")
         lot = requete.order("id").range(decalage, decalage + 499).execute().data or []
         for ligne in lot:
-            cle = (int(ligne["year"]), int(ligne["month"]))
-            if cle < (year, month):
-                mouvement = mouvement_du_bulletin(cle[0], cle[1], ligne.get("valorisation"))
+            annee, mois = int(ligne["year"]), int(ligne["month"])
+            if _mois_relu(annee, mois, year=year, month=month, debut_contrat=debut_contrat):
+                mouvement = mouvement_du_bulletin(annee, mois, ligne.get("valorisation"))
                 if mouvement is not None:
                     mouvements.append(mouvement)
         if len(lot) < 500:
@@ -169,31 +190,54 @@ def lire_historique_valorisation(
         decalage += 500
 
 
-def reste_du_de_la_societe(client: Any, company_id: str, mois_debut: int, *, annee: int) -> dict[str, Any]:
-    """CP-MAINT : le reste dû au plus avantageux des écarts gardés, contrat par
-    contrat (écran des paramètres de paie, avant de quitter le maintien)."""
+def reste_du_de_la_societe(
+    client: Any, company_id: str, mois_debut: int, *, annee: int, mois: int,
+) -> dict[str, Any]:
+    """CP-MAINT : le reste dû au plus avantageux des écarts gardés, contrat en
+    cours de chaque salarié, trois ans glissants avant le mois (écran des
+    paramètres de paie, avant de quitter le maintien)."""
     from app.modules.payroll.engine.valorisation_conges import (
         CLE_BULLETIN,
         mouvement_du_bulletin,
         reste_du_total,
     )
 
-    par_contrat: dict[tuple[Any, Any], list[dict[str, Any]]] = {}
+    debuts: dict[Any, date | None] = {}
     decalage = 0
     while True:
-        lot = (client.table("payslips")
-               .select(f"employee_id, contract_period_id, year, month, valorisation:payslip_data->{CLE_BULLETIN}")
-               .eq("company_id", company_id).gte("year", annee - ANNEES_DE_VALORISATION_RELUES - 1)
-               .order("id").range(decalage, decalage + 499).execute().data or [])
-        for ligne in lot:
-            mouvement = mouvement_du_bulletin(int(ligne["year"]), int(ligne["month"]), ligne.get("valorisation"))
-            if mouvement is not None:
-                par_contrat.setdefault((ligne.get("employee_id"), ligne.get("contract_period_id")), []).append(mouvement)
+        lot = (client.table("employees").select("id, hire_date, date_debut_execution")
+               .eq("company_id", company_id).order("id").range(decalage, decalage + 499).execute().data or [])
+        debuts.update({ligne["id"]: debut_du_contrat_en_cours(ligne) for ligne in lot})
         if len(lot) < 500:
             break
         decalage += 500
-    dus = {cle: reste for cle, reste in ((c, reste_du_total(m, mois_debut)) for c, m in par_contrat.items()) if reste >= 0.01}
-    return {"montant": round(sum(dus.values()), 2), "salaries": len({cle[0] for cle in dus})}
+    par_salarie: dict[Any, list[dict[str, Any]]] = {}
+    decalage = 0
+    while True:
+        lot = (client.table("payslips")
+               .select(f"employee_id, year, month, valorisation:payslip_data->{CLE_BULLETIN}")
+               .eq("company_id", company_id).is_("contract_period_id", "null")
+               .gte("year", annee - MOIS_DE_VALORISATION_RELUS // 12)
+               .order("id").range(decalage, decalage + 499).execute().data or [])
+        for ligne in lot:
+            salarie, a, m = ligne.get("employee_id"), int(ligne["year"]), int(ligne["month"])
+            # Les trois ans avant le mois, et le mois lui-même : l'écran regarde
+            # tout ce qui est déjà gardé, brouillon du mois compris.
+            debut = debuts.get(salarie)
+            dans_le_contrat = debut is None or _rang(a, m) >= _rang(debut.year, debut.month)
+            if salarie not in debuts or not (
+                _mois_relu(a, m, year=annee, month=mois, debut_contrat=debut)
+                or ((a, m) == (annee, mois) and dans_le_contrat)
+            ):
+                continue
+            mouvement = mouvement_du_bulletin(a, m, ligne.get("valorisation"))
+            if mouvement is not None:
+                par_salarie.setdefault(salarie, []).append(mouvement)
+        if len(lot) < 500:
+            break
+        decalage += 500
+    dus = {s: r for s, r in ((s, reste_du_total(m, mois_debut)) for s, m in par_salarie.items()) if r >= 0.01}
+    return {"montant": round(sum(dus.values()), 2), "salaries": len(dus)}
 
 
 def preparer_cumuls_dixieme(
@@ -255,13 +299,14 @@ def preparer_cumuls_dixieme(
                 "lecture": "ok",
                 "mois_debut": mois_debut,
                 "historique": lire_historique_valorisation(
-                    client, eid, year, month, contract_period_id=contract_period_id),
+                    client, eid, year, month, contract_period_id=contract_period_id,
+                    debut_contrat=debut_du_contrat_en_cours(employee_data)),
             }
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — l'alerte dira « non relus »
             logger.warning("Écarts de valorisation des congés illisibles : %s", exc)
             reference[CLE_PHOTOGRAPHIE] = {"lecture": "echec", "mois_debut": mois_debut}
         sortie[CLE_REFERENCE_DIXIEME] = reference
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — maintien seul explicite, jamais de base inventée
         logger.warning("Référence du dixième indisponible : %s", exc)
         sortie[CLE_REFERENCE_DIXIEME] = {"alertes": ["Rémunération de la période d'acquisition inconnue : maintien seul, vérifier le dixième."], "contrat": {"base": None}}
     return sortie

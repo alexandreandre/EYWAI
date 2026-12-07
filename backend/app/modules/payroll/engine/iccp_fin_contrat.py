@@ -165,18 +165,21 @@ class IndemniteFinDeContrat:
 
 
 def plancher_du_contrat(
-    periodes: Iterable[PeriodeConges], *, taux: float, valeur_jour: float
+    periodes: Iterable[PeriodeConges], *, taux: float, valeur_jour: float, deja_verse: float = 0.0
 ) -> float | None:
     """L1242-16 : l'indemnité d'un CDD ne peut être inférieure au dixième de la
     rémunération brute du contrat. Les congés pris pendant le contrat, payés à
-    leur date, s'en déduisent (jours pris × valeur d'un jour). None si la
-    rémunération d'une période est inconnue : pas de plancher inventé."""
+    leur date, s'en déduisent (jours pris × valeur d'un jour), et `deja_verse` :
+    au maintien (CP-MAINT), les régularisations de congés versées pendant le
+    contrat, que le minimum ne repaie pas. None si la rémunération d'une période
+    est inconnue : pas de plancher inventé."""
     liste = list(periodes)
     if not liste or any(p.brut is None for p in liste):
         return None
     brut_total = sum(float(p.brut or 0.0) for p in liste)
     jours_pris = sum(max(float(p.droits or 0.0) - max(float(p.restants or 0.0), 0.0), 0.0) for p in liste)
-    return round(max(brut_total * float(taux) - jours_pris * float(valeur_jour), 0.0), 2)
+    deduit = jours_pris * float(valeur_jour) + max(float(deja_verse or 0.0), 0.0)
+    return round(max(brut_total * float(taux) - deduit, 0.0), 2)
 
 
 def indemnite_fin_de_contrat(
@@ -185,9 +188,11 @@ def indemnite_fin_de_contrat(
     taux: float,
     valeur_jour: float,
     plancher_contrat: bool = False,
+    deja_verse: float = 0.0,
 ) -> IndemniteFinDeContrat:
     """Les périodes sans jour restant n'apparaissent pas. `plancher_contrat` :
-    CDD et intérim, minimum du dixième de la rémunération du contrat."""
+    CDD et intérim, minimum du dixième de la rémunération du contrat ;
+    `deja_verse` s'en déduit (voir `plancher_du_contrat`)."""
     liste = list(periodes)
     details = tuple(
         d
@@ -197,7 +202,7 @@ def indemnite_fin_de_contrat(
     # Sans jour restant, tout a été pris et payé : L1242-16 ne vise que les
     # congés qu'il n'a pas été possible de prendre.
     plancher = (
-        plancher_du_contrat(liste, taux=taux, valeur_jour=valeur_jour)
+        plancher_du_contrat(liste, taux=taux, valeur_jour=valeur_jour, deja_verse=deja_verse)
         if plancher_contrat and details
         else None
     )

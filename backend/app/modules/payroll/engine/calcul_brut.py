@@ -710,8 +710,17 @@ def _iccp_legale_par_periode(
     periodes = ajouter_les_conges_du_preavis(
         periodes, conges_du_preavis_du_dossier(getattr(contexte, "exit_indemnities", None))
     )
+    # CP-MAINT : au maintien, le minimum ne repaie pas les régularisations de
+    # congés déjà versées pendant le contrat (au défaut : 0, rien ne change).
+    from app.modules.payroll.engine.valorisation_conges import regularise_pendant_le_contrat
+
+    deja_verse = regularise_pendant_le_contrat(contexte, lignes_brut) if plancher_contrat else 0.0
     return indemnite_fin_de_contrat(
-        periodes, taux=taux, valeur_jour=valeur_jour, plancher_contrat=plancher_contrat
+        periodes,
+        taux=taux,
+        valeur_jour=valeur_jour,
+        plancher_contrat=plancher_contrat,
+        deja_verse=deja_verse,
     )
 
 
