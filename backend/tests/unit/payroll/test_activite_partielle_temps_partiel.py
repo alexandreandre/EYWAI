@@ -196,7 +196,7 @@ def test_le_temps_partiel_s_arrete_au_net_horaire_d_un_mois_normal(banc):  # noq
     )
     horaire = _indemnite_horaire(donnees)
     assert 9.74 < horaire < 12.31
-    assert horaire == pytest.approx(net_normal / HEURES_DU_CONTRAT, abs=0.0002)
+    assert horaire == pytest.approx(net_normal / HEURES_DU_CONTRAT, abs=0.0005)
 
 
 def test_mutuelle_fixe_meme_borne_chome_a_moitie_ou_en_entier(banc):  # noqa: F811

@@ -56,6 +56,8 @@ from app.modules.activite_partielle.domain.calcul import CLE_CALCUL_INDEMNITE
 from app.modules.payroll.engine.activite_partielle import (
     indemnite_avec_la_prime,
     indemnite_au_net_horaire,
+    net_horaire_habituel,
+    alerte_smic_de_l_activite_partielle,
     est_l_indemnite,
     lignes_csg_de_l_indemnite,
     heures_chomees_de_la_retenue,
@@ -718,10 +720,14 @@ def run_payslip_generation_forfait(
     remuneration_hs = resultat_brut["remuneration_brute_heures_supp"]
     total_heures_supp = resultat_brut["total_heures_supp"]
     # La prime d'ancienneté du mois, maintenant connue, entre dans l'assiette des
-    # indemnités d'activité partielle calculées au calendrier (R5122-18).
+    # indemnités d'activité partielle calculées au calendrier (R5122-18) ; le
+    # SMIC des barèmes du mois fait leur plafond et le SMIC du temps partiel.
     for indemnite_ap, calcul_ap in calculs_des_indemnites:
         indemnite_avec_la_prime(
-            indemnite_ap, calcul_ap, getattr(contexte, "prime_anciennete_plein_mois", None)
+            indemnite_ap,
+            calcul_ap,
+            getattr(contexte, "prime_anciennete_plein_mois", None),
+            smic_horaire=contexte.smic_horaire,
         )
 
     # Arrêt maladie (forfait jour) : maintien employeur + IJSS subrogées.
@@ -854,10 +860,17 @@ def run_payslip_generation_forfait(
         indemnite_au_net_horaire(
             indemnite_ap,
             calcul_ap,
-            getattr(contexte, "prime_anciennete_plein_mois", None),
-            salaire_brut=salaire_brut_calcule,
-            total_salarial=total_salarial_du_salaire,
+            net_horaire=net_horaire_habituel(
+                contexte, calcul_ap, getattr(contexte, "prime_anciennete_plein_mois", None)
+            ),
         )
+    # Plancher (SMIC net publié) d'une table : un SMIC des barèmes qui n'y est
+    # pas se dit sur le bulletin.
+    alerte_smic_ap = alerte_smic_de_l_activite_partielle(
+        calculs_des_indemnites, contexte.smic_horaire, year, month
+    )
+    if alerte_smic_ap and isinstance(contexte.alertes_baremes, list):
+        contexte.alertes_baremes.append(alerte_smic_ap)
     # CSG/CRDS de l'indemnité d'activité partielle, écrêtée au Smic (même
     # fonction dans les deux moteurs).
     lignes_csg_ap = lignes_csg_de_l_indemnite(
