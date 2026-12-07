@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import type { ActualHoursData } from '@/api/calendar';
+
 import { affichageArrondi, enRetard, retardProposable } from './arrondiDuJour';
 import { horairesAEnvoyer } from './horairesDuJour';
 
@@ -63,7 +65,7 @@ describe('le retard marqué à la main', () => {
   });
 
   it('ne se propose que sur un jour travaillé d’un mois arrondi', () => {
-    const saisi = { jour: 2, type: 'travail', heures_faites: 8 };
+    const saisi: ActualHoursData = { jour: 2, type: 'travail', heures_faites: 8 };
     expect(retardProposable(saisi, [saisi])).toBe(false);
     expect(retardProposable(saisi, [saisi, JOUR])).toBe(true);
     expect(retardProposable({ ...saisi, heures_faites: 0 }, [JOUR])).toBe(false);
