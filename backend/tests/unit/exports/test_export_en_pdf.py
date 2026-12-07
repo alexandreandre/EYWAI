@@ -8,7 +8,7 @@ from openpyxl import Workbook
 from PyPDF2 import PdfReader
 
 from app.modules.exports.application import service
-from app.modules.exports.infrastructure import providers
+from app.modules.exports.infrastructure import etat_recapitulatif, providers
 from app.shared.utils.export import generate_xlsx
 from app.shared.utils import export_pdf
 from app.shared.utils.export_pdf import pdf_depuis_le_classeur, texte_de_cellule, titre_du_pdf, xlsx_en_pdf
@@ -51,6 +51,26 @@ class TestConvertisseur:
         texte = _texte(xlsx_en_pdf(sortie.getvalue(), "Charges"))
         assert "Charges — Tableau des charges" in texte
         assert "Charges — Détail" in texte
+
+    def test_un_nom_de_salarie_ne_se_coupe_pas_au_milieu_d_un_mot(self):
+        """07/12 : l'état récapitulatif imprimait « HERNAND / EZ » sur deux lignes."""
+        colonnes = etat_recapitulatif.COLONNES_PDF
+        textes = [colonnes, ["HERNANDEZGARCIA Marine"] + ["2 124,09"] * (len(colonnes) - 1)]
+        nombres = [[False] * len(colonnes), [False] + [True] * (len(colonnes) - 1)]
+        largeurs = export_pdf._largeurs(textes, nombres, 6)
+        # 12 points de marges intérieures (6 de chaque côté, réglage de reportlab).
+        assert largeurs[0] - 12 >= export_pdf.stringWidth("HERNANDEZGARCIA", "Helvetica", 6)
+        assert sum(largeurs) <= export_pdf.LARGEUR_UTILE + 0.01
+
+    def test_un_nom_tout_en_capitales_n_est_pas_un_total(self):
+        lignes = [["Salarié", "Brut"], ["DUPONT MARIE", 2814.0], ["TOTAL — 1 bulletin", 2814.0]]
+        tableau = export_pdf._tableau(lignes)
+        polices = [rang[0].style.fontName for rang in tableau._cellvalues]
+        assert polices == ["Helvetica-Bold", "Helvetica", "Helvetica-Bold"]
+
+    def test_le_total_d_un_tableau_de_rubriques_reste_en_gras(self):
+        tableau = export_pdf._tableau([["Rubrique", "Montant"], ["SALAIRE BRUT", 2814.0], ["URSSAF", 12.5]])
+        assert [r[0].style.fontName for r in tableau._cellvalues][1:] == ["Helvetica-Bold", "Helvetica"]
 
     def test_beaucoup_de_lignes_tiennent_sur_plusieurs_pages(self):
         lignes = [{"N": i, "Libellé": f"Ligne {i}", "Montant": i * 1.5} for i in range(300)]

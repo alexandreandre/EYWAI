@@ -81,6 +81,21 @@ def _largeurs(textes: List[List[str]], nombres: List[List[bool]], taille: float)
                 souple[j] = max(souple[j], min(largeur, 60 * taille))
     for j in range(nb):
         besoin[j] = max(besoin[j], 14.0)
+    # Ni un nom ou un en-tête au milieu d'un mot (« HERNAND EZ », 07/12), ni un montant
+    # entre ses milliers, tant que la page le permet.
+    sans_coupe = [
+        max(
+            [besoin[j]]
+            + [
+                stringWidth(mot, "Helvetica-Bold", taille) + 13
+                for i in utiles
+                for mot in ([textes[i][j]] if nombres[i][j] else textes[i][j].split())
+            ]
+        )
+        for j in range(nb)
+    ]
+    if sum(sans_coupe) <= LARGEUR_UTILE:
+        besoin = sans_coupe
     reste = LARGEUR_UTILE - sum(besoin)
     total_souple = sum(souple)
     if reste <= 0 or not total_souple:
@@ -118,10 +133,13 @@ def _tableau(lignes: List[List[Any]]) -> LongTable:
     # Ligne de total (« SALAIRE BRUT », « NET A PAYER ») : son libellé en capitales.
     style_total = ParagraphStyle("total", parent=style, fontName="Helvetica-Bold")
     style_total_droite = ParagraphStyle("total_droite", parent=style_total, alignment=2)
+    liste_de_salaries = (textes[0][0] or "").strip().lower() in ("salarié", "nom", "matricule")
     for k in range(1, len(lignes)):
         libelle = next((t for j, t in enumerate(textes[k]) if t and not nombres[k][j]), "")
         # « SALAIRE BRUT », « NET A PAYER » : capitales et plusieurs mots (« URSSAF » seul n'est pas un total).
-        if " " in libelle.strip() and libelle.isupper():
+        # Une liste de salariés : un nom tout en capitales n'est pas un total.
+        en_capitales = " " in libelle.strip() and libelle.isupper() and not liste_de_salaries
+        if en_capitales or libelle.upper().startswith("TOTAL"):
             donnees[k] = [
                 Paragraph(t, style_total_droite if nombres[k][j] else style_total) for j, t in enumerate(textes[k])
             ]
