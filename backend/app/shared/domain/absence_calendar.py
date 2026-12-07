@@ -64,6 +64,19 @@ ABSENCE_CALENDAR_TYPES: frozenset[str] = frozenset(
     }
 )
 
+#: Jours non travaillés qu'un arrêt remplace, comme un jour de travail (retour
+#: du 02/12/2026 : « arrêt prioritaire »). N'y sont pas : le week-end, le repos et
+#: le férié (jamais retypés), les congés et autres absences d'une demande.
+TYPES_REMPLACES_PAR_UN_ARRET: frozenset[str] = frozenset(
+    {
+        "activite_partielle",
+        "absence_non_remuneree",
+        "absence_injustifiee",
+        "absent_a_typer",
+        "ecole",
+    }
+)
+
 # Clés d'un jour de planning que seul le serveur écrit.
 SERVER_OWNED_ABSENCE_KEYS: frozenset[str] = frozenset(
     {
@@ -132,6 +145,7 @@ __all__ = [
     "ABSENCE_TYPE_TO_CALENDAR_TYPE",
     "ORIGINE_ABSENCE",
     "SERVER_OWNED_ABSENCE_KEYS",
+    "TYPES_REMPLACES_PAR_UN_ARRET",
     "daterange_days",
     "is_absence_day",
     "strip_server_owned_keys",
