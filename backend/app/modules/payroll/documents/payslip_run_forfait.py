@@ -31,6 +31,10 @@ from app.modules.payroll.engine.calcul_cotisations import (
     ratio_plafond_periode,
 )
 from app.modules.payroll.engine.calcul_net import calculer_net_et_impot
+from app.modules.payroll.engine.mi_temps_therapeutique import (
+    CLE_SAISIE_MI_TEMPS_VALIDES,
+    appliquer_mi_temps_therapeutique,
+)
 from app.modules.payroll.engine.conge_parental import poser_la_mutuelle_du_conge_parental
 from app.shared.domain.suspension_non_indemnisee import CLE_SUSPENSIONS_DU_SALARIE
 from app.modules.payroll.engine.corrections_manuelles import (
@@ -459,11 +463,6 @@ def run_payslip_generation_forfait(
         # non travaillée, pas la journée entière (même règle qu'aux heures). Les
         # arrêts validés viennent des saisies du générateur : même source que
         # son alerte, même quand le planning a perdu le type d'arrêt.
-        from app.modules.payroll.engine.mi_temps_therapeutique import (
-            CLE_SAISIE_MI_TEMPS_VALIDES,
-            appliquer_mi_temps_therapeutique,
-        )
-
         planned_data_all_months, actual_data_all_months, _ = appliquer_mi_temps_therapeutique(
             planned_data_all_months,
             actual_data_all_months,
@@ -509,7 +508,14 @@ def run_payslip_generation_forfait(
     # compris), sont repris ici à leur date ; ceux que le bulletin suivant a
     # déjà repris ne sont pas recomptés.
     calendrier_etendu = appliquer_le_report_aux_evenements(
-        calendrier_etendu, [], Report.depuis_les_saisies(saisie_du_mois), year, month
+        calendrier_etendu,
+        [],
+        Report.depuis_les_saisies(saisie_du_mois),
+        year,
+        month,
+        # Le mi-temps thérapeutique repris se lit avec les arrêts validés, comme
+        # celui du mois (même source que le calcul et l'alerte).
+        mi_temps_valides=saisie_du_mois.get(CLE_SAISIE_MI_TEMPS_VALIDES),
     )
     # La trace des arrêts voit aussi les jours que l'ancien logiciel a traités :
     # le bulletin suivant ne doit pas les reprendre.

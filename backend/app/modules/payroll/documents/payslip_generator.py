@@ -1924,15 +1924,22 @@ def process_payslip_generation(
         # Le planning des deux mois voisins, déjà lu : l'horaire d'un mois
         # d'entrée ou de sortie se lit parfois chez eux (entrée le 28 : le jeudi
         # et le vendredi de la semaine sont en octobre ; cf. `heures_prevues`).
+        # Leurs jours du mi-temps qui ont payé du temps sont marqués aussi : un
+        # mois précédent tout en mi-temps est un mois payé (jours repoussés,
+        # `calcul_brut._mois_precedent_paye`, décision du 07/12).
         for voisin in dates_to_process:
             if (voisin["year"], voisin["month"]) == (year, month):
                 continue
             write_temp_json(
                 employee_path / "calendriers" / f"{voisin['month']:02d}.json",
-                (db_data_map.get((voisin["year"], voisin["month"])) or {}).get(
-                    "planned_calendar"
-                )
-                or {},
+                marquer_les_jours_payes(
+                    (db_data_map.get((voisin["year"], voisin["month"])) or {}).get(
+                        "planned_calendar"
+                    ),
+                    prevu_a_analyser,
+                    voisin["year"],
+                    voisin["month"],
+                ),
             )
         # Réel BRUT, sans le filet des heures sur arrêt. `payslip_run_heures`
         # ne le relit que sous la clé `calendrier`, qu'aucune ligne n'a en base

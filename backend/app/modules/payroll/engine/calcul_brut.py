@@ -1489,27 +1489,51 @@ def feries_retenus_avec_leur_absence(
         if evenement.get("type") == "ferie"
         and not evenement.get("is_regularisation_anterieure")
         and date.fromisoformat(evenement["date_complete"]) in dans_une_absence
+        # Férié d'un mi-temps entièrement travaillé : rien n'est retenu, il reste payé.
+        and _part_du_ferie_du_mi_temps(evenement) != 0
         else evenement
         for evenement in jours
     ], entier
 
 
+def _part_du_ferie_du_mi_temps(ferie: dict[str, Any]) -> float | None:
+    """Férié compris dans un mi-temps thérapeutique : la part retenue avec l'arrêt
+    (heures, ou jour au forfait), le reste étant payé comme un férié chômé (C. trav.
+    L3133-3, décision du 07/12/2026). None : un férié d'un autre arrêt."""
+    from app.modules.payroll.engine.mi_temps_therapeutique import CLE_FERIE_RETENU
+
+    part = ferie.get(CLE_FERIE_RETENU)
+    if part is None:
+        return None
+    try:
+        return max(float(part), 0.0)
+    except (TypeError, ValueError):
+        return None
+
+
 def _ferie_retenu_avec_son_absence(
     ferie: dict[str, Any], absence: dict[str, Any]
 ) -> dict[str, Any]:
-    """Le férié devient un jour de l'absence qui le couvre, retenu pour une journée."""
+    """Le férié devient un jour de l'absence qui le couvre, retenu pour une journée ;
+    dans un mi-temps thérapeutique, pour sa seule part non travaillée."""
     jour = {
         cle: valeur
         for cle, valeur in absence.items()
         if cle not in ("quotite_absence", "demi_journee", "jour", "mois", "annee")
     }
+    part = _part_du_ferie_du_mi_temps(ferie)
     jour.update(
         {
             "date_complete": ferie["date_complete"],
-            "heures": 0.0,
+            # 0 h : la journée (repli sur la durée du contrat ; 1 jour au forfait).
+            "heures": part if part else 0.0,
             "ferie_compris_dans_l_absence": True,
         }
     )
+    if part:
+        jour["mi_temps_therapeutique"] = True
+        if ferie.get("quotite_mi_temps") is not None:
+            jour["quotite_mi_temps"] = ferie["quotite_mi_temps"]
     return jour
 
 
@@ -1554,7 +1578,13 @@ def _mois_precedent_paye(
     jours_prevus: Optional[List[Dict[str, Any]]], debut_du_mois: date
 ) -> Optional[bool]:
     """Le mois civil précédent avait-il au moins un jour travaillé ou payé au
-    planning ? None si le planning des mois voisins n'est pas fourni."""
+    planning ? None si le planning des mois voisins n'est pas fourni.
+
+    Un jour du mi-temps thérapeutique qui a payé du temps (`temps_mi_temps_paye`,
+    posé par le générateur) est payé : un mois tout en mi-temps n'est pas absent
+    (décision du 07/12/2026)."""
+    from app.modules.payroll.engine.mi_temps_therapeutique import CLE_TEMPS_PAYE
+
     precedent = debut_du_mois - timedelta(days=1)
     du_mois = [
         j
@@ -1565,6 +1595,7 @@ def _mois_precedent_paye(
         return None
     return any(
         j.get("type") in ("travail", "work", "conges_payes", "ecole", "activite_partielle")
+        or bool(j.get(CLE_TEMPS_PAYE))
         for j in du_mois
     )
 

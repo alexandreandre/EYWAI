@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import calendar
 import copy
+import sys
 from datetime import date
 from types import SimpleNamespace
 
@@ -187,23 +188,25 @@ METALLURGIE = {"bareme_convention": "metallurgie_3248", "deduire_ijss_sans_subro
 def test_un_mois_entier_de_mi_temps_paie_les_heures_faites(calcul, reglages):
     d = calcul(reglages=reglages)
 
-    # 20 jours ouvrés hors férié, 3,5 h faites sur 7 : 3,5 h retenues par jour, et
-    # le férié du 11/11, compris dans l'arrêt, retenu avec lui (7 h) comme dans un
-    # arrêt ordinaire. Pas de retenue du mois entier : les 70 h faites sont payées.
+    # 20 jours ouvrés hors férié, 3,5 h faites sur 7 : 3,5 h retenues par jour.
+    # Le férié du 11/11, compris dans le mi-temps, est un jour du mi-temps : sa
+    # part travaillée (50 % × 7 h) est payée comme férié chômé, seules 3,5 h sont
+    # retenues (décision du 07/12 ; 7 h avant). Pas de retenue du mois entier.
     assert _lignes(d, "absence intégrale") == []
     retenues = [l for l in d.get("details_absences") or [] if l.get("perte") and "arrêt" in str(l.get("libelle")).lower()]
-    assert round(sum(float(l.get("quantite") or 0) for l in retenues), 2) == 20 * 3.5 + 7.0
+    assert round(sum(float(l.get("quantite") or 0) for l in retenues), 2) == 20 * 3.5 + 3.5
     # La quotité du mois, 50 %, tient le maintien à la part non travaillée.
     maintien = (d.get("bloc_maintien") or {}).get("maintien") or {}
     assert 0 < float(maintien.get("maintien_cible") or 0) <= SALAIRE / 2 + 0.01
     if reglages:
         assert maintien.get("bareme") == "metallurgie_3248"
-    # Le brut : les 70 h faites au taux horaire du mois, plus le maintien versé
-    # (rien sans réglage : les IJSS estimées couvrent la cible, déduites).
+    # Le brut : les 70 h faites et la moitié payée du férié (3,5 h) au taux
+    # horaire du mois, plus le maintien versé (rien sans réglage : les IJSS
+    # estimées couvrent la cible, déduites).
     taux = float(retenues[0]["taux"])
     verse = float(maintien.get("maintien_verse") or 0)
     assert (verse > 0) == bool(reglages)
-    assert float(d["salaire_brut"]) == pytest.approx(20 * 3.5 * taux + verse, abs=0.02)
+    assert float(d["salaire_brut"]) == pytest.approx((20 * 3.5 + 3.5) * taux + verse, abs=0.02)
 
 
 def test_un_mois_entier_sans_rien_fait_reste_une_absence_integrale(calcul):
@@ -218,6 +221,12 @@ def test_au_forfait_un_mois_entier_de_mi_temps_retient_la_moitie(calcul):
 
     assert _lignes(d, "absence intégrale") == []
     assert float(d["salaire_brut"]) > SALAIRE / 2 - 1
+    # Chaque jour ouvré de la période (jusqu'au 20/11 au forfait) retient une
+    # demi-journée ; le férié du 11/11, jour du mi-temps, aussi (une journée
+    # avant la décision du 07/12).
+    retenues = {l["libelle"]: float(l["quantite"]) for l in _lignes(d, "Absence maladie du")}
+    assert retenues["Absence maladie du 11/11/26"] == 0.5
+    assert len(retenues) == 15 and set(retenues.values()) == {0.5}
 
 
 def test_au_forfait_planning_sans_type_d_arret_la_demande_validee_suffit(calcul, monkeypatch):
@@ -237,3 +246,74 @@ def test_au_forfait_planning_sans_type_d_arret_la_demande_validee_suffit(calcul,
     codes = [a.get("code") for a in d.get("alertes_baremes") or []]
     assert "mi_temps_therapeutique_paye" in codes
     assert float(d["salaire_brut"]) > SALAIRE / 2 - 1
+
+
+# --- Mois précédent tout en mi-temps : il est payé (point 5 du 07/12) ---------------
+
+_CALENDRIERS = _calendriers
+
+
+def _octobre_aussi_en_mi_temps(mois: int, *, forfait: bool, faites: float | None) -> tuple[dict, dict]:
+    """Octobre (le mois précédent) tout en mi-temps thérapeutique aussi, au même temps fait."""
+    if mois != 10:
+        return _CALENDRIERS(mois, forfait=forfait, faites=faites)
+    prevu, reel = [], []
+    unite = 1.0 if forfait else 7.0
+    for d in _jours(10):
+        if d.weekday() >= 5:
+            prevu.append({"jour": d.day, "type": "weekend", "heures_prevues": 0.0})
+            continue
+        prevu.append({
+            "jour": d.day, "type": "arret_maladie", "heures_prevues": 0.0, "arret_type": TPT,
+            "subrogation_active": False,
+            "date_debut_arret_reel": "2026-10-01", "date_fin_arret_reel": "2026-10-31",
+            "entree_avant_absence": {"type": "travail", "heures_prevues": unite},
+        })
+        if faites is not None:
+            reel.append({"jour": d.day, "type": "travail", "heures_faites": faites})
+    return {"calendrier_prevu": prevu}, {"calendrier_reel": reel}
+
+
+@pytest.mark.parametrize("faites, paye", [(3.5, True), (0.0, False)], ids=["mi_temps_50", "temoin_rien_fait"])
+def test_un_mois_precedent_tout_en_mi_temps_compte_comme_paye(calcul, monkeypatch, faites, paye):
+    """Aux heures, les jours repoussés du mois précédent (`_jours_repousses_non_retenus`)
+    se jugent sur son planning : un mois tout en mi-temps qui a payé du temps est payé,
+    ses jours repoussés restent à retenir. Témoin : rien fait, le mois était absent."""
+    from app.modules.payroll.engine.calcul_brut import _jours_repousses_non_retenus
+
+    monkeypatch.setattr(sys.modules[__name__], "_calendriers", _octobre_aussi_en_mi_temps)
+    lus: list[list[dict]] = []
+    lire = payslip_run_heures.jours_prevus_autour_du_mois
+    monkeypatch.setattr(
+        payslip_run_heures, "jours_prevus_autour_du_mois", lambda *a, **k: lus.append(lire(*a, **k)) or lus[-1]
+    )
+
+    calcul(faites=faites)
+
+    assert lus
+    repousses = [date(ANNEE, 10, 29), date(ANNEE, 10, 30)]
+    assert _jours_repousses_non_retenus({}, repousses, lus[-1], date(ANNEE, MOIS, 1)) is paye
+
+
+@pytest.mark.parametrize("faites, sans_travail", [(1.0, False), (0.0, True)], ids=["mi_temps_50", "temoin_rien_fait"])
+def test_au_forfait_une_periode_toute_en_mi_temps_payee_n_est_pas_sans_travail(calcul, monkeypatch, faites, sans_travail):
+    """Au forfait, la période du 21/10 au 20/11, toute en mi-temps à 50 % : des jours
+    payés, donc pas « sans travail » pour la règle des fériés (comme aux heures). Le
+    férié du 11/11 ne retient que sa demi-journée. Témoin : rien fait, sans travail."""
+    from app.modules.payroll.engine import calcul_brut_forfait
+
+    monkeypatch.setattr(sys.modules[__name__], "_calendriers", _octobre_aussi_en_mi_temps)
+    vus: list[bool] = []
+    regle = calcul_brut_forfait.feries_retenus_avec_leur_absence
+    monkeypatch.setattr(
+        calcul_brut_forfait,
+        "feries_retenus_avec_leur_absence",
+        lambda *a, **k: vus.append(k["mois_sans_travail"]) or regle(*a, **k),
+    )
+
+    d = calcul(forfait=True, faites=faites)
+
+    assert vus == [sans_travail]
+    if not sans_travail:
+        retenues = {l["libelle"]: float(l["quantite"]) for l in _lignes(d, "Absence maladie du")}
+        assert retenues["Absence maladie du 11/11/26"] == 0.5
