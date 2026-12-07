@@ -58,6 +58,12 @@ export function ajouterLesJours(selection: readonly Date[], ajout: readonly Date
   return [...parCle.values()].sort((x, y) => x.getTime() - y.getTime());
 }
 
+/** La liste sans ce jour : la croix « Retirer » d'une ligne (retour du 03/12). */
+export function retirerUnJour(selection: readonly Date[] | undefined, jour: Date): Date[] {
+  const cle = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  return (selection ?? []).filter((d) => cle(d) !== cle(jour));
+}
+
 /** « 5 jours ajoutés. 2 jours de week-end et 1 jour férié non ajoutés. » */
 export function phrasePeriodeAjoutee(periode: PeriodeDeConge): string {
   const n = periode.jours.length;
