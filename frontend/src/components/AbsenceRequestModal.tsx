@@ -891,6 +891,9 @@ export function AbsenceRequestModal({
             : []),
           { value: "evenement_familial" as const, label: "Événement Familial" },
           { value: "sans_solde" as const, label: "Congé sans solde" },
+          // Hors événements légaux (décès d'un grand-parent, 03/12) : payée
+          // comme un jour travaillé, sans solde à débiter.
+          { value: "absence_payee" as const, label: "Absence payée accordée par l'entreprise" },
           { value: CHOIX_CONGE_PARENTAL, label: LIBELLE_CONGE_PARENTAL },
         ]
       : EMPLOYEE_REQUESTABLE_ABSENCE_TYPES.filter(
@@ -905,7 +908,7 @@ export function AbsenceRequestModal({
 
   // Pose groupée : les types qui ne dépendent pas du salarié (soldes,
   // événements familiaux) ; un pont se pose en congés payés.
-  const TYPES_POSE_GROUPEE: readonly string[] = ["conge_paye", "rtt", "sans_solde"];
+  const TYPES_POSE_GROUPEE: readonly string[] = ["conge_paye", "rtt", "sans_solde", "absence_payee"];
   const optionsDeType = enGroupe
     ? absenceTypeOptions.filter((o) => TYPES_POSE_GROUPEE.includes(String(o.value)))
     : absenceTypeOptions;

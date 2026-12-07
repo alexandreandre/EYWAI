@@ -577,6 +577,7 @@ _NATURES_DU_CALENDRIER = {
     "rtt": "autre",
     "conge": "autre",
     "evenement_familial": "autre",
+    "absence_payee": "autre",
 }
 
 

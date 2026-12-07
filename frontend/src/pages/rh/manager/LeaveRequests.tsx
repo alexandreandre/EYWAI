@@ -39,6 +39,7 @@ const TYPE_LABELS: Record<AbsencePendingManagerItem['type'], string> = {
   repos_compensateur: 'Repos compensateur',
   recuperation_modulation: 'Récupération modulation',
   evenement_familial: 'Événement familial',
+  absence_payee: "Absence payée accordée par l'entreprise",
   arret_maladie: 'Arrêt maladie',
   arret_at: 'Accident du travail',
   arret_paternite: 'Congé paternité',

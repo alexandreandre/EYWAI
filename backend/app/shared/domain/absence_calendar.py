@@ -44,12 +44,16 @@ ORIGINE_ABSENCE = "absence"
 #: salarié 068 (Colorplast) : absence déduite sur la référence journalière légale
 #: puis maintien intégral du salaire, brut inchangé. Il écrit désormais son
 #: propre type, que le moteur lit.
+#: `absence_payee` (ABS-PAYEE, 03/12) : absence accordée et payée par
+#: l'entreprise, hors événements légaux (le décès d'un grand-parent n'en est
+#: pas un, C. trav. L3142-1). Payée comme un jour travaillé.
 ABSENCE_TYPE_TO_CALENDAR_TYPE: dict[str, str] = {
     "conge_paye": "conges_payes",
     "rtt": "rtt",
     "repos_compensateur": "conge",
     "recuperation_modulation": "conges_payes",
     "evenement_familial": "evenement_familial",
+    "absence_payee": "absence_payee",
     "sans_solde": "absence_non_remuneree",
 }
 
@@ -59,6 +63,7 @@ ABSENCE_CALENDAR_TYPES: frozenset[str] = frozenset(
         "conge",
         "conges_payes",
         "evenement_familial",
+        "absence_payee",
         "rtt",
         "absence_non_remuneree",
     }

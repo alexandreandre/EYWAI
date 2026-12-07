@@ -170,3 +170,30 @@ describe('saisieGroupeeLaisseLeJour : des heures sans type ne retypent pas un co
     expect(saisieGroupeeLaisseLeJour({ type: 'travail', heures_faites: 7 }, 'conges_payes')).toBe(false);
   });
 });
+
+describe('ABS-PAYEE : « Absence payée accordée par l’entreprise » (03/12)', () => {
+  it('se pose depuis toutes les listes de saisie, en masse comme jour par jour', async () => {
+    const { getCalendarTypeLabel } = await import('./calendarTypes');
+    for (const ap of [true, false]) {
+      expect(valeurs(typesDeSaisie(ap))).toContain('absence_payee');
+      expect(valeurs(editableTypeOptionsFor('travail', ap))).toContain('absence_payee');
+    }
+    expect(getCalendarTypeLabel('absence_payee')).toBe("Absence payée accordée par l'entreprise");
+  });
+
+  it('le jour n’est pas travaillé : son réel passe à 0, sauf réel saisi', () => {
+    expect(reelApresChangementDeType('absence_payee', 'travail')).toBe(0);
+    expect(reelApresChangementDeType('absence_payee', 'travail', 3.5)).toBe(3.5);
+  });
+
+  it('des heures saisies sans type ne le retypent pas', () => {
+    expect(saisieGroupeeLaisseLeJour({ heures_faites: 7, type_par_defaut: 'travail' }, 'absence_payee')).toBe(true);
+  });
+
+  it('ni copié au mois suivant, ni effacé par le vidage', async () => {
+    const { NON_COPYABLE_DAY_TYPES } = await import('./calendarTypes');
+    const { jourGardeParLeVidage } = await import('./viderCalendrier');
+    expect(NON_COPYABLE_DAY_TYPES.has('absence_payee')).toBe(true);
+    expect(jourGardeParLeVidage({ jour: 5, type: 'absence_payee', heures_prevues: 7 } as never)).toBe(true);
+  });
+});

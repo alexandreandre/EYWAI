@@ -51,10 +51,13 @@ from app.modules.payroll.engine import legal_constants as lc
 
 # Jours qui empêchent la retenue « absence intégrale du mois ».
 # `ecole` : journée payée hors entreprise (alternant). Sans elle, un mois
-# sans jour « travail » effacerait aussi ces journées. Un jour de mi-temps
-# thérapeutique où du temps est fait ou payé compte aussi (marque
-# `temps_mi_temps_paye`, posée par le générateur sur le planning du mois).
-TYPES_JOURS_COUVERTS = frozenset({"travail", "conges_payes", "ecole", "activite_partielle"})
+# sans jour « travail » effacerait aussi ces journées. `absence_payee` : jour
+# payé comme travaillé (ABS-PAYEE). Un jour de mi-temps thérapeutique où du
+# temps est fait ou payé compte aussi (marque `temps_mi_temps_paye`, posée par
+# le générateur sur le planning du mois).
+TYPES_JOURS_COUVERTS = frozenset(
+    {"travail", "conges_payes", "ecole", "activite_partielle", "absence_payee"}
+)
 
 
 def jour_couvert(jour: Dict[str, Any]) -> bool:

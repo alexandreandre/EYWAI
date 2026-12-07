@@ -74,6 +74,7 @@ _LIBELLES = {
     "conge": "congé",
     "rtt": "RTT",
     "evenement_familial": "événement familial",
+    "absence_payee": "absence payée par l'entreprise",
     "absence_non_remuneree": "absence non rémunérée",
     "sans_solde": "congé sans solde",
     "conge_sans_solde": "congé sans solde",

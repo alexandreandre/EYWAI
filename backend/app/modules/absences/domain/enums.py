@@ -15,6 +15,9 @@ AbsenceType = Literal[
     "repos_compensateur",
     "recuperation_modulation",
     "evenement_familial",
+    # Absence payée accordée par l'entreprise (ABS-PAYEE, 03/12) : hors
+    # événements légaux, payée comme un jour travaillé.
+    "absence_payee",
     "arret_maladie",
     "arret_at",
     "arret_paternite",

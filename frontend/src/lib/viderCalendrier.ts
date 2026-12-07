@@ -20,6 +20,7 @@ export const TYPES_GARDES_AU_VIDAGE: ReadonlySet<string> = new Set([
   'conge',
   'conges_payes',
   'evenement_familial',
+  'absence_payee',
   'rtt',
   'absence_non_remuneree',
   'activite_partielle',
