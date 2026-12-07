@@ -176,6 +176,9 @@ class SoldeReprisResponse(BaseModel):
     month: Optional[int] = None
     hours: float
     notes: list[str] = Field(default_factory=list)
+    #: Les mouvements que « Solde initial » remplace, et leurs mois (None : début d'année).
+    movement_count: int = 1
+    months: list[Optional[int]] = Field(default_factory=list)
 
 
 class ManualAdjustmentCreate(BaseModel):

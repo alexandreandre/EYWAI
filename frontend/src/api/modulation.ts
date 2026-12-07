@@ -118,6 +118,10 @@ export interface SoldeRepris {
   month: number | null;
   hours: number;
   notes: string[];
+  /** Les mouvements que « Solde initial » remplace (toutes les reprises de l'année). */
+  movement_count?: number;
+  /** Leurs mois (null : début d'année). */
+  months?: (number | null)[];
 }
 
 export interface ModulationWorkflowStatus {

@@ -553,11 +553,13 @@ def _mois_du_plus_recent(lignes: list[dict[str, Any]]) -> int | None:
 def solde_repris_de(movements: list[dict[str, Any]], annee: int) -> SoldeRepris | None:
     """Le solde repris de l'année, ou None s'il n'y en a pas.
 
-    Ses mouvements : les soldes initiaux actifs de l'année, et les ajustements
-    du script de reprise datés du mois de la reprise (le mois de leur note).
-    Le mois de la reprise est celui du solde initial (le plus récent s'il y en
-    a plusieurs), sinon celui des ajustements de reprise ; jamais le plus
-    tardif des mouvements."""
+    Ses mouvements : les soldes initiaux actifs de l'année, et TOUS les
+    ajustements du script de reprise de l'année, quel que soit leur mois
+    (relecture du 06/12 : une reprise d'un autre mois que le solde initial,
+    gardée, s'ajoutait au nouveau solde). Chacun est daté du mois de sa reprise
+    (le mois de sa note). Le mois de la reprise est celui du solde initial (le
+    plus récent s'il y en a plusieurs), sinon celui des ajustements de reprise ;
+    jamais le plus tardif des mouvements."""
     actifs = [
         m
         for m in movements
@@ -575,7 +577,7 @@ def solde_repris_de(movements: list[dict[str, Any]], annee: int) -> SoldeRepris 
         mois = _mois_du_plus_recent(marquees)
     else:
         return None
-    repris = ouvertures + [m for m in marquees if mois is not None and int(m["month"]) == mois]
+    repris = ouvertures + marquees
     return SoldeRepris(
         annee=int(annee),
         mois=mois,

@@ -479,6 +479,20 @@ def marquer_remplaces(movement_ids: list[str], remplace_par: str) -> list[dict[s
     return resp.data or []
 
 
+def mouvements_par_ids(movement_ids: list[str]) -> list[dict[str, Any]]:
+    """Les lignes demandées (id, statut, métadonnée), relues en base : l'état
+    réel après une écriture dont la réponse s'est perdue."""
+    if not movement_ids:
+        return []
+    resp = (
+        supabase.table("employee_modulation_movements")
+        .select("id, status, metadata")
+        .in_("id", movement_ids)
+        .execute()
+    )
+    return resp.data or []
+
+
 def annuler_mouvement(movement_id: str, metadata: dict[str, Any]) -> list[dict[str, Any]]:
     """Un mouvement qui n'a pas pu prendre effet : annulé, gardé pour la trace.
     Rend la ligne annulée (vide si rien n'a été annulé)."""
