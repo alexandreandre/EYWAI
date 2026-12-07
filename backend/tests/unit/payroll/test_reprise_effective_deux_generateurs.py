@@ -71,9 +71,11 @@ def _juin(brut: float, heures: float) -> dict:
     }
 
 
-def _octobre(banc, profil, juin: dict, *, reel_de_juin_recopie: bool = True) -> dict:  # noqa: F811
+def _octobre(
+    banc, profil, juin: dict, *, reel_de_juin_recopie: bool = True, bareme: str | None = "metallurgie_3248"  # noqa: F811
+) -> dict:
     banc.base.tables["company_maintenance_settings"] = [
-        {"company_id": SOCIETE, "bareme_convention": "metallurgie_3248"}
+        {"company_id": SOCIETE, **({"bareme_convention": bareme} if bareme else {})}
     ]
     banc.base.tables["payslips"] = [{**juin, "employee_id": f"salarie-{profil}"}]
     second = ("2026-07-01", "2026-10-31")
@@ -135,7 +137,10 @@ def test_bulletins_illisibles_regle_d_avant_et_le_bulletin_le_dit(banc, profil, 
     assert _maintien(donnees) > 0.0
     assert ALERTE not in _alertes(donnees)
     codes = [a.get("code") for a in donnees.get("alertes_baremes") or [] if isinstance(a, dict)]
-    assert "repli_arrets_illisibles" in codes
+    # Métallurgie : la règle de la reprise effective n'a pas pu s'appliquer. Les
+    # arrêts, eux, sont lus : pas d'alerte de prolongation.
+    assert "repli_reprise_effective" in codes
+    assert "repli_arrets_illisibles" not in codes
 
 
 @pytest.mark.parametrize("profil", DEUX_GENERATEURS)
@@ -148,5 +153,39 @@ def test_un_bulletin_de_periode_illisible_le_bulletin_le_dit(banc, profil):  # n
     assert _maintien(donnees) > 0.0
     assert ALERTE not in _alertes(donnees)
     alertes = [a for a in donnees.get("alertes_baremes") or [] if isinstance(a, dict)]
-    (repli,) = [a for a in alertes if a.get("code") == "repli_arrets_illisibles"]
-    assert "crédit neuf" in repli["message"]
+    (repli,) = [a for a in alertes if a.get("code") == "repli_reprise_effective"]
+    assert "91.1.3" in repli["message"] and "crédit neuf" in repli["message"]
+    assert "repli_arrets_illisibles" not in [a.get("code") for a in alertes]
+
+
+def _messages(donnees: dict) -> list[str]:
+    return [str(a.get("message")) for a in donnees.get("alertes_baremes") or [] if isinstance(a, dict)]
+
+
+@pytest.mark.parametrize("bareme", ["plasturgie_0292", None])
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_hors_metallurgie_un_bulletin_illisible_ne_parle_pas_de_l_art_91_1_3(banc, profil, bareme):  # noqa: F811
+    """Relecture du 07/12 : `poser_les_reprises` tourne pour toutes les
+    conventions. En plasturgie, ou sans barème, la reprise effective ne joue
+    pas : un bulletin illisible n'y change rien, et le bulletin n'en dit rien."""
+    juin = _juin(brut=0.0, heures=0.0)
+    juin["payslip_data"]["en_tete"] = {"date_debut_periode": "juin", "date_fin_periode": None}
+    donnees = _octobre(banc, profil, juin, bareme=bareme)
+    codes = [a.get("code") for a in donnees.get("alertes_baremes") or [] if isinstance(a, dict)]
+    assert "repli_reprise_effective" not in codes
+    assert "repli_arrets_illisibles" not in codes
+    assert not [m for m in _messages(donnees) if "91.1.3" in m]
+
+
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_hors_metallurgie_des_bulletins_non_lus_ne_disent_rien(banc, profil, monkeypatch):  # noqa: F811
+    from app.modules.payroll.infrastructure import arrets_connus
+
+    def en_panne(*_a, **_k):
+        raise ConnectionError("base injoignable")
+
+    monkeypatch.setattr(arrets_connus, "_bulletins_des_mois", en_panne)
+    donnees = _octobre(banc, profil, _juin(brut=0.0, heures=0.0), bareme="plasturgie_0292")
+    codes = [a.get("code") for a in donnees.get("alertes_baremes") or [] if isinstance(a, dict)]
+    assert "repli_reprise_effective" not in codes
+    assert not [m for m in _messages(donnees) if "91.1.3" in m]

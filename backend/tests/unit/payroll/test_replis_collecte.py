@@ -58,7 +58,8 @@ def test_la_fusion_garde_les_alertes_du_bulletin_sans_doublon():
 
 def test_chaque_code_a_son_message():
     codes = [v for k, v in vars(replis).items() if k.startswith("CODE_REPLI_")]
-    assert len(codes) == 25
+    # 26 : la reprise effective (métallurgie) a son code depuis la relecture du 07/12.
+    assert len(codes) == 26
     for code in codes:
         message = replis.alerte_de_repli(code)["message"]
         assert "À vérifier avant de" in message
@@ -143,7 +144,10 @@ SITES = [
     ("documents/payslip_run_forfait.py", "CODE_REPLI_FORFAIT_ANCIENNETE", 1),
     ("application/heures_sur_arret.py", "CODE_REPLI_ARRETS_ILLISIBLES", 1),
     ("documents/payslip_run_heures.py", "CODE_REPLI_ARRETS_ILLISIBLES", 1),
-    ("infrastructure/arrets_connus.py", "CODE_REPLI_ARRETS_ILLISIBLES", 1),
+    # Les arrêts connus ne savent pas la convention : le maintien dit la reprise
+    # non lue, seulement en métallurgie (relecture du 07/12).
+    ("infrastructure/arrets_connus.py", "CODE_REPLI_ARRETS_ILLISIBLES", 0),
+    ("engine/maintien_salaire_service.py", "CODE_REPLI_REPRISE_EFFECTIVE", 1),
     ("engine/maintien_salaire_service.py", "CODE_REPLI_TAUX_MAINTIEN", 2),
     ("engine/maintien_salaire_service.py", "CODE_REPLI_HS_MAINTIEN", 1),
     ("infrastructure/salaires_de_reference.py", "CODE_REPLI_BRUTS_IJSS", 1),
@@ -198,3 +202,13 @@ def test_arrets_connus_illisibles_se_signalent_sur_le_bulletin():
     assert "arrets_connus" not in arret
     assert [a["code"] for a in alertes] == ["repli_arrets_illisibles"]
     assert "prolongation" in alertes[0]["message"]
+
+
+def test_l_art_91_1_3_n_est_cite_que_par_la_reprise_effective():
+    """Relecture du 07/12 : l'alerte des arrêts illisibles sort pour toutes les
+    conventions ; elle ne parle pas de la métallurgie."""
+    illisibles = replis.alerte_de_repli("repli_arrets_illisibles")["message"]
+    assert "prolongation" in illisibles
+    assert "91.1.3" not in illisibles and "métallurgie" not in illisibles
+    reprise = replis.alerte_de_repli("repli_reprise_effective")["message"]
+    assert "91.1.3" in reprise and "crédit neuf" in reprise

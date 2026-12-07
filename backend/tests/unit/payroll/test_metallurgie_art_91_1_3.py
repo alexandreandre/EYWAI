@@ -290,3 +290,41 @@ def test_une_reprise_dans_la_serie_rouvre_le_credit():
     plan = _plan([PREMIER, second, C_NOVEMBRE])
     assert plan.arret_du_jour(date(2026, 11, 5)).sans_reprise_depuis is None
     assert plan.arret_du_jour(date(2026, 7, 1)).sans_reprise_depuis is None
+
+
+# --- Reprise non lue (bulletins illisibles) : l'alerte seulement si elle compte
+# (relecture du 07/12 : jamais d'alerte de métallurgie en plasturgie).
+
+def _douteux():
+    return ArretDuPlan(date(2026, 7, 1), date(2026, 10, 31), "maladie_simple", reprise_non_lue=True)
+
+
+def test_une_reprise_non_lue_se_dit_quand_la_regle_aurait_joue():
+    plan = _plan([PREMIER, _douteux()])
+    assert plan.arret_du_jour(date(2026, 7, 1)).reprise_non_lue_depuis == date(2026, 5, 31)
+    assert plan.reprise_non_lue
+
+
+def test_une_reprise_non_lue_ne_dit_rien_quand_la_regle_ne_jouait_pas():
+    # Pas d'arrêt à cheval sur un 1er janvier : la règle d'avant de toute façon.
+    plan = _plan([ArretDuPlan(date(2026, 1, 5), date(2026, 5, 31), "maladie_simple"), _douteux()])
+    assert plan.arret_du_jour(date(2026, 7, 1)).reprise_non_lue_depuis is None
+    assert not plan.reprise_non_lue
+    # Plasturgie : la reprise effective n'y joue jamais.
+    plasturgie = plan_conventionnel(
+        [PREMIER, _douteux()], bareme=PLASTURGIE, est_cadre=False, date_anciennete=ANCIENNETE
+    )
+    assert not plasturgie.reprise_non_lue
+
+
+def test_la_reprise_non_lue_se_lit_dans_les_arrets_connus():
+    arrets = arrets_pour_le_plan(
+        [
+            {"debut": "2024-01-01", "fin": "2026-05-31", "type": "maladie_simple"},
+            {"debut": "2026-07-01", "fin": "2026-10-31", "type": "maladie_simple", "reprise_non_lue": True},
+        ],
+        date(2026, 10, 1),
+        date(2026, 10, 31),
+        "maladie_simple",
+    )
+    assert [a.reprise_non_lue for a in arrets] == [False, True]

@@ -74,6 +74,9 @@ class ArretDuPlan:
     #: neuf, comme un arrêt du lendemain) ; None : Martine ne sait pas, la règle
     #: d'avant (seul l'arrêt du lendemain continue le rang).
     reprise_avant: Optional[bool] = None
+    #: La reprise n'a pas pu être lue (bulletins illisibles ou non lus) : la
+    #: règle d'avant, et le bulletin le dit si la règle aurait joué.
+    reprise_non_lue: bool = False
 
 
 @dataclass
@@ -96,6 +99,9 @@ class ArretRejoue:
     #: Fin de l'arrêt précédent quand l'écart n'a aucun jour travaillé
     #: (`reprise_avant=False`) : le rang continue, le bulletin le dit.
     sans_reprise_depuis: Optional[date] = None
+    #: Fin de l'arrêt précédent quand la reprise n'a pas pu être lue alors que
+    #: la règle aurait joué (métallurgie, série à cheval sur un 1er janvier).
+    reprise_non_lue_depuis: Optional[date] = None
 
     def contient(self, jour: date) -> bool:
         return self.debut <= jour <= self.fin
@@ -111,6 +117,11 @@ class PlanConventionnel:
             if arret.contient(jour):
                 return arret
         return None
+
+    @property
+    def reprise_non_lue(self) -> bool:
+        """Une reprise non lue a pu ouvrir un crédit neuf à tort (le bulletin le dit)."""
+        return any(a.reprise_non_lue_depuis is not None for a in self.arrets)
 
 
 def _date(valeur: Any) -> Optional[date]:
@@ -149,6 +160,7 @@ def arrets_pour_le_plan(
                 f,
                 str(autre.get("type") or "maladie_simple"),
                 reprise_avant=reprise if isinstance(reprise, bool) else None,
+                reprise_non_lue=autre.get("reprise_non_lue") is True,
             )
         )
     if not any(a.debut <= fin and debut <= a.fin for a in arrets):
@@ -251,13 +263,18 @@ def plan_conventionnel(
         # chaîne d'avant : tant qu'aucune reprise effective n'a eu lieu depuis
         # l'arrêt à cheval, chaque arrêt suivant y reste, sans crédit neuf
         # (relecture du 06/12/2026).
-        ecart_sans_travail = (
-            chaine[0].reprise_avant is False
+        regle_applicable = (
+            par_annee
             and fin_precedente is not None
             and debut_de_la_serie is not None
             and (debut - fin_precedente).days > 1
             and debut_de_la_serie.year < fin_precedente.year
         )
+        ecart_sans_travail = bool(regle_applicable) and chaine[0].reprise_avant is False
+        # La reprise n'a pas pu être lue là où la règle aurait joué : le crédit
+        # neuf de la règle d'avant est peut-être faux. Ailleurs (plasturgie,
+        # série sans arrêt à cheval), le doute ne change rien : rien à dire.
+        reprise_non_lue = bool(regle_applicable) and chaine[0].reprise_non_lue
         sans_reprise = (
             par_annee
             and fin_precedente is not None
@@ -282,6 +299,7 @@ def plan_conventionnel(
             debut=debut, fin=jours[-1], type_arret=type_arret, famille=famille,
             mois_anciennete=mois, tranche=tranche, jours=jours,
             sans_reprise_depuis=fin_precedente if sans_reprise and ecart_sans_travail else None,
+            reprise_non_lue_depuis=fin_precedente if reprise_non_lue and not ecart_sans_travail else None,
         )
         rejoues.append(rejoue)
         fin_precedente = jours[-1]
