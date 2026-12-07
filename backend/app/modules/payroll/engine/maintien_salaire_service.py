@@ -2986,6 +2986,15 @@ def _calculer_maintien(
             arret, contexte, bareme, arret_type, date_debut_arret,
             date_fin_arret or date_debut_arret,
         )
+        if plan_conv.reprise_non_lue:
+            # Métallurgie seulement, et quand la règle aurait joué : jamais une
+            # alerte de l'art. 91.1.3 pour une autre convention (relecture du 07/12).
+            from app.modules.payroll.engine.replis import (
+                CODE_REPLI_REPRISE_EFFECTIVE,
+                signaler_repli,
+            )
+
+            signaler_repli(contexte, CODE_REPLI_REPRISE_EFFECTIVE)
         carence = _carence_au_bareme(
             carence, plan_conv, bareme, date_debut_arret, date_fin_arret or date_debut_arret
         )

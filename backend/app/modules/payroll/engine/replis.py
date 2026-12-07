@@ -43,6 +43,7 @@ CODE_REPLI_SOLDES_CONGES = "repli_soldes_conges"
 CODE_REPLI_VARIABLES_AUTO = "repli_variables_auto"
 CODE_REPLI_REGLAGES_CONGES = "repli_reglages_conges"
 CODE_REPLI_ARRETS_ILLISIBLES = "repli_arrets_illisibles"
+CODE_REPLI_REPRISE_EFFECTIVE = "repli_reprise_effective"
 CODE_REPLI_PRETS = "repli_prets"
 CODE_REPLI_AVANTAGE_PRET = "repli_avantage_pret"
 CODE_REPLI_RETENUES_A_RECALCULER = "repli_retenues_a_recalculer"
@@ -129,12 +130,18 @@ _MESSAGES: Dict[str, str] = {
         "supposée commencer en juin. À vérifier avant de valider ce bulletin."
     ),
     CODE_REPLI_ARRETS_ILLISIBLES: (
-        "Arrêts de travail ou bulletins passés illisibles : une prolongation a pu être calculée "
-        "comme un nouvel arrêt (carence, maintien et indemnités journalières faux) ; la règle "
-        "de la reprise effective du travail entre deux arrêts (métallurgie, art. 91.1.3) n'a "
-        "pas pu être appliquée, et un crédit neuf de maintien a peut-être été ouvert à tort ; "
-        "des heures saisies un week-end, un repos ou un férié pendant un arrêt ont pu compter "
-        "comme heures travaillées. À vérifier avant de valider ce bulletin."
+        "Arrêts de travail non lus : une prolongation a pu être calculée comme un nouvel "
+        "arrêt (carence, maintien et indemnités journalières faux), et des heures saisies "
+        "un week-end, un repos ou un férié pendant un arrêt ont pu compter comme heures "
+        "travaillées. À vérifier avant de valider ce bulletin."
+    ),
+    # Seulement pour une convention qui applique la reprise effective, et quand
+    # elle aurait joué (`paliers_convention`, `reprise_non_lue_depuis`).
+    CODE_REPLI_REPRISE_EFFECTIVE: (
+        "Bulletins passés illisibles ou non lus : la règle de la reprise effective du "
+        "travail entre deux arrêts (métallurgie, art. 91.1.3) n'a pas pu être appliquée, et "
+        "un crédit neuf de maintien a peut-être été ouvert à tort. "
+        "À vérifier avant de valider ce bulletin."
     ),
     CODE_REPLI_TAUX_MAINTIEN: (
         "Maintien de salaire calculé sans taux horaire lisible : compté en jours ouvrés, "

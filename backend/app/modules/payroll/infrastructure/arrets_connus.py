@@ -37,8 +37,10 @@ Choix prudent (06/12/2026) : un mois d'activité partielle totale ou payé par l
 prévoyance n'est pas lu comme un mois sans travail ; le plan garde sa règle
 d'avant (crédit neuf après un écart). Bulletins illisibles (lecture en échec, ou
 période illisible d'un bulletin qui pouvait parler de l'écart) : les bulletins
-ne tranchent pas cet écart, le planning seul le juge (règle d'avant), et le
-bulletin le dit (`CODE_REPLI_ARRETS_ILLISIBLES`).
+ne tranchent pas cet écart, le planning seul le juge (règle d'avant), et
+l'arrêt qui suit l'écart porte `reprise_non_lue`. Ce module ne sait pas la
+convention : le maintien le dit sur le bulletin, seulement si la règle aurait
+joué (métallurgie, `CODE_REPLI_REPRISE_EFFECTIVE`) ; ailleurs, rien.
 
 Le réel d'un jour est la somme de ses saisies (hors repli du planning) : un
 jour est travaillé si elle est positive, quel que soit l'ordre des saisies.
@@ -71,6 +73,10 @@ TYPES_REPOS = frozenset({"weekend", "repos", "ferie", "arret_maladie"})
 #: logiciel, ou validés. Un brouillon calculé par Martine ne compte pas.
 ORIGINE_IMPORTE = "importe"
 STATUT_VALIDE = "valide"
+
+#: Clé posée sur l'arrêt qui suit un écart quand la reprise n'a pas pu être
+#: lue (bulletins illisibles ou non lus) : lue par `paliers_convention`.
+REPRISE_NON_LUE = "reprise_non_lue"
 
 #: Nature d'un jour d'écart. « Travaillé, réel saisi » : aucun bulletin ne le
 #: contredit ; « travaillé » : un bulletin à 0 € de la période le peut.
@@ -347,7 +353,7 @@ def poser_les_reprises(
     planning: Planning,
     lire_les_bulletins: Callable[[list[tuple[int, int]]], list[dict[str, Any]]],
     mois_du_bulletin: tuple[int, int],
-) -> bool:
+) -> None:
     """Pose `reprise_avant` sur le premier arrêt de chaque chaîne qui suit un écart.
 
     `lire_les_bulletins(mois)` rend les bulletins des mois demandés ; il n'est
@@ -356,12 +362,12 @@ def poser_les_reprises(
 
     Un bulletin repris ou validé dont la période est illisible, d'un mois qui
     pouvait parler d'un jour douteux de l'écart : les bulletins ne tranchent pas
-    cet écart (le planning seul, règle d'avant), et la fonction rend False pour
-    que le bulletin le dise. True sinon.
+    cet écart (le planning seul, règle d'avant), et l'arrêt porte
+    `reprise_non_lue` (sauf si un réel saisi tranche déjà).
     """
     ecarts = _ecarts(arrets)
     if not ecarts:
-        return True
+        return
     bornes = [
         (d, f) for d, f in ((_date(a.get("debut")), _date(a.get("fin"))) for a in arrets)
         if d is not None and f is not None
@@ -382,7 +388,6 @@ def poser_les_reprises(
     periodes, illisibles = (
         _periodes_et_illisibles(lire_les_bulletins(sorted(a_lire))) if a_lire else ([], set())
     )
-    complet = True
     for arret, _debut, _fin in ecarts:
         jours = natures[id(arret)]
         douteux = {j for j, n in jours.items() if n in (_TRAVAILLE, _INCONNU)}
@@ -401,7 +406,7 @@ def poser_les_reprises(
                 nature = _SANS_TRAVAIL
             vus.add(nature)
         if _TRAVAILLE_REEL not in vus and not bulletins_surs:
-            complet = False
+            arret[REPRISE_NON_LUE] = True
             logger.warning(
                 "Reprise du travail avant l'arrêt du %s : bulletin de période illisible, "
                 "règle d'avant (crédit neuf après un écart)",
@@ -411,7 +416,6 @@ def poser_les_reprises(
             arret["reprise_avant"] = True
         elif _INCONNU not in vus:
             arret["reprise_avant"] = False
-    return complet
 
 
 def _bulletins_des_mois(employee_id: str, mois: list[tuple[int, int]]) -> list[dict[str, Any]]:
@@ -506,13 +510,13 @@ def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[di
         for (debut, fin), type_arret in sorted(arrets.items())
     ]
     try:
-        complet = poser_les_reprises(
+        poser_les_reprises(
             connus,
             planning,
             lambda demandes: _bulletins_des_mois(employee_id, demandes),
             (annee, mois),
         )
-    except Exception:  # noqa: BLE001 - sans bulletins lus, la règle d'avant, et le bulletin le dit
+    except Exception:  # noqa: BLE001 - sans bulletins lus, la règle d'avant, et l'arrêt le porte
         logger.warning(
             "Reprise du travail entre deux arrêts non lue pour le salarié %s : "
             "règle d'avant (crédit neuf après un écart)",
@@ -521,11 +525,12 @@ def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[di
         )
         for arret in connus:
             arret.pop("reprise_avant", None)
-        complet = False
-    if not complet:
-        from app.modules.payroll.engine.replis import CODE_REPLI_ARRETS_ILLISIBLES, noter_repli
-
-        noter_repli(CODE_REPLI_ARRETS_ILLISIBLES)
+        try:
+            tetes = [arret for arret, _debut, _fin in _ecarts(connus)]
+        except Exception:  # noqa: BLE001 - au pire, chaque arrêt
+            tetes = connus
+        for arret in tetes:
+            arret[REPRISE_NON_LUE] = True
     return connus
 
 

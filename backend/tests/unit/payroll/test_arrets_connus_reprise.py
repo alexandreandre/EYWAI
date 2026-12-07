@@ -114,9 +114,12 @@ def _arrets(monkeypatch, juin: dict, bulletins: list[dict]) -> list[dict]:
     return arrets_connus_du_salarie(SALARIE, 2026, 10)
 
 
+def _juillet(arrets: list[dict]) -> dict:
+    return next(a for a in arrets if a["debut"] == "2026-07-01")
+
+
 def _reprise_avant_juillet(arrets: list[dict]):
-    second = next(a for a in arrets if a["debut"] == "2026-07-01")
-    return second.get("reprise_avant")
+    return _juillet(arrets).get("reprise_avant")
 
 
 def test_un_mois_d_ecart_a_brut_nul_sans_heure_donne_pas_de_reprise(monkeypatch):
@@ -389,11 +392,11 @@ def test_une_periode_illisible_ne_parle_d_aucun_jour(monkeypatch):
     illisible = _juin_de_periode("juin", None)
     arrets, alertes = _avec_collecte(lambda: _arrets(monkeypatch, _mois(2026, 6), [illisible]))
     assert _reprise_avant_juillet(arrets) is True
-    # Relecture du 06/12 : jamais sans rien dire. Le bulletin le dit.
-    assert [a["code"] for a in alertes] == ["repli_arrets_illisibles"]
-    message = alertes[0]["message"]
-    assert "reprise effective" in message
-    assert "crédit neuf" in message
+    # Relecture du 06/12 : jamais sans rien dire. L'arrêt le porte ; le maintien,
+    # qui connaît la convention, le dit s'il compte (relecture du 07/12 : jamais
+    # d'alerte de métallurgie en plasturgie). Rien ici.
+    assert _juillet(arrets)["reprise_non_lue"] is True
+    assert alertes == []
 
 
 def test_un_bulletin_illisible_empeche_un_bulletin_a_zero_de_trancher(monkeypatch):
@@ -406,12 +409,30 @@ def test_un_bulletin_illisible_empeche_un_bulletin_a_zero_de_trancher(monkeypatc
         lambda: _arrets(monkeypatch, _mois(2026, 6), [JUIN_A_ZERO, illisible])
     )
     assert _reprise_avant_juillet(arrets) is True
-    assert [a["code"] for a in alertes] == ["repli_arrets_illisibles"]
+    assert _juillet(arrets)["reprise_non_lue"] is True
+    assert alertes == []
 
 
 def test_sans_bulletin_illisible_aucune_alerte(monkeypatch):
     arrets, alertes = _avec_collecte(lambda: _arrets(monkeypatch, _mois(2026, 6), [JUIN_A_ZERO]))
     assert _reprise_avant_juillet(arrets) is False
+    assert "reprise_non_lue" not in _juillet(arrets)
+    assert alertes == []
+
+
+def test_bulletins_non_lus_l_arret_qui_suit_l_ecart_le_porte(monkeypatch):
+    """La lecture des bulletins échoue : règle d'avant, et l'arrêt qui suit
+    l'écart le porte ; le premier arrêt (sans écart avant lui), non."""
+    from app.modules.payroll.infrastructure import arrets_connus
+
+    def en_panne(*_a, **_k):
+        raise ConnectionError("base injoignable")
+
+    monkeypatch.setattr(arrets_connus, "_bulletins_des_mois", en_panne)
+    arrets, alertes = _avec_collecte(lambda: _arrets(monkeypatch, _mois(2026, 6), [JUIN_A_ZERO]))
+    assert _reprise_avant_juillet(arrets) is None
+    assert _juillet(arrets)["reprise_non_lue"] is True
+    assert "reprise_non_lue" not in arrets[0]
     assert alertes == []
 
 
