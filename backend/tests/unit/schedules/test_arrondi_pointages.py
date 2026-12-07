@@ -1,0 +1,385 @@
+"""Arrondi des arrivées et des départs d'un relevé importé (IMP-ARR, 07/12/2026).
+
+Demande de la cliente du 03/12 : « garder heure d'arrivée et heure de départ, et
+mettre dessous heure d'arrivée arrondie et heure de départ arrondie (ces heures
+serviront au calcul des heures travaillées) ».
+
+La capture qu'elle a jointe (une semaine de Comitech, du 26 au 31/10/2026) sert
+de cas de référence : ses « +1 », « +5 » et ses coches sont rejoués ici.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from app.modules.schedules.domain.arrondi_pointages import (
+    CLE_ARRONDI,
+    arrondir_le_jour,
+    debut_retenu,
+    depart_arrondi,
+    reglage_arrondi,
+    valider_arrondi_pointages,
+)
+
+pytestmark = pytest.mark.unit
+
+LISTE = ["04:00", "05:00", "05:30", "06:00", "07:00"]
+COMITECH = {
+    "actif": True,
+    "debuts": LISTE,
+    "pauses": {"lundi": 30, "mardi": 30, "jeudi": 30},
+}
+MONT_BLANC = {
+    "actif": True,
+    "debuts": ["04:00", "06:00", "07:00"],
+    "pauses": {j: 30 for j in ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")},
+}
+#: Postes réglés dans company_punch_shift_slots (en minutes).
+POSTES = [4 * 60, 12 * 60, 6 * 60, 8 * 60]
+
+
+def m(heure: str) -> int:
+    h, mn = heure.split(":")
+    return int(h) * 60 + int(mn)
+
+
+def hhmm(minutes: int | None) -> str | None:
+    return None if minutes is None else f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _reglage(valeur, postes=()):
+    reglage = reglage_arrondi({CLE_ARRONDI: valeur}, postes)
+    assert reglage is not None
+    return reglage
+
+
+# ----- Dormant -----
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [None, {}, {CLE_ARRONDI: None}, {CLE_ARRONDI: {"actif": False, "debuts": LISTE}}, {CLE_ARRONDI: "illisible"}],
+)
+def test_sans_reglage_rien(settings):
+    assert reglage_arrondi(settings, POSTES) is None
+
+
+def test_un_reglage_sans_aucun_debut_ne_fait_rien():
+    assert reglage_arrondi({CLE_ARRONDI: {"actif": True, "debuts": []}}) is None
+
+
+# ----- L'arrivée -----
+
+
+@pytest.mark.parametrize(
+    ("pointee", "retenue"),
+    [
+        # Les exemples écrits par la cliente.
+        ("06:53", "07:00"),
+        ("06:05", "06:00"),
+        ("06:40", "06:00"),
+        ("06:41", "07:00"),
+        # Ceux de la décision du 07/12.
+        ("05:20", "05:30"),
+        ("05:05", "05:00"),
+        ("07:00", "07:00"),
+        ("06:00", "06:00"),
+        # Avant le premier début : c'est lui, à moins d'une heure.
+        ("03:25", "04:00"),
+        ("03:00", None),
+        # En retard de plus de 40 min sur le dernier début, aucun autre après.
+        ("07:40", "07:00"),
+        ("07:41", None),
+        ("09:15", None),
+    ],
+)
+def test_le_debut_retenu_avec_la_liste_de_la_cliente(pointee, retenue):
+    reglage = _reglage(COMITECH)
+    assert hhmm(debut_retenu(m(pointee), reglage.debuts_du(0))) == retenue
+
+
+@pytest.mark.parametrize(
+    ("pointee", "retenue"),
+    [
+        ("11:20", "12:00"),  # équipe de 12 h, arrivée en avance : jamais « en retard sur 8 h »
+        ("11:59", "12:00"),
+        ("12:06", "12:00"),
+        ("08:30", "08:00"),
+        ("10:24", None),  # ni 8 h ni 12 h : l'heure pointée reste
+        ("04:19", "04:00"),
+    ],
+)
+def test_les_postes_regles_s_ajoutent_aux_debuts(pointee, retenue):
+    reglage = _reglage(MONT_BLANC, POSTES)
+    assert hhmm(debut_retenu(m(pointee), reglage.debuts_du(1))) == retenue
+
+
+@pytest.mark.parametrize(
+    ("pointee", "prevu", "retenue"),
+    [
+        # Le planning dit 8 h : 7 h 12 est une avance, pas un retard sur 7 h.
+        ("07:12", "08:00", "08:00"),
+        ("08:05", "08:00", "08:00"),
+        ("08:40", "08:00", "08:00"),
+        # À Mont Blanc, le planning dit 8 h pour tout le monde : il ne l'emporte
+        # pas sur une arrivée d'une autre équipe.
+        ("03:51", "08:00", "04:00"),
+        ("05:50", "08:00", "06:00"),
+        ("06:54", "08:00", "07:00"),
+        ("11:50", "08:00", "12:00"),
+        ("06:06", "06:30", "06:30"),
+    ],
+)
+def test_le_debut_prevu_l_emporte_s_il_est_a_portee(pointee, prevu, retenue):
+    reglage = _reglage(MONT_BLANC, POSTES)
+    assert hhmm(debut_retenu(m(pointee), reglage.debuts_du(1), m(prevu))) == retenue
+
+
+def test_les_debuts_d_un_jour_de_semaine_remplacent_la_liste():
+    """Comitech : 5 h le mercredi, 5 h 30 ou 6 h 30 le vendredi, 7 h le samedi."""
+    reglage = _reglage({**COMITECH, "debuts_par_jour": {"vendredi": ["05:30", "06:30"]}})
+    assert hhmm(debut_retenu(m("06:20"), reglage.debuts_du(4))) == "06:30"
+    assert hhmm(debut_retenu(m("06:20"), reglage.debuts_du(3))) == "06:00"
+
+
+# ----- Le départ -----
+
+
+@pytest.mark.parametrize(
+    ("fin", "attendue", "pas", "resultat"),
+    [
+        ("12:10", "12:00", 15, "12:00"),
+        ("12:14", "12:00", 15, "12:00"),
+        ("12:16", "12:00", 15, "12:15"),
+        ("12:40", "12:00", 30, "12:30"),
+        ("12:50", "12:00", 60, "12:00"),
+        # Jamais sous la fin attendue du poste.
+        ("14:12", "14:05", 15, "14:05"),
+        # Départ anticipé : l'heure pointée, jamais moins.
+        ("11:47", "12:00", 15, "11:47"),
+        ("12:00", "12:00", 15, "12:00"),
+    ],
+)
+def test_le_depart(fin, attendue, pas, resultat):
+    assert hhmm(depart_arrondi(m(fin), m(attendue), pas)) == resultat
+
+
+# ----- La capture de la cliente -----
+
+#: (jour, arrivée, départ, total du relevé, heures prévues, attendu, son annotation)
+CAPTURE = [
+    (date(2026, 10, 26), "06:53", "16:00", 8.52, 8.5, 8.5, 0.0),
+    (date(2026, 10, 27), "05:54", "16:00", 9.5, 8.5, 9.5, 1.0),
+    (date(2026, 10, 28), "04:49", "13:00", 7.92, 8.0, 8.0, 0.0),
+    (date(2026, 10, 29), "05:49", "16:00", 9.6, 8.5, 9.5, 1.0),
+    (date(2026, 10, 30), "05:22", "12:00", 6.38, 5.5, 6.5, 1.0),
+    (date(2026, 10, 31), "06:49", "12:00", 5.18, 0.0, 5.0, 5.0),
+]
+
+
+@pytest.mark.parametrize(("jour", "arrivee", "depart", "releve", "prevues", "attendu", "note"), CAPTURE)
+def test_la_capture_de_la_cliente(jour, arrivee, depart, releve, prevues, attendu, note):
+    r = arrondir_le_jour(
+        _reglage(COMITECH),
+        jour=jour,
+        debut=arrivee,
+        fin=depart,
+        heures_releve=releve,
+        heures_prevues=prevues,
+    )
+    assert r["heures"] == attendu
+    assert round(r["heures"] - prevues, 2) == note
+    assert r["retard"] == 0
+    assert "motif" not in r
+
+
+def test_ce_que_garde_le_calendrier():
+    r = arrondir_le_jour(
+        _reglage(COMITECH),
+        jour=date(2026, 10, 27),
+        debut="05:54",
+        fin="16:00",
+        heures_releve=9.5,
+        heures_prevues=8.5,
+    )
+    assert r == {"debut": "06:00", "fin": "16:00", "pause": 30, "releve": 9.5, "heures": 9.5, "retard": 0}
+
+
+# ----- Le retard -----
+
+
+@pytest.mark.parametrize(("arrivee", "retard"), [("04:00", 0), ("04:04", 0), ("04:05", 5), ("04:40", 40)])
+def test_un_retard_de_plus_de_quatre_minutes(arrivee, retard):
+    r = arrondir_le_jour(
+        _reglage(MONT_BLANC, POSTES),
+        jour=date(2026, 10, 6),
+        debut=arrivee,
+        fin="12:00",
+        heures_releve=7.2,
+        heures_prevues=7.5,
+        debut_prevu="08:00",
+    )
+    # Le retard se compte depuis le début du poste : le quart d'heure reste à
+    # la main de la gestionnaire.
+    assert (r["heures"], r["retard"], r["debut"]) == (7.5, retard, "04:00")
+
+
+def test_le_seuil_de_retard_se_regle():
+    r = arrondir_le_jour(
+        _reglage({**MONT_BLANC, "seuil_retard": 3}, POSTES),
+        jour=date(2026, 10, 6),
+        debut="04:04",
+        fin="12:00",
+        heures_releve=7.2,
+        heures_prevues=7.5,
+    )
+    assert r["retard"] == 4
+
+
+# ----- La pause -----
+
+
+def test_la_pause_remplace_celle_du_releve():
+    """Relevé 04:00-12:00 avec 50 min badgées (2 x 10 payées + 30) : 7,17 h lues ;
+    la règle retire 30 min une seule fois."""
+    r = arrondir_le_jour(
+        _reglage(MONT_BLANC, POSTES),
+        jour=date(2026, 10, 6),
+        debut="03:52",
+        fin="12:01",
+        heures_releve=7.32,
+        heures_prevues=7.5,
+    )
+    assert (r["heures"], r["pause"]) == (7.5, 30)
+
+
+def test_pas_de_pause_sur_une_presence_de_six_heures_ou_moins():
+    """Le temps partiel de 4 h de Mont Blanc (8 h - 12 h) ne perd pas 30 min par jour."""
+    r = arrondir_le_jour(
+        _reglage(MONT_BLANC, POSTES),
+        jour=date(2026, 10, 6),
+        debut="07:52",
+        fin="12:01",
+        heures_releve=3.98,
+        heures_prevues=4.0,
+        debut_prevu="08:00",
+    )
+    assert (r["heures"], r["pause"]) == (4.0, 0)
+
+
+def test_un_jour_sans_pause_reglee():
+    r = arrondir_le_jour(
+        _reglage(COMITECH), jour=date(2026, 10, 28), debut="04:49", fin="13:00", heures_releve=7.9, heures_prevues=8.0
+    )
+    assert (r["heures"], r["pause"]) == (8.0, 0)
+
+
+# ----- Ce qui ne change pas, et c'est dit -----
+
+
+@pytest.mark.parametrize(
+    ("debut", "fin", "motif"),
+    [
+        (None, None, "sans_horaire"),
+        (None, "12:00", "arrivee_manquante"),
+        ("03:52", None, "depart_manquant"),
+        ("illisible", "12:00", "arrivee_manquante"),
+        ("10:24", "18:49", "hors_debuts"),
+    ],
+)
+def test_le_releve_reste_et_le_motif_est_dit(debut, fin, motif):
+    r = arrondir_le_jour(
+        _reglage(MONT_BLANC, POSTES),
+        jour=date(2026, 10, 6),
+        debut=debut,
+        fin=fin,
+        heures_releve=7.43,
+        heures_prevues=7.5,
+        debut_prevu="08:00",
+    )
+    assert r == {"motif": motif, "releve": 7.43, "heures": 7.43, "retard": 0}
+
+
+def test_une_longue_sortie_en_journee_garde_les_heures_du_releve():
+    """05:58-14:00, 5,77 h lues : 2 h 15 hors de l'atelier. Les repayer en ne
+    retirant que 30 min paierait une absence."""
+    r = arrondir_le_jour(
+        _reglage(MONT_BLANC, POSTES),
+        jour=date(2026, 10, 20),
+        debut="06:10",
+        fin="14:00",
+        heures_releve=5.77,
+        heures_prevues=7.5,
+    )
+    assert (r["motif"], r["heures"], r["debut"], r["retard"]) == ("sortie_en_journee", 5.77, "06:00", 10)
+
+
+def test_un_poste_qui_passe_minuit():
+    r = arrondir_le_jour(
+        _reglage({"actif": True, "debuts": ["20:00"], "pauses": {"mardi": 30}}),
+        jour=date(2026, 10, 6),
+        debut="19:52",
+        fin="04:05",
+        heures_releve=7.5,
+        heures_prevues=7.5,
+    )
+    assert (r["heures"], r["debut"], r["fin"]) == (7.5, "20:00", "04:00")
+
+
+def test_un_depart_avant_le_debut_arrondi_garde_le_releve():
+    r = arrondir_le_jour(
+        _reglage(MONT_BLANC, POSTES),
+        jour=date(2026, 10, 6),
+        debut="07:20",
+        fin="07:55",
+        heures_releve=0.58,
+        heures_prevues=7.5,
+        debut_prevu="08:00",
+    )
+    assert (r["motif"], r["heures"]) == ("hors_debuts", 0.58)
+
+
+# ----- Le réglage saisi -----
+
+
+def test_le_reglage_est_normalise():
+    assert valider_arrondi_pointages(
+        {
+            "actif": True,
+            "debuts": ["6h", "05:30", "4", "06:00"],
+            "debuts_par_jour": {"vendredi": ["6h30"], "mardi": []},
+            "pauses": {"lundi": 30, "mardi": 0},
+            "seuil_retard": 4,
+            "pas_depart": 15,
+        }
+    ) == {
+        "actif": True,
+        "debuts": ["04:00", "05:30", "06:00"],
+        "debuts_par_jour": {"vendredi": ["06:30"]},
+        "pauses": {"lundi": 30},
+        "seuil_retard": 4,
+        "pas_depart": 15,
+    }
+
+
+def test_retirer_le_reglage():
+    assert valider_arrondi_pointages(None) is None
+
+
+@pytest.mark.parametrize(
+    ("valeur", "morceau"),
+    [
+        ("oui", "réglage"),
+        ({"actif": True, "debuts": []}, "au moins une heure de début"),
+        ({"actif": True, "debuts": ["25:00"]}, "25:00"),
+        ({"actif": True, "debuts": LISTE, "pas_depart": 20}, "15, 30 ou 60"),
+        ({"actif": True, "debuts": LISTE, "seuil_retard": -1}, "retard"),
+        ({"actif": True, "debuts": LISTE, "pauses": {"lundi": 300}}, "pause"),
+        ({"actif": True, "debuts": LISTE, "pauses": {"lundy": 30}}, "lundy"),
+    ],
+)
+def test_un_reglage_refuse_dit_pourquoi(valeur, morceau):
+    with pytest.raises(ValueError, match=morceau):
+        valider_arrondi_pointages(valeur)

@@ -20,6 +20,10 @@ Le congé maternité, paternité ou d'adoption ne fait jamais perdre la prime
 (une prime retirée pour ce motif exposerait à une discrimination liée à la
 parentalité).
 La liste des types peut être remplacée par la règle (`types_qui_font_perdre`).
+
+Une règle peut aussi se perdre sur un retard (`retard_fait_perdre`, cliente du
+03/12/2026 : « si retard, la prime assiduité de 50 € saute ») : le jour travaillé
+que l'arrondi des pointages, ou la gestionnaire, a marqué en retard.
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from app.modules.payroll_variables.domain.jours_travailles import TYPES_TRAVAIL
+from app.modules.schedules.domain.arrondi_pointages import en_retard
 
 #: Types qui font perdre la prime, en plus de tout type qui commence par
 #: « arret ».
@@ -64,6 +69,7 @@ def motif_de_perte(
     reel: Mapping[str, Any] | None,
     types: Iterable[str] | None = None,
     absence_validee: bool = False,
+    retard_fait_perdre: bool = False,
 ) -> str | None:
     """Le motif qui fait perdre la prime ce jour-là, ou None."""
     choisis = {str(t).lower() for t in types} if types else None
@@ -86,6 +92,8 @@ def motif_de_perte(
         and _heures((reel or {}).get("heures_faites")) == 0
     ):
         return "journee_non_faite"
+    if retard_fait_perdre and en_retard(reel):
+        return "retard"
     return None
 
 
@@ -97,6 +105,7 @@ def jours_qui_font_perdre(
     types: Iterable[str] | None = None,
     jours_absence_validee: set[date] | None = None,
     jours_demandes_qui_font_perdre: set[date] | None = None,
+    retard_fait_perdre: bool = False,
 ) -> dict[date, str]:
     """Les jours de [debut, fin] qui font perdre la prime, avec leur motif :
     ceux du calendrier, et les demandes d'absence validées des types cochés."""
@@ -105,7 +114,9 @@ def jours_qui_font_perdre(
     out: dict[date, str] = {}
     jour = debut
     while jour <= fin:
-        motif = motif_de_perte(prevu.get(jour), reel.get(jour), types, jour in validees)
+        motif = motif_de_perte(
+            prevu.get(jour), reel.get(jour), types, jour in validees, retard_fait_perdre
+        )
         if motif:
             out[jour] = motif
         elif jour in demandes:
@@ -143,6 +154,7 @@ def evaluer_assiduite_du_mois(
     proratiser_temps_partiel: bool = True,
     types: Iterable[str] | None = None,
     jours_demandes_qui_font_perdre: set[date] | None = None,
+    retard_fait_perdre: bool = False,
 ) -> dict[str, Any]:
     """`{amount, quantity, details}` pour la fenêtre [debut, fin].
 
@@ -153,7 +165,7 @@ def evaluer_assiduite_du_mois(
     À temps partiel, le montant suit la durée du contrat (17,5 h → la moitié).
     """
     perdus = jours_qui_font_perdre(
-        prevu, reel, debut, fin, types, jours_absence, jours_demandes_qui_font_perdre
+        prevu, reel, debut, fin, types, jours_absence, jours_demandes_qui_font_perdre, retard_fait_perdre
     )
     details: dict[str, Any] = {"du": debut.isoformat(), "au": fin.isoformat()}
     if perdus:
@@ -195,6 +207,7 @@ def evaluer_assiduite_des_semaines(
     types: Iterable[str] | None = None,
     jours_demandes_qui_font_perdre: set[date] | None = None,
     debut_contrat: date | None = None,
+    retard_fait_perdre: bool = False,
 ) -> dict[str, Any]:
     """Semaines sans absence, payées dans le mois de leur dimanche.
 
@@ -208,14 +221,21 @@ def evaluer_assiduite_des_semaines(
     for lundi in lundis_de_la_fenetre(debut, fin):
         dimanche = lundi + timedelta(days=6)
         perdus = jours_qui_font_perdre(
-            prevu, reel, lundi, dimanche, types, jours_absence_validee, jours_demandes_qui_font_perdre
+            prevu,
+            reel,
+            lundi,
+            dimanche,
+            types,
+            jours_absence_validee,
+            jours_demandes_qui_font_perdre,
+            retard_fait_perdre,
         )
         if perdus:
             semaines.append(
                 {
                     "monday": lundi.isoformat(),
                     "eligible": False,
-                    "reason": "absence",
+                    "reason": "retard" if set(perdus.values()) == {"retard"} else "absence",
                     "jours": [d.isoformat() for d in sorted(perdus)],
                 }
             )

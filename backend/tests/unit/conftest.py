@@ -123,6 +123,8 @@ def aucun_reglage_de_pointage_lu_en_base(monkeypatch) -> None:
     from app.modules.schedules.application.timesheet_import import commit_service
 
     monkeypatch.setattr(commit_service, "_reglage_de_pointage", lambda *_a, **_k: None)
+    # L'arrondi des arrivées et des départs (IMP-ARR) se lit au même endroit.
+    monkeypatch.setattr(commit_service, "_reglage_d_arrondi", lambda *_a, **_k: None)
 
 
 @pytest.fixture(autouse=True)

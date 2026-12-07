@@ -96,6 +96,11 @@ class ActualHoursEntry(BaseModel):
     # du corps : le serveur garde celles qu'il a ; envoyées vides : effacées.
     debut: str | None = None
     fin: str | None = None
+    # Arrondi du relevé (`domain.arrondi_pointages`), lu par l'écran. Il
+    # appartient au serveur : envoyé, il est ignoré.
+    arrondi: dict[str, Any] | None = None
+    # Retard marqué ou retiré à la main ; absent ou vide : inchangé.
+    retard: bool | None = None
 
     @field_validator("debut", "fin", mode="before")
     @classmethod

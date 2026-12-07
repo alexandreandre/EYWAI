@@ -32,6 +32,33 @@ _COMMANDES = "app.modules.companies.application.commands"
 # ----- Validation du corps de requête -----
 
 
+class TestArrondiPointages:
+    """IMP-ARR : l'arrondi des pointages se règle comme les autres réglages de paie."""
+
+    def test_le_reglage_est_range_lisible(self):
+        corps = CompanyDetailsUpdate(
+            arrondi_pointages={"actif": True, "debuts": ["7h", "5h30"], "pauses": {"lundi": 30, "mardi": 0}}
+        )
+        assert corps.to_update_dict() == {
+            "arrondi_pointages": {
+                "actif": True,
+                "debuts": ["05:30", "07:00"],
+                "debuts_par_jour": {},
+                "pauses": {"lundi": 30},
+                "seuil_retard": 4,
+                "pas_depart": 15,
+            }
+        }
+
+    def test_sans_heure_de_debut_il_est_refuse_en_francais(self):
+        with pytest.raises(ValidationError) as exc:
+            CompanyDetailsUpdate(arrondi_pointages={"actif": True, "debuts": []})
+        assert exc.value.errors()[0]["msg"].startswith("Donnez au moins une heure de début")
+
+    def test_null_explicite_le_retire(self):
+        assert CompanyDetailsUpdate(arrondi_pointages=None).to_update_dict() == {"arrondi_pointages": None}
+
+
 class TestTauxAssuranceChomage:
     @pytest.mark.parametrize("taux", [2.95, 4.0, 5.0, "3.4"])
     def test_un_taux_dans_les_bornes_du_bonus_malus_passe(self, taux):

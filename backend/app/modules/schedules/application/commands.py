@@ -22,6 +22,7 @@ from app.modules.schedules.application.service import (
     normalize_planned_calendar_for_employee,
 )
 from app.modules.schedules.domain import rules as domain_rules
+from app.modules.schedules.domain.arrondi_pointages import garder_les_arrondis
 from app.modules.schedules.domain.horaires_pointes import garder_les_horaires
 from app.modules.schedules.domain.exceptions import ScheduleNotFoundError
 from app.modules.schedules.infrastructure.mappers import (
@@ -264,7 +265,10 @@ def update_actual_hours(employee_id: str, payload: Any) -> Dict[str, str]:
             {
                 k: v
                 for k, v in entry.model_dump().items()
-                if k not in ("debut", "fin") or v or k in entry.model_fields_set
+                if k not in ("arrondi", "retard")
+                and (k not in ("debut", "fin") or v or k in entry.model_fields_set)
+                # Retard : seulement s'il est marqué ou retiré à l'écran.
+                or (k == "retard" and v is not None)
             }
             for entry in payload.calendrier_reel
         ]
@@ -272,7 +276,9 @@ def update_actual_hours(employee_id: str, payload: Any) -> Dict[str, str]:
             schedule_repository.get_actual_hours(employee_id, payload.year, payload.month)
             or {}
         ).get("calendrier_reel") or []
-        calendrier_reel_raw = garder_les_horaires(calendrier_reel_raw, reel_stocke)
+        calendrier_reel_raw = garder_les_arrondis(
+            garder_les_horaires(calendrier_reel_raw, reel_stocke), reel_stocke
+        )
         calendrier_reel_normalized = normalize_actual_hours_for_employee(
             calendrier_reel_raw, employee_statut
         )

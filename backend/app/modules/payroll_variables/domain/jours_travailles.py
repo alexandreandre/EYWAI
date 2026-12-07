@@ -25,6 +25,11 @@ férié, un jour non planifié avec des heures et sans heure d'arrivée ne le
 reprend jamais (un dimanche saisi par erreur comptait un panier en trop,
 LEWIS, octobre 2026) ; il est compté à part, comme un jour que la semaine ne
 tranche pas.
+
+Une règle qui se perd sur un retard (`retard_fait_perdre`, cliente du 03/12/2026 :
+la prime de présence de Mont Blanc) ne compte pas un jour marqué en retard, et
+lit l'heure du poste (l'arrivée arrondie) plutôt que l'heure pointée : 4 h 03
+pour un poste de 4 h, dans les 4 minutes permises, garde la prime du jour.
 """
 
 from __future__ import annotations
@@ -33,6 +38,7 @@ from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from typing import Any
 
+from app.modules.schedules.domain.arrondi_pointages import debut_du_poste, en_retard
 from app.modules.schedules.domain.horaires_pointes import debut_dans_les_plages
 
 TYPES_TRAVAIL = {"travail", "travaille", "work"}
@@ -126,11 +132,19 @@ def detail_jours_travailles(
     fin: date,
     min_heures: float | None = None,
     plages_debut: Iterable[Mapping[str, Any]] | None = None,
+    retard_fait_perdre: bool = False,
 ) -> dict[str, Any]:
     """`{jours, sans_heure_de_debut, dates_sans_heure_de_debut, dates,
-    repris_de_la_semaine, aucun_badge}` : les jours qui comptent ; si des plages
-    de début sont demandées, les jours travaillés sans heure lue que leur semaine
-    ne tranche pas (ou hors du prévu), et ceux qu'elle a tranchés."""
+    repris_de_la_semaine, aucun_badge, dates_en_retard}` : les jours qui comptent ;
+    si des plages de début sont demandées, les jours travaillés sans heure lue que
+    leur semaine ne tranche pas (ou hors du prévu), et ceux qu'elle a tranchés ;
+    `dates_en_retard` : ceux que seul un retard a fait perdre."""
+    en_retards = {j for j, r in reel.items() if en_retard(r)} if retard_fait_perdre else set()
+    if retard_fait_perdre:
+        reel = {
+            j: {**r, "debut": debut_du_poste(r)} if isinstance(r, Mapping) else r
+            for j, r in reel.items()
+        }
     seuil = float(min_heures) if min_heures else 0.0
     plages = [p for p in (plages_debut or []) if isinstance(p, Mapping)]
     n = 0
@@ -138,13 +152,18 @@ def detail_jours_travailles(
     dates_sans_debut: list[str] = []
     dates: list[str] = []
     repris: list[str] = []
+    perdues: list[str] = []
     semaines = postes_par_semaine(reel, plages, debut, fin, seuil) if plages else {}
     jour = debut
     while jour <= fin:
         r = reel.get(jour) or {}
         heures = heures_du_jour(prevu.get(jour), r, jour in jours_absence)
         if heures > 0 and heures >= seuil:
-            if not plages:
+            if jour in en_retards and (
+                not plages or not r.get("debut") or debut_dans_les_plages(r.get("debut"), plages)
+            ):
+                perdues.append(jour.isoformat())
+            elif not plages:
                 n += 1
                 dates.append(jour.isoformat())
             elif not r.get("debut"):
@@ -173,6 +192,7 @@ def detail_jours_travailles(
         "dates_sans_heure_de_debut": dates_sans_debut,
         "dates": dates,
         "repris_de_la_semaine": repris,
+        "dates_en_retard": perdues,
         # Aucun badge de toute la fenêtre : relevé absent ou salarié hors
         # badgeuse ; une seule alerte plutôt qu'un jour par jour.
         "aucun_badge": bool(plages) and sans_debut > 0 and not any(

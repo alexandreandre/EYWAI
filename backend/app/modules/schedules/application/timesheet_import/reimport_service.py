@@ -25,7 +25,7 @@ validés le 01/10 sont, au centime, ceux du calendrier.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
@@ -480,7 +480,7 @@ class GardeDesCorrections:
                 return dict(valeurs)
             return {
                 cle: (
-                    ValeurJour(heures=1.0, type=v.type)
+                    replace(v, heures=1.0)
                     if cle[0] in au_forfait and isinstance(v.heures, (int, float)) and v.heures > 0
                     else v
                 )

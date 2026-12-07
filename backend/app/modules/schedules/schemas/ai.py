@@ -102,6 +102,9 @@ class AiDayEntry(BaseModel):
     # heures retenues) : le calcul des badges ne les réécrit pas et n'ouvre pas
     # de revue « heures en plus ». Les badges restent affichés.
     heures_fixees_par_fichier: bool = False
+    # Heures corrigées (ou ajoutées) par la gestionnaire à la relecture, notées
+    # par le serveur : l'arrondi des pointages de la société n'y touche pas.
+    heures_corrigees: bool = False
     # Mois/année réels du jour si différents du (year, month) de la proposition
     # (semaine hebdomadaire à cheval sur deux mois). None = utiliser le mois de
     # la proposition, pour compatibilité avec les imports non ancrés.

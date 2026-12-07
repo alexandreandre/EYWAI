@@ -26,6 +26,11 @@ Deux écritures d'une même valeur ne sont pas une correction : l'écran réécr
 corrige rien (mesuré sur la base de test le 03/10/2026), et un jour sans
 heures, travaillé ou de repos, est un jour vide.
 
+L'arrondi des pointages (`domain.arrondi_pointages`) n'en est pas une non plus :
+un jour dont les heures sont encore celles de l'arrondi se compare par le total
+lu au relevé, gardé dans sa note. Une arrivée, un départ ou un retard changés à
+la main (`a_la_main`) sont, eux, toujours gardés, même à heures égales.
+
 Module pur : l'appelant fournit les trois relevés, indexés par
 `(employee_id, annee, mois, jour)`.
 """
@@ -36,6 +41,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from app.modules.schedules.domain.arrondi_pointages import note_du_jour
 from app.modules.schedules.domain.rules import coerce_jour
 
 Cle = tuple[str, int, int, int]
@@ -56,6 +62,8 @@ _TYPES_VIDES = frozenset({"travail", "repos"})
 class ValeurJour:
     heures: float | None
     type: str | None
+    #: Arrivée, départ ou retard changés à la main au calendrier.
+    a_la_main: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {"heures": self.heures, "type": self.type}
@@ -121,11 +129,12 @@ def corrections_a_la_main(
     corrections: list[CorrectionALaMain] = []
     for cle, fichier in jours_du_fichier.items():
         calendrier = _signature(en_base.get(cle))
+        a_la_main = calendrier is not None and en_base[cle].a_la_main
         if cle in ecrits_par_import:
             corrige = calendrier != _signature(ecrits_par_import[cle])
         else:
             corrige = calendrier is not None
-        if not corrige or calendrier == _signature(fichier):
+        if not a_la_main and (not corrige or calendrier == _signature(fichier)):
             continue
         employee_id, annee, mois, jour = cle
         corrections.append(
@@ -154,9 +163,13 @@ def jours_du_calendrier_reel(
         if jour is None:
             continue
         heures = entree.get("heures_faites")
+        note = note_du_jour(entree)
+        if heures is not None and note.get("releve") is not None and heures == note.get("heures"):
+            heures = note["releve"]
         jours[(employee_id, annee, mois, jour)] = ValeurJour(
             heures=None if heures is None else float(heures),
             type=entree.get("type"),
+            a_la_main=bool(note.get("a_la_main")),
         )
     return jours
 

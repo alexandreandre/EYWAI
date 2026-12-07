@@ -58,6 +58,9 @@ class TimesheetImportBatchSummary(BaseModel):
     # Jours importés sur un arrêt ou une absence non travaillée (écrits,
     # signalés) : `[{employee_id, jours: [{annee, mois, jour, heures}]}]`.
     commit_jours_en_conflit: Optional[List[Dict[str, Any]]] = None
+    # Arrondi des arrivées et des départs (réglage de la société) : `{jours,
+    # retards: [{employee_id, annee, mois, jour, retard}], gardes: [{…, motif}]}`.
+    commit_arrondis: Optional[Dict[str, Any]] = None
     # Relecture d'un fichier déjà importé : le lot précédent, et les jours
     # corrigés à la main depuis, que l'enregistrement n'a pas réécrits.
     reimport: Optional[bool] = None

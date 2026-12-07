@@ -21,6 +21,7 @@ from app.modules.companies.domain.parametres_paie import (
     valider_taux_assurance_chomage,
 )
 from app.modules.payroll.engine.valorisation_conges import valider_valorisation_conges
+from app.modules.schedules.domain.arrondi_pointages import valider_arrondi_pointages
 
 
 # ----- Company settings (PATCH /api/company/settings) -----
@@ -191,6 +192,14 @@ class CompanyDetailsUpdate(BaseModel):
             "null retire la clé (le plus favorable chaque mois)."
         ),
     )
+    arrondi_pointages: Optional[Dict[str, Any]] = Field(
+        None,
+        description=(
+            "settings.arrondi_pointages : {actif, debuts, debuts_par_jour, pauses, "
+            "seuil_retard, pas_depart}. Arrondi des arrivées et des départs des relevés "
+            "de pointage, à l'enregistrement de l'import. null retire la clé."
+        ),
+    )
     bulletins_mise_a_disposition_jour: Optional[int] = Field(
         None,
         description=(
@@ -204,6 +213,11 @@ class CompanyDetailsUpdate(BaseModel):
     @classmethod
     def _valorisation_conges(cls, valeur: Any) -> Optional[str]:
         return _en_erreur_lisible(valider_valorisation_conges, valeur)
+
+    @field_validator("arrondi_pointages", mode="before")
+    @classmethod
+    def _arrondi_pointages(cls, valeur: Any) -> Optional[Dict[str, Any]]:
+        return _en_erreur_lisible(valider_arrondi_pointages, valeur)
 
     @field_validator("bulletins_mise_a_disposition_jour", mode="before")
     @classmethod
