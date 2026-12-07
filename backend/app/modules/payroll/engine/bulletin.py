@@ -8,7 +8,7 @@ import calendar
 
 from .cotisations_rubriques import construire_cotisations_officielles
 from .report_conges_arret import alerte_report_conges_apres_arret
-from .valorisation_conges import bloc_et_alerte_du_bulletin, texte_du_maintien
+from .valorisation_conges import bloc_et_alerte_du_bulletin, expliquer_l_ecart, texte_du_maintien
 from .calcul_reduction_generale import smic_de_reference_pour_explication
 from app.modules.payroll.application.compensation_semaines import avec_saisie_manuelle
 from app.modules.payroll.domain.explications_lignes import (
@@ -1003,10 +1003,16 @@ def creer_bulletin_final(
         )
         if alerte_solde:
             alertes_baremes.append(alerte_solde)
-    # CP-MAINT : l'écart du mois au bulletin, et le reste dû en fin de période
-    # ou à la sortie (posés seulement au réglage « maintien chaque mois »).
+    # CP-MAINT : l'écart du mois au bulletin ; le reste dû des périodes closes
+    # chaque mois, celui de la période en cours à sa fin ou à la sortie. Lus sur
+    # les bulletins : un retour au défaut ne les efface pas.
     bloc_valorisation, alerte_valorisation = bloc_et_alerte_du_bulletin(
-        contexte, details_brut, annee, mois, sortie=bool(bulletin_de_sortie)
+        contexte,
+        details_brut,
+        annee,
+        mois,
+        sortie=bool(bulletin_de_sortie),
+        detail_fin_contrat=detail_indemnite_cp_fin_contrat(contexte),
     )
     if alerte_valorisation:
         alertes_baremes.append(alerte_valorisation)
@@ -1196,6 +1202,8 @@ def creer_bulletin_final(
             mois, getattr(contexte, "cumuls", None)
         ),
     )
+    # CP-MAINT : l'écart gardé du mois, lisible à l'onglet « Détail ».
+    expliquer_l_ecart(bulletin.get("details_conges") or [], bloc_valorisation)
     log_payroll_debug(logger, 'INFO: Bulletin de paie final assemblé.')
     return bulletin
 
