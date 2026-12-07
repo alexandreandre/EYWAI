@@ -23,6 +23,8 @@ from app.modules.activite_partielle.domain.calcul import (
     bornes_legales,
     calculer,
     indemnite_par_heure,
+    plafond_au_smic,
+    smic_de_la_table,
     smic_horaire_du_mois,
 )
 
@@ -39,14 +41,24 @@ pytestmark = pytest.mark.unit
         (2026, 10, 9.74, 33.24, 12.31),
         (2026, 11, 9.74, 33.24, 12.31),
         (2026, 12, 9.90, 33.78, 12.51),
-        (2027, 3, 9.90, 33.78, 12.51),
     ],
 )
 def test_plancher_plafond_et_smic_du_mois(annee, mois, plancher, plafond, smic):
     assert bornes_legales(annee, mois) == (plancher, plafond)
     assert smic_horaire_du_mois(annee, mois) == smic
+    assert smic_de_la_table(annee, mois) == smic
     # R5122-18 : le plafond vaut 60 % de 4,5 SMIC horaires.
-    assert plafond == round(2.7 * smic + 1e-9, 2)
+    assert plafond == plafond_au_smic(smic) == round(2.7 * smic + 1e-9, 2)
+
+
+def test_hors_de_la_table_le_smic_n_est_pas_connu():
+    # Le premier palier ne vaut que pour 2025 : avant, la table ne sait pas (le
+    # bulletin le dit, `alerte_smic_de_l_activite_partielle`).
+    assert smic_de_la_table(2024, 12) is None
+    assert smic_de_la_table(2025, 1) == 11.88
+    # Après le dernier palier, la table rend encore le sien : c'est le SMIC des
+    # barèmes du mois qui fait foi au bulletin, et l'écart s'y signale.
+    assert smic_de_la_table(2027, 3) == 12.51
 
 
 def test_le_reglage_par_defaut_suit_le_mois():
@@ -64,6 +76,13 @@ def test_un_reglage_pose_a_la_main_garde_la_priorite():
     assert bornes_du_mois(reglage, 2026, 12) == (10.50, 40.0)
     # Chaque borne pour elle-même.
     assert bornes_du_mois({"plancher_horaire": 9.74, "plafond_horaire": 40.0}, 2026, 12) == (9.90, 40.0)
+
+
+def test_un_reglage_pose_a_la_main_ne_descend_jamais_sous_le_minimum_legal():
+    # A4 : un plancher ou un plafond posé à la main sous la valeur légale du mois
+    # ne la fait pas baisser.
+    assert bornes_du_mois({"plancher_horaire": 9.60, "plafond_horaire": 30.0}, 2026, 12) == (9.90, 33.78)
+    assert bornes_du_mois({"plancher_horaire": 9.60, "plafond_horaire": 30.0}, 2026, 10) == (9.74, 33.24)
 
 
 def test_decembre_un_petit_salaire_touche_9_90():
