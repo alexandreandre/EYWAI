@@ -216,9 +216,9 @@ def bloc_et_alerte_du_bulletin(
     """(bloc `valorisation_conges` du bulletin, alerte de fin de période) ; (None, None) par défaut."""
     if _mode_du_contexte(contexte) != MAINTIEN:
         return None, None
-    du_mois = getattr(contexte, "valorisation_conges_du_mois", None) or ecart_du_mois(0.0, 0.0)
+    calcule = getattr(contexte, "valorisation_conges_du_mois", None)
+    du_mois = calcule or ecart_du_mois(0.0, 0.0)
     regularise = montant_regularise(lignes_du_brut)
-    bloc = {"mode": MAINTIEN, **du_mois, "regularise": regularise}
     photographie = (getattr(contexte, "cumuls", None) or {}).get("reference_dixieme_conges")
     alerte = alerte_de_fin_de_periode(
         photographie,
@@ -228,4 +228,7 @@ def bloc_et_alerte_du_bulletin(
         mois=mois,
         sortie=sortie,
     )
-    return bloc, alerte
+    # Un bulletin sans congé, sans régularisation ni alerte reste identique à la clé.
+    if not (calcule or regularise or alerte):
+        return None, None
+    return {"mode": MAINTIEN, **du_mois, "regularise": regularise}, alerte

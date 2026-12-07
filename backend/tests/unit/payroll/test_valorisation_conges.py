@@ -317,3 +317,24 @@ def test_au_maintien_le_mois_verse_le_maintien_et_la_fin_de_periode_alerte(dixie
     )
     assert regularise["valorisation_conges"]["regularise"] == attendu
     assert _alerte(regularise) is None
+
+
+def _sans_empreinte_des_entrees(donnees: dict) -> dict:
+    copie = json.loads(json.dumps(donnees, default=str))
+    (copie.get("parametres") or {}).pop("empreinte_entrees", None)
+    return copie
+
+
+@pytest.mark.parametrize("profil", ("heures", "forfait_jours"))
+def test_au_maintien_un_bulletin_sans_conge_ne_change_que_d_empreinte(dixieme_favorable, profil):
+    """Hors du dernier mois de la période et de la sortie, un mois sans congé garde ses lignes et
+    ses montants. Seule l'empreinte des entrées change (le réglage en fait partie) : le brouillon
+    passe « À recalculer », et sa régénération le redonne à l'identique."""
+    dixieme_favorable.base.tables["company_leave_settings"][0]["cp_reference_period_start_month"] = 6
+    _reglage(dixieme_favorable, None)
+    sans = dixieme_favorable.generer(profil)
+    _reglage(dixieme_favorable, "maintien")
+    avec = dixieme_favorable.generer(profil)
+    assert "valorisation_conges" not in avec
+    assert sans["parametres"]["empreinte_entrees"] != avec["parametres"]["empreinte_entrees"]
+    assert _empreinte(_sans_empreinte_des_entrees(sans)) == _empreinte(_sans_empreinte_des_entrees(avec))
