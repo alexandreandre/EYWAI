@@ -162,7 +162,9 @@ test('société de test : « Solde initial » remplace le solde repris de l’an
     `Remplace le solde repris au 01/01/${annee} (60,25 h)`,
     { timeout: 30_000 },
   );
-  await page.keyboard.press('Escape');
+  // Fermé par la croix : Échap, le curseur sur la liste « Année » (select natif),
+  // ne ferme pas la fenêtre sous Chromium (joué le 07/12 sur paie-2026-12-07.1).
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await verifierPageSaine(page, s);
