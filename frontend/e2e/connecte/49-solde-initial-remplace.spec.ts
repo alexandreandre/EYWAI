@@ -29,7 +29,14 @@ import { ecrireDans, expect, lireDans, test } from '../helpers/societeDeTest';
  * vérifie qu'elles le sont toutes, et bloque les autres.
  */
 
-type Solde = { year: number; month: number | null; hours: number; notes: string[] };
+type Solde = {
+  year: number;
+  month: number | null;
+  months: (number | null)[];
+  movement_count: number;
+  hours: number;
+  notes: string[];
+};
 type Mouvement = {
   id: string;
   year: number;
@@ -91,7 +98,14 @@ test('société de test : « Solde initial » remplace le solde repris de l’an
   );
   expect(repris.hours).toBe(54.55);
   expect(await lireDans<Solde[]>(page, societe, `/api/modulation/employees/${salarie.id}/opening-balances`)).toEqual([
-    { year: annee, month: null, hours: 54.55, notes: ['Solde de récupération repris de l’ancien logiciel'] },
+    {
+      year: annee,
+      month: null,
+      months: [null],
+      movement_count: 1,
+      hours: 54.55,
+      notes: ['Solde de récupération repris de l’ancien logiciel'],
+    },
   ]);
 
   const s = surveiller(page);
@@ -153,7 +167,7 @@ test('société de test : « Solde initial » remplace le solde repris de l’an
   );
   expect(solde.account_balance_hours, 'le solde est remplacé, pas additionné (114,80 h)').toBe(60.25);
   expect(await lireDans<Solde[]>(page, societe, `/api/modulation/employees/${salarie.id}/opening-balances`)).toEqual([
-    { year: annee, month: null, hours: 60.25, notes: ['Remplace le solde repris (54,55 h)'] },
+    { year: annee, month: null, months: [null], movement_count: 1, hours: 60.25, notes: ['Remplace le solde repris (54,55 h)'] },
   ]);
 
   // 5. Rouvert : l'écran dit le nouveau solde repris ; on ferme sans rien changer.
