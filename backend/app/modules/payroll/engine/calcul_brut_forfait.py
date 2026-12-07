@@ -78,10 +78,12 @@ from .salary_evolution_brut import (
 from app.modules.payroll.engine.lien_saisie import lier_a_la_saisie
 from app.modules.payroll.engine.codes_des_lignes import BLOC_BRUT
 from app.modules.payroll.engine.conge_parental import RetenuesDuCongeParental
+from app.modules.payroll.engine.mi_temps_therapeutique import CLE_TEMPS_PAYE
 from app.modules.payroll.engine.corrections_manuelles import LignesCorrigees, journal_du_contexte
 
 #: Jours travaillés ou payés d'un mois au forfait : sans aucun d'eux, le mois
-#: est sans travail (la règle des fériés d'une absence le traite à part).
+#: est sans travail (la règle des fériés d'une absence le traite à part). Un jour
+#: du mi-temps thérapeutique qui a payé du temps (`CLE_TEMPS_PAYE`) en est un.
 TYPES_JOURS_TRAVAILLES_OU_PAYES = frozenset(
     {"travail_base", "travail", "conges_payes", "ecole", "rtt", "formation"}
 )
@@ -589,7 +591,7 @@ def calculer_salaire_brut_forfait(
         # Premier mois après une reprise : un jour travaillé du mois repris ne
         # rend pas le mois partiel.
         mois_sans_travail=not any(
-            j.get("type") in TYPES_JOURS_TRAVAILLES_OU_PAYES
+            (j.get("type") in TYPES_JOURS_TRAVAILLES_OU_PAYES or bool(j.get(CLE_TEMPS_PAYE)))
             and not (
                 getattr(contexte, "fin_de_la_reprise", None)
                 and date.fromisoformat(j["date_complete"]) <= contexte.fin_de_la_reprise

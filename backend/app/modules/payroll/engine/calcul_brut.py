@@ -1578,7 +1578,13 @@ def _mois_precedent_paye(
     jours_prevus: Optional[List[Dict[str, Any]]], debut_du_mois: date
 ) -> Optional[bool]:
     """Le mois civil précédent avait-il au moins un jour travaillé ou payé au
-    planning ? None si le planning des mois voisins n'est pas fourni."""
+    planning ? None si le planning des mois voisins n'est pas fourni.
+
+    Un jour du mi-temps thérapeutique qui a payé du temps (`temps_mi_temps_paye`,
+    posé par le générateur) est payé : un mois tout en mi-temps n'est pas absent
+    (décision du 07/12/2026)."""
+    from app.modules.payroll.engine.mi_temps_therapeutique import CLE_TEMPS_PAYE
+
     precedent = debut_du_mois - timedelta(days=1)
     du_mois = [
         j
@@ -1589,6 +1595,7 @@ def _mois_precedent_paye(
         return None
     return any(
         j.get("type") in ("travail", "work", "conges_payes", "ecole", "activite_partielle")
+        or bool(j.get(CLE_TEMPS_PAYE))
         for j in du_mois
     )
 
