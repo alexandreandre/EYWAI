@@ -129,10 +129,12 @@ _MESSAGES: Dict[str, str] = {
         "supposée commencer en juin. À vérifier avant de valider ce bulletin."
     ),
     CODE_REPLI_ARRETS_ILLISIBLES: (
-        "Arrêts de travail non lus : une prolongation a pu être calculée comme un nouvel "
-        "arrêt (carence, maintien et indemnités journalières faux), et des heures saisies "
-        "un week-end, un repos ou un férié pendant un arrêt ont pu compter comme heures "
-        "travaillées. À vérifier avant de valider ce bulletin."
+        "Arrêts de travail ou bulletins passés illisibles : une prolongation a pu être calculée "
+        "comme un nouvel arrêt (carence, maintien et indemnités journalières faux) ; la règle "
+        "de la reprise effective du travail entre deux arrêts (métallurgie, art. 91.1.3) n'a "
+        "pas pu être appliquée, et un crédit neuf de maintien a peut-être été ouvert à tort ; "
+        "des heures saisies un week-end, un repos ou un férié pendant un arrêt ont pu compter "
+        "comme heures travaillées. À vérifier avant de valider ce bulletin."
     ),
     CODE_REPLI_TAUX_MAINTIEN: (
         "Maintien de salaire calculé sans taux horaire lisible : compté en jours ouvrés, "

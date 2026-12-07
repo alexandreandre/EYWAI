@@ -136,3 +136,17 @@ def test_bulletins_illisibles_regle_d_avant_et_le_bulletin_le_dit(banc, profil, 
     assert ALERTE not in _alertes(donnees)
     codes = [a.get("code") for a in donnees.get("alertes_baremes") or [] if isinstance(a, dict)]
     assert "repli_arrets_illisibles" in codes
+
+
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_un_bulletin_de_periode_illisible_le_bulletin_le_dit(banc, profil):  # noqa: F811
+    """Relecture du 06/12 : la période du bulletin de juin est illisible. Il ne
+    parle d'aucun jour (règle d'avant : crédit neuf), et le bulletin le dit."""
+    juin = _juin(brut=0.0, heures=0.0)
+    juin["payslip_data"]["en_tete"] = {"date_debut_periode": "juin", "date_fin_periode": None}
+    donnees = _octobre(banc, profil, juin)
+    assert _maintien(donnees) > 0.0
+    assert ALERTE not in _alertes(donnees)
+    alertes = [a for a in donnees.get("alertes_baremes") or [] if isinstance(a, dict)]
+    (repli,) = [a for a in alertes if a.get("code") == "repli_arrets_illisibles"]
+    assert "crédit neuf" in repli["message"]

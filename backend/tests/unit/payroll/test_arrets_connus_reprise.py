@@ -372,6 +372,64 @@ def test_un_bulletin_ne_parle_que_des_jours_de_sa_periode(monkeypatch):
     assert _reprise(_avec(monkeypatch, plannings, [tout], 2026, 7), "2026-07-01") is False
 
 
+def _avec_collecte(appel):
+    """L'appel, et les alertes de repli qu'il a notées (comme à la génération)."""
+    from app.modules.payroll.engine import replis
+
+    alertes: list = []
+    jeton = replis.ouvrir_collecte(alertes)
+    try:
+        resultat = appel()
+    finally:
+        replis.fermer_collecte(jeton)
+    return resultat, alertes
+
+
 def test_une_periode_illisible_ne_parle_d_aucun_jour(monkeypatch):
     illisible = _juin_de_periode("juin", None)
-    assert _reprise_avant_juillet(_arrets(monkeypatch, _mois(2026, 6), [illisible])) is True
+    arrets, alertes = _avec_collecte(lambda: _arrets(monkeypatch, _mois(2026, 6), [illisible]))
+    assert _reprise_avant_juillet(arrets) is True
+    # Relecture du 06/12 : jamais sans rien dire. Le bulletin le dit.
+    assert [a["code"] for a in alertes] == ["repli_arrets_illisibles"]
+    message = alertes[0]["message"]
+    assert "reprise effective" in message
+    assert "crédit neuf" in message
+
+
+def test_un_bulletin_illisible_empeche_un_bulletin_a_zero_de_trancher(monkeypatch):
+    """Juin : un bulletin repris à 0 €, et un second dont la période est
+    illisible (un complément peut-être payé). Martine ne conclut pas « pas de
+    reprise » sur le seul bulletin lisible : le planning tranche, et le
+    bulletin le dit."""
+    illisible = {**_juin_de_periode("juin", None), "id": "bulletin-6-complement"}
+    arrets, alertes = _avec_collecte(
+        lambda: _arrets(monkeypatch, _mois(2026, 6), [JUIN_A_ZERO, illisible])
+    )
+    assert _reprise_avant_juillet(arrets) is True
+    assert [a["code"] for a in alertes] == ["repli_arrets_illisibles"]
+
+
+def test_sans_bulletin_illisible_aucune_alerte(monkeypatch):
+    arrets, alertes = _avec_collecte(lambda: _arrets(monkeypatch, _mois(2026, 6), [JUIN_A_ZERO]))
+    assert _reprise_avant_juillet(arrets) is False
+    assert alertes == []
+
+
+# --- Réel : plusieurs saisies le même jour -----------------------------------
+
+
+def _reel(*saisies: tuple[int, float]) -> dict:
+    return {"calendrier_reel": [{"jour": j, "type": "travail", "heures_faites": h} for j, h in saisies]}
+
+
+def test_les_saisies_du_reel_d_un_jour_s_additionnent(monkeypatch):
+    """Deux saisies le 15/06 : 4 h, puis 0 h. Le jour est travaillé (4 h en
+    tout) ; la dernière saisie seule ne le dit pas. Le réel saisi l'emporte sur
+    le bulletin de juin à 0 €."""
+    juin = _mois(2026, 6, reel=_reel((15, 4.0), (15, 0.0)))
+    assert _reprise_avant_juillet(_arrets(monkeypatch, juin, [JUIN_A_ZERO])) is True
+
+
+def test_temoin_une_seule_saisie_a_zero_laisse_trancher_le_bulletin(monkeypatch):
+    juin = _mois(2026, 6, reel=_reel((15, 0.0)))
+    assert _reprise_avant_juillet(_arrets(monkeypatch, juin, [JUIN_A_ZERO])) is False
