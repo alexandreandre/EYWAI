@@ -15,10 +15,10 @@ jour par jour). Avant TPT-b, le bulletin se générait mais ces heures étaient
   la journée prévue, comme Quadra (Cartol, octobre 2026 : du 26 au 30/10, après
   la fenêtre de pointage) ; dans une semaine pointée, un arrêt entier : celui qui
   badge et ne badge pas ce jour-là n'est pas venu (la badgeuse n'écrit rien un
-  jour sans badge). Une semaine est pointée dès qu'un jour quelconque y est
-  saisi : un jour du mi-temps (0 compris), ou un autre jour avec des heures (un
-  0 projeté sur un congé ou un week-end n'est pas un pointage). Le bulletin
-  nomme ces jours (décisions des 06 et 07/12/2026) ;
+  jour sans badge). Toute saisie au réel pointe la semaine, 0 compris, sur un
+  jour de travail ou un jour d'arrêt du mi-temps ; seul un 0 sur un congé, un
+  repos, un week-end ou un férié ne la pointe pas (l'écran les remplit). Le
+  bulletin nomme ces jours (décisions des 06 et 07/12/2026) ;
 - **au forfait jours** : le réel ne dit que « jour travaillé » (1) ou non (0).
   Un jour du mi-temps retient la part non travaillée, `1 − quotité`, avec une
   quotité de 50 % par défaut (rien en base ne dit la quotité prescrite) ; un
@@ -130,12 +130,33 @@ def _prevu_du_ferie(entree: Mapping[str, Any], journee: float, *, forfait: bool)
     return prevu if prevu > 0 else journee
 
 
+#: Jours dont un 0 au réel est rempli par l'écran : ce 0 ne pointe pas la semaine
+#: (repos, week-end, férié ; RTT et congé sans solde sont des congés, comme
+#: tout type qui dit « conge »).
+_TYPES_A_ZERO_REMPLI = frozenset({"repos", "weekend", "ferie", "rtt", "absence_non_remuneree"})
+
+
+def _zero_rempli_par_l_ecran(cle: tuple[int, int, int], type_du_jour: str) -> bool:
+    """Un congé, un repos, un week-end ou un férié : l'écran y remplit 0."""
+    return (
+        date(*cle).weekday() >= 5
+        or type_du_jour in _TYPES_A_ZERO_REMPLI
+        or "conge" in type_du_jour
+    )
+
+
 def _semaines_pointees(
-    reel: Sequence[Mapping[str, Any]], jours_du_mi_temps: set[tuple[int, int, int]]
+    reel: Sequence[Mapping[str, Any]],
+    jours_du_mi_temps: set[tuple[int, int, int]],
+    type_prevu: Mapping[tuple[int, int, int], str],
 ) -> set[date]:
-    """Les lundis des semaines où le salarié a saisi quelque chose au réel : un jour
-    d'arrêt du mi-temps saisi (0 compris), ou un autre jour avec des heures. Un 0 projeté sur
-    un congé, un repos ou un week-end n'est pas un pointage (décision du 07/12/2026)."""
+    """Les lundis des semaines où le salarié a saisi quelque chose au réel.
+
+    Toute saisie pointe la semaine, 0 compris, sur un jour de travail ou un jour
+    d'arrêt du mi-temps. Seul un 0 sur un congé, un repos, un week-end ou un
+    férié ne la pointe pas : l'écran les remplit (J.-E.P., octobre : les congés
+    du 19 au 23/10 portent 0,0 au réel). Décisions du 07/12/2026 (points 3 et 6).
+    Le type du jour est celui du planning, sinon celui du réel."""
     lundis: set[date] = set()
     for entree in reel:
         cle = _cle(entree)
@@ -144,7 +165,11 @@ def _semaines_pointees(
         heures = entree.get("heures_faites")
         if heures in (None, ""):
             continue
-        if cle in jours_du_mi_temps or _nombre(heures) > 0:
+        if _nombre(heures) > 0 or cle in jours_du_mi_temps:
+            lundis.add(_lundi(cle))
+            continue
+        type_du_jour = type_prevu.get(cle) or str(entree.get("type") or "")
+        if not _zero_rempli_par_l_ecran(cle, type_du_jour):
             lundis.add(_lundi(cle))
     return lundis
 
@@ -183,14 +208,16 @@ def appliquer_mi_temps_therapeutique(
             continue
         fait_par_cle[cle] = round(fait_par_cle.get(cle, 0.0) + _nombre(entree.get("heures_faites")), 2)
     zero_explicite = {cle for cle, fait in fait_par_cle.items() if fait == 0}
-    # Aux heures, semaines pointées (un jour quelconque saisi) : un jour du
-    # mi-temps sans saisie y est un arrêt entier ; ailleurs, 50 % par défaut. Au
-    # forfait, un 0 posé ne vaut que pour son jour : sans saisie, toujours 50 %.
+    # Aux heures, semaines pointées (toute saisie, 0 compris, hors 0 rempli par
+    # l'écran) : un jour du mi-temps sans saisie y est un arrêt entier ; ailleurs,
+    # 50 % par défaut. Au forfait, un 0 posé ne vaut que pour son jour : sans
+    # saisie, toujours 50 %.
     derniere = {(_cle(e)): i for i, e in enumerate(prevu) if _cle(e) is not None}
     jours_d_arret = {
         cle for cle in cles if cle in derniere and est_un_arret(str(prevu[derniere[cle]].get("type") or ""))
     }
-    semaines_saisies = set() if forfait else _semaines_pointees(reel, jours_d_arret)
+    type_prevu = {cle: str(prevu[i].get("type") or "") for cle, i in derniere.items()}
+    semaines_saisies = set() if forfait else _semaines_pointees(reel, jours_d_arret, type_prevu)
 
     par_mois: dict[tuple[int, int], dict[str, Any]] = {}
     nouveau_prevu: list[dict] = []
