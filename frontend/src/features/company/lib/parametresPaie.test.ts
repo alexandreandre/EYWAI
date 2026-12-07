@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import type { CompanyDetails } from '@/api/company';
 import {
+  DESCRIPTIONS_VALORISATION_CONGES,
   avertissementJourSolidarite,
+  avertissementValorisationConges,
   champsNonRelus,
   construireMiseAJour,
   messageApresEnregistrement,
@@ -90,6 +92,39 @@ describe('valorisation des congés payés (CP-MAINT)', () => {
       construireMiseAJour(auMaintien, { ...saisieInitiale(auMaintien), valorisationConges: 'plus_favorable' })
         .corps,
     ).toEqual({ valorisation_conges: null });
+  });
+
+  it('prévient avant de quitter le maintien quand des écarts restent dus', () => {
+    const auDefaut = (company: CompanyDetails) =>
+      construireMiseAJour(company, { ...saisieInitiale(company), valorisationConges: 'plus_favorable' });
+    const avecReste = societe({
+      settings: { effectif_seuils: { [ANNEE]: 5 }, valorisation_conges: 'maintien' },
+      valorisation_conges_reste_du: { montant: 1234.5, salaries: 3 },
+    });
+    const avertissement = auDefaut(avecReste).avertissements.valorisationConges;
+    expect(avertissement).toContain('1 234,50 €');
+    expect(avertissement).toContain('3 salariés');
+    expect(avertissement).toContain('Régularisation de congés payés');
+    expect(avertissementValorisationConges(avecReste, 'plus_favorable')).toBe(avertissement);
+    // Rien de dû, ou on reste au maintien : pas d'avertissement.
+    const soldee = societe({
+      settings: { effectif_seuils: { [ANNEE]: 5 }, valorisation_conges: 'maintien' },
+      valorisation_conges_reste_du: { montant: 0, salaries: 0 },
+    });
+    expect(auDefaut(soldee).avertissements.valorisationConges).toBeUndefined();
+    expect(avertissementValorisationConges(avecReste, 'maintien')).toBeNull();
+    expect(avertissementValorisationConges(sansReglage, 'plus_favorable')).toBeNull();
+    // Bulletins illisibles : prévenir sans montant.
+    const illisible = societe({
+      settings: { effectif_seuils: { [ANNEE]: 5 }, valorisation_conges: 'maintien' },
+      valorisation_conges_reste_du: { montant: null, salaries: null },
+    });
+    expect(auDefaut(illisible).avertissements.valorisationConges).toContain('pas pu être relus');
+  });
+
+  it('ne date pas la fin de période au 31 mai', () => {
+    expect(DESCRIPTIONS_VALORISATION_CONGES.maintien).not.toContain('31 mai');
+    expect(DESCRIPTIONS_VALORISATION_CONGES.maintien).toContain('dernier mois de la période de référence');
   });
 
   it('fait passer les brouillons « À recalculer »', () => {
@@ -209,7 +244,7 @@ describe('compte bancaire de la société', () => {
 
   it('n’envoie rien quand rien ne change, espaces compris', () => {
     const saisie = { ...saisieInitiale(avecCompte), compteIban: 'FR76 3000 1007 9412 3456 7890 185' };
-    expect(construireMiseAJour(avecCompte, saisie)).toEqual({ corps: {}, erreurs: {} });
+    expect(construireMiseAJour(avecCompte, saisie)).toEqual({ corps: {}, erreurs: {}, avertissements: {} });
   });
 
   it('ne fait pas passer les bulletins « À recalculer »', () => {
@@ -320,7 +355,7 @@ describe('construireMiseAJour — effectif', () => {
 
   it('laisse vide un effectif jamais renseigné', () => {
     const vide = societe({ settings: {} });
-    expect(construireMiseAJour(vide, saisieInitiale(vide))).toEqual({ corps: {}, erreurs: {} });
+    expect(construireMiseAJour(vide, saisieInitiale(vide))).toEqual({ corps: {}, erreurs: {}, avertissements: {} });
   });
 
   it('ne prend jamais le nombre de comptes pour l’effectif', () => {
@@ -353,7 +388,7 @@ describe('construireMiseAJour — date de paiement et journée de solidarité', 
     // Écrire « arrete_des_variables » à la place de « rien » ne changerait pas
     // la date, mais ferait passer tous les bulletins « À recalculer ».
     const rien = societe();
-    expect(construireMiseAJour(rien, saisieInitiale(rien))).toEqual({ corps: {}, erreurs: {} });
+    expect(construireMiseAJour(rien, saisieInitiale(rien))).toEqual({ corps: {}, erreurs: {}, avertissements: {} });
   });
 
   it('écrit le dernier jour du mois quand on le choisit', () => {
@@ -400,6 +435,7 @@ describe('construireMiseAJour — rien ne change', () => {
     expect(construireMiseAJour(reglee, saisieInitiale(reglee))).toEqual({
       corps: {},
       erreurs: {},
+      avertissements: {},
     });
     // « 2,95 » et « 2.95 » sont le même taux.
     expect(
