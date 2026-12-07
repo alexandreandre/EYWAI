@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import calendar
 import copy
+import sys
 from datetime import date
 from types import SimpleNamespace
 
@@ -237,3 +238,148 @@ def test_au_forfait_planning_sans_type_d_arret_la_demande_validee_suffit(calcul,
     codes = [a.get("code") for a in d.get("alertes_baremes") or []]
     assert "mi_temps_therapeutique_paye" in codes
     assert float(d["salaire_brut"]) > SALAIRE / 2 - 1
+
+
+# ------------------------------- avec un jour d'absence payée par l'entreprise
+
+
+#: Mercredi 18/11 : un jour d'« Absence payée accordée par l'entreprise »
+#: (ABS-PAYEE) au milieu du mi-temps. La pose refuse un jour déjà couvert par un
+#: arrêt validé (`absences.domain.jours_deja_poses`) : l'arrêt du mi-temps laisse
+#: ce jour hors de ses jours, et la demande validée le projette à 0 h.
+JOUR_PAYE = date(ANNEE, MOIS, 18)
+ABSENCE_PAYEE = {
+    "id": "absence-payee",
+    "employee_id": EMP,
+    "company_id": SOCIETE,
+    "type": "absence_payee",
+    "status": "validated",
+    "selected_days": [JOUR_PAYE.isoformat()],
+}
+#: Le mi-temps sur une semaine (lundi 16 - vendredi 20) ou sur tout le mois.
+ETENDUES = {
+    "semaine": (date(ANNEE, MOIS, 16), date(ANNEE, MOIS, 20)),
+    "mois": (date(ANNEE, MOIS, 1), date(ANNEE, MOIS, 30)),
+}
+
+
+def _mi_temps_autour_du_jour(monkeypatch, *, etendue: str, jour_paye: bool) -> None:
+    """Le mi-temps sur `etendue`, sauf le 18/11 : absence payée par l'entreprise,
+    ou (témoin) journée travaillée en entier. Hors du mi-temps : travail plein."""
+    module = sys.modules[__name__]
+    debut, fin = ETENDUES[etendue]
+    jours_du_mi_temps = {
+        d for d in _jours(MOIS) if debut <= d <= fin and d != JOUR_PAYE and d.weekday() < 5
+    }
+    calendriers_d_origine, base_d_origine = _calendriers_du_module, _base_du_module
+
+    def calendriers(mois: int, *, forfait: bool, faites: float | None) -> tuple[dict, dict]:
+        if mois != MOIS:
+            return calendriers_d_origine(mois, forfait=forfait, faites=faites)
+        unite = 1.0 if forfait else 7.0
+        prevu, reel = [], []
+        for d in _jours(mois):
+            if d.weekday() >= 5:
+                prevu.append({"jour": d.day, "type": "weekend", "heures_prevues": 0.0})
+            elif d.day == FERIE:
+                prevu.append({"jour": d.day, "type": "ferie", "heures_prevues": 0.0})
+            elif d == JOUR_PAYE and jour_paye:
+                prevu.append({"jour": d.day, "type": "absence_payee", "heures_prevues": 0.0})
+            elif d in jours_du_mi_temps:
+                prevu.append({
+                    "jour": d.day, "type": "arret_maladie", "heures_prevues": 0.0, "arret_type": TPT,
+                    "subrogation_active": False,
+                    "date_debut_arret_reel": debut.isoformat(), "date_fin_arret_reel": fin.isoformat(),
+                    "entree_avant_absence": {"type": "travail", "heures_prevues": unite},
+                })
+                if faites is not None:
+                    reel.append({"jour": d.day, "type": "travail", "heures_faites": faites})
+            else:
+                prevu.append({"jour": d.day, "type": "travail", "heures_prevues": unite})
+                reel.append({"jour": d.day, "type": "travail", "heures_faites": unite})
+        return {"calendrier_prevu": prevu}, {"calendrier_reel": reel}
+
+    def base(**k) -> BaseEnMemoire:
+        b = base_d_origine(**k)
+        if jour_paye:
+            b.tables["absence_requests"].append(dict(ABSENCE_PAYEE))
+        return b
+
+    arret = {**ARRET, "selected_days": sorted(d.isoformat() for d in jours_du_mi_temps)}
+    monkeypatch.setattr(module, "ARRET", arret)
+    monkeypatch.setattr(module, "_calendriers", calendriers)
+    monkeypatch.setattr(module, "_base", base)
+
+
+#: Les fonctions du module avant tout remplacement (un test les remplace le temps
+#: de son calcul ; le suivant repart d'elles).
+_calendriers_du_module, _base_du_module = _calendriers, _base
+
+
+def _lignes_du_brut(d: dict) -> list[dict]:
+    """Toutes les lignes du brut, où que le générateur les range."""
+    cles = ("calcul_du_brut", "details_absences", "lignes_composants_brut", "details_brut")
+    lignes = [l for cle in cles for l in d.get(cle) or [] if isinstance(l, dict)]
+    return lignes + [l for l in (d.get("salaire_de_base") or {}).get("lignes") or [] if isinstance(l, dict)]
+
+
+def _empreinte(d: dict) -> dict:
+    """Ce qu'un jour payé comme travaillé ne doit pas changer, au centime."""
+    synthese = d.get("synthese_net") or {}
+    return {
+        "brut": round(float(d.get("salaire_brut") or 0), 2),
+        "net": round(float(d.get("net_a_payer") or 0), 2),
+        "net_imposable": round(float(synthese.get("net_imposable") or 0), 2),
+        "cotisations": [
+            (c.get("libelle"), c.get("base"), c.get("montant_salarial"), c.get("montant_patronal"))
+            for c in (d.get("structure_cotisations") or {}).get("bloc_principales", []) or []
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("forfait", "etendue", "faites"),
+    [
+        pytest.param(False, "semaine", 3.5, id="heures-semaine"),
+        pytest.param(False, "mois", 3.5, id="heures-mois"),
+        pytest.param(False, "mois", 0.0, id="heures-mois-rien-fait"),
+        pytest.param(True, "semaine", 1.0, id="forfait-semaine"),
+        pytest.param(True, "mois", 1.0, id="forfait-mois"),
+        pytest.param(True, "mois", 0.0, id="forfait-mois-rien-fait"),
+    ],
+)
+def test_un_jour_d_absence_payee_dans_le_mi_temps_est_paye_comme_travaille(
+    calcul, monkeypatch, forfait, etendue, faites
+):
+    """ABS-PAYEE et TPT-b ensemble, aux deux générateurs : le jour payé par
+    l'entreprise donne le même bulletin qu'un jour travaillé en entier, et le
+    mi-temps des autres jours est payé et retenu comme sans lui.
+
+    « rien fait » : chaque jour du mi-temps saisi à 0 h (arrêt entier). Le seul
+    jour payé du mois est alors l'absence payée : elle seule empêche la retenue
+    du mois entier, comme le jour travaillé du témoin."""
+    _mi_temps_autour_du_jour(monkeypatch, etendue=etendue, jour_paye=False)
+    temoin = calcul(forfait=forfait, faites=faites)
+    _mi_temps_autour_du_jour(monkeypatch, etendue=etendue, jour_paye=True)
+    paye = calcul(forfait=forfait, faites=faites)
+
+    # Le jour se lit au bulletin : une retenue, rendue par le maintien du même montant.
+    libelle_du_jour = f"Absence payée par l'entreprise du {JOUR_PAYE:%d/%m/%y}"
+    lignes = _lignes_du_brut(paye)
+    du_jour = [l for l in lignes if l.get("libelle") == libelle_du_jour]
+    maintien = [l for l in lignes if l.get("libelle") == "Maintien de salaire (absence payée)"]
+    assert len(du_jour) == 1 and len(maintien) == 1, sorted(str(l.get("libelle")) for l in lignes)
+    retenu = sum(
+        float(l.get("perte") or 0) for l in lignes if l in du_jour or "(absence payée)" in str(l.get("libelle"))
+    )
+    assert round(retenu, 2) == float(maintien[0]["gain"]) > 0
+    assert not [l for l in _lignes_du_brut(temoin) if "absence payée" in str(l.get("libelle")).lower()]
+
+    # Ni le jour ni le mi-temps ne font une absence du mois entier.
+    assert _lignes(paye, "absence intégrale") == [] and _lignes(paye, "limitée au salaire mensuel") == []
+    # Le mi-temps est payé et dit comme sans le jour (même quotité : le jour n'en est pas).
+    codes = [a.get("code") for a in paye.get("alertes_baremes") or []]
+    assert "mi_temps_therapeutique_paye" in codes
+    assert (paye.get("bloc_maintien") or {}) == (temoin.get("bloc_maintien") or {})
+    # Brut, net, net imposable et cotisations : au centime ceux du témoin.
+    assert _empreinte(paye) == _empreinte(temoin)
