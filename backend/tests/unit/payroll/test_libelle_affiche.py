@@ -82,3 +82,14 @@ def test_le_bulletin_et_le_detail_taisent_l_import_sans_toucher_au_bulletin_enre
         assert "import bulletin" not in str(rendu)
     enregistre = bulletin["cotisations_officielles"][0]["lignes"][0]["libelle"]
     assert enregistre == "Prévoyance META TU1 (import bulletin mai)"
+
+
+def test_le_bulletin_et_le_detail_nomment_la_mutuelle_reprise_d_une_dsn():
+    """07/12 : le bulletin de l'expert-comptable imprimait « Non-cadre · 118.76 € / 51.48 € »."""
+    bulletin = _avec_prevoyance_importee()
+    ligne = bulletin["cotisations_officielles"][0]["lignes"][0]
+    ligne["libelle"] = "Non-cadre · 118.76 € / 51.48 €"
+    for rendu in (construire_vue_bulletin(bulletin), construire_detail(bulletin)):
+        assert "Mutuelle non-cadre" in str(rendu)
+        assert "118.76" not in str(rendu)
+    assert ligne["libelle"] == "Non-cadre · 118.76 € / 51.48 €"
