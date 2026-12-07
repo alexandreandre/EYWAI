@@ -19,6 +19,7 @@ from app.modules.payroll.domain.report_nap_negatif import (
 from app.modules.payroll.engine.corrections_manuelles import mentions_des_regularisations
 from app.modules.payroll.engine.corrections_du_bulletin import mentions_des_corrections
 from app.modules.payroll.domain.ijss_deduites import mention_ijss_deduites
+from app.modules.payroll.domain.libelle_affiche import classification_lisible, libelle_sans_origine
 
 CIVILITES_MASCULINES = {"M", "H", "MR", "MASCULIN", "1"}
 CIVILITES_FEMININES = {"F", "MME", "FEMININ", "FÉMININ", "2"}
@@ -275,7 +276,7 @@ def construire_identite(bulletin: Dict[str, Any]) -> Dict[str, Any]:
         # (position, niveau_dsn). Ne jamais afficher moins que l'ancien bulletin.
         "classification": ""
         if sans_convention
-        else (
+        else classification_lisible(
             classification.get("niveau")
             or classification.get("niveau_dsn")
             or classification.get("classification")
@@ -534,7 +535,7 @@ def _ligne(
 
 def _libelle_marque(source: Dict[str, Any]) -> str:
     """Une ligne corrigée à la main porte un astérisque ; sa note suit les cotisations."""
-    libelle = source.get("libelle") or ""
+    libelle = libelle_sans_origine(source.get("libelle"))
     return f"{libelle} *" if isinstance(source.get("correction"), dict) else libelle
 
 
