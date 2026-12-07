@@ -96,6 +96,33 @@ export function libelleEcartes(n: number): string {
   return n > 1 ? `${n} bulletins écartés : voir pourquoi` : '1 bulletin écarté : voir pourquoi';
 }
 
+/**
+ * Les bulletins prêts qui restent cochés dans la confirmation. Avant Lyon (07/12),
+ * le bouton validait tout ou rien : un salarié en attente d'une réponse partait
+ * avec les autres, et un bulletin validé est remis.
+ */
+export function bulletinsChoisis(idsPrets: readonly string[], laisses: ReadonlySet<string>): string[] {
+  return idsPrets.filter((id) => !laisses.has(id));
+}
+
+const sansAccents = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+/** Les bulletins prêts à cocher, dans l'ordre de la liste du mois, réduits à ceux que la recherche trouve (mots dans tout ordre). */
+export function bulletinsAProposer(
+  idsPrets: readonly string[],
+  nomParBulletin: Readonly<Record<string, string>>,
+  recherche: string
+): Array<{ id: string; nom: string }> {
+  const mots = sansAccents(recherche).split(/\s+/).filter(Boolean);
+  return idsPrets
+    .map((id) => ({ id, nom: nomParBulletin[id] ?? NOM_BULLETIN_INCONNU }))
+    .filter(({ nom }) => mots.every((mot) => sansAccents(nom).includes(mot)));
+}
+
 export function libelleBoutonValider(n: number): string {
   return `Valider les bulletins prêts (${n})`;
 }

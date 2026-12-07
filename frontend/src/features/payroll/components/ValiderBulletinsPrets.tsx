@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCheck, Loader2 } from 'lucide-react';
@@ -13,6 +13,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import {
   Dialog,
   DialogContent,
@@ -28,8 +30,11 @@ import { toast } from '@/hooks/use-toast';
 import { accord, pluriel } from '@/lib/pluriel';
 import { showErrorToast } from '@/lib/errorMessages';
 import {
+  bulletinsAProposer,
+  bulletinsChoisis,
   libelleBoutonValider,
   libelleEcartes,
+  NOM_BULLETIN_INCONNU,
   resumeValidationGroupee,
   type BulletinEcarte,
   type RefusNomme,
@@ -87,6 +92,9 @@ export function ValiderBulletinsPrets({
 }: Props) {
   const [confirmation, setConfirmation] = useState(false);
   const [voirEcartes, setVoirEcartes] = useState(false);
+  // Décochés dans la confirmation : laissés en brouillon, cette fois seulement.
+  const [laisses, setLaisses] = useState<ReadonlySet<string>>(() => new Set());
+  const [recherche, setRecherche] = useState('');
   const [enCours, setEnCours] = useState(false);
   const [recap, setRecap] = useState<{
     titre: string;
@@ -120,7 +128,19 @@ export function ValiderBulletinsPrets({
     const textes = textesDuLot(ids);
     return [textes.phrase, textes.ligneSortie].filter((t): t is string => Boolean(t));
   };
-  const textesConfirmation = textesDuLot(idsPrets);
+  const choisis = useMemo(() => bulletinsChoisis(idsPrets, laisses), [idsPrets, laisses]);
+  const proposes = useMemo(
+    () => bulletinsAProposer(idsPrets, nomParBulletin, recherche),
+    [idsPrets, nomParBulletin, recherche]
+  );
+  const cocher = (id: string, coche: boolean) =>
+    setLaisses((avant) => {
+      const apres = new Set(avant);
+      if (coche) apres.delete(id);
+      else apres.add(id);
+      return apres;
+    });
+  const textesConfirmation = textesDuLot(choisis);
 
   const rienAValider = idsPrets.length === 0 && !enCours;
   // Le bouton ne disparaît plus : grisé, il dit pourquoi (jamais d'état silencieux).
@@ -138,7 +158,7 @@ export function ValiderBulletinsPrets({
     setConfirmation(false);
     setEnCours(true);
     try {
-      const resultat = await validerBulletinsPrets(idsPrets, companyId);
+      const resultat = await validerBulletinsPrets(choisis, companyId);
       const resume = resumeValidationGroupee(resultat, nomParBulletin);
       const remise = lignesDuLot(resultat.valides);
       if (resume.refus.length > 0) {
@@ -169,6 +189,8 @@ export function ValiderBulletinsPrets({
         disabled={disabled || enCours || rienAValider}
         aria-describedby={raison ? 'valider-bulletins-prets-raison' : undefined}
         onClick={() => {
+          setLaisses(new Set());
+          setRecherche('');
           setConfirmation(true);
           void reglages.refetch();
         }}
@@ -203,16 +225,55 @@ export function ValiderBulletinsPrets({
       ) : null}
 
       <AlertDialog open={confirmation} onOpenChange={setConfirmation}>
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Valider {pluriel(idsPrets.length, 'bulletin')}{' '}
+              Valider {pluriel(choisis.length, 'bulletin')}{' '}
               {deDevant(titreMois.charAt(0).toLowerCase() + titreMois.slice(1))} ?
             </AlertDialogTitle>
             <AlertDialogDescription>
               Ce sont les bulletins générés, à jour et sans alerte critique. Un simple
               avertissement ne retient pas un bulletin.
             </AlertDialogDescription>
+            <div className="space-y-2 rounded-md border p-3 text-left" data-testid="validation-choix">
+              <p className="text-sm font-medium">
+                Décochez un salarié pour laisser son bulletin en brouillon.
+              </p>
+              {idsPrets.length > 6 ? (
+                <Input
+                  value={recherche}
+                  onChange={(e) => setRecherche(e.target.value)}
+                  placeholder="Rechercher un salarié…"
+                  aria-label="Rechercher un salarié"
+                />
+              ) : null}
+              <ul className="max-h-44 space-y-1.5 overflow-y-auto text-sm">
+                {proposes.map(({ id, nom }) => (
+                  <li key={id} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`valider-${id}`}
+                      checked={!laisses.has(id)}
+                      onCheckedChange={(v) => cocher(id, v === true)}
+                    />
+                    <label htmlFor={`valider-${id}`} className="cursor-pointer">
+                      {nom}
+                    </label>
+                  </li>
+                ))}
+                {proposes.length === 0 ? (
+                  <li className="text-muted-foreground">Aucun bulletin prêt à ce nom.</li>
+                ) : null}
+              </ul>
+              {choisis.length < idsPrets.length ? (
+                <p className="text-sm font-medium text-amber-700" data-testid="validation-laisses">
+                  {`${pluriel(idsPrets.length - choisis.length, 'bulletin')} ${accord(idsPrets.length - choisis.length, 'laissé')} en brouillon : `}
+                  {idsPrets
+                    .filter((id) => laisses.has(id))
+                    .map((id) => nomParBulletin[id] ?? NOM_BULLETIN_INCONNU)
+                    .join(', ')}
+                </p>
+              ) : null}
+            </div>
             {nbAvecAvertissement > 0 ? (
               <p className="text-sm" data-testid="validation-avec-avertissement">
                 Dont {pluriel(nbAvecAvertissement, 'bulletin')} avec un avertissement (filtre « À
@@ -251,7 +312,9 @@ export function ValiderBulletinsPrets({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Annuler</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void valider()}>Valider</AlertDialogAction>
+            <AlertDialogAction disabled={choisis.length === 0} onClick={() => void valider()}>
+              {choisis.length === 0 ? 'Valider' : `Valider ${pluriel(choisis.length, 'bulletin')}`}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

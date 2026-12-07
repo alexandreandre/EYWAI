@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { ecartAvecMoisPrecedent, type BulletinPourRevue, type LigneDuMois } from './revueDuMois';
 import {
+  bulletinsAProposer,
+  bulletinsChoisis,
   bulletinsEcartes,
   estPretAValider,
   estPretAvecAvertissement,
@@ -265,5 +267,27 @@ describe('bulletinsEcartes et avertissements', () => {
   it('le lien sous le bouton', () => {
     expect(libelleEcartes(1)).toBe('1 bulletin écarté : voir pourquoi');
     expect(libelleEcartes(3)).toBe('3 bulletins écartés : voir pourquoi');
+  });
+});
+
+describe('choix des bulletins dans la confirmation', () => {
+  const noms = { a: 'DUPRÉ Zoé', b: 'MARTIN Ali', c: 'DUPRÉ Bob' };
+
+  it('laisse en brouillon les bulletins décochés', () => {
+    expect(bulletinsChoisis(['a', 'b', 'c'], new Set(['b']))).toEqual(['a', 'c']);
+    expect(bulletinsChoisis(['a'], new Set())).toEqual(['a']);
+    expect(bulletinsChoisis(['a'], new Set(['a']))).toEqual([]);
+  });
+
+  it('garde l’ordre de la liste et cherche sans accent, les mots dans tout ordre', () => {
+    const ids = ['a', 'b', 'c'];
+    expect(bulletinsAProposer(ids, noms, '').map((x) => x.id)).toEqual(['a', 'b', 'c']);
+    expect(bulletinsAProposer(ids, noms, 'dupre').map((x) => x.id)).toEqual(['a', 'c']);
+    expect(bulletinsAProposer(ids, noms, 'zoe DUPRE').map((x) => x.id)).toEqual(['a']);
+    expect(bulletinsAProposer(ids, noms, 'inconnu')).toEqual([]);
+  });
+
+  it('nomme un bulletin sans nom connu', () => {
+    expect(bulletinsAProposer(['z'], noms, '')).toEqual([{ id: 'z', nom: 'Bulletin inconnu' }]);
   });
 });
