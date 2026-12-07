@@ -27,6 +27,7 @@ from app.modules.payroll.documents.bulletin_view import (
     _lignes_hors_brut,
     construire_compteurs,
 )
+from app.modules.payroll.domain.libelle_affiche import libelle_sans_origine
 
 MOIS_LONGS = (
     "janvier", "février", "mars", "avril", "mai", "juin",
@@ -108,7 +109,7 @@ def _entete(bulletin: dict[str, Any]) -> dict[str, Any]:
 def _ligne_de_brut(source: dict[str, Any], origine: str) -> dict[str, Any]:
     texte = source.get("explication")
     return {
-        "libelle": str(source.get("libelle") or ""),
+        "libelle": libelle_sans_origine(source.get("libelle")),
         "quantite": _nombre(source.get("quantite")),
         "taux": _nombre(source.get("taux")),
         "gain": _nombre(source.get("gain")),
@@ -136,7 +137,7 @@ def _brut(bulletin: dict[str, Any]) -> dict[str, Any]:
 
 def _ligne_de_cotisation(source: dict[str, Any]) -> dict[str, Any]:
     return {
-        "libelle": str(source.get("libelle") or ""),
+        "libelle": libelle_sans_origine(source.get("libelle")),
         "coti_id": source.get("coti_id") or None,
         "base": _nombre(source.get("base")),
         "taux_salarial": _pourcentage(source.get("taux_salarial")),
