@@ -710,7 +710,12 @@ def evenements_du_planning(
 
     Un jour de mi-temps thérapeutique ne retient que sa part non travaillée, comme
     au bulletin du mois (`appliquer_mi_temps_therapeutique`, sur le planning repris,
-    semaines entières, son réel et les arrêts de mi-temps validés)."""
+    semaines entières, son réel et les arrêts de mi-temps validés).
+
+    Les semaines entières ne servent qu'à juger le mi-temps : les jours qui donnent
+    les événements, et les données d'arrêt de leurs jours voisins, restent ceux du
+    premier au dernier jour repris, comme avant (point 7 du 07/12). Un salarié sans
+    mi-temps reçoit exactement le report d'avant."""
     from app.modules.payroll.engine.mi_temps_therapeutique import (
         appliquer_mi_temps_therapeutique,
     )
@@ -728,9 +733,15 @@ def evenements_du_planning(
     prevu, _, _ = appliquer_mi_temps_therapeutique(
         prevu, reel, list(mi_temps_valides or []), forfait=True, journee=1.0
     )
+    jours = list(jours)
+    if not jours:
+        return []
+    premier, dernier = min(j.jour for j in jours), max(j.jour for j in jours)
     origine = []
     for e in prevu:
         d = date(int(e["annee"]), int(e["mois"]), int(e["jour"]))
+        if not premier <= d <= dernier:
+            continue
         part = float(e.get("heures_prevues") or 0.0) if e.get("mi_temps_therapeutique") else 0.0
         origine.append({**e, "date_complete": d.isoformat(), "heures": part})
     return evenements_du_report(origine, jours, 0, 0)

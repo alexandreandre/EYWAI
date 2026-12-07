@@ -203,3 +203,24 @@ def test_un_arret_a_cheval_prend_la_quotite_du_mois_du_bulletin():
     ]
 
     assert _arret_de_jours_candidats(candidats, _ctx())["quotite_mi_temps"] == 0.59
+
+
+def test_au_forfait_sans_mi_temps_le_report_rend_ce_qu_il_rendait_avant():
+    """Point 7 du 07/12 : le planning lu par semaines entières ne sert qu'à juger le
+    mi-temps. Salarié au forfait sans mi-temps : seuls le samedi 03 et le dimanche
+    04/10 d'une prolongation sont reportés. Lu du samedi au dimanche (avant
+    e603a9b1d), aucun événement ; lu du lundi 28/09 au dimanche, les jours d'arrêt
+    de la semaine ne doivent pas en faire deux jours de repos de l'arrêt."""
+    arret = {"type": "arret_maladie", "heures_prevues": 0, "arret_type": "maladie_simple",
+             "date_debut_arret_reel": "2026-09-14", "date_fin_arret_reel": "2026-10-04"}
+    semaine = {f"2026-09-{j:02d}": dict(arret) for j in (28, 29, 30)}
+    semaine.update({f"2026-10-{j:02d}": dict(arret) for j in (1, 2)})
+    semaine.update({"2026-10-03": {"type": "weekend", "heures_prevues": 0},
+                    "2026-10-04": {"type": "weekend", "heures_prevues": 0}})
+    jours = [JourReporte(date(2026, 10, 3), ID), JourReporte(date(2026, 10, 4), ID)]
+    du_samedi_au_dimanche = {k: v for k, v in semaine.items() if k >= "2026-10-03"}
+
+    avant = evenements_du_planning(du_samedi_au_dimanche, jours)
+
+    assert avant == []
+    assert evenements_du_planning(semaine, jours) == avant

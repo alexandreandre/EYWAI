@@ -443,21 +443,53 @@ class TestJourSansSaisie:
         assert "le 14/09 : 50 % retenus par défaut" in alerte["message"]
         assert "le 08/09 et le 11/09, dans une semaine pointée : journée entière retenue" in alerte["message"]
 
-    def test_un_zero_projete_hors_du_mi_temps_ne_pointe_pas_la_semaine(self):
-        """Un congé ou un week-end projeté à 0 h au réel n'est pas un pointage
-        (J.-E.P., octobre : les congés du 19 au 23/10 portent 0,0 au réel)."""
+    def test_un_zero_saisi_sur_un_jour_de_travail_pointe_la_semaine(self):
+        """Décision du 07/12 (point 6) : toute saisie au réel pointe la semaine, 0
+        compris, sur un jour de travail. Lundi 7 « travail » saisi à 0, du mardi 8
+        au vendredi 11 en mi-temps sans saisie : quatre journées d'arrêt entier."""
         prevu = [
-            {"jour": 7, "type": "conges_payes", "heures_prevues": 0.0, **DATE},
-            _prevu_tpt_du_jour(8),
+            {"jour": 7, "type": "travail", "heures_prevues": 7.8, **DATE},
+            *[_prevu_tpt_du_jour(j) for j in (8, 9, 10, 11)],
         ]
+
+        prevu2, _, mois = appliquer_mi_temps_therapeutique(
+            prevu, [_reel_du_jour(7, 0.0)], None, forfait=False, journee=7.8
+        )
+
+        jours = {e["jour"]: e for e in prevu2}
+        assert [jours[j]["heures_prevues"] for j in (8, 9, 10, 11)] == [7.8] * 4
+        assert not any(jours[j].get("temps_mi_temps_paye") for j in (8, 9, 10, 11))
+        assert mois[(ANNEE, MOIS)].jours_par_defaut == ()
+        alerte = alerte_mi_temps_sans_saisie(mois[(ANNEE, MOIS)])
+        assert alerte["message"] == (
+            "Mi-temps thérapeutique : heures non saisies du 08/09 au 11/09, dans une semaine "
+            "pointée : journée entière retenue, saisissez le réel pour un calcul exact."
+        )
+        assert [j["jour"] for j in alerte["jours"]] == [8, 9, 10, 11]
+
+    @pytest.mark.parametrize("type_du_jour", ["conges_payes", "repos", "weekend", "ferie"])
+    def test_un_zero_rempli_par_l_ecran_ne_pointe_pas_la_semaine(self, type_du_jour):
+        """Un 0 sur un congé, un repos, un week-end ou un férié est rempli par l'écran :
+        il ne pointe pas la semaine (J.-E.P., octobre : les congés du 19 au 23/10
+        portent 0,0 au réel)."""
+        prevu = [{"jour": 7, "type": type_du_jour, "heures_prevues": 0.0, **DATE}, _prevu_tpt_du_jour(8)]
         reel = [
-            {"jour": 7, "type": "conges_payes", "heures_faites": 0.0, **DATE},
+            {"jour": 7, "type": type_du_jour, "heures_faites": 0.0, **DATE},
             {"jour": 12, "type": "weekend", "heures_faites": 0.0, **DATE},
         ]
 
         prevu2, _, mois = appliquer_mi_temps_therapeutique(prevu, reel, None, forfait=False, journee=7.0)
 
         assert {e["jour"]: e for e in prevu2}[8]["heures_prevues"] == 3.9
+        assert mois[(ANNEE, MOIS)].jours_par_defaut == (date(ANNEE, MOIS, 8),)
+
+    def test_un_zero_un_samedi_de_travail_ne_pointe_pas_la_semaine(self):
+        prevu = [{"jour": 12, "type": "travail", "heures_prevues": 4.0, **DATE}, _prevu_tpt_du_jour(8)]
+
+        _, _, mois = appliquer_mi_temps_therapeutique(
+            prevu, [_reel_du_jour(12, 0.0)], None, forfait=False, journee=7.0
+        )
+
         assert mois[(ANNEE, MOIS)].jours_par_defaut == (date(ANNEE, MOIS, 8),)
 
     def test_une_entree_sans_heures_n_est_pas_une_saisie(self):
