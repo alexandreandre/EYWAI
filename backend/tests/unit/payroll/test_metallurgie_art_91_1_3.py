@@ -230,3 +230,63 @@ def test_l_ecart_est_celui_de_la_derniere_chaine():
     assert ecarts_entre_chaines([maladie, accident, suivant])[-1] == (suivant, date(2026, 1, 20))
     plan = _plan([maladie, accident, suivant])
     assert plan.arret_du_jour(date(2026, 5, 4)).sans_reprise_depuis == date(2026, 1, 20)
+
+
+# --- Série sans reprise ouverte par un arrêt à cheval (relecture du 06/12/2026)
+#
+# Tant qu'aucune reprise effective n'a eu lieu depuis l'arrêt à cheval sur un
+# 1er janvier, chaque arrêt suivant reste dans la même série : pas de crédit
+# neuf, et l'alerte vaut pour chacun. La condition « à cheval » se lit sur
+# l'arrêt qui a ouvert la série, pas sur la chaîne qui précède.
+
+C_NOVEMBRE = ArretDuPlan(date(2026, 11, 5), date(2026, 12, 31), "maladie_simple", reprise_avant=False)
+
+
+def _alertes_de_decembre(plan):
+    return alertes_du_bareme(
+        METALLURGIE,
+        {"maintien_applicable": True},
+        plan,
+        date(2026, 12, 1),
+        date(2026, 12, 31),
+        statut="Non-Cadre",
+        debut_periode=date(2026, 12, 1),
+        fin_periode=date(2026, 12, 31),
+    )
+
+
+def test_trois_arrets_sans_reprise_le_troisieme_reste_dans_la_serie():
+    """A à cheval (2024-2026), B après un mois sans travail, C après quelques
+    jours sans travail : ni B ni C n'ouvrent de crédit."""
+    second = ArretDuPlan(date(2026, 7, 1), date(2026, 10, 31), "maladie_simple", reprise_avant=False)
+    plan = _plan([PREMIER, second, C_NOVEMBRE])
+    assert len(_jours_de(plan, 2024)) == 120
+    assert _jours_de(plan, 2026) == []
+    assert plan.arret_du_jour(date(2026, 7, 1)).sans_reprise_depuis == date(2026, 5, 31)
+    assert plan.arret_du_jour(date(2026, 11, 5)).sans_reprise_depuis == date(2026, 10, 31)
+    assert (
+        "Pas de reprise effective du travail depuis l'arrêt terminé le 31/10/2026 : "
+        "pas de nouveau crédit (art. 91.1.3)"
+    ) in _alertes_de_decembre(plan)
+
+
+def test_un_accident_du_lendemain_ne_rouvre_pas_la_serie():
+    """B, accident du travail dès le lendemain de A : même série ; C après un
+    écart sans travail n'ouvre pas de crédit non plus."""
+    accident = ArretDuPlan(date(2026, 6, 1), date(2026, 10, 31), "accident_travail")
+    plan = _plan([PREMIER, accident, C_NOVEMBRE])
+    assert [j for j in _jours_de(plan, 2026) if j >= date(2026, 11, 5)] == []
+    assert plan.arret_du_jour(date(2026, 11, 5)).sans_reprise_depuis == date(2026, 10, 31)
+    assert (
+        "Pas de reprise effective du travail depuis l'arrêt terminé le 31/10/2026 : "
+        "pas de nouveau crédit (art. 91.1.3)"
+    ) in _alertes_de_decembre(plan)
+
+
+def test_une_reprise_dans_la_serie_rouvre_le_credit():
+    """Témoin : une reprise constatée avant B ferme la série ; C suit B, qui
+    n'est à cheval sur aucun 1er janvier : la règle d'avant (crédit neuf)."""
+    second = ArretDuPlan(date(2026, 7, 1), date(2026, 10, 31), "maladie_simple", reprise_avant=True)
+    plan = _plan([PREMIER, second, C_NOVEMBRE])
+    assert plan.arret_du_jour(date(2026, 11, 5)).sans_reprise_depuis is None
+    assert plan.arret_du_jour(date(2026, 7, 1)).sans_reprise_depuis is None

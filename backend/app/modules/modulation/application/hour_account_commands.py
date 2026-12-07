@@ -22,51 +22,98 @@ class SoldeInitialNonRemplace(RuntimeError):
     """Le solde repris n'a pas pu être remplacé ; le message dit ce qui en reste."""
 
 
+#: Statuts d'un mouvement qui fait le solde (ceux que `marquer_remplaces` touche).
+_ACTIFS = frozenset({"validated", "applied_payroll"})
+
+_PREVENIR = (
+    "Ouvrez le détail du compteur et prévenez le support avant de calculer un bulletin."
+)
+
+
+def _etat_en_base(nouveau_id: str, ids: list[str]) -> tuple[bool, set[str]] | None:
+    """Relu en base : le nouveau solde fait-il le solde, et quelles anciennes
+    lignes sont « remplacées » par lui. None si la base ne se relit pas."""
+    try:
+        lignes = repo.mouvements_par_ids([nouveau_id, *ids])
+    except Exception:
+        logger.exception("Solde initial : l'état du compteur n'a pas pu être relu")
+        return None
+    par_id = {str(ligne.get("id")): ligne for ligne in lignes}
+    nouveau_actif = str((par_id.get(nouveau_id) or {}).get("status") or "") in _ACTIFS
+    remplaces = {
+        i
+        for i in ids
+        if str((par_id.get(i) or {}).get("status") or "") == "cancelled"
+        and ((par_id.get(i) or {}).get("metadata") or {}).get("remplace_par") == nouveau_id
+    }
+    return nouveau_actif, remplaces
+
+
 def _defaire_le_remplacement(
     nouveau: dict[str, Any],
     metadata: dict[str, Any],
     anciens: list[dict[str, Any]],
-    marques: list[dict[str, Any]],
+    marques: list[dict[str, Any]] | None,
 ) -> None:
     """Le remplacement n'est pas complet : le nouveau solde est annulé (gardé
-    pour la trace) et les lignes déjà passées « remplacées » reviennent. Lève
-    toujours, avec un message qui dit l'état laissé : jamais de double compte
-    silencieux."""
-    nouveau_annule = False
+    pour la trace) et les lignes passées « remplacées » reviennent. `marques`
+    None : on ne sait pas lesquelles l'ont été ; toutes sont remises
+    (`remettre_mouvements` ne touche qu'aux lignes « remplacées »).
+
+    Puis l'état est relu en base, et le message dit ce qui y est vraiment :
+    jamais de double compte ni de compteur trop bas silencieux. Lève, sauf si
+    la base dit le remplacement fait en entier (le nouveau solde est gardé)."""
+    from app.modules.modulation.domain.hour_account_rules import heures_en_texte
+
+    nouveau_id = str(nouveau["id"])
     try:
-        nouveau_annule = len(
-            repo.annuler_mouvement(
-                str(nouveau["id"]),
-                {**metadata, "annule": "le solde repris n'a pas pu être remplacé"},
-            )
-        ) == 1
+        repo.annuler_mouvement(
+            nouveau_id, {**metadata, "annule": "le solde repris n'a pas pu être remplacé"}
+        )
     except Exception:
         logger.exception("Solde initial : le nouveau solde n'a pas pu être annulé")
-    ids_marques = {str(m.get("id")) for m in marques}
-    a_remettre = [m for m in anciens if str(m["id"]) in ids_marques]
-    anciens_remis = not a_remettre
+    if marques is None:
+        a_remettre = list(anciens)
+    else:
+        ids_marques = {str(m.get("id")) for m in marques}
+        a_remettre = [m for m in anciens if str(m["id"]) in ids_marques]
     if a_remettre:
         try:
-            anciens_remis = repo.remettre_mouvements(a_remettre) == len(a_remettre)
+            repo.remettre_mouvements(a_remettre)
         except Exception:
             logger.exception("Solde initial : le solde repris n'a pas pu être remis")
-    if nouveau_annule and anciens_remis:
+
+    ids = sorted(str(m["id"]) for m in anciens)
+    etat = _etat_en_base(nouveau_id, ids)
+    if etat is None:
+        raise SoldeInitialNonRemplace(
+            "Le solde repris n'a peut-être pas été remplacé, et Martine n'a pas pu relire "
+            "le compteur : il peut compter le nouveau solde en plus de l'ancien, ou être trop "
+            f"bas. {_PREVENIR}"
+        )
+    nouveau_actif, remplaces = etat
+    if nouveau_actif and remplaces == set(ids):
+        logger.warning("Solde initial : remplacement fait malgré l'erreur, le nouveau solde est gardé")
+        return
+    if not nouveau_actif and not remplaces:
         raise SoldeInitialNonRemplace(
             "Le solde repris n'a pas pu être remplacé : rien n'a changé. Réessayez."
         )
-    from app.modules.modulation.domain.hour_account_rules import heures_en_texte
-
-    if not nouveau_annule:
+    texte_nouveau = heures_en_texte(float(nouveau.get("hours") or 0))
+    if nouveau_actif and not remplaces:
         raise SoldeInitialNonRemplace(
             "Le solde repris n'a pas pu être remplacé, et le nouveau solde "
-            f"({heures_en_texte(float(nouveau.get('hours') or 0))}) n'a pas pu être annulé : "
-            "il est compté deux fois. Ouvrez le détail du compteur et prévenez le support "
-            "avant de calculer un bulletin."
+            f"({texte_nouveau}) n'a pas pu être annulé : il est compté deux fois. {_PREVENIR}"
+        )
+    if nouveau_actif:
+        raise SoldeInitialNonRemplace(
+            f"Le solde repris n'a été remplacé qu'en partie : le nouveau solde ({texte_nouveau}) "
+            f"est compté avec {len(ids) - len(remplaces)} ligne(s) de l'ancien sur {len(ids)} : "
+            f"le compteur est trop haut. {_PREVENIR}"
         )
     raise SoldeInitialNonRemplace(
-        "Le solde repris n'a pas pu être remplacé, et une partie est restée « remplacée » : "
-        "le compteur est trop bas. Ouvrez le détail du compteur et prévenez le support "
-        "avant de calculer un bulletin."
+        "Le solde repris n'a pas pu être remplacé, et une partie est restée « remplacée » "
+        f"({len(remplaces)} ligne(s) sur {len(ids)}) : le compteur est trop bas. {_PREVENIR}"
     )
 
 
@@ -83,8 +130,9 @@ def remplacer_solde_initial(
     SOLDES, appel du 03/12 : « on les corrige nous-mêmes »), il ne s'y ajoute
     plus.
 
-    Le solde repris (solde initial de l'année, et l'ajustement du script de
-    reprise de Cartol du 05/12, au mois de la reprise) passe « remplacé » :
+    Le solde repris (solde initial de l'année, et tous les ajustements du
+    script de reprise de Cartol de l'année, quel que soit leur mois) passe
+    « remplacé » :
     hors du solde, gardé pour la trace, sa note et ses heures copiées dans le
     nouveau, qui prend le mois de la reprise. Rien n'est supprimé ; les autres
     mouvements restent. Sans solde repris, le nouveau vaut au début de l'année.
@@ -142,13 +190,20 @@ def remplacer_solde_initial(
     )
     if anciens:
         ids = sorted(str(m["id"]) for m in anciens)
-        marques: list[dict[str, Any]] = []
+        marques: list[dict[str, Any]] | None = []
         try:
             marques = repo.marquer_remplaces(ids, str(row["id"]))
             complet = sorted(str(m.get("id")) for m in marques) == ids
         except Exception:
-            logger.exception("Solde initial : le solde repris n'a pas pu passer « remplacé »")
-            complet = False
+            # La base a pu écrire avant l'erreur : elle seule dit ce qui est fait.
+            logger.exception("Solde initial : le solde repris n'a peut-être pas passé « remplacé »")
+            etat = _etat_en_base(str(row["id"]), ids)
+            if etat is None:
+                marques, complet = None, False
+            else:
+                nouveau_actif, remplaces = etat
+                complet = nouveau_actif and remplaces == set(ids)
+                marques = [m for m in anciens if str(m["id"]) in remplaces]
         if not complet:
             try:
                 _defaire_le_remplacement(row, metadata, anciens, marques)
@@ -171,6 +226,12 @@ def soldes_repris_du_salarie(employee_id: str) -> list[dict[str, Any]]:
             "month": s.mois,
             "hours": s.heures,
             "notes": [str(m["note"]) for m in s.mouvements if m.get("note")],
+            # L'écran compte ce que « Solde initial » remplace, mois par mois.
+            "movement_count": len(s.mouvements),
+            "months": sorted(
+                {m.get("month") for m in s.mouvements},
+                key=lambda mois: -1 if mois is None else int(mois),
+            ),
         }
         for s in soldes_repris(repo.list_movements_for_employee(employee_id))
     ]

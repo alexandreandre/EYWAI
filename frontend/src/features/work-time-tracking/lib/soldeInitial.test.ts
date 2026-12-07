@@ -26,6 +26,23 @@ describe('« Solde initial » remplace le solde repris (lot SOLDES)', () => {
     );
   });
 
+  it('compte les mouvements remplacés quand il y en a plusieurs, mois par mois', () => {
+    const deuxMois: SoldeRepris = { ...REPRIS_2026, hours: 58.55, movement_count: 2, months: [9, 10] };
+    expect(messageSoldeInitial([deuxMois], 2026)).toBe(
+      'Remplace les 2 mouvements du solde repris (au 30/09/2026 et au 31/10/2026), 58,55 h en tout ; ' +
+        'les autres mouvements du compteur restent.',
+    );
+    const memeMois: SoldeRepris = { ...REPRIS_2026, hours: 23.5, movement_count: 2, months: [9] };
+    expect(messageSoldeInitial([memeMois], 2026)).toBe(
+      'Remplace les 2 mouvements du solde repris (au 30/09/2026), 23,5 h en tout ; ' +
+        'les autres mouvements du compteur restent.',
+    );
+    // Un seul : le message d’avant.
+    expect(messageSoldeInitial([{ ...REPRIS_2026, movement_count: 1, months: [9] }], 2026)).toBe(
+      'Remplace le solde repris au 30/09/2026 (54,55 h) ; les autres mouvements du compteur restent.',
+    );
+  });
+
   it('sans solde repris, dit où le solde s’enregistre, sans parler de solde de départ', () => {
     const texte = messageSoldeInitial([], 2026);
     expect(texte).toBe(

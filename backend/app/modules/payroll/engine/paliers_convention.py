@@ -238,20 +238,25 @@ def plan_conventionnel(
         return tranche_pour(bareme, est_cadre=est_cadre, mois_anciennete=mois, famille=famille)
 
     fin_precedente: Optional[date] = None
-    debut_precedent: Optional[date] = None
+    #: Premier jour de la série en cours : arrêts sans reprise effective entre eux.
+    debut_de_la_serie: Optional[date] = None
     rang_precedent = 0
 
     for chaine in _chaines(arrets):
         debut = chaine[0].debut
         # Métallurgie : sans reprise du travail entre deux arrêts, pas de crédit
         # neuf (art. 91.1.3) : arrêt du lendemain, ou écart sans jour travaillé
-        # après un arrêt à cheval sur un 1er janvier (la portée du texte).
+        # dans une série ouverte par un arrêt à cheval sur un 1er janvier (la
+        # portée du texte). La condition se lit sur la série, pas sur la seule
+        # chaîne d'avant : tant qu'aucune reprise effective n'a eu lieu depuis
+        # l'arrêt à cheval, chaque arrêt suivant y reste, sans crédit neuf
+        # (relecture du 06/12/2026).
         ecart_sans_travail = (
             chaine[0].reprise_avant is False
             and fin_precedente is not None
-            and debut_precedent is not None
+            and debut_de_la_serie is not None
             and (debut - fin_precedente).days > 1
-            and debut_precedent.year < fin_precedente.year
+            and debut_de_la_serie.year < fin_precedente.year
         )
         sans_reprise = (
             par_annee
@@ -280,7 +285,8 @@ def plan_conventionnel(
         )
         rejoues.append(rejoue)
         fin_precedente = jours[-1]
-        debut_precedent = debut
+        if not sans_reprise:
+            debut_de_la_serie = debut
         rang_precedent = rang_de_depart
         if tranche is None:
             continue

@@ -50,8 +50,19 @@ export function messageSoldeInitial(soldes: SoldeRepris[], annee: number): strin
       'les autres mouvements du compteur restent.'
     );
   }
+  const nombre = repris.movement_count ?? 1;
+  if (nombre <= 1) {
+    return (
+      `Remplace le solde repris au ${dateDuSolde(annee, repris.month)} (${heuresEnTexte(repris.hours)}) ; ` +
+      'les autres mouvements du compteur restent.'
+    );
+  }
+  // Toutes les reprises de l'année sont remplacées, quel que soit leur mois : l'écran les compte.
+  const mois = repris.months?.length ? repris.months : [repris.month];
+  const dates = mois.map((m) => `au ${dateDuSolde(annee, m)}`);
+  const liste = dates.length > 1 ? `${dates.slice(0, -1).join(', ')} et ${dates[dates.length - 1]}` : dates[0];
   return (
-    `Remplace le solde repris au ${dateDuSolde(annee, repris.month)} (${heuresEnTexte(repris.hours)}) ; ` +
+    `Remplace les ${nombre} mouvements du solde repris (${liste}), ${heuresEnTexte(repris.hours)} en tout ; ` +
     'les autres mouvements du compteur restent.'
   );
 }

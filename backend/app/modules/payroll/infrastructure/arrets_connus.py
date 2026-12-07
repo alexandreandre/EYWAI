@@ -35,8 +35,13 @@ bulletin ne parle que des jours de sa période (forfait jours : période décal�
 
 Choix prudent (06/12/2026) : un mois d'activité partielle totale ou payé par la
 prévoyance n'est pas lu comme un mois sans travail ; le plan garde sa règle
-d'avant (crédit neuf après un écart). Bulletins illisibles : règle d'avant, et
-le bulletin le dit (`CODE_REPLI_ARRETS_ILLISIBLES`).
+d'avant (crédit neuf après un écart). Bulletins illisibles (lecture en échec, ou
+période illisible d'un bulletin qui pouvait parler de l'écart) : les bulletins
+ne tranchent pas cet écart, le planning seul le juge (règle d'avant), et le
+bulletin le dit (`CODE_REPLI_ARRETS_ILLISIBLES`).
+
+Le réel d'un jour est la somme de ses saisies (hors repli du planning) : un
+jour est travaillé si elle est positive, quel que soit l'ordre des saisies.
 """
 
 from __future__ import annotations
@@ -196,8 +201,17 @@ def periodes_des_bulletins(bulletins: Iterable[Mapping[str, Any]]) -> list[Perio
 
     `bulletins` : lignes de `payslips` (year, month, origine, status,
     payslip_data), avec celles du mois d'avant pour lire les heures du mois.
-    Un bulletin dont la période est illisible ne parle d'aucun jour.
+    Un bulletin dont la période est illisible ne parle d'aucun jour
+    (`_periodes_et_illisibles` dit lesquels).
     """
+    return _periodes_et_illisibles(bulletins)[0]
+
+
+def _periodes_et_illisibles(
+    bulletins: Iterable[Mapping[str, Any]],
+) -> tuple[list[PeriodeDeBulletin], set[tuple[int, int]]]:
+    """Les périodes lisibles, et les mois (année, mois) des bulletins repris ou
+    validés dont la période est illisible."""
     par_mois: dict[tuple[int, int], list[Mapping[str, Any]]] = {}
     for b in bulletins:
         try:
@@ -214,12 +228,14 @@ def periodes_des_bulletins(bulletins: Iterable[Mapping[str, Any]]) -> list[Perio
         return cumuls.pop() if len(cumuls) == 1 else None
 
     periodes: list[PeriodeDeBulletin] = []
+    illisibles: set[tuple[int, int]] = set()
     for (annee, mois), lignes in par_mois.items():
         for b in lignes:
             if str(b.get("origine") or "") != ORIGINE_IMPORTE and str(b.get("status") or "") != STATUT_VALIDE:
                 continue
             bornes = _periode(b, annee, mois)
             if bornes is None:
+                illisibles.add((annee, mois))
                 continue
             periodes.append(
                 PeriodeDeBulletin(
@@ -227,7 +243,7 @@ def periodes_des_bulletins(bulletins: Iterable[Mapping[str, Any]]) -> list[Perio
                     sans_travail=bulletin_sans_travail(b.get("payslip_data") or {}, _cumul_avant(annee, mois)),
                 )
             )
-    return periodes
+    return periodes, illisibles
 
 
 def _couvert_par_un_bulletin_sans_travail(jour: date, periodes: list[PeriodeDeBulletin]) -> bool:
@@ -243,6 +259,7 @@ class Planning:
     """Le prévu et le réel des mois lus, jour par jour."""
 
     prevu: dict[date, Mapping[str, Any]]
+    #: Le réel d'un jour : ses saisies additionnées (`_reel_du_mois`).
     reel: dict[date, Mapping[str, Any]]
     mois_lus: set[tuple[int, int]]
 
@@ -330,16 +347,21 @@ def poser_les_reprises(
     planning: Planning,
     lire_les_bulletins: Callable[[list[tuple[int, int]]], list[dict[str, Any]]],
     mois_du_bulletin: tuple[int, int],
-) -> None:
+) -> bool:
     """Pose `reprise_avant` sur le premier arrêt de chaque chaîne qui suit un écart.
 
     `lire_les_bulletins(mois)` rend les bulletins des mois demandés ; il n'est
     appelé que si un écart a un jour travaillé (sans réel saisi) ou inconnu, et
     jamais pour le mois du bulletin calculé ni un mois postérieur.
+
+    Un bulletin repris ou validé dont la période est illisible, d'un mois qui
+    pouvait parler d'un jour douteux de l'écart : les bulletins ne tranchent pas
+    cet écart (le planning seul, règle d'avant), et la fonction rend False pour
+    que le bulletin le dise. True sinon.
     """
     ecarts = _ecarts(arrets)
     if not ecarts:
-        return
+        return True
     bornes = [
         (d, f) for d, f in ((_date(a.get("debut")), _date(a.get("fin"))) for a in arrets)
         if d is not None and f is not None
@@ -357,17 +379,39 @@ def poser_les_reprises(
                 for decalage in (-1, 0, 1):
                     a_lire.add(_mois_voisin(jour.year, jour.month, decalage))
     a_lire = {m for m in a_lire if m < mois_du_bulletin}
-    periodes = periodes_des_bulletins(lire_les_bulletins(sorted(a_lire))) if a_lire else []
+    periodes, illisibles = (
+        _periodes_et_illisibles(lire_les_bulletins(sorted(a_lire))) if a_lire else ([], set())
+    )
+    complet = True
     for arret, _debut, _fin in ecarts:
+        jours = natures[id(arret)]
+        douteux = {j for j, n in jours.items() if n in (_TRAVAILLE, _INCONNU)}
+        # Un bulletin illisible pouvait couvrir un jour douteux : aucun bulletin
+        # ne tranche cet écart (un lisible à 0 € ne dit pas tout du mois).
+        bulletins_surs = not any(
+            _mois_voisin(j.year, j.month, d) in illisibles for j in douteux for d in (-1, 0, 1)
+        )
         vus = set()
-        for jour, nature in natures[id(arret)].items():
-            if nature in (_TRAVAILLE, _INCONNU) and _couvert_par_un_bulletin_sans_travail(jour, periodes):
+        for jour, nature in jours.items():
+            if (
+                bulletins_surs
+                and jour in douteux
+                and _couvert_par_un_bulletin_sans_travail(jour, periodes)
+            ):
                 nature = _SANS_TRAVAIL
             vus.add(nature)
+        if _TRAVAILLE_REEL not in vus and not bulletins_surs:
+            complet = False
+            logger.warning(
+                "Reprise du travail avant l'arrêt du %s : bulletin de période illisible, "
+                "règle d'avant (crédit neuf après un écart)",
+                arret.get("debut"),
+            )
         if vus & {_TRAVAILLE, _TRAVAILLE_REEL}:
             arret["reprise_avant"] = True
         elif _INCONNU not in vus:
             arret["reprise_avant"] = False
+    return complet
 
 
 def _bulletins_des_mois(employee_id: str, mois: list[tuple[int, int]]) -> list[dict[str, Any]]:
@@ -397,6 +441,31 @@ def _jours_du_mois(annee: int, mois: int, calendrier: Any) -> dict[date, Mapping
     return jours
 
 
+def _reel_du_mois(annee: int, mois: int, calendrier: Any) -> dict[date, Mapping[str, Any]]:
+    """Le réel de chaque jour : ses saisies additionnées, jamais la dernière seule.
+
+    Les saisies recopiées du planning (`source_repli_planning`) ne sont pas des
+    saisies : un jour qui n'a qu'elles reste « recopié »."""
+    heures: dict[date, float] = {}
+    saisis: set[date] = set()
+    for entree in calendrier if isinstance(calendrier, list) else []:
+        if not isinstance(entree, Mapping):
+            continue
+        try:
+            jour = date(annee, mois, int(entree.get("jour")))
+        except (TypeError, ValueError):
+            continue
+        heures.setdefault(jour, 0.0)
+        if entree.get("source_repli_planning"):
+            continue
+        saisis.add(jour)
+        heures[jour] += _nombre(entree.get("heures_faites")) or 0.0
+    return {
+        jour: {"heures_faites": round(total, 2), **({} if jour in saisis else {"source_repli_planning": True})}
+        for jour, total in heures.items()
+    }
+
+
 def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[dict[str, Any]]:
     """[{debut, fin, type[, reprise_avant]}] des arrêts lus aux calendriers, de l'année d'avant au mois."""
     from app.core.database import supabase
@@ -423,7 +492,7 @@ def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[di
         reel = ligne.get("actual_hours") or {}
         # Un réel recopié du planning (mois sans pointage) n'est pas un pointage.
         if isinstance(reel, Mapping) and reel.get("source") != "calendrier_prevu":
-            planning.reel.update(_jours_du_mois(a, m, reel.get("calendrier_reel")))
+            planning.reel.update(_reel_du_mois(a, m, reel.get("calendrier_reel")))
         for jour in calendrier if isinstance(calendrier, list) else []:
             debut = (jour or {}).get("date_debut_arret_reel")
             if not debut:
@@ -437,7 +506,7 @@ def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[di
         for (debut, fin), type_arret in sorted(arrets.items())
     ]
     try:
-        poser_les_reprises(
+        complet = poser_les_reprises(
             connus,
             planning,
             lambda demandes: _bulletins_des_mois(employee_id, demandes),
@@ -452,6 +521,8 @@ def arrets_connus_du_salarie(employee_id: str, annee: int, mois: int) -> list[di
         )
         for arret in connus:
             arret.pop("reprise_avant", None)
+        complet = False
+    if not complet:
         from app.modules.payroll.engine.replis import CODE_REPLI_ARRETS_ILLISIBLES, noter_repli
 
         noter_repli(CODE_REPLI_ARRETS_ILLISIBLES)

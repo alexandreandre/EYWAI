@@ -115,6 +115,30 @@ def test_sans_solde_initial_le_mois_est_celui_de_la_reprise_de_cartol():
     assert (repris.mois, repris.heures) == (9, 23.5)
 
 
+#: Une seconde reprise du script, au 31/10 (relecture du 06/12 : même année,
+#: autre mois que le solde initial).
+_NOTE_REPRISE_OCTOBRE = (
+    "modul-cartol-reprise-quadra-20-10 — solde Quadra au 20/10 = 4.00 h (reprise au 31/10)"
+)
+
+
+def test_les_reprises_de_tous_les_mois_de_l_annee_font_le_solde_repris():
+    """Relecture du 06/12 : un ajustement de reprise d'un autre mois de l'année
+    que le solde initial en fait partie ; sinon le nouveau solde s'y ajoute."""
+    mvts = [
+        _mvt("opening_balance", 54.55, 2026, 9, id="ouverture"),
+        _mvt("adjustment", -31.05, 2026, 9, id="septembre", note=_NOTE_REPRISE_CARTOL),
+        _mvt("adjustment", 4.0, 2026, 10, id="octobre", note=_NOTE_REPRISE_OCTOBRE),
+        _mvt("adjustment", 2.0, 2026, 10, id="rh", note="Oubli d'octobre"),
+        _mvt("adjustment", 1.0, 2025, 10, id="2025", note=_NOTE_REPRISE_OCTOBRE),
+    ]
+    repris = solde_repris_de(mvts, 2026)
+    assert sorted(m["id"] for m in repris.mouvements) == ["octobre", "ouverture", "septembre"]
+    assert repris.heures == 27.5
+    # Le nouveau solde garde le mois du solde initial.
+    assert repris.mois == 9
+
+
 def test_un_solde_deja_remplace_ne_compte_plus():
     mvts = [
         _mvt("opening_balance", 54.55, 2026, 9, statut="cancelled"),
@@ -279,6 +303,88 @@ def test_le_compteur_reporte_de_cartol_relit_le_nouveau_solde(monkeypatch):
     assert apres["solde_apres"] == 7.0
 
 
+def test_les_reprises_d_un_autre_mois_sont_remplacees_aussi(monkeypatch):
+    b = _Base(monkeypatch, [
+        _mvt("opening_balance", 54.55, 2026, 9, id="ouverture"),
+        _mvt("adjustment", 4.0, 2026, 10, id="octobre", note=_NOTE_REPRISE_OCTOBRE),
+        _mvt("adjustment", 2.0, 2026, 10, id="rh", note="Oubli d'octobre"),
+    ])
+    nouveau = cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 20.0, year=2026)
+    assert {m["id"] for m in b.base.lignes(_T, status="cancelled")} == {"ouverture", "octobre"}
+    assert [m["id"] for m in nouveau.metadata["remplace"]] == ["ouverture", "octobre"]
+    # Octobre : le nouveau solde et l'ajustement ordinaire, jamais la reprise d'octobre.
+    assert solde_au(b.base.lignes(_T), 2026, 10) == 22.0
+
+
+def test_l_ecran_compte_les_mouvements_remplaces(monkeypatch):
+    _Base(monkeypatch, [
+        _mvt("opening_balance", 54.55, 2026, 9, id="ouverture"),
+        _mvt("adjustment", 4.0, 2026, 10, id="octobre", note=_NOTE_REPRISE_OCTOBRE),
+    ])
+    (solde,) = cmd.soldes_repris_du_salarie(_SALARIE)
+    assert solde["hours"] == 58.55
+    assert solde["movement_count"] == 2
+    assert solde["months"] == [9, 10]
+
+
+# --- Une erreur après l'écriture : relire la base (relecture du 06/12) ---
+
+
+def _ecrit_puis_leve(vrai, combien=None):
+    """Un faux dépôt : la base écrit (tout, ou les `combien` premières lignes),
+    puis la réponse se perd."""
+
+    def faux(ids, par):
+        vrai(ids if combien is None else ids[:combien], par)
+        raise TimeoutError("réponse perdue")
+
+    return faux
+
+
+def test_ecrit_puis_erreur_le_nouveau_solde_est_garde(monkeypatch):
+    """Tout est passé « remplacé » avant l'erreur : la base le dit, le nouveau
+    solde reste, le compteur est juste (jamais trop bas)."""
+    b = _Base(monkeypatch, [_mvt("opening_balance", 54.55, 2026, 9, id="ancien")])
+    with patch(f"{cmd.__name__}.repo.marquer_remplaces", side_effect=_ecrit_puis_leve(cmd.repo.marquer_remplaces)):
+        nouveau = cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 60.0, year=2026)
+    assert b.base.ligne(_T, id="ancien")["status"] == "cancelled"
+    assert [m["id"] for m in b.actifs()] == [nouveau.id]
+    assert solde_au(b.base.lignes(_T), 2026, 9) == 60.0
+
+
+def test_ecrit_en_partie_puis_erreur_tout_est_remis(monkeypatch):
+    """Une ligne sur deux passe « remplacée », puis l'erreur : elle revient, le
+    nouveau solde est annulé, et « rien n'a changé » est vrai."""
+    b = _Base(monkeypatch, [
+        _mvt("opening_balance", 54.55, 2026, 9, id="ouverture"),
+        _mvt("adjustment", -31.05, 2026, 9, id="reprise", note=_NOTE_REPRISE_CARTOL),
+    ])
+    with patch(
+        f"{cmd.__name__}.repo.marquer_remplaces",
+        side_effect=_ecrit_puis_leve(cmd.repo.marquer_remplaces, combien=1),
+    ):
+        with pytest.raises(cmd.SoldeInitialNonRemplace, match="rien n'a changé"):
+            cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 60.0, year=2026)
+    assert sorted(m["id"] for m in b.actifs()) == ["ouverture", "reprise"]
+    assert b.base.ligne(_T, id="ouverture")["metadata"] == {}
+    assert solde_au(b.base.lignes(_T), 2026, 9) == 23.5
+
+
+def test_base_illisible_apres_l_erreur_le_message_ne_promet_rien(monkeypatch):
+    """La base ne se relit pas : Martine ne sait pas ce qui est resté. Jamais
+    « rien n'a changé » : le message dit de vérifier le compteur."""
+    _Base(monkeypatch, [_mvt("opening_balance", 54.55, 2026, 9, id="ancien")])
+    with (
+        patch(f"{cmd.__name__}.repo.marquer_remplaces", side_effect=_ecrit_puis_leve(cmd.repo.marquer_remplaces)),
+        patch(f"{cmd.__name__}.repo.mouvements_par_ids", side_effect=TimeoutError("réseau")),
+    ):
+        with pytest.raises(cmd.SoldeInitialNonRemplace) as erreur:
+            cmd.remplacer_solde_initial(_SOCIETE, _SALARIE, 60.0, year=2026)
+    message = str(erreur.value)
+    assert "rien n'a changé" not in message
+    assert "n'a pas pu relire" in message
+
+
 # --- Les routes de l'écran ---
 
 
@@ -330,7 +436,8 @@ def test_l_ecran_lit_le_solde_repris_puis_le_remplace(monkeypatch, perimetre):
     url = f"/api/modulation/employees/{_SALARIE}/opening-balances"
     assert client.get(url).json() == [
         {"year": 2026, "month": 9, "hours": 54.55,
-         "notes": ["Solde de récupération repris de Quadra au 30/09/2026"]},
+         "notes": ["Solde de récupération repris de Quadra au 30/09/2026"],
+         "movement_count": 1, "months": [9]},
     ]
     r = client.post(
         f"/api/modulation/employees/{_SALARIE}/opening-balance", json={"hours": 60.25, "year": 2026}

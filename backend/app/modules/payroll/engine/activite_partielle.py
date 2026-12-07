@@ -260,13 +260,34 @@ def net_horaire_habituel(
     return math.floor((brut_normal - retenues) / heures_du_contrat * 10000) / 10000
 
 
+def _euros(valeur: float) -> str:
+    return f"{valeur:.2f} €".replace(".", ",")
+
+
+#: Ce que le SMIC des barèmes fait au bulletin (`indemnite_avec_la_prime`).
+_CALCULES_AVEC_LUI = (
+    "le plafond de l'activité partielle (2,7 SMIC) et le plancher du temps partiel "
+    "(le SMIC horaire) ont été calculés avec lui"
+)
+
+
 def alerte_smic_de_l_activite_partielle(
     calculs: list, smic_horaire: float | None, annee: int, mois: int
 ) -> Dict[str, Any] | None:
-    """Le SMIC des barèmes du mois n'est pas celui de la ligne de la table des
-    planchers (`BORNES_LEGALES`), ou le mois est avant la table : le plancher
-    (SMIC net publié) est peut-être périmé. Rien sans indemnité calculée au
-    calendrier (une saisie à la main n'a pas de calcul)."""
+    """Le SMIC des barèmes du mois n'est pas celui de la table des planchers
+    (`BORNES_LEGALES`), ou le mois est avant la table. Rien sans indemnité
+    calculée au calendrier (une saisie à la main n'a pas de calcul).
+
+    Le message dit quel SMIC paraît périmé, ce qui a été calculé avec lui (au
+    bulletin, le plafond et le SMIC du temps partiel se lisent dans les barèmes ;
+    le plancher du temps plein, SMIC net publié, dans la table), et quoi faire
+    (relecture du 07/12 : « plancher à mettre à jour » visait le mauvais objet) :
+    - barèmes plus bas que la table (synchro manquée, SMIC du 01/12/2026) : le
+      SMIC des barèmes paraît périmé ; le mettre à jour, puis régénérer ;
+    - barèmes plus hauts, ou mois hors de la table : une hausse que la table ne
+      connaît pas ; le plancher du temps plein vient de la table ;
+    - SMIC absent des barèmes : rien n'a été calculé avec lui.
+    """
     from app.modules.activite_partielle.domain.calcul import smic_de_la_table
 
     if not any(calcul for _indemnite, calcul in calculs or []):
@@ -275,13 +296,31 @@ def alerte_smic_de_l_activite_partielle(
     table = smic_de_la_table(annee, mois)
     if table is not None and abs(table - smic) < 0.005:
         return None
+    if smic <= 0:
+        message = (
+            "SMIC absent des barèmes du mois : le plafond de l'activité partielle et le "
+            "plancher du temps partiel viennent de la table de Martine"
+            + (f" ({_euros(table)})" if table is not None else "")
+            + ". Mettez à jour le SMIC dans les barèmes, puis régénérez le bulletin."
+        )
+    elif table is not None and smic < table:
+        message = (
+            f"Le SMIC des barèmes du mois ({_euros(smic)}) paraît périmé ({_euros(table)} attendu) : "
+            f"{_CALCULES_AVEC_LUI}. Mettez à jour le SMIC dans les barèmes, puis régénérez le bulletin."
+        )
+    else:
+        connu = f"{_euros(table)} pour ce mois" if table is not None else "aucun SMIC pour ce mois"
+        message = (
+            f"Le SMIC des barèmes du mois ({_euros(smic)}) n'est pas dans la table des planchers "
+            f"de Martine ({connu}) : {_CALCULES_AVEC_LUI}, le plancher du temps plein (SMIC net) "
+            "avec la table, peut-être périmée. Vérifiez le SMIC des barèmes ; s'il est juste, "
+            "prévenez le support pour mettre la table à jour, puis régénérez le bulletin."
+        )
     return {
         "code": "activite_partielle_plancher_a_mettre_a_jour",
         "severity": "warning",
         "critique": False,
-        "message": f"Plancher d'activité partielle à mettre à jour (SMIC du mois {smic:.2f} €).".replace(
-            ".", ",", 1
-        ),
+        "message": message,
     }
 
 

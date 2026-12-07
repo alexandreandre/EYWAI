@@ -99,13 +99,31 @@ def test_le_smic_des_baremes_fait_le_smic_du_temps_partiel_et_le_plafond():
 def test_alerte_quand_le_smic_des_baremes_n_est_pas_celui_de_la_table():
     calculs = [({"montant": 1.0}, dict(TEMPS_PARTIEL))]
     assert alerte_smic_de_l_activite_partielle(calculs, 12.31, 2026, 10) is None
-    alerte = alerte_smic_de_l_activite_partielle(calculs, 12.80, 2027, 1)
+    # Relecture du 07/12 : la synchro a manqué le SMIC du 01/12. C'est le SMIC des
+    # barèmes qui paraît périmé ; le bulletin dit ce qui a été calculé avec lui,
+    # et quoi faire.
+    alerte = alerte_smic_de_l_activite_partielle(calculs, 12.31, 2026, 12)
     assert alerte["code"] == "activite_partielle_plancher_a_mettre_a_jour"
-    assert alerte["message"] == "Plancher d'activité partielle à mettre à jour (SMIC du mois 12,80 €)."
-    # Avant 2025, la table ne sait pas.
-    assert alerte_smic_de_l_activite_partielle(calculs, 11.65, 2024, 6)["code"] == (
-        "activite_partielle_plancher_a_mettre_a_jour"
+    assert alerte["message"] == (
+        "Le SMIC des barèmes du mois (12,31 €) paraît périmé (12,51 € attendu) : le plafond "
+        "de l'activité partielle (2,7 SMIC) et le plancher du temps partiel (le SMIC horaire) "
+        "ont été calculés avec lui. Mettez à jour le SMIC dans les barèmes, puis régénérez "
+        "le bulletin."
     )
+    # Une hausse que la table ne connaît pas : les barèmes ne sont pas en cause.
+    plus_haut = alerte_smic_de_l_activite_partielle(calculs, 12.80, 2027, 1)
+    assert plus_haut["code"] == "activite_partielle_plancher_a_mettre_a_jour"
+    assert "paraît périmé (" not in plus_haut["message"]
+    assert "12,80 €" in plus_haut["message"] and "12,51 €" in plus_haut["message"]
+    assert "table" in plus_haut["message"] and "régénérez le bulletin" in plus_haut["message"]
+    # Avant 2025, la table ne sait pas.
+    avant = alerte_smic_de_l_activite_partielle(calculs, 11.65, 2024, 6)
+    assert avant["code"] == "activite_partielle_plancher_a_mettre_a_jour"
+    assert "aucun SMIC" in avant["message"]
+    # SMIC absent des barèmes : rien n'a été calculé avec lui.
+    absent = alerte_smic_de_l_activite_partielle(calculs, None, 2026, 12)
+    assert absent["message"].startswith("SMIC absent des barèmes du mois")
+    assert "Plancher d'activité partielle à mettre à jour" not in absent["message"]
     # Indemnité saisie à la main (sans calcul) : rien à dire.
     assert alerte_smic_de_l_activite_partielle([({"montant": 1.0}, None)], 12.80, 2027, 1) is None
 
