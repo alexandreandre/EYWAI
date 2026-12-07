@@ -277,9 +277,20 @@ def _sans_solde_rattrape_dans_la_semaine(
         return evenements_semaine
 
     prevus_travail = {(j["mois"], j["jour"]): j for j in data["prevu"]}
+    # Jours du mi-temps thérapeutique (rangés hors des jours de travail, leur
+    # type étant celui de l'arrêt) : leurs heures sont le temps de travail
+    # prescrit, payé ce jour-là (prévu − fait retenu), jamais des heures
+    # faites en plus qui rattraperaient un sans solde.
+    jours_mi_temps = {
+        (j["mois"], j["jour"])
+        for j in [*data["prevu"], *data.get("jours_non_travailles", [])]
+        if j.get("mi_temps_therapeutique")
+    }
     en_plus = 0.0
     for j in data["reel"]:
         faites = float(j.get("heures_faites") or 0.0)
+        if (j["mois"], j["jour"]) in jours_mi_temps:
+            continue
         prevu = prevus_travail.get((j["mois"], j["jour"]))
         if prevu is not None:
             en_plus += faites - float(prevu.get("heures_prevues") or 0.0)

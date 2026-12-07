@@ -244,9 +244,10 @@ class TestPasDeConflit:
 # --- TPT-b : les deux générateurs paient le temps travaillé -------------------
 
 #: Septembre sans le samedi : 9 jours ouvrés pointés à 7 h sur 22 jours de
-#: mi-temps prévus à 7,8 h (contrat de 39 h, journée du contrat) ; les 13 autres
-#: n'ont aucune saisie au réel : 50 % de la journée par défaut (3,9 h).
-QUOTITE_SEPTEMBRE = round((63 + 13 * 3.9) / (22 * 7.8), 4)
+#: mi-temps prévus à 7,8 h (contrat de 39 h, journée du contrat). Sans saisie au
+#: réel : les 12 jours des semaines sans aucun pointage (1-4, 21-25, 28-30) à 50 %
+#: par défaut (3,9 h) ; le vendredi 18, dans une semaine pointée, arrêt entier.
+QUOTITE_SEPTEMBRE = round((63 + 12 * 3.9) / (22 * 7.8), 4)
 #: Les jours ouvrés de septembre sans saisie au réel.
 JOURS_SANS_SAISIE = [1, 2, 3, 4, 18, 21, 22, 23, 24, 25, 28, 29, 30]
 
@@ -263,8 +264,9 @@ class TestGenerateurAuxHeures:
         # chaque jour, que le prévu moins le fait.
         arrets = _evenements(moteur, "arret_maladie")
         assert arrets[7] == 0.8  # 7,8 h prévues, 7 h faites
-        assert arrets[1] == 3.9  # rien de saisi au réel : 50 % par défaut
-        assert round(sum(arrets.values()), 2) == round(9 * 0.8 + 13 * 3.9, 2)
+        assert arrets[1] == 3.9  # semaine sans rien au réel : 50 % par défaut
+        assert arrets[18] == 7.8  # semaine pointée, rien ce jour : arrêt entier
+        assert round(sum(arrets.values()), 2) == round(9 * 0.8 + 12 * 3.9 + 7.8, 2)
         assert _heures_sup(moteur.analyse) == 0
         quotites = {e.get("quotite_mi_temps") for e in moteur.analyse if e.get("type") == "arret_maladie"}
         assert quotites == {QUOTITE_SEPTEMBRE}
@@ -277,15 +279,16 @@ class TestGenerateurAuxHeures:
         payee = _alertes(resultat, CODE_ALERTE_MI_TEMPS_PAYE)
         assert len(payee) == 1 and payee[0]["critique"] is False
         assert payee[0]["message"] == (
-            "Mi-temps thérapeutique du 01/09 au 30/09 : 63 h travaillées et 50,7 h par défaut "
-            "payées sur 171,6 h prévues ; quotité 66 % : maintien sur la part non travaillée, "
+            "Mi-temps thérapeutique du 01/09 au 30/09 : 63 h travaillées et 46,8 h par défaut "
+            "payées sur 171,6 h prévues ; quotité 64 % : maintien sur la part non travaillée, "
             "IJ plafonnées à la perte de gain. Vérifiez les heures saisies."
         )
         sans_saisie = _alertes(resultat, CODE_ALERTE_MI_TEMPS_SANS_SAISIE)
         assert len(sans_saisie) == 1 and sans_saisie[0]["critique"] is False
         assert sans_saisie[0]["message"] == (
-            "Mi-temps thérapeutique : heures non saisies du 01/09 au 04/09 et du 18/09 au 30/09 "
-            ": 50 % retenus par défaut, saisissez le réel pour un calcul exact."
+            "Mi-temps thérapeutique : heures non saisies du 01/09 au 04/09 et du 21/09 au 30/09 : "
+            "50 % retenus par défaut ; le 18/09, dans une semaine pointée : journée entière "
+            "retenue, saisissez le réel pour un calcul exact."
         )
         assert [j["jour"] for j in sans_saisie[0]["jours"]] == JOURS_SANS_SAISIE
         assert raisons_de_ne_pas_valider(resultat["payslip_data"]) == []
@@ -329,11 +332,22 @@ class TestGenerateurAuForfait:
         evenements = analyser_jours_forfait_du_mois(prevu2, reel2, ANNEE, MOIS, "Salarie")
 
         jours = {e["jour"]: _jours_evenement_absence(e) for e in evenements if e.get("type") == "arret_maladie"}
-        # Travaillé ou non pointé : une demi-journée ; marqué 0 : la journée.
-        assert jours == {7: 0.5, 8: 0.5, 9: 1.0}
+        # Travaillé : une demi-journée ; marqué 0, ou sans saisie dans une semaine
+        # saisie (lundi 7 et mercredi 9) : la journée.
+        assert jours == {7: 0.5, 8: 1.0, 9: 1.0}
         assert not [e for e in evenements if e.get("type") == "travail_base"]
-        assert mois[(ANNEE, MOIS)].quotite == round(1.0 / 3, 4)
+        assert mois[(ANNEE, MOIS)].quotite == round(0.5 / 3, 4)
         assert mois[(ANNEE, MOIS)].jours_sans_saisie == (date(ANNEE, MOIS, 8),)
+        assert mois[(ANNEE, MOIS)].jours_par_defaut == ()
+
+    def test_une_semaine_sans_aucune_saisie_retient_la_moitie(self):
+        prevu = [{**_prevu_du_jour(j, arret_type=TPT), "heures_prevues": 0} for j in (7, 14, 15)]
+        reel = [{"jour": 7, "type": "travail", "heures_faites": 1, **DATE}]
+
+        prevu2, _, mois = appliquer_mi_temps_therapeutique(prevu, reel, None, forfait=True, journee=1.0)
+
+        assert {e["jour"]: e["heures_prevues"] for e in prevu2} == {7: 0.5, 14: 0.5, 15: 0.5}
+        assert mois[(ANNEE, MOIS)].jours_par_defaut == (date(ANNEE, MOIS, 14), date(ANNEE, MOIS, 15))
 
 
 # --- Jour du mi-temps sans aucune saisie au réel : 50 % par défaut (06/12) -------
@@ -348,56 +362,70 @@ def _prevu_tpt_du_jour(jour: int, heures_avant: float = 7.8) -> dict:
 
 
 class TestJourSansSaisie:
-    """Décision du 06/12/2026 (Cartol, octobre : du 26 au 30/10, après la fenêtre
-    de pointage, rien au réel) : un jour du mi-temps sans aucune saisie (ni entrée,
-    ni heures) retient 50 % de la journée prévue, comme au forfait et comme Quadra.
-    Un jour saisi à 0 h reste un arrêt entier."""
+    """Décisions du 06/12/2026. Un jour du mi-temps sans aucune saisie (ni entrée,
+    ni heures) retient 50 % de la journée prévue dans une semaine (lundi-dimanche)
+    dont aucun jour du mi-temps n'est saisi (Cartol, octobre : du 26 au 30/10,
+    après la fenêtre de pointage) ; dans une semaine pointée, c'est un arrêt
+    entier (la badgeuse n'écrit rien un jour sans badge). Un jour saisi à 0 h,
+    ou sans saisie dans une semaine pointée, retient le prévu DU JOUR."""
 
+    #: Lundi 7, mardi 8, vendredi 11 (3,75 h) ; lundi 14, mardi 15, vendredi 18 (3,75 h).
     def _appliquer(self, reel: list[dict]):
-        prevu = [_prevu_tpt_du_jour(7), _prevu_tpt_du_jour(8), _prevu_tpt_du_jour(9, 3.75)]
+        prevu = [
+            _prevu_tpt_du_jour(7), _prevu_tpt_du_jour(8), _prevu_tpt_du_jour(11, 3.75),
+            _prevu_tpt_du_jour(14), _prevu_tpt_du_jour(15), _prevu_tpt_du_jour(18, 3.75),
+        ]
         prevu2, _, mois = appliquer_mi_temps_therapeutique(prevu, reel, None, forfait=False, journee=7.0)
         return {e["jour"]: e for e in prevu2}, mois[(ANNEE, MOIS)]
 
-    def test_sans_entree_au_reel_la_moitie_de_la_journee_prevue(self):
+    def test_semaine_sans_aucune_saisie_la_moitie_de_la_journee_prevue(self):
         jours, mois = self._appliquer([_reel_du_jour(7, 4.0)])
 
-        assert jours[8]["heures_prevues"] == 3.9
-        assert jours[8]["quotite_absence"] == 0.5
-        assert jours[9]["heures_prevues"] == 1.88  # vendredi de 3,75 h
-        assert mois.jours_sans_saisie == (date(ANNEE, MOIS, 8), date(ANNEE, MOIS, 9))
-        assert mois.fait == round(4.0 + 3.9 + 1.875, 2)
-        assert mois.fait_par_defaut == round(3.9 + 1.875, 2)
+        assert jours[14]["heures_prevues"] == 3.9 and jours[14]["quotite_absence"] == 0.5
+        assert jours[18]["heures_prevues"] == 1.88  # vendredi de 3,75 h
+        assert mois.jours_par_defaut == (date(ANNEE, MOIS, 14), date(ANNEE, MOIS, 15), date(ANNEE, MOIS, 18))
+        assert mois.fait_par_defaut == round(3.9 + 3.9 + 1.875, 2)
+
+    def test_semaine_pointee_un_jour_sans_saisie_est_un_arret_entier(self):
+        """La badgeuse : lundi badgé, mardi et vendredi sans rien."""
+        jours, mois = self._appliquer([_reel_du_jour(7, 4.0)])
+
+        assert jours[8]["heures_prevues"] == 7.8 and "quotite_absence" not in jours[8]
+        assert jours[11]["heures_prevues"] == 3.75  # le prévu du jour, pas la journée
+        assert date(ANNEE, MOIS, 8) in mois.jours_sans_saisie
+        assert date(ANNEE, MOIS, 8) not in mois.jours_par_defaut
+        assert not jours[8].get("temps_mi_temps_paye")
+        assert jours[7].get("temps_mi_temps_paye") and jours[14].get("temps_mi_temps_paye")
 
     def test_une_entree_sans_heures_n_est_pas_une_saisie(self):
-        reel = [_reel_du_jour(7, 4.0), {"jour": 8, "type": "travail", "heures_faites": None, **DATE}]
+        reel = [_reel_du_jour(7, 4.0), {"jour": 14, "type": "travail", "heures_faites": None, **DATE}]
 
         jours, mois = self._appliquer(reel)
 
-        assert jours[8]["heures_prevues"] == 3.9
-        assert date(ANNEE, MOIS, 8) in mois.jours_sans_saisie
+        assert jours[14]["heures_prevues"] == 3.9
+        assert date(ANNEE, MOIS, 14) in mois.jours_par_defaut
 
-    def test_un_jour_saisi_a_zero_reste_un_arret_entier(self):
-        reel = [_reel_du_jour(7, 4.0), _reel_du_jour(8, 0.0), _reel_du_jour(9, 0.0)]
+    def test_un_jour_saisi_a_zero_retient_le_prevu_du_jour(self):
+        reel = [_reel_du_jour(7, 4.0), _reel_du_jour(8, 0.0), _reel_du_jour(11, 0.0)]
 
         jours, mois = self._appliquer(reel)
 
-        # Le prévu reste celui de l'arrêt (0 h posé) : le moteur retient la journée.
-        assert jours[8]["heures_prevues"] == 0.0 and "quotite_absence" not in jours[8]
-        assert mois.jours_sans_saisie == ()
-        assert mois.fait == 4.0
+        assert jours[8]["heures_prevues"] == 7.8 and "quotite_absence" not in jours[8]
+        assert jours[11]["heures_prevues"] == 3.75
+        assert date(ANNEE, MOIS, 8) not in mois.jours_sans_saisie
 
     def test_le_repli_sur_le_planning_n_est_pas_une_saisie(self):
         reel = [
             _reel_du_jour(7, 4.0),
-            {"jour": 8, "type": "travail", "heures_faites": 7.8, "source_repli_planning": True, **DATE},
+            {"jour": 14, "type": "travail", "heures_faites": 7.8, "source_repli_planning": True, **DATE},
         ]
 
         jours, mois = self._appliquer(reel)
 
-        assert jours[8]["heures_prevues"] == 3.9
-        assert date(ANNEE, MOIS, 8) in mois.jours_sans_saisie
+        assert jours[14]["heures_prevues"] == 3.9
+        assert date(ANNEE, MOIS, 14) in mois.jours_par_defaut
 
-    def test_l_alerte_nomme_les_jours(self):
+    def test_l_alerte_nomme_les_jours_des_deux_cas(self):
         _, mois = self._appliquer([_reel_du_jour(7, 4.0)])
 
         alerte = alerte_mi_temps_sans_saisie(mois)
@@ -405,10 +433,11 @@ class TestJourSansSaisie:
         assert alerte["code"] == CODE_ALERTE_MI_TEMPS_SANS_SAISIE
         assert alerte["severity"] == "warning" and alerte["critique"] is False
         assert alerte["message"] == (
-            "Mi-temps thérapeutique : heures non saisies du 08/09 au 09/09 : 50 % retenus "
-            "par défaut, saisissez le réel pour un calcul exact."
+            "Mi-temps thérapeutique : heures non saisies du 14/09 au 15/09 et le 18/09 : 50 % "
+            "retenus par défaut ; le 08/09 et le 11/09, dans une semaine pointée : journée "
+            "entière retenue, saisissez le réel pour un calcul exact."
         )
-        assert alerte["jours"] == [{"annee": ANNEE, "mois": MOIS, "jour": j} for j in (8, 9)]
+        assert [j["jour"] for j in alerte["jours"]] == [8, 11, 14, 15, 18]
 
     def test_un_week_end_ne_coupe_pas_la_plage(self):
         from app.modules.payroll.engine.mi_temps_therapeutique import MiTempsDuMois
@@ -416,16 +445,36 @@ class TestJourSansSaisie:
         # Vendredi 04/09, lundi 07/09 : une plage ; jeudi 10/09 seul.
         jours = (date(2026, 9, 4), date(2026, 9, 7), date(2026, 9, 10))
         alerte = alerte_mi_temps_sans_saisie(
-            MiTempsDuMois(jours=jours, prevu=21.0, fait=10.5, jours_sans_saisie=jours)
+            MiTempsDuMois(jours=jours, prevu=21.0, fait=10.5, jours_sans_saisie=jours, jours_par_defaut=jours)
         )
 
-        assert "heures non saisies du 04/09 au 07/09 et le 10/09 :" in alerte["message"]
+        assert "heures non saisies du 04/09 au 07/09 et le 10/09 : 50 % retenus" in alerte["message"]
 
     def test_tout_saisi_aucune_alerte(self):
-        _, mois = self._appliquer([_reel_du_jour(j, 4.0) for j in (7, 8, 9)])
+        _, mois = self._appliquer([_reel_du_jour(j, 4.0) for j in (7, 8, 11, 14, 15, 18)])
 
         assert alerte_mi_temps_sans_saisie(mois) is None
         assert alerte_mi_temps_sans_saisie(None) is None
+
+
+class TestSansSoldeLaMemeSemaine:
+    """Relecture du 06/12 : les heures d'un jour du mi-temps ne sont pas des heures
+    faites en plus qui rattraperaient un sans solde de la même semaine."""
+
+    def test_un_jour_du_mi_temps_travaille_ne_rattrape_pas_le_sans_solde(self):
+        from app.modules.payroll.application.analyzer import analyser_horaires_du_mois
+
+        prevu = [
+            {"jour": 7, "type": "absence_non_remuneree", "heures_prevues": 7.8, **DATE},
+            _prevu_tpt_du_jour(8),
+        ]
+        reel = [_reel_du_jour(8, 7.8)]  # mi-temps travaillé en entier
+        prevu2, reel2, _ = appliquer_mi_temps_therapeutique(prevu, reel, None, forfait=False, journee=7.8)
+
+        evenements = analyser_horaires_du_mois(prevu2, reel2, 39.0, ANNEE, MOIS, "Salarie")
+
+        sans_solde = [e for e in evenements if e.get("type") == "absence_non_remuneree"]
+        assert [round(float(e.get("heures") or 0), 2) for e in sans_solde] == [7.8]
 
 
 class TestMaintienEtIJ:
@@ -524,18 +573,5 @@ def test_jours_pointes_de_reference():
     assert len(JOURS_POINTES) == 9
 
 
-@pytest.mark.parametrize(
-    "module",
-    [
-        "app.modules.payroll.documents.payslip_generator",
-        "app.modules.payroll.documents.payslip_run_forfait",
-        "app.modules.payroll.documents.payslip_generator_forfait",
-    ],
-)
-def test_les_deux_generateurs_appliquent_le_mi_temps(module):
-    """Aux heures, le générateur ; au forfait, le calcul (qui relit les
-    calendriers du dossier de travail) et le générateur (pour l'alerte)."""
-    import importlib
-    import inspect
-
-    assert "appliquer_mi_temps_therapeutique(" in inspect.getsource(importlib.import_module(module))
+# Les deux générateurs appliquent le mi-temps : voir le calcul complet
+# (`test_mi_temps_therapeutique_calcul_complet.py`), aux heures et au forfait jours.

@@ -228,6 +228,7 @@ TROUS_DU_FORFAIT: dict[str, dict[str, str]] = {
 
 HEURES_SEULEMENT: dict[str, dict[str, str]] = {
     "generateur": {
+        "marquer_les_jours_payes": "mi-temps thérapeutique : jours payés comptés couverts contre l'« absence intégrale du mois », qui n'existe qu'aux heures (calcul_brut)",
         "ecarter_heures_sur_arret": "heures pointées sur un arrêt : le forfait ne paie pas d'heures",
         "alerte_heures_ecartees": "idem, l'alerte des heures écartées",
         "appliquer_repli_sans_pointage_par_mois": "mois sans pointage : le forfait ne pointe pas",
@@ -271,6 +272,7 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
         "run_payslip_generation_heures": "le moteur des heures",
     },
     "moteur": {
+        "jour_couvert": "mi-temps thérapeutique : jours payés comptés couverts contre l'« absence intégrale du mois », qui n'existe qu'aux heures (calcul_brut)",
         "apply_modulation_hour_account_to_calendar": "compteur de récupération des heures sup",
         "finalize_modulation_payroll_application": "idem",
         "compute_pay_smoothing_gain": "lissage de la modulation",

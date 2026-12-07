@@ -456,13 +456,20 @@ def run_payslip_generation_forfait(
                     j["mois"] = m
                     actual_data_all_months.append(j)
         # Mi-temps thérapeutique (TPT-b) : un jour du mi-temps retient sa part
-        # non travaillée, pas la journée entière (même règle qu'aux heures).
+        # non travaillée, pas la journée entière (même règle qu'aux heures). Les
+        # arrêts validés viennent des saisies du générateur : même source que
+        # son alerte, même quand le planning a perdu le type d'arrêt.
         from app.modules.payroll.engine.mi_temps_therapeutique import (
+            CLE_SAISIE_MI_TEMPS_VALIDES,
             appliquer_mi_temps_therapeutique,
         )
 
         planned_data_all_months, actual_data_all_months, _ = appliquer_mi_temps_therapeutique(
-            planned_data_all_months, actual_data_all_months, None, forfait=True, journee=1.0
+            planned_data_all_months,
+            actual_data_all_months,
+            saisie_du_mois.get(CLE_SAISIE_MI_TEMPS_VALIDES),
+            forfait=True,
+            journee=1.0,
         )
         evenements = analyser_jours_forfait_du_mois(
             planned_data_all_months,

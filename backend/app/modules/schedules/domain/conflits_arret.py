@@ -45,9 +45,10 @@ _STATUT_VALIDE = "validated"
 
 #: Type d'arrêt du mi-temps thérapeutique (`absences.domain.nature_arret`) : le
 #: salarié travaille une partie du jour d'arrêt. Ses heures ne sont pas en
-#: conflit : la garde, l'écran et l'import ne les refusent pas. Le moteur ne
-#: sait pas encore les payer (TPT-b) : il les écarte et le bulletin porte une
-#: alerte critique (`alerte_mi_temps_therapeutique`).
+#: conflit : la garde, l'écran et l'import ne les refusent pas, et le moteur les
+#: paie (`payroll.engine.mi_temps_therapeutique`, TPT-b). L'alerte critique de
+#: TPT-a (`alerte_mi_temps_therapeutique`) ne reste que pour les bulletins
+#: calculés avant.
 TYPE_MI_TEMPS_THERAPEUTIQUE = "mi_temps_therapeutique"
 
 #: Code de l'alerte critique du bulletin qui couvre un mi-temps thérapeutique.
@@ -258,8 +259,8 @@ def jours_sans_heures(
     Les congés payés et les autres absences suivent le seul type prévu.
 
     Un jour de mi-temps thérapeutique (`jours_de_mi_temps_therapeutique`) n'en
-    est pas : le salarié y travaille une partie du jour. Seul le moteur, qui ne
-    sait pas encore payer ces heures, le demande (`avec_mi_temps_therapeutique`).
+    est pas : le salarié y travaille une partie du jour, et le moteur le paie
+    (TPT-b). `avec_mi_temps_therapeutique` les ajoute pour qui doit les nommer.
     """
     arrets = _jours_d_arret_valides(absences_validees)
     interdits: dict[tuple[int | None, int | None, int], str] = {}

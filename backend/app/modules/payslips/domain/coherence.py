@@ -47,7 +47,8 @@ MESSAGE_VERIFICATION_EN_COURS = (
 #: Alertes critiques du moteur qui disent un bulletin faux, pas un point à
 #: relire : la validation les refuse tant que le bulletin les porte. Elles ne
 #: s'acquittent pas ; c'est le calcul qui les lève. Mi-temps thérapeutique :
-#: heures faites pas encore payées (TPT-b).
+#: l'alerte de TPT-a (heures écartées) n'est plus posée depuis TPT-b, qui paie
+#: le temps travaillé ; un bulletin calculé avant reste refusé jusqu'à son recalcul.
 CODES_QUI_INTERDISENT_LA_VALIDATION = frozenset({CODE_ALERTE_MI_TEMPS_THERAPEUTIQUE})
 
 

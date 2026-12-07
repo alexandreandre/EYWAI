@@ -115,6 +115,7 @@ from app.modules.schedules.domain.conflits_arret import (
     alerte_arrets_contradictoires,
 )
 from app.modules.payroll.engine.mi_temps_therapeutique import (
+    CLE_SAISIE_MI_TEMPS_VALIDES,
     alerte_mi_temps_paye,
     alerte_mi_temps_sans_saisie,
     appliquer_mi_temps_therapeutique,
@@ -432,6 +433,15 @@ def process_payslip_generation_forfait(
             saisies_data[CLE_SUSPENSIONS_DU_SALARIE] = suspensions
         if ijss_brut_override is not None:
             saisies_data["ijss_brut_override"] = float(ijss_brut_override)
+        # Mi-temps thérapeutique : le calcul relit les arrêts validés, comme
+        # l'alerte ci-dessus (un planning qui a perdu le type d'arrêt compte).
+        mi_temps_valides = [
+            {k: a.get(k) for k in ("id", "arret_type", "status", "selected_days", "type")}
+            for a in absences_rows
+            if a.get("arret_type") == "mi_temps_therapeutique"
+        ]
+        if mi_temps_valides:
+            saisies_data[CLE_SAISIE_MI_TEMPS_VALIDES] = mi_temps_valides
 
         # Une seule fonction range les saisies, pour les deux générateurs (audit du 17/11).
         net_a_payer_only_correction_total, reports_nap_negatif = ranger_les_saisies(
