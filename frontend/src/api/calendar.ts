@@ -24,6 +24,24 @@ export interface PlannedEventData {
   motif_absence?: string | null;
 }
 
+/** Arrondi d'un relevé importé, posé par le serveur (`lib/arrondiDuJour.ts`). */
+export interface ArrondiDuJour {
+  /** Arrivée et départ arrondis (« HH:MM »). */
+  debut?: string | null;
+  fin?: string | null;
+  /** Pause retirée, en minutes. */
+  pause?: number | null;
+  /** Total lu au relevé, puis heures écrites à l'import. */
+  releve?: number | null;
+  heures?: number | null;
+  /** Minutes de retard ; `true` / `false` quand il est marqué ou retiré à la main. */
+  retard?: number | boolean | null;
+  /** Pourquoi les heures du relevé sont restées. */
+  motif?: string | null;
+  tolerance?: boolean | null;
+  a_la_main?: boolean | null;
+}
+
 export interface ActualHoursData {
   jour: number;
   type: string | null;
@@ -36,6 +54,19 @@ export interface ActualHoursData {
   debut?: string | null;
   /** Heure de départ (« HH:MM »), mêmes règles que `debut`. */
   fin?: string | null;
+  /** Arrondi du relevé importé, en lecture seule. */
+  arrondi?: ArrondiDuJour | null;
+  /** Retard marqué ou retiré à l'écran ; absent, le serveur garde le sien. */
+  retard?: boolean | null;
+}
+
+/** Bilan de l'arrondi d'un relevé enregistré (`summary.commit_arrondis`). */
+export interface BilanArrondis {
+  /** Jours comptés entre l'arrivée et le départ arrondis. */
+  jours: number;
+  retards: { employee_id: string; annee: number; mois: number; jour: number; retard: number }[];
+  /** Jours laissés aux heures du relevé, et pourquoi. */
+  gardes: { employee_id: string; annee: number; mois: number; jour: number; motif: string }[];
 }
 
 // --- FONCTIONS D'API ---
@@ -745,6 +776,8 @@ export interface TimesheetImportBatchSummary {
   commit_warnings?: TimesheetCommitWarning[];
   /** Jours du relevé tombés sur un arrêt ou une absence (import par lot), même forme que `jours_en_conflit`. */
   commit_jours_en_conflit?: PersistTimesheetResponse['jours_en_conflit'];
+  /** Arrondi des arrivées et des départs, si la société l'a réglé. */
+  commit_arrondis?: BilanArrondis | null;
   /** Relecture d'un fichier déjà importé : lien vers le lot précédent. */
   reimport?: boolean | null;
   previous_committed_batch_id?: string | null;

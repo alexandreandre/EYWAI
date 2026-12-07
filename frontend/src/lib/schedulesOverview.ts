@@ -38,6 +38,8 @@ export interface DayPatch {
   debut?: string | null;
   /** Heure de départ (« HH:MM ») ; `null` l'efface, absent la laisse. */
   fin?: string | null;
+  /** Retard marqué (vrai) ou retiré (faux) à l'écran ; absent, rien ne change. */
+  retard?: boolean;
 }
 
 export interface SchedulesEmployeeInput {
@@ -155,12 +157,15 @@ export function bornesDuSalarie(
   };
 }
 
-/** Heures d'arrivée et de départ gardées au réel (badgeuse ou saisie), si présentes. */
-function horairesDuJour(jour: ActualHoursData | undefined): Pick<ActualHoursData, 'debut' | 'fin'> {
+/** Heures d'arrivée et de départ gardées au réel (badgeuse ou saisie) et leur arrondi, si présents. */
+function horairesDuJour(
+  jour: ActualHoursData | undefined
+): Pick<ActualHoursData, 'debut' | 'fin' | 'arrondi'> {
   if (!jour) return {};
   return {
     ...(jour.debut ? { debut: jour.debut } : {}),
     ...(jour.fin ? { fin: jour.fin } : {}),
+    ...(jour.arrondi ? { arrondi: jour.arrondi } : {}),
   };
 }
 
@@ -427,6 +432,7 @@ export function applyDayPatchToRow(
         patch.heures_faites !== undefined ? patch.heures_faites : a.heures_faites,
       ...(patch.debut !== undefined ? { debut: patch.debut } : {}),
       ...(patch.fin !== undefined ? { fin: patch.fin } : {}),
+      ...(patch.retard !== undefined ? { retard: patch.retard } : {}),
     };
   });
 
@@ -477,7 +483,9 @@ export async function persistEmployeeMonth(
 ): Promise<calendarApi.CalendarSaveResult> {
   if (context.expectedRevision === undefined) throw new Error('Rechargez le calendrier avant de l’enregistrer.');
   const saved = await calendarApi.saveCalendar(employeeId, year, month, {
-    expected_revision: context.expectedRevision, calendrier_prevu: planned, calendrier_reel: actual,
+    // L'arrondi du relevé appartient au serveur : il n'est jamais renvoyé.
+    expected_revision: context.expectedRevision, calendrier_prevu: planned,
+    calendrier_reel: actual.map(({ arrondi: _arrondi, ...jour }) => jour),
   }, context);
   return saved.data;
 }

@@ -27,6 +27,12 @@ describe('conditionsDuType (Lyon, 17/11)', () => {
       exclure_forfait_jours: true,
     });
   });
+  it('le retard qui fait perdre la prime : assiduité et jour travaillé seulement (07/12)', () => {
+    const conditions = { retard_fait_perdre: true };
+    expect(conditionsDuType('per_week_without_absence', conditions)).toEqual(conditions);
+    expect(conditionsDuType('per_worked_day', conditions)).toEqual(conditions);
+    expect(conditionsDuType('per_night_hour', conditions)).toEqual({});
+  });
   it('une règle garde ses propres conditions', () => {
     expect(conditionsDuType('per_worked_day', { min_heures: 6, shift_type_codes: ['N'] })).toEqual({ min_heures: 6 });
   });

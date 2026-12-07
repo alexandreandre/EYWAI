@@ -20,7 +20,7 @@ import { estAvantLEntree, jourHorsContratAvecSaisie, libelleAvantEntree } from '
 import { PlanningDayEditor } from './PlanningDayEditor';
 import { AbsenceRequestModal } from '@/components/AbsenceRequestModal';
 import { useRecuperationAuCalendrier } from '@/hooks/useRecuperationAuCalendrier';
-import { libelleArrivee } from '@/lib/horairesDuJour';
+import { ArriveeDuJour } from '@/components/schedules/ArriveeDuJour';
 import { CursorHint } from './CursorHint';
 import { CalendarPeriodSelect } from './CalendarPeriodSelect';
 import { usePaintSelect } from './usePaintSelect';
@@ -579,14 +579,7 @@ export function TeamPlanningView({
                                 </span>
                               </div>
                             )}
-                            {!row.isForfaitJour && libelleArrivee(actual) && (
-                              <span
-                                className="text-[10px] tabular-nums text-muted-foreground"
-                                data-testid="arrivee-du-jour"
-                              >
-                                {libelleArrivee(actual)}
-                              </span>
-                            )}
+                            {!row.isForfaitJour && <ArriveeDuJour jour={actual} />}
                           </div>
                           {hasConflict && (
                             <span

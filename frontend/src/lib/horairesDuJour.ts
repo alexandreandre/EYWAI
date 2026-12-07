@@ -65,7 +65,8 @@ export function libelleArrivee(jour: Pick<ActualHoursData, 'debut'> | undefined)
  * vidé : sinon le serveur le garde tant que les heures n'ont pas bougé.
  */
 export function horairesAEnvoyer(jours: ActualHoursData[]): ActualHoursData[] {
-  return jours.map(({ debut, fin, ...jour }) => ({
+  // L'arrondi du relevé appartient au serveur : il n'est jamais renvoyé.
+  return jours.map(({ debut, fin, arrondi: _arrondi, ...jour }) => ({
     ...jour,
     ...(debut !== undefined ? { debut: debut || null } : {}),
     ...(fin === null || fin === '' ? { fin: null } : {}),

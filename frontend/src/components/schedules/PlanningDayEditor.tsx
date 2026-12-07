@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2, ExternalLink, Eraser, Siren, Briefcase, TreePalm, Sparkles, Stethoscope, Coffee, Leaf, Ban, Moon, GraduationCap, PauseCircle, Hourglass, type LucideIcon } from 'lucide-react';
@@ -9,6 +10,7 @@ import { estAbsentATyper } from '@/lib/absentATyper';
 import { cn } from '@/lib/utils';
 import type { PlannedEventData, ActualHoursData } from '@/api/calendar';
 import type { DayPatch } from '@/lib/schedulesOverview';
+import { affichageArrondi, enRetard } from '@/lib/arrondiDuJour';
 import { horairesSaisis, lireHeure, noteHorairesJourNonTravaille } from '@/lib/horairesDuJour';
 import { REFUS_VIDER_ABSENCE, jourGardeParLeVidage, viderLeJour } from '@/lib/viderCalendrier';
 
@@ -84,6 +86,8 @@ export function PlanningDayEditor({
   // panier se déclenche sur l'heure d'arrivée).
   const [arrivee, setArrivee] = useState<string>(actual?.debut ?? '');
   const [depart, setDepart] = useState<string>(actual?.fin ?? '');
+  // Retard noté par l'arrondi du relevé, ou marqué à la main.
+  const [retard, setRetard] = useState<boolean>(enRetard(actual));
   const [erreur, setErreur] = useState<string | null>(null);
   // Demi-journée d'un CP ou d'un RTT posé ici, comme dans « Saisir les congés »
   // (retour du 10/11). Seulement pour un jour nouvellement typé : un congé
@@ -101,6 +105,7 @@ export function PlanningDayEditor({
     );
     setArrivee(actual?.debut ?? '');
     setDepart(actual?.fin ?? '');
+    setRetard(enRetard(actual));
     setErreur(null);
   }, [planned, actual]);
 
@@ -168,6 +173,7 @@ export function PlanningDayEditor({
   };
 
   const jourTravaille = type === 'travail' || type === 'work';
+  const arrondi = affichageArrondi(actual);
 
   const handleSave = async () => {
     const patch = buildPatch();
@@ -184,6 +190,12 @@ export function PlanningDayEditor({
       }
       patch.debut = horaires.horaires.debut;
       patch.fin = horaires.horaires.fin;
+      // Arrivée changée : le serveur oublie l'arrondi du relevé, donc son
+      // retard ; la case dit ce qui reste.
+      const arriveeChangee = (patch.debut ?? null) !== (actual?.debut ?? null);
+      if (jourTravaille && arrondi && (arriveeChangee || retard !== enRetard(actual))) {
+        patch.retard = retard;
+      }
     }
     setErreur(null);
     setIsSaving(true);
@@ -405,6 +417,7 @@ export function PlanningDayEditor({
               value={arrivee}
               onChange={(e) => {
                 setArrivee(e.target.value);
+                setRetard(false);
                 setErreur(null);
               }}
               className="h-9 mt-1"
@@ -435,6 +448,21 @@ export function PlanningDayEditor({
           <p className="col-span-2 text-[11px] text-muted-foreground">
             L&apos;heure d&apos;arrivée déclenche les paniers liés à la prise de poste.
           </p>
+          {arrondi && (
+            <div className="col-span-2 space-y-1 rounded-md border bg-muted/40 p-2 text-[11px]" data-testid="arrondi-du-jour">
+              {arrondi.arrondi && <p className="font-medium tabular-nums">Arrondi {arrondi.arrondi}</p>}
+              <p className="text-muted-foreground">{arrondi.detail}</p>
+              <label className="flex items-center gap-2 text-xs">
+                <Checkbox
+                  checked={retard}
+                  onCheckedChange={(c) => setRetard(c === true)}
+                  aria-label="En retard"
+                  className="h-3.5 w-3.5"
+                />
+                En retard
+              </label>
+            </div>
+          )}
         </div>
       )}
 

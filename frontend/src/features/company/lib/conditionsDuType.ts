@@ -41,9 +41,10 @@ const CONDITIONS_PROPRES: Record<string, readonly string[]> = {
     'periode_assiduite',
     'types_qui_font_perdre',
     'proratiser_temps_partiel',
+    'retard_fait_perdre',
   ],
   per_shift_type: ['shift_type_codes'],
-  per_worked_day: ['min_heures', 'plages_debut', 'heures_par_jour'],
+  per_worked_day: ['min_heures', 'plages_debut', 'heures_par_jour', 'retard_fait_perdre'],
   per_night_hour: ['nuit_de', 'nuit_a', 'majoration_pct', 'depuis_les_pointages'],
   per_modulation_payout: ['min_balance_hours'],
 };

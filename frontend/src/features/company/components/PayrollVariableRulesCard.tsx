@@ -25,6 +25,7 @@ import {
   PerimetrePointage,
   PlagesDebut,
   ReglageAssiduite,
+  RetardFaitPerdre,
   ReglageNuit,
 } from './ConditionsPointage';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -158,6 +159,10 @@ function formatPreviewDetail(item: PayrollVariablePreviewItem): string {
     );
   } else if (d.jours_sans_heure_de_debut) {
     parts.push(phraseJoursSansHeureDArrivee(d.jours_sans_heure_de_debut, d.dates_sans_heure_de_debut));
+  }
+  if (d.dates_en_retard?.length) {
+    const jours = d.dates_en_retard.map((j) => `${j.slice(8, 10)}/${j.slice(5, 7)}`).join(', ');
+    parts.push(`${d.dates_en_retard.length > 1 ? 'jours perdus' : 'jour perdu'} par un retard : ${jours}`);
   }
   if (d.jours_repris_de_la_semaine) {
     parts.push(`${d.jours_repris_de_la_semaine} jour(s) sans badge : poste repris des autres jours de la semaine`);
@@ -886,6 +891,12 @@ export default function PayrollVariableRulesCard() {
                   conditions={draft.conditions ?? {}}
                   onChange={(conditions) => setDraft({ ...draft, conditions })}
                 />
+                <div className="mt-3">
+                  <RetardFaitPerdre
+                    conditions={draft.conditions ?? {}}
+                    onChange={(conditions) => setDraft({ ...draft, conditions })}
+                  />
+                </div>
               </div>
             )}
 
@@ -1144,6 +1155,10 @@ export default function PayrollVariableRulesCard() {
                   }
                 />
                 <PlagesDebut
+                  conditions={draft.conditions ?? {}}
+                  onChange={(conditions) => setDraft({ ...draft, conditions })}
+                />
+                <RetardFaitPerdre
                   conditions={draft.conditions ?? {}}
                   onChange={(conditions) => setDraft({ ...draft, conditions })}
                 />
