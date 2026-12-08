@@ -126,10 +126,13 @@ export function joursJtcDeLAnnee(
   return jours.size;
 }
 
+/** Absences qui se posent à la demi-journée (mêmes types que le calcul de la paie). */
+const TYPES_A_LA_DEMI_JOURNEE = new Set(['conges_payes', 'rtt', 'absence_non_remuneree']);
+
 /** Un jour d'absence posé à la demi-journée : l'autre moitié est travaillée. */
 function partTravailleeDuJour(p: PlannedEventData): number {
   const q = p.quotite_absence;
-  return q != null && q > 0 && q < 1 && p.type !== 'arret_maladie' ? 1 - q : 0;
+  return q != null && q > 0 && q < 1 && TYPES_A_LA_DEMI_JOURNEE.has(p.type) ? 1 - q : 0;
 }
 
 export function computeMonthStats(

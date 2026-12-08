@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import * as calendarApi from "@/api/calendar";
 import { log } from "@/lib/logger";
 import { Card, CardTitle } from "@/components/ui/card";
+import { formatQuotiteJours } from "@/lib/employeeAbsencesUtils";
 import { cn } from "@/lib/utils";
 import {
   computeMonthStats,
@@ -236,7 +237,7 @@ export function YearCalendarView({
           {days}
         </div>
         <p className="mt-2 text-[10px] text-center text-muted-foreground leading-snug">
-          Travail : {monthStats.joursTravailles} j • Congés : {monthStats.conges} j • Arrêt :{' '}
+          Travail : {monthStats.joursTravailles} j • Congés : {formatQuotiteJours(monthStats.conges)} j • Arrêt :{' '}
           {absences
             ? joursArretCalendairesDuMois(absences, year, month) ||
               monthStats.arrets
@@ -316,11 +317,11 @@ export function YearCalendarView({
             <>
               <span>
                 <span className="text-muted-foreground">Jours prévus (année) :</span>{' '}
-                <strong>{Object.values(yearData).reduce((a, m) => a + computeMonthStats(m.planned, m.actual, true).joursPrevus, 0)}</strong>
+                <strong>{formatQuotiteJours(Object.values(yearData).reduce((a, m) => a + computeMonthStats(m.planned, m.actual, true).joursPrevus, 0))}</strong>
               </span>
               <span>
                 <span className="text-muted-foreground">Jours travaillés :</span>{' '}
-                <strong>{Object.values(yearData).reduce((a, m) => a + computeMonthStats(m.planned, m.actual, true).joursTravaillesForfait, 0)}</strong>
+                <strong>{formatQuotiteJours(Object.values(yearData).reduce((a, m) => a + computeMonthStats(m.planned, m.actual, true).joursTravaillesForfait, 0))}</strong>
               </span>
             </>
           ) : (
@@ -343,7 +344,7 @@ export function YearCalendarView({
             </>
           )}
           <span>
-            <span className="text-muted-foreground">Congés :</span> <strong>{yearTotals.conges} j</strong>
+            <span className="text-muted-foreground">Congés :</span> <strong>{formatQuotiteJours(yearTotals.conges)} j</strong>
           </span>
           <span>
             <span className="text-muted-foreground">Arrêts :</span>{' '}
