@@ -10,6 +10,8 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - « Valider les bulletins prêts » : liste à cocher, un salarié décoché reste en brouillon.
 
 ### Corrigé
+- Relevés de pointage arrondis : un badge oublié en journée ne coupe plus les heures ; si l'arrivée et la sortie sont badgées, la journée est comptée, et le calendrier le dit.
+- Relevés annotés (« +1 », badge oublié) : les salariés s'enregistrent sans case à cocher, leurs annotations restent affichées.
 - Un arrêt remplace l'activité partielle, l'absence non payée ou l'école au calendrier ; l'annuler rend le jour d'avant.
 - Bulletin et onglet Détail : plus de « (import DSN) », classe de la métallurgie lisible, mutuelle nommée. Tableaux PDF : ni nom ni montant coupé.
 

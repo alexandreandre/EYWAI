@@ -153,6 +153,7 @@ def test_un_retard_se_garde_sur_le_jour_et_dans_le_bilan(chemin):
     assert lot.resume() == {
         "commit_arrondis": {
             "jours": 1,
+            "badges_oublies": 0,
             "retards": [{"employee_id": "e1", "annee": 2026, "mois": 10, "jour": 1, "retard": 5}],
             "gardes": [],
         }
@@ -202,9 +203,26 @@ def test_un_jour_sans_arrivee_ou_sans_depart_garde_ses_heures_et_le_dit(chemin, 
     assert reel[1]["arrondi"]["motif"] == motif
     assert lot.resume()["commit_arrondis"] == {
         "jours": 0,
+        "badges_oublies": 0,
         "retards": [],
         "gardes": [{"employee_id": "e1", "annee": 2026, "mois": 10, "jour": 1, "motif": motif}],
     }
+
+
+def test_un_badge_oublie_compte_la_journee_et_garde_la_sortie(chemin):
+    lot = ArrondiDuLot(_reglage())
+
+    reel = _ecrire(chemin, _jour(1, 2.6, "05:52", heure_dernier_badge="14:35"), arrondi=lot)
+
+    assert (reel[1]["heures_faites"], reel[1]["debut"], reel[1]["fin"]) == (8.0, "05:52", "14:35")
+    assert reel[1]["arrondi"]["badge_oublie"] is True
+    assert lot.resume()["commit_arrondis"]["badges_oublies"] == 1
+
+
+def test_sans_reglage_un_badge_oublie_garde_les_heures_du_releve(chemin):
+    reel = _ecrire(chemin, _jour(1, 2.6, "05:52", heure_dernier_badge="14:35"))
+
+    assert (reel[1]["heures_faites"], reel[1].get("fin")) == (2.6, None)
 
 
 @pytest.mark.parametrize(
@@ -373,6 +391,7 @@ def test_le_lot_lit_le_reglage_de_la_societe_et_rend_le_bilan(monkeypatch, plusi
     assert reel[2]["heures_faites"] == 7.9
     bilan = {
         "jours": 1,
+        "badges_oublies": 0,
         "retards": [{"employee_id": "e1", "annee": 2026, "mois": 10, "jour": 1, "retard": 5}],
         "gardes": [{"employee_id": "e1", "annee": 2026, "mois": 10, "jour": 2, "motif": "depart_manquant"}],
     }

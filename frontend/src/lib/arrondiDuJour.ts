@@ -61,6 +61,7 @@ export function affichageArrondi(jour: Jour | undefined): AffichageArrondi | nul
   if (arrondi) {
     const pause = note?.pause ? `, moins ${note.pause} min de pause` : '';
     phrases.push(`Compté ${arrondi}${pause}.`);
+    if (note?.badge_oublie) phrases.push('Un badge a été oublié : la sortie est le dernier badge.');
     if (note?.tolerance) phrases.push('Ramené aux heures prévues : écart dans la tolérance de la société.');
   }
   if (motif) phrases.push(`Les heures du relevé sont gardées : ${motif}.`);

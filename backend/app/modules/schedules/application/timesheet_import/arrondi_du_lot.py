@@ -102,16 +102,18 @@ class ArrondiDuLot:
                 jour=date(year, month, jour),
                 debut=day.heure_debut,
                 fin=day.heure_fin,
+                dernier_badge=day.heure_dernier_badge,
                 heures_releve=float(day.heures),
                 heures_prevues=_heures_prevues(prevu),
                 debut_prevu=(prevu or {}).get("start"),
             )
             notes[jour] = note
-            arrondis.append(
-                day
-                if note["heures"] == day.heures
-                else day.model_copy(update={"heures": note["heures"]})
-            )
+            change: dict[str, Any] = {}
+            if note["heures"] != day.heures:
+                change["heures"] = note["heures"]
+            if note.get("badge_oublie"):
+                change["heure_fin"] = day.heure_dernier_badge
+            arrondis.append(day.model_copy(update=change) if change else day)
         return arrondis, notes
 
     def poser(
@@ -146,6 +148,7 @@ class ArrondiDuLot:
         return {
             "commit_arrondis": {
                 "jours": sum(1 for j in self.jours if not j.get("motif")),
+                "badges_oublies": sum(1 for j in self.jours if j.get("badge_oublie")),
                 "retards": dates((j for j in self.jours if j.get("retard")), "retard"),
                 "gardes": dates((j for j in self.jours if j.get("motif")), "motif"),
             }

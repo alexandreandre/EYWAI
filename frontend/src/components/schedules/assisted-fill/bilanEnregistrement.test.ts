@@ -47,6 +47,9 @@ describe('phraseArrondis', () => {
     expect(phraseArrondis({ jours: 1, retards: [], gardes: [] })).toBe(
       ' Arrivées et départs arrondis : 1 jour, aucun retard.',
     );
+    expect(phraseArrondis({ jours: 3, badges_oublies: 2, retards: [], gardes: [] })).toBe(
+      ' Arrivées et départs arrondis : 3 jours, aucun retard. Badge oublié sur 2 jours : compté jusqu’au dernier badge.',
+    );
   });
 });
 

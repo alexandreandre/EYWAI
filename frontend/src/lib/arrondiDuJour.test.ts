@@ -39,6 +39,12 @@ describe('affichageArrondi', () => {
     expect(vu.retard).toBeNull();
   });
 
+  it('dit qu’un badge a été oublié', () => {
+    expect(affichageArrondi({ ...JOUR, arrondi: { ...NOTE, badge_oublie: true } })!.detail).toContain(
+      'Un badge a été oublié : la sortie est le dernier badge.'
+    );
+  });
+
   it('dit que les heures ont été corrigées à la main', () => {
     expect(affichageArrondi({ ...JOUR, heures_faites: 7.75 })!.detail).toContain(
       'Heures corrigées à la main (l’import avait mis 8 h).'

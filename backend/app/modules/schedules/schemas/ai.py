@@ -87,6 +87,9 @@ class AiDayEntry(BaseModel):
     # prise de poste (17/11).
     heure_debut: Optional[str] = None
     heure_fin: Optional[str] = None
+    # Dernier badge d'un jour où il en manque un : l'arrondi des pointages de la
+    # société y voit la sortie s'il tombe à la fin du poste.
+    heure_dernier_badge: Optional[str] = None
     shift_code: Optional[str] = None
     # Pause vue entre les paires de badges (relevé à trois paires) : plafonne
     # la pause du créneau (une demi-journée sans déjeuner ne perd pas 45 min).

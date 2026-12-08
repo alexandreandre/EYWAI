@@ -302,6 +302,62 @@ def test_le_releve_reste_et_le_motif_est_dit(debut, fin, motif):
     assert r == {"motif": motif, "releve": 7.43, "heures": 7.43, "retard": 0}
 
 
+# ----- Un badge oublié (nombre impair) -----
+
+
+def _badge_oublie(debut, dernier, **kw):
+    valeurs = {"heures_releve": 2.6, "heures_prevues": 7.5, **kw}
+    return arrondir_le_jour(
+        _reglage(MONT_BLANC, POSTES),
+        jour=date(2026, 10, 6),
+        debut=debut,
+        fin=None,
+        dernier_badge=dernier,
+        debut_prevu="08:00",
+        **valeurs,
+    )
+
+
+@pytest.mark.parametrize(
+    ("debut", "dernier", "heures", "retard"),
+    [
+        # 7:43 10:02 10:15 12:31 14:02 14:13 16:00 : un badge de pause manque.
+        ("07:43", "16:00", 7.5, 0),
+        ("07:43", "15:50", 7.33, 0),
+        ("08:10", "16:20", 7.75, 10),
+        ("03:52", "12:04", 7.5, 0),
+    ],
+)
+def test_un_badge_oublie_la_sortie_est_le_dernier(debut, dernier, heures, retard):
+    r = _badge_oublie(debut, dernier)
+    assert (r["heures"], r["retard"], r["badge_oublie"], r["releve"]) == (heures, retard, True, 2.6)
+    assert "motif" not in r
+
+
+@pytest.mark.parametrize(
+    ("debut", "dernier", "kw", "motif"),
+    [
+        pytest.param("07:43", "08:15", {}, "depart_manquant", id="sortie-oubliee"),
+        pytest.param("07:43", "07:50", {}, "depart_manquant", id="deux-badges-d-arrivee"),
+        pytest.param("07:43", "14:02", {}, "depart_manquant", id="parti-sans-badger"),
+        pytest.param("07:43", "07:40", {}, "depart_manquant", id="jamais-vingt-quatre-heures"),
+        pytest.param("10:23", "16:00", {}, "hors_debuts", id="rien-avant-10-h"),
+        pytest.param("07:43", "16:00", {"heures_prevues": 0.0}, "depart_manquant", id="rien-de-prevu"),
+    ],
+)
+def test_un_badge_oublie_qui_ne_dit_pas_la_sortie_garde_le_releve(debut, dernier, kw, motif):
+    r = _badge_oublie(debut, dernier, **kw)
+    assert r == {"motif": motif, "releve": 2.6, "heures": 2.6, "retard": 0}
+
+
+def test_un_jour_complet_ne_change_pas():
+    r = arrondir_le_jour(
+        _reglage(MONT_BLANC, POSTES), jour=date(2026, 10, 6), debut="07:43", fin="16:00",
+        heures_releve=7.6, heures_prevues=7.5, dernier_badge="12:00",
+    )
+    assert (r["heures"], "badge_oublie" in r) == (7.5, False)
+
+
 def test_une_longue_sortie_en_journee_garde_les_heures_du_releve():
     """05:58-14:00, 5,77 h lues : 2 h 15 hors de l'atelier. Les repayer en ne
     retirant que 30 min paierait une absence."""

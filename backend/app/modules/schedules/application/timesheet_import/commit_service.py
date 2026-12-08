@@ -1051,6 +1051,7 @@ _NOTES_DU_SERVEUR = (
     "punch_exit_raw",
     "heure_debut",
     "heure_fin",
+    "heure_dernier_badge",
     "shift_code",
     "punch_break_minutes",
     "planned_paid_break_minutes",
@@ -1064,6 +1065,7 @@ _NOTES_DU_JOUR_TRAVAILLE = (
     "creneau_applique_id",
     "heure_debut",
     "heure_fin",
+    "heure_dernier_badge",
 )
 
 

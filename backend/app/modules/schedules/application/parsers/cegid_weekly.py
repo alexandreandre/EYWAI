@@ -51,6 +51,9 @@ class CegidDayEntry:
     # primes liées à l'heure de prise de poste (17/11).
     debut: Optional[str] = None
     fin: Optional[str] = None
+    # Dernier badgeage d'un jour où il en manque un (nombre impair) : la sortie,
+    # ou un badge de pause. Seul l'arrondi des pointages sait trancher.
+    dernier_badge: Optional[str] = None
 
 
 @dataclass
@@ -180,12 +183,12 @@ def _extract_day_hours(block: str, seg_start: int, seg_end: int) -> Optional[flo
     return None
 
 
-def _debut_fin_du_jour(block: str, seg_start: int, seg_end: int) -> tuple[Optional[str], Optional[str]]:
-    """Premier et dernier badgeage du jour, sans son total.
+def _horaires_du_jour(block: str, seg_start: int, seg_end: int) -> dict[str, Optional[str]]:
+    """`debut`, `fin` et `dernier_badge` du jour, sans son total.
 
     La ligne du jour finit par son total (« Lundi 5:43 9:01 … 14:00 7:34 »),
     ou le total suit un « # » (« # 7:34 »). Un nombre impair de badgeages
-    (entrée sans sortie) laisse la fin inconnue.
+    (il en manque un) laisse la fin inconnue ; le dernier est gardé à part.
     """
     ctx = _segment_for_day(block, seg_start, seg_end)
     marque = _DAY_MARKER_RE.search(ctx)
@@ -199,19 +202,20 @@ def _debut_fin_du_jour(block: str, seg_start: int, seg_end: int) -> tuple[Option
             None,
         )
         if ligne is None:
-            return None, None
+            return {}
         heures = _PUNCH_RE.findall(ligne)
         badges = heures[:-1]  # le dernier est le total du jour
     if not badges:
-        return None, None
+        return {}
 
     def _hhmm(t: str) -> str:
         h, m = t.split(":")
         return f"{int(h):02d}:{m}"
 
-    debut = _hhmm(badges[0])
-    fin = _hhmm(badges[-1]) if len(badges) >= 2 and len(badges) % 2 == 0 else None
-    return debut, fin
+    horaires: dict[str, Optional[str]] = {"debut": _hhmm(badges[0])}
+    if len(badges) >= 2:
+        horaires["fin" if len(badges) % 2 == 0 else "dernier_badge"] = _hhmm(badges[-1])
+    return horaires
 
 
 def _expected_workdays_in_period(
@@ -480,8 +484,8 @@ def _parse_block(
         if hours is None:
             continue
         seen.add(key)
-        debut, fin = _debut_fin_du_jour(block, seg_start, seg_end)
-        entry = CegidDayEntry(jour=d, month=mo, year=y, heures=hours, debut=debut, fin=fin)
+        horaires = _horaires_du_jour(block, seg_start, seg_end)
+        entry = CegidDayEntry(jour=d, month=mo, year=y, heures=hours, **horaires)
         week_days.append(entry)
         if day_date.weekday() < 5:
             parsed_in_period += 1

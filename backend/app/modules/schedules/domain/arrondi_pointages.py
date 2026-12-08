@@ -30,6 +30,12 @@ sorties badgées : elle n'est retirée qu'une fois. Deux limites :
 - une sortie badgée d'une heure de plus que la pause n'en est pas une : les
   heures du relevé restent, et c'est dit.
 
+Un badge oublié dans la journée (nombre impair) : le relevé apparie alors de
+travers et son total est faux. Si l'arrivée est à un début de poste et le dernier
+badge à la fin attendue (un quart d'heure près), ce badge est la sortie : la
+journée se compte comme les autres (retour d'Elsa du 08/12/2026, 46 jours de
+Mont Blanc). Sinon la sortie reste inconnue et les heures du relevé restent.
+
 Retard : plus de `seuil_retard` minutes (4) après le début retenu. Il est gardé
 sur le jour et affiché ; les heures, elles, comptent depuis le début du poste :
 la retenue du temps manqué reste à la main de la gestionnaire (jamais plus que
@@ -63,6 +69,11 @@ RETARD_MAX = 40
 AVANCE_MAX = 60
 #: Présence (minutes) au-delà de laquelle la pause est retirée.
 PRESENCE_SANS_PAUSE = 6 * 60
+#: Badge oublié : le dernier badge est la sortie s'il tombe au plus tôt tant de
+#: minutes avant la fin attendue, et si la journée tient dans l'amplitude légale
+#: (13 h : C. trav. L3131-1).
+TOLERANCE_SORTIE = 15
+AMPLITUDE_MAX = 13 * 60
 #: Sortie badgée au-delà de la pause (minutes) qui n'est plus une pause.
 SORTIE_EN_PLUS_DE_LA_PAUSE = 60
 
@@ -269,18 +280,23 @@ def arrondir_le_jour(
     heures_releve: float,
     heures_prevues: float | None,
     debut_prevu: Any = None,
+    dernier_badge: Any = None,
 ) -> dict[str, Any]:
     """Ce que le calendrier garde d'un jour de relevé (clé `arrondi`).
 
     `heures` : les heures du jour ; `releve` : le total lu ; `retard` : minutes de
     retard au-delà du seuil (0 sinon) ; `debut`, `fin`, `pause` : arrondis. Quand
-    le relevé reste, `motif` dit pourquoi."""
+    le relevé reste, `motif` dit pourquoi. `badge_oublie` : la sortie est le
+    dernier badge d'un jour où il en manque un (`dernier_badge`)."""
     releve = round(float(heures_releve), 2)
     arrivee, depart = en_minutes(debut), en_minutes(fin)
     if arrivee is None and depart is None:
         return _releve_garde(MOTIF_SANS_HORAIRE, releve)
     if arrivee is None:
         return _releve_garde(MOTIF_ARRIVEE_MANQUANTE, releve)
+    badge_oublie = depart is None
+    if badge_oublie:
+        depart = en_minutes(dernier_badge)
     if depart is None:
         return _releve_garde(MOTIF_DEPART_MANQUANT, releve)
     if depart <= arrivee:
@@ -288,13 +304,13 @@ def arrondir_le_jour(
 
     semaine = jour.weekday()
     retenu = debut_retenu(arrivee, reglage.debuts_du(semaine), en_minutes(debut_prevu))
-    if retenu is None or depart <= retenu:
+    if retenu is None or (depart <= retenu and not badge_oublie):
         return _releve_garde(MOTIF_HORS_DEBUTS, releve)
 
     minutes_de_retard = arrivee - retenu
     retard = minutes_de_retard if minutes_de_retard > reglage.seuil_retard else 0
     pause_du_jour = reglage.pause_du(semaine)
-    sorties_badgees = (depart - arrivee) - releve * 60
+    sorties_badgees = 0 if badge_oublie else (depart - arrivee) - releve * 60
     if sorties_badgees > pause_du_jour + SORTIE_EN_PLUS_DE_LA_PAUSE:
         return _releve_garde(
             MOTIF_SORTIE_EN_JOURNEE, releve, debut=_hhmm(retenu), retard=retard
@@ -302,6 +318,12 @@ def arrondir_le_jour(
 
     pause = pause_du_jour if depart - retenu > PRESENCE_SANS_PAUSE else 0
     fin_attendue = retenu + round(float(heures_prevues or 0.0) * 60) + pause
+    if badge_oublie and not (
+        heures_prevues
+        and depart >= fin_attendue - TOLERANCE_SORTIE
+        and depart - retenu <= AMPLITUDE_MAX
+    ):
+        return _releve_garde(MOTIF_DEPART_MANQUANT, releve)
     sortie = depart_arrondi(depart, fin_attendue, reglage.pas_depart)
     return {
         "debut": _hhmm(retenu),
@@ -310,6 +332,7 @@ def arrondir_le_jour(
         "releve": releve,
         "heures": round(max(0, sortie - retenu - pause) / 60.0, 2),
         "retard": retard,
+        **({"badge_oublie": True} if badge_oublie else {}),
     }
 
 

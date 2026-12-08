@@ -56,7 +56,7 @@ import {
 } from './reviewRowRules';
 import { ImportPunchRuleBar } from './ImportPunchRuleBar';
 import { AnnotationsReleveBandeau, AnnotationsReleveLigne } from './AnnotationsReleve';
-import { annotationsDesLignes, estAnnotationReleve } from './annotationsDuReleve';
+import { annoteeSeulement, annotationsDesLignes, estAnnotationReleve } from './annotationsDuReleve';
 import { joursNonLus, phraseJoursNonLus, suiteResultatJoursNonLus } from './joursNonLus';
 import {
   absentsMarques,
@@ -149,6 +149,7 @@ interface EditableDay {
   punch_exit_raw?: string | null;
   heure_debut?: string | null;
   heure_fin?: string | null;
+  heure_dernier_badge?: string | null;
   // Mois/année réels si différents du mois affiché (semaine à cheval sur 2 mois).
   year?: number | null;
   month?: number | null;
@@ -261,6 +262,7 @@ function isSavableRow(row: EditableRow, includeVerify: boolean): boolean {
   if (rowStatus(row) === 'error' || rowStatus(row) === 'empty') return false;
   if (rowStatus(row) === 'ok' || row.manuallyConfirmed) return true;
   if (issue === 'extraction_incomplete') return true;
+  if (annoteeSeulement(issue, row.confidence, row.warnings)) return true;
   if (
     issue === 'weekly_total_gap' &&
     row.confidence === 'high' &&
@@ -503,6 +505,7 @@ export function AssistedFillReview({
         punch_exit_raw: d.punch_exit_raw ?? null,
         heure_debut: d.heure_debut ?? null,
         heure_fin: d.heure_fin ?? null,
+        heure_dernier_badge: d.heure_dernier_badge ?? null,
         year: d.year ?? null,
         month: d.month ?? null,
         heures_fixees_par_fichier: d.heures_fixees_par_fichier ?? false,
@@ -977,6 +980,7 @@ export function AssistedFillReview({
             // L'heure de début et de fin du relevé (primes de prise de poste, 17/11).
             heure_debut: d.type === 'travail' ? (d.heure_debut ?? null) : null,
             heure_fin: d.type === 'travail' ? (d.heure_fin ?? null) : null,
+            heure_dernier_badge: d.type === 'travail' ? (d.heure_dernier_badge ?? null) : null,
             year: d.year ?? null,
             month: d.month ?? null,
           })),

@@ -26,6 +26,20 @@ export function estAnnotationReleve(message: string): boolean {
   return message.trim().startsWith('Relevé à relire');
 }
 
+/**
+ * Une ligne « à vérifier » pour ses seules annotations (« +1 », badge oublié) :
+ * le salarié est sûr et les heures sont lues. Elle s'enregistre sans rien cocher,
+ * ses annotations restent affichées (Comitech, 08/12 : 14 salariés sur 15 laissés
+ * de côté).
+ */
+export function annoteeSeulement(
+  probleme: string | null,
+  confiance: string,
+  warnings: readonly string[],
+): boolean {
+  return probleme === null && confiance === 'high' && warnings.some(estAnnotationReleve);
+}
+
 export function lireAnnotationsReleve(message: string): JourAnnote[] {
   const texte = message.trim();
   if (!ENTETE.test(texte)) return [{ jour: '', annotation: texte }];

@@ -31,7 +31,8 @@ from app.modules.schedules.schemas.ai import (
 #   2 : pause des feuilles importées alignée sur le paramétrage société.
 #   3 : lot 4, pauses brutes sur imports (prompt + repli supprimé).
 #   4 : heures retenues par le client dans son fichier (lot L16, 27/11).
-PUNCH_CALC_RULES_VERSION = 4
+#   5 : dernier badge d'un jour où il en manque un (08/12).
+PUNCH_CALC_RULES_VERSION = 5
 
 
 def punch_calc_fingerprint(company_id: str | None) -> str:

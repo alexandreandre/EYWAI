@@ -93,6 +93,8 @@ class TestRelevesPdf:
         assert (jours[20].debut, jours[20].fin) == ("05:44", "14:00")
         # Trois badgeages : la sortie manque, la fin reste inconnue.
         assert (jours[21].debut, jours[21].fin) == ("05:45", None)
+        # Le dernier badge est gardé à part, pour l'arrondi de la société.
+        assert [jours[j].dernier_badge for j in (19, 20, 21)] == [None, None, "12:39"]
         # Les heures lues ne changent pas.
         assert jours[19].heures == 7.52
 

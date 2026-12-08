@@ -39,6 +39,8 @@ export interface ArrondiDuJour {
   /** Pourquoi les heures du relevé sont restées. */
   motif?: string | null;
   tolerance?: boolean | null;
+  /** Un badge manque : la sortie est le dernier badge du jour. */
+  badge_oublie?: boolean | null;
   a_la_main?: boolean | null;
 }
 
@@ -64,6 +66,8 @@ export interface ActualHoursData {
 export interface BilanArrondis {
   /** Jours comptés entre l'arrivée et le départ arrondis. */
   jours: number;
+  /** Dont les jours où un badge manquait, comptés jusqu'au dernier badge. */
+  badges_oublies?: number;
   retards: { employee_id: string; annee: number; mois: number; jour: number; retard: number }[];
   /** Jours laissés aux heures du relevé, et pourquoi. */
   gardes: { employee_id: string; annee: number; mois: number; jour: number; motif: string }[];
@@ -330,6 +334,8 @@ export interface AiDayEntry {
    * gardées au calendrier pour les primes liées à l'heure de prise de poste. */
   heure_debut?: string | null;
   heure_fin?: string | null;
+  /** Dernier badge d'un jour où il en manque un. */
+  heure_dernier_badge?: string | null;
   shift_code?: string | null;
   // Mois/année réels du jour si différents du (year, month) de la proposition
   // (semaine hebdomadaire à cheval sur deux mois). Absent = mois de la proposition.

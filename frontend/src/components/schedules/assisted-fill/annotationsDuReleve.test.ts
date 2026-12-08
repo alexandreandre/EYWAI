@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  annoteeSeulement,
   annotationsDesLignes,
   estAnnotationReleve,
   lireAnnotationsReleve,
@@ -65,5 +66,18 @@ describe('annotations du relevé MBC (lot L18, Elsa 26/11)', () => {
     expect(lireAnnotationsReleve('Relevé à relire — format inattendu')).toEqual([
       { jour: '', annotation: 'Relevé à relire — format inattendu' },
     ]);
+  });
+});
+
+describe('une ligne annotée s’enregistre sans rien cocher (Comitech, 08/12)', () => {
+  it('quand ses annotations sont la seule chose à relire', () => {
+    expect(annoteeSeulement(null, 'high', [SEMAINE_39])).toBe(true);
+  });
+
+  it('pas si le salarié est douteux, la lecture en écart, ou sans annotation', () => {
+    expect(annoteeSeulement('match_doubtful', 'medium', [SEMAINE_39])).toBe(false);
+    expect(annoteeSeulement(null, 'medium', [SEMAINE_39])).toBe(false);
+    expect(annoteeSeulement('weekly_total_gap', 'high', [SEMAINE_39])).toBe(false);
+    expect(annoteeSeulement(null, 'high', ['Autre avertissement'])).toBe(false);
   });
 });

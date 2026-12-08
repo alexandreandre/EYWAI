@@ -37,6 +37,10 @@ export function phraseArrondis(bilan: BilanArrondis | null | undefined): string 
         (retards > 0 ? `, dont ${pluriel(retards, 'retard', 'retards')}.` : ', aucun retard.'),
     );
   }
+  const oublies = bilan.badges_oublies ?? 0;
+  if (oublies > 0) {
+    phrases.push(`Badge oublié sur ${pluriel(oublies, 'jour', 'jours')} : compté jusqu’au dernier badge.`);
+  }
   const gardes = bilan.gardes.length;
   if (gardes > 0) {
     phrases.push(
