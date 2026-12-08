@@ -76,6 +76,15 @@ import { getPlannedCalendar } from "@/api/calendar";
 import { isForfaitJour } from "@/constants/contracts";
 import { ChoixDePrise, JoursDeRecuperation } from "@/components/PriseDeRecuperation";
 import {
+  DUREES_DU_JOUR,
+  demiJourneesDesJours,
+  dureeDuJour,
+  dureesDuConge,
+  type DureeDuJour,
+  type DureesParJour,
+} from "@/lib/dureeDuConge";
+import {
+  MODES_PRISE,
   heuresAEnvoyer,
   heuresDeLaJournee,
   heuresDesJours,
@@ -290,10 +299,10 @@ export function AbsenceRequestModal({
   const [eventSubtype, setEventSubtype] = useState<string>('');
   const [evenementFamilialEvents, setEvenementFamilialEvents] = useState<absencesApi.EvenementFamilialEvent[]>([]);
   const [selectedDays, setSelectedDays] = useState<Date[] | undefined>([]);
-  // Demi-journées de CP : { '2026-09-14': 'matin' } — jour absent = jour plein.
-  const [demiJournees, setDemiJournees] = useState<
-    Record<string, 'matin' | 'apres_midi'>
-  >({});
+  // Congé à la journée, le matin ou l'après-midi : le bouton vaut pour tous les
+  // jours, `dureesParJour` garde les jours changés dans leur ligne.
+  const [dureeConge, setDureeConge] = useState<DureeDuJour>('journee');
+  const [dureesParJour, setDureesParJour] = useState<DureesParJour>({});
   // Récupération et repos compensateur : à la journée, à la demi-journée ou en
   // heures ({ '2026-09-14': '2' }), un seul choix pour tous les jours (le
   // serveur refuse les demandes mixtes heures + journées).
@@ -404,7 +413,8 @@ export function AbsenceRequestModal({
       setEventSubtype("");
       setEvenementFamilialEvents([]);
       setSelectedDays([]);
-      setDemiJournees({});
+      setDureeConge('journee');
+      setDureesParJour({});
       setHeuresParJour({});
       setArretRange(undefined);
       setParentalDebut("");
@@ -446,13 +456,9 @@ export function AbsenceRequestModal({
         setEventSubtype(a.event_subtype ?? "");
         setSelectedEmployeeId(a.employee_id);
         setSelectedDays((a.selected_days ?? []).map((iso) => parseISO(String(iso).slice(0, 10))));
-        setDemiJournees(
-          Object.fromEntries(
-            Object.entries(a.demi_journees ?? {}).filter(
-              ([iso, v]) => /^\d{4}-\d{2}-\d{2}$/.test(iso) && (v === "matin" || v === "apres_midi"),
-            ),
-          ) as Record<string, "matin" | "apres_midi">,
-        );
+        const durees = dureesDuConge(a);
+        setDureeConge(durees.duree);
+        setDureesParJour(durees.exceptions);
         setHeuresParJour(
           Object.fromEntries(
             Object.entries(a.heures_par_jour ?? {}).map(([iso, h]) => [iso, String(h)]),
@@ -540,7 +546,13 @@ export function AbsenceRequestModal({
   // ne concernent que les congés payés, les RTT, les JTC et les congés sans solde.
   const typeAvecDemiJournees =
     absenceType === 'conge_paye' || absenceType === 'rtt' || absenceType === 'jtc' || absenceType === 'sans_solde';
-  const demiActives = typeAvecDemiJournees ? demiJournees : {};
+  const demiActives = typeAvecDemiJournees
+    ? demiJourneesDesJours(
+        (selectedDays ?? []).map((day) => format(day, 'yyyy-MM-dd')),
+        dureeConge,
+        dureesParJour,
+      )
+    : {};
   const quotiteSelectionnee = (selectedDays ?? []).reduce(
     (acc, day) => acc + (demiActives[format(day, 'yyyy-MM-dd')] ? 0.5 : 1),
     0,
@@ -573,6 +585,8 @@ export function AbsenceRequestModal({
 
   /** Les jours choisis, avec les mêmes plafonds au calendrier et par période. */
   const choisirJours = (dates: Date[] | undefined) => {
+    // « Matin » ou « Après-midi » : chaque jour coché pèse une demi-journée.
+    const poidsDuJour = dureeConge === 'journee' ? 1 : 0.5;
     if (!dates) { setSelectedDays([]); setError(""); return; }
     if (absenceType === 'evenement_familial' && eventSubtype) {
       const ev = evenementFamilialEvents.find(e => e.code === eventSubtype);
@@ -585,18 +599,18 @@ export function AbsenceRequestModal({
     if (
       effectiveMode === "employee" &&
       absenceType === "conge_paye" &&
-      dates.length > availableCongePayeDays
+      dates.length * poidsDuJour > availableCongePayeDays
     ) {
       // ceil : un solde à 2,5 permet de cocher 3 jours dont
       // un en demi-journée ; la quotité finale est revérifiée
       // à la soumission (et côté serveur).
       const sorted = [...dates].sort((a, b) => a.getTime() - b.getTime());
-      const capped = sorted.slice(0, Math.max(0, Math.ceil(availableCongePayeDays)));
+      const capped = sorted.slice(0, Math.max(0, Math.ceil(availableCongePayeDays / poidsDuJour)));
       setSelectedDays(capped);
       setError(
         formatCongePayeInsufficientMessage(
           availableCongePayeDays,
-          dates.length,
+          dates.length * poidsDuJour,
         ),
       );
       return;
@@ -613,7 +627,7 @@ export function AbsenceRequestModal({
     setError("");
     setNotePeriode(null);
     setSelectedDays((jours) => retirerUnJour(jours, jour));
-    setDemiJournees(sansCeJour);
+    setDureesParJour(sansCeJour);
     setHeuresParJour(sansCeJour);
   };
 
@@ -714,18 +728,8 @@ export function AbsenceRequestModal({
       if (subrogationVisible && subrogation !== "societe") {
         payload.subrogation_active = subrogation === "oui";
       }
-      if (typeAvecDemiJournees) {
-        // Seuls les jours encore sélectionnés partent (une désélection ne
-        // doit pas laisser une demi-journée orpheline dans le payload).
-        const jours = new Set(
-          (selectedDays ?? []).map((day) => format(day, 'yyyy-MM-dd')),
-        );
-        const demi = Object.fromEntries(
-          Object.entries(demiJournees).filter(([iso]) => jours.has(iso)),
-        );
-        if (Object.keys(demi).length > 0) {
-          payload.demi_journees = demi;
-        }
+      if (Object.keys(demiActives).length > 0) {
+        payload.demi_journees = demiActives;
       }
       if (priseEnHeures(absenceType)) {
         const heures = heuresAEnvoyer(modePrise, heuresPrises);
@@ -1538,10 +1542,24 @@ export function AbsenceRequestModal({
 
           {priseEnHeures(absenceType) && (
             <ChoixDePrise
+              choix={MODES_PRISE}
               mode={modePrise}
               onChange={(mode) => {
                 setError("");
                 setModePrise(mode);
+              }}
+            />
+          )}
+
+          {typeAvecDemiJournees && (
+            <ChoixDePrise
+              choix={DUREES_DU_JOUR}
+              mode={dureeConge}
+              onChange={(duree) => {
+                // Le bouton vaut pour tous les jours, ceux changés un par un compris.
+                setError("");
+                setDureeConge(duree);
+                setDureesParJour({});
               }}
             />
           )}
@@ -1680,14 +1698,16 @@ export function AbsenceRequestModal({
             )}
             {typeAvecDemiJournees && (selectedDays?.length ?? 0) > 0 && (
               <div className="space-y-1 rounded-md border p-2">
-                <p className="text-xs text-muted-foreground">
-                  Journée entière ou demi-journée, jour par jour :
-                </p>
+                {selectedDaysCount > 1 && (
+                  <p className="text-xs text-muted-foreground">
+                    Un jour différent des autres ? Changez-le dans sa ligne.
+                  </p>
+                )}
                 {[...(selectedDays ?? [])]
                   .sort((a, b) => a.getTime() - b.getTime())
                   .map((day) => {
                     const iso = format(day, 'yyyy-MM-dd');
-                    const valeur = demiJournees[iso] ?? 'journee';
+                    const valeur = dureeDuJour(iso, dureeConge, dureesParJour);
                     return (
                       <div
                         key={iso}
@@ -1703,24 +1723,16 @@ export function AbsenceRequestModal({
                               // Une demi-journée peut faire repasser la quotité
                               // sous le solde : l'erreur affichée est périmée.
                               setError('');
-                              setDemiJournees((prev) => {
-                                const next = { ...prev };
-                                if (v === 'matin' || v === 'apres_midi') {
-                                  next[iso] = v;
-                                } else {
-                                  delete next[iso];
-                                }
-                                return next;
-                              });
+                              setDureesParJour((prev) => ({ ...prev, [iso]: v as DureeDuJour }));
                             }}
                           >
                             <SelectTrigger className="h-8 w-40">
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="journee">Journée entière</SelectItem>
-                              <SelectItem value="matin">½ — Matin</SelectItem>
-                              <SelectItem value="apres_midi">½ — Après-midi</SelectItem>
+                              {DUREES_DU_JOUR.map(({ valeur: v, libelle }) => (
+                                <SelectItem key={v} value={v}>{libelle}</SelectItem>
+                              ))}
                             </SelectContent>
                           </Select>
                           <BoutonRetirerJour jour={day} onRetirer={retirerJour} />

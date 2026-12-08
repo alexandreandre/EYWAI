@@ -566,8 +566,7 @@ export function CalendarDayCell({
                   {t.label}
                 </button>
                 {/* Demi-journée, comme dans « Saisir les congés » (retour du 10/11). */}
-                {!isForfaitJour &&
-                  (t.value === 'conges_payes' || t.value === 'rtt') &&
+                {(t.value === 'conges_payes' || t.value === 'rtt') &&
                   plannedDay.type !== t.value && (
                     <div className="flex gap-1 pl-3 pb-1">
                       {(

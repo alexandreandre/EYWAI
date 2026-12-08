@@ -56,6 +56,24 @@ def _metadata_for_aggregated_event_forfait(
 #: doit montrer, alors que le planning les pose à 0 jour.
 TYPES_PAYES_PRESENTES_AU_FORFAIT = ("conges_payes", "evenement_familial")
 
+#: Absences qui se posent aussi à la demi-journée (`quotite_absence` = 0,5).
+TYPES_A_LA_DEMI_JOURNEE = frozenset({"conges_payes", "rtt", "absence_non_remuneree"})
+
+
+def part_travaillee_d_une_demi_journee(jour_prevu: dict[str, Any]) -> float:
+    """Part travaillée d'un jour d'absence posé à la demi-journée, 0 sinon.
+
+    Un RTT du matin laisse l'après-midi travaillé : 0,5 jour. Avant le 08/12, la
+    journée entière sortait des jours travaillés du forfait.
+    """
+    if jour_prevu.get("type") not in TYPES_A_LA_DEMI_JOURNEE:
+        return 0.0
+    try:
+        quotite = float(jour_prevu.get("quotite_absence") or 1.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return round(1.0 - quotite, 2) if 0.0 < quotite < 1.0 else 0.0
+
 
 def jours_payes_a_presenter_au_forfait(
     planned_data_all_months: list[dict[str, Any]],
@@ -68,7 +86,8 @@ def jours_payes_a_presenter_au_forfait(
     L'analyse du mois les écarte (0 jour, rien à retenir) : le bulletin n'en
     portait aucune ligne (retour d'Elsa du 03/12, M5). Ils sont rendus à part,
     pour l'impression seulement (`calcul_brut_forfait.lignes_des_jours_payes_au_forfait`) :
-    le calendrier du calcul ne change pas. Un jour travaillé (réel à 1) n'en est pas un.
+    le calendrier du calcul ne change pas. Un jour travaillé (réel à 1) n'en est pas un,
+    sauf une demi-journée : le réel y dit l'autre moitié du jour.
     """
     travailles = {
         (j.get("annee"), j.get("mois"), j.get("jour"))
@@ -85,7 +104,9 @@ def jours_payes_a_presenter_au_forfait(
             continue
         if date_debut_periode and date_fin_periode and not (date_debut_periode <= jour <= date_fin_periode):
             continue
-        if (j.get("annee"), j.get("mois"), j.get("jour")) in travailles:
+        if (j.get("annee"), j.get("mois"), j.get("jour")) in travailles and not (
+            part_travaillee_d_une_demi_journee(j)
+        ):
             continue
         evenement = {
             "jour": jour.day,
@@ -202,10 +223,27 @@ def analyser_jours_forfait_du_mois(
     evenements_finaux = []
 
     for cle_semaine, data in semaines.items():
+        demi_journees: set[tuple[int, int]] = set()
         # On ajoute les jours non-travaillés prévus (congés, fériés, etc.)
         for jour_prevu in data["jours_non_travailles"]:
             if jour_prevu.get("type") == TYPE_ACTIVITE_PARTIELLE:
                 # Jour chômé : payé par les lignes d'activité partielle.
+                continue
+            part_travaillee = part_travaillee_d_une_demi_journee(jour_prevu)
+            if part_travaillee:
+                # L'absence ET l'autre moitié du jour, que le réel (0 ou 1 au
+                # forfait) ne sait pas dire.
+                demi_journees.add((jour_prevu["mois"], jour_prevu["jour"]))
+                evenements_finaux.append(jour_prevu)
+                evenements_finaux.append(
+                    {
+                        "jour": jour_prevu["jour"],
+                        "mois": jour_prevu["mois"],
+                        "annee": jour_prevu.get("annee", annee),
+                        "type": "travail_base",
+                        "heures": part_travaillee,
+                    }
+                )
                 continue
             jour_travaille_reel = any(
                 j["jour"] == jour_prevu["jour"]
@@ -222,7 +260,7 @@ def analyser_jours_forfait_du_mois(
             heures_faites = jour_reel.get("heures_faites", 0)
 
             # En forfait jour, heures_faites = 1 signifie "jour travaillé"
-            if heures_faites != 1:
+            if heures_faites != 1 or (jour_reel["mois"], jour_reel["jour"]) in demi_journees:
                 continue
 
             # Vérifier si ce jour était prévu comme jour travaillé

@@ -126,6 +126,12 @@ export function joursJtcDeLAnnee(
   return jours.size;
 }
 
+/** Un jour d'absence posé à la demi-journée : l'autre moitié est travaillée. */
+function partTravailleeDuJour(p: PlannedEventData): number {
+  const q = p.quotite_absence;
+  return q != null && q > 0 && q < 1 && p.type !== 'arret_maladie' ? 1 - q : 0;
+}
+
 export function computeMonthStats(
   planned: PlannedEventData[],
   actual: ActualHoursData[],
@@ -162,9 +168,18 @@ export function computeMonthStats(
     ).length;
     // Un jour travaillé dès qu'une quantité positive est posée, en jours comme
     // en heures (retour du 10/11 : prévu en heures, réel en jours).
-    joursTravaillesForfait = actual.filter(
+    const travailles = actual.filter(
       (a) => typeof a.heures_faites === 'number' && a.heures_faites > 0
-    ).length;
+    );
+    // Demi-journée de congé ou de RTT : 0,5 jour prévu, et 0,5 travaillé dès que
+    // le mois est saisi, quel que soit le réel du jour (0 ou 1 au forfait).
+    const demis = planned.filter((p) => partTravailleeDuJour(p) > 0);
+    const joursDemis = new Set(demis.map((p) => p.jour));
+    const partDesDemis = demis.reduce((total, p) => total + partTravailleeDuJour(p), 0);
+    joursPrevus += partDesDemis;
+    joursTravaillesForfait =
+      travailles.filter((a) => !joursDemis.has(a.jour)).length +
+      (travailles.length > 0 ? partDesDemis : 0);
   }
 
   return {

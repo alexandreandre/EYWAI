@@ -5,6 +5,7 @@ import {
   type CalendarMonthStats,
 } from '@/lib/calendarStats';
 import type { ActualHoursData, PlannedEventData } from '@/api/calendar';
+import { formatQuotiteJours } from '@/lib/employeeAbsencesUtils';
 import { cn } from '@/lib/utils';
 
 interface CalendarKpiBandProps {
@@ -75,14 +76,14 @@ export function CalendarKpiBand({
   if (isForfaitJour) {
     return (
       <div className={cn('flex flex-wrap gap-2 px-2 pb-3', className)}>
-        <KpiTile label="Jours prévus" value={String(stats.joursPrevus)} />
-        <KpiTile label="Jours travaillés" value={String(stats.joursTravaillesForfait)} />
+        <KpiTile label="Jours prévus" value={formatQuotiteJours(stats.joursPrevus)} />
+        <KpiTile label="Jours travaillés" value={formatQuotiteJours(stats.joursTravaillesForfait)} />
         <KpiTile
           label="Écart"
-          value={`${stats.ecartJours >= 0 ? '+' : ''}${stats.ecartJours}`}
+          value={`${stats.ecartJours >= 0 ? '+' : ''}${formatQuotiteJours(stats.ecartJours)}`}
           highlight={stats.ecartJours < 0 ? 'negative' : stats.ecartJours > 0 ? 'positive' : 'neutral'}
         />
-        <KpiTile label="Congés" value={`${stats.conges} j`} />
+        <KpiTile label="Congés" value={`${formatQuotiteJours(stats.conges)} j`} />
         <KpiTile label="Arrêts" value={arretsTile.value} sub={arretsTile.sub} />
         <KpiTile label="Fériés" value={`${stats.feriels} j`} />
       </div>
@@ -102,7 +103,7 @@ export function CalendarKpiBand({
         highlight={stats.ecart < 0 ? 'negative' : stats.ecart > 0 ? 'positive' : 'neutral'}
       />
       <KpiTile label="Jours travaillés" value={String(stats.joursTravailles)} />
-      <KpiTile label="Congés" value={`${stats.conges} j`} />
+      <KpiTile label="Congés" value={`${formatQuotiteJours(stats.conges)} j`} />
       <KpiTile label="Arrêts" value={arretsTile.value} sub={arretsTile.sub} />
     </div>
   );

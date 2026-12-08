@@ -4,15 +4,23 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatQuantiteFr } from '@/lib/employeeAbsencesUtils';
-import { MODES_PRISE, phraseTotal, type ModePrise } from '@/lib/poseDeRecuperation';
+import { phraseTotal, type ModePrise } from '@/lib/poseDeRecuperation';
 
 /** « Journée », « Demi-journée » ou « Heures » : le choix se voit avant les dates. */
-export function ChoixDePrise({ mode, onChange }: { mode: ModePrise; onChange: (m: ModePrise) => void }) {
+export function ChoixDePrise<T extends string>({
+  choix,
+  mode,
+  onChange,
+}: {
+  choix: readonly { valeur: T; libelle: string }[];
+  mode: T;
+  onChange: (m: T) => void;
+}) {
   return (
     <div className="grid gap-2" data-testid="choix-de-prise">
       <Label id="choix-de-prise">Combien de temps par jour ?</Label>
       <div role="group" aria-labelledby="choix-de-prise" className="grid grid-cols-3 gap-2">
-        {MODES_PRISE.map(({ valeur, libelle }) => (
+        {choix.map(({ valeur, libelle }) => (
           <Button
             key={valeur}
             type="button"

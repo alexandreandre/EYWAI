@@ -141,7 +141,6 @@ export function PlanningDayEditor({
   };
 
   const congeAvecDemiJournee =
-    !isForfaitJour &&
     (type === 'conges_payes' || type === 'rtt') &&
     planned?.type !== type;
 

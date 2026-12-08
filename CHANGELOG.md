@@ -11,6 +11,8 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ### Corrigé
 - Poser une récupération : « Journée », « Demi-journée » ou « Heures » se choisit à l'écran. Une journée retire les heures prévues ce jour-là. Les heures posées se voient au calendrier.
+- Poser un congé payé, un RTT, un JTC ou un sans solde : « Journée », « Matin » ou « Après-midi » se choisit à l'écran, pour tous les jours à la fois.
+- Forfait jours : une demi-journée posée compte 0,5 jour travaillé, se pose aussi au calendrier, et un sans solde d'une demi-journée ne retient plus la journée entière.
 - Relevés de pointage arrondis : un badge oublié en journée ne coupe plus les heures ; si l'arrivée et la sortie sont badgées, la journée est comptée, et le calendrier le dit.
 - Relevés annotés (« +1 », badge oublié) : les salariés s'enregistrent sans case à cocher, leurs annotations restent affichées.
 - Un arrêt remplace l'activité partielle, l'absence non payée ou l'école au calendrier ; l'annuler rend le jour d'avant.

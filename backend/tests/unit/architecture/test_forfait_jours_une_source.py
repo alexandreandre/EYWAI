@@ -44,12 +44,6 @@ LIBELLE_SEUL_PERMIS: dict[tuple[str, str], str] = {
     ("modules/payroll/documents/payslip_generator.py", "process_payslip_generation"): (
         "générateur des heures : un salarié au forfait n'y passe jamais (aiguillage sur la case)"
     ),
-    ("modules/absences/application/commands.py", "create_absence_request"): (
-        "décision en attente (17/11) : refuser la demi-journée au forfait serait un blocage nouveau"
-    ),
-    ("modules/absences/application/commands.py", "create_absences_from_planning"): (
-        "décision en attente (17/11) : la demi-journée au forfait passerait en journée entière"
-    ),
 }
 
 

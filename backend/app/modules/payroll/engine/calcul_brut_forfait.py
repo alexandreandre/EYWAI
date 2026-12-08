@@ -36,6 +36,7 @@ from .calcul_brut import (
     lignes_conges_en_jours,
     _jour_ferie_est_paye,
     _jours_evenement_conges,
+    _quotite_absence,
     _libelle_dates_conges,
     feries_retenus_avec_leur_absence,
     iccp_saisie_au_mois,
@@ -657,7 +658,8 @@ def calculer_salaire_brut_forfait(
                 }
             )
         elif type_ev == "absence_non_remuneree":
-            jours_abs = _jours_evenement_absence(evenement)
+            # Une demi-journée sans solde retient une demi-journée, pas le jour.
+            jours_abs = min(_jours_evenement_absence(evenement), _quotite_absence(evenement))
             nombre_jours_absence_injustifiee += jours_abs
             jours_absence_non_payes += jours_abs
             jours_absences_non_payees_prime += jours_abs
