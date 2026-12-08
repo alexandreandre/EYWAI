@@ -1327,11 +1327,11 @@ export function AbsenceRequestModal({
                 >
                   {modulationRhRow.remaining <= 0
                     ? "Le compteur est vide"
-                    : "La récupération dépasse le compteur"}{" "}
-                  : elle est enregistrée quand même, le salaire est maintenu et le compteur passe en négatif. Les prochaines
-                  heures sup mises au compteur le remboursent. Si le salarié avait un
-                  solde dans l’ancien logiciel, saisissez-le : Temps de travail & HS,
-                  Compteur récup, « Solde initial ».
+                    : "Le compteur ne suffit pas"}{" "}
+                  : la récupération s’enregistre quand même, le salaire est maintenu et le
+                  compteur passe en négatif.
+                  {modulationRhRow.remaining <= 0 &&
+                    " Un solde dans l’ancien logiciel ? Saisissez-le : Temps de travail & HS, Compteur récup, « Solde initial »."}
                 </p>
               )}
             {recuperationAuForfait && modulationRhRow && (
