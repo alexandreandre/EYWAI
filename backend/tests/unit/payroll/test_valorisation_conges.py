@@ -584,17 +584,16 @@ def _sans_empreinte_des_entrees(donnees: dict) -> dict:
 
 
 @pytest.mark.parametrize("profil", ("heures", "forfait_jours"))
-def test_au_maintien_un_bulletin_sans_conge_ne_change_que_d_empreinte(dixieme_favorable, profil):
-    """Hors du dernier mois de la période et de la sortie, un mois sans congé garde ses lignes et
-    ses montants. Seule l'empreinte des entrées change (le réglage en fait partie) : le brouillon
-    passe « À recalculer », et sa régénération le redonne à l'identique."""
+def test_au_maintien_un_bulletin_sans_conge_ne_change_pas(dixieme_favorable, profil):
+    """Hors du dernier mois de la période et de la sortie, un mois sans congé garde ses lignes, ses
+    montants et l'empreinte de ses entrées : poser le réglage ne le met pas « À recalculer »."""
     dixieme_favorable.base.tables["company_leave_settings"][0]["cp_reference_period_start_month"] = 6
     _reglage(dixieme_favorable, None)
     sans = dixieme_favorable.generer(profil)
     _reglage(dixieme_favorable, "maintien")
     avec = dixieme_favorable.generer(profil)
     assert "valorisation_conges" not in avec
-    assert sans["parametres"]["empreinte_entrees"] != avec["parametres"]["empreinte_entrees"]
+    assert sans["parametres"]["empreinte_entrees"] == avec["parametres"]["empreinte_entrees"]
     assert _empreinte(_sans_empreinte_des_entrees(sans)) == _empreinte(_sans_empreinte_des_entrees(avec))
 
 
@@ -861,3 +860,31 @@ def test_le_minimum_du_cdd_deduit_les_regularisations_au_maintien_seulement(regl
     res = calculer_salaire_brut(ctx, [], date(2026, 7, 1), date(2026, 7, 31), [])
     iccp = next(v for k, v in _lignes_gain(res).items() if "compensatrice de congés" in k)
     assert iccp == pytest.approx(attendu, abs=0.01)
+
+
+# ------------------------------------------------------------ « À recalculer »
+
+
+@pytest.mark.parametrize(
+    ("mois_du_conge", "type_du_jour", "change"),
+    [
+        (10, "conges_payes", True),
+        (9, "conges_payes", True),  # la fenêtre de paie peut commencer le mois d'avant
+        (11, "conges_payes", False),
+        (10, "travail", False),
+    ],
+)
+def test_poser_le_reglage_ne_perime_que_les_bulletins_avec_des_conges(mois_du_conge, type_du_jour, change):
+    """Un brouillon « À recalculer » ne se valide pas : poser le réglage sur une
+    société ne doit bloquer que les bulletins dont il peut changer les congés."""
+    from app.modules.payroll.application.empreinte_entrees_service import empreinte_des_lectures
+
+    calendrier = {"planned_calendar": {"calendrier_prevu": [{"jour": 5, "type": type_du_jour}]}}
+
+    def empreinte(reglages: dict) -> str:
+        return empreinte_des_lectures(
+            year=2026, month=10, calendriers={(2026, mois_du_conge): calendrier}, absences=[], saisies=[],
+            employee={}, company={"settings": reglages},
+        )
+
+    assert (empreinte({}) != empreinte({"valorisation_conges": "maintien"})) is change

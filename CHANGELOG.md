@@ -11,6 +11,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ### Corrigé
 - Poser une récupération : « Journée », « Demi-journée » ou « Heures » se choisit à l'écran. Une journée retire les heures prévues ce jour-là. Les heures posées se voient au calendrier.
+- Régler les congés payés au maintien sur une société : seuls les brouillons avec des congés passent « À recalculer », plus tous ceux de la société.
 - Événement familial au bulletin : une ligne avec la période et le nombre de jours, suivie du maintien de salaire, pour tous les salariés. Aux heures, un événement posé par « Nouveau congé » n'y apparaissait pas.
 - Poser un congé payé, un RTT, un JTC ou un sans solde : « Journée », « Matin » ou « Après-midi » se choisit à l'écran, pour tous les jours à la fois.
 - Forfait jours : une demi-journée posée compte 0,5 jour travaillé, se pose aussi au calendrier, et un sans solde d'une demi-journée ne retient plus la journée entière.

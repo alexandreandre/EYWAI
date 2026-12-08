@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from app.modules.payroll.engine.valorisation_conges import parametres_de_valorisation
+from app.modules.payroll.engine.valorisation_conges import CLE_VALORISATION_CONGES, parametres_de_valorisation
 from app.modules.collective_agreements.domain.convention_datee import classification_du_mois
 from app.shared.domain.effectif_seuils import effectif_retenu, palier_effectif
 from app.shared.pas_taux import zone_du_code_postal
@@ -331,6 +331,18 @@ def parametres_societe_pour_empreinte(
     return parametres
 
 
+def _porte_un_conge_paye(calendriers: Mapping[str, Any], year: int, month: int) -> bool:
+    """Un jour de congés payés au planning du mois ou du mois d'avant (seuls lus
+    par le calcul du mois : la fenêtre de paie peut commencer avant le 1er)."""
+    avant, courant, _ = mois_de_la_fenetre(year, month)
+    return any(
+        jour.get("type") == "conges_payes"
+        for y, m in (avant, courant)
+        for liste in (calendriers.get(f"{y:04d}-{m:02d}") or {}).values()
+        for jour in liste
+    )
+
+
 def entrees_depuis_lectures(
     *,
     year: int,
@@ -346,14 +358,20 @@ def entrees_depuis_lectures(
 ) -> dict[str, Any]:
     """Pièces déjà lues → dictionnaire d'empreinte. Sans I/O."""
     absences_list = list(absences)
+    calendriers_lus = _calendriers_de_la_fenetre(calendriers, absences_list, year, month)
+    parametres = parametres_societe_pour_empreinte(company, year)
+    # Congés au maintien : sans congé payé, le réglage ne change pas le bulletin ;
+    # le poser ne doit pas bloquer la validation de tous les brouillons.
+    if not _porte_un_conge_paye(calendriers_lus, year, month):
+        parametres.pop(CLE_VALORISATION_CONGES, None)
     return construire_entrees(
         {
-            "calendriers": _calendriers_de_la_fenetre(calendriers, absences_list, year, month),
+            "calendriers": calendriers_lus,
             "absences": _absences_de_la_fenetre(absences_list, year, month),
             "saisies": [_extrait(s, _CLES_SAISIE) for s in saisies],
             "fiche": _fiche(employee, year, month),
             "notes_de_frais": _notes_du_mois(notes_de_frais or [], year, month),
-            "parametres_societe": parametres_societe_pour_empreinte(company, year),
+            "parametres_societe": parametres,
             "fenetre_variables": _fenetre_pour_empreinte(
                 company, year, month, fenetre_variables, surcharges_fenetre
             ),
