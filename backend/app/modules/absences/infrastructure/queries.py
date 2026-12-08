@@ -124,3 +124,19 @@ def list_absence_requests_validated_for_cp(
         query = query.neq("id", exclude_request_id)
     result = query.execute()
     return (result.data or []) if result else []
+
+
+def soldes_du_bulletin_repris(employee_id: str, year: int, month: int) -> Optional[Dict[str, Any]]:
+    """Les compteurs de congés du bulletin repris de l'ancien logiciel, sinon None."""
+    r = (
+        supabase.table("payslips")
+        .select("soldes:payslip_data->pied_de_page->solde_conges")
+        .eq("employee_id", employee_id)
+        .eq("year", year)
+        .eq("month", month)
+        .eq("origine", "importe")
+        .limit(1)
+        .execute()
+    )
+    soldes = r.data[0].get("soldes") if r and r.data else None
+    return soldes if isinstance(soldes, dict) else None

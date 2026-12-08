@@ -11,6 +11,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ### Corrigé
 - Poser une récupération : « Journée », « Demi-journée » ou « Heures » se choisit à l'écran. Une journée retire les heures prévues ce jour-là. Les heures posées se voient au calendrier.
+- Tableau des congés du bulletin : « Total pris » compte les jours pris avant Martine, lus sur le dernier bulletin de l'ancien logiciel, puis ceux posés dans Martine. Même chose pour les RTT.
 - Régler les congés payés au maintien sur une société : seuls les brouillons avec des congés passent « À recalculer », plus tous ceux de la société.
 - Événement familial au bulletin : une ligne avec la période et le nombre de jours, suivie du maintien de salaire, pour tous les salariés. Aux heures, un événement posé par « Nouveau congé » n'y apparaissait pas.
 - Poser un congé payé, un RTT, un JTC ou un sans solde : « Journée », « Matin » ou « Après-midi » se choisit à l'écran, pour tous les jours à la fois.

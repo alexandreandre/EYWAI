@@ -19,7 +19,7 @@ logger = get_logger("modules.absences.application.queries")
 
 import calendar
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
 from app.core.database import supabase
@@ -66,6 +66,7 @@ from app.modules.absences.infrastructure.queries import (
     get_employees_hire_dates_batch,
     get_planned_calendar,
     get_repos_credits_by_employee_year,
+    soldes_du_bulletin_repris,
 )
 from app.modules.absences.infrastructure.repository import absence_repository
 from app.modules.maintenance_settings.application.queries import get_maintenance_settings
@@ -855,7 +856,58 @@ def get_absence_balances_for_payslip(
                     f"Forfait annuel ajusté : {forfait_adj:.0f} j "
                     f"({base:.0f} − {cp_seniority_days:.0f} CP ancienneté)"
                 )
+    if not sans_la_reprise:
+        _poser_les_pris_de_l_ancien_logiciel(
+            balances, employee_id, getattr(adjustment, "cp_opening_reference_date", None), ref_date,
+            lambda jusqu_a: compute_cp_balances_for_bulletin(
+                hire_date,
+                conges_jusqu_a(validated_list, jusqu_a),
+                ref_date,
+                policy=policy,
+                adjustment=adjustment,
+                date_de_sortie=sortie_dans_le_mois,
+                jours_non_assimiles=absences_non_assimilees,
+                **extras,
+            ),
+        )
     return poser_les_ajustements_des_compteurs(balances)
+
+
+def _poser_les_pris_de_l_ancien_logiciel(
+    balances: dict[str, object],
+    employee_id: str,
+    reprise: date | None,
+    ref_date: date,
+    compteurs_jusqu_a: Callable[[date], dict[str, dict]],
+) -> None:
+    """`pris_repris` : les congés pris chez l'ancien logiciel, lus sur son dernier
+    bulletin (le mois de la reprise), pour que « Total pris » les compte (retour
+    d'Elsa du 08/12). Moins ceux que Martine compte déjà jusqu'à cette date.
+
+    Sans bulletin repris à cette date, ou une période de congés plus tard, rien
+    n'est posé : l'impression retombe sur l'ajustement. Aucun solde ne change.
+    """
+    if reprise is None or reprise > ref_date:
+        return
+    try:
+        repris = soldes_du_bulletin_repris(employee_id, reprise.year, reprise.month)
+    except Exception:  # un affichage : jamais de bulletin empêché
+        logger.warning("Bulletin repris illisible pour %s", employee_id, exc_info=True)
+        return
+    courant = (balances.get("conges_payes") or {}).get("periode")
+    if not repris or not courant or (repris.get("conges_payes") or {}).get("periode") != courant:
+        return
+    avant = compteurs_jusqu_a(reprise)
+    for cle, ligne in (("conges_payes", "periode_courante"), ("conges_payes_periode_precedente", "periode_precedente")):
+        compteur, ancien = balances.get(cle), repris.get(cle)
+        if not isinstance(compteur, dict) or not isinstance(ancien, dict):
+            continue
+        if ancien.get("periode") != compteur.get("periode"):
+            continue
+        balances[cle] = {
+            **compteur,
+            "pris_repris": round(float(ancien.get("pris") or 0.0) - float(avant[ligne].get("pris") or 0.0), 2),
+        }
 
 
 def get_my_absence_balances(employee_id: str) -> List[dict]:

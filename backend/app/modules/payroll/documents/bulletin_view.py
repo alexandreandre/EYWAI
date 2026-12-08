@@ -314,13 +314,34 @@ def _ecart_dans_acquis_ou_pris(colonne: dict[str, Any], ecart: float) -> dict[st
 
 def _colonne_conges(titre: str, compteur: Any) -> dict[str, Any]:
     """Une colonne de congés payés : l'ajustement posé par `poser_les_ajustements_des_compteurs`
-    (solde − acquis + pris, hors dépassement) passe dans « acquis » ou « pris »."""
+    (solde − acquis + pris, hors dépassement) passe dans « acquis » ou « pris ».
+
+    Les jours pris chez l'ancien logiciel (`pris_repris`), quand son dernier bulletin
+    est dans Martine, s'impriment tels quels, et « acquis » suit. L'ajustement seul
+    ne suffit pas : il mêle les jours pris et l'acquis (embauche en cours de mois,
+    « 0,42 jour pris » ; report de l'année d'avant, 15 jours pris imprimés 4,50)."""
     donnees = compteur if isinstance(compteur, dict) else {}
     try:
         ajustement = float(donnees.get("ajustement") or 0.0)
     except (TypeError, ValueError):
         ajustement = 0.0
-    return _ecart_dans_acquis_ou_pris(_colonne_compteur(titre, compteur), ajustement)
+    colonne = _colonne_compteur(titre, compteur)
+    pris_repris = donnees.get("pris_repris")
+    if isinstance(pris_repris, (int, float)):
+        colonne["acquis"] = round(colonne["acquis"] + ajustement + pris_repris, 2)
+        colonne["pris"] = round(colonne["pris"] + pris_repris, 2)
+        return colonne
+    return _ecart_dans_acquis_ou_pris(colonne, ajustement)
+
+
+def _colonne_de_repos(titre: str, compteur: Any) -> dict[str, Any]:
+    """RTT, JTC : le solde repris de l'ancien logiciel passe dans « acquis » ou
+    « pris », comme les congés (11 acquis, 0 pris, solde 4 : 7 jours pris)."""
+    colonne = _colonne_compteur(titre, compteur)
+    depassement = float((compteur if isinstance(compteur, dict) else {}).get("depassement") or 0.0)
+    return _ecart_dans_acquis_ou_pris(
+        colonne, colonne["solde"] - colonne["acquis"] + colonne["pris"] - depassement
+    )
 
 
 def _compteur_alimente(compteur: Any) -> bool:
@@ -427,10 +448,10 @@ def construire_compteurs(bulletin: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         colonnes.append(_colonne_conges("CP N-1", precedente))
     colonnes.append(_colonne_conges("CP N", solde.get("conges_payes")))
     if _compteur_alimente(solde.get("rtt")):
-        colonnes.append(_colonne_compteur("RTT", solde.get("rtt")))
+        colonnes.append(_colonne_de_repos("RTT", solde.get("rtt")))
     # Compteur distinct, jamais fondu dans le total CP (note JTC, § 7).
     if _compteur_alimente(solde.get("jtc")):
-        colonnes.append(_colonne_compteur("JTC", solde.get("jtc")))
+        colonnes.append(_colonne_de_repos("JTC", solde.get("jtc")))
     # Repos seniors (plasturgie) : compteur à part, comme les JTC.
     if _compteur_alimente(solde.get("repos_seniors")):
         colonnes.append(_colonne_compteur("Repos seniors", solde.get("repos_seniors")))
