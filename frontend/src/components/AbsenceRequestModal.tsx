@@ -69,9 +69,22 @@ import {
 import { useObservedPublicHolidays } from "@/hooks/useObservedPublicHolidays";
 import { getObservedHolidayDayNumbers } from "@/lib/frenchPublicHolidays";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { invaliderApresAbsence } from "@/lib/invalidationsAbsences";
 import { getMaintenanceSettings } from "@/api/maintenanceSettings";
+import { getPlannedCalendar } from "@/api/calendar";
+import { isForfaitJour } from "@/constants/contracts";
+import { ChoixDePrise, JoursDeRecuperation } from "@/components/PriseDeRecuperation";
+import {
+  heuresAEnvoyer,
+  heuresDeLaJournee,
+  heuresDesJours,
+  moisDesJours,
+  refusDePrise,
+  totalDesHeures,
+  type JourPrevu,
+  type ModePrise,
+} from "@/lib/poseDeRecuperation";
 import { useActiveCompanyId } from "@/hooks/queries/useCompanyId";
 import { phraseSubrogationDeLaSociete, type ChoixSubrogation } from "@/lib/subrogationArret";
 
@@ -79,6 +92,9 @@ import { phraseSubrogationDeLaSociete, type ChoixSubrogation } from "@/lib/subro
 function priseEnHeures(type: string): boolean {
   return type === 'repos_compensateur' || type === 'recuperation_modulation';
 }
+
+const PHRASE_RECUPERATION_AU_FORFAIT =
+  'Ce salarié est au forfait jours : une journée de récupération se pose en RTT.';
 
 export type AbsenceRequestModalMode = "employee" | "rh_arret" | "rh_leave";
 
@@ -278,9 +294,10 @@ export function AbsenceRequestModal({
   const [demiJournees, setDemiJournees] = useState<
     Record<string, 'matin' | 'apres_midi'>
   >({});
-  // Repos compensateur en heures : { '2026-09-14': '2' }. Sémantique
-  // tout-ou-rien : si des heures sont saisies, CHAQUE jour sélectionné doit
-  // en porter (le serveur refuse les demandes mixtes heures + journées).
+  // Récupération et repos compensateur : à la journée, à la demi-journée ou en
+  // heures ({ '2026-09-14': '2' }), un seul choix pour tous les jours (le
+  // serveur refuse les demandes mixtes heures + journées).
+  const [modePrise, setModePrise] = useState<ModePrise>('journee');
   const [heuresParJour, setHeuresParJour] = useState<Record<string, string>>({});
   const [arretRange, setArretRange] = useState<DateRange | undefined>(undefined);
   // Congé parental d'éducation : premier jour et fin prévue (yyyy-MM-dd).
@@ -311,7 +328,9 @@ export function AbsenceRequestModal({
     enabled: isOpen && isRhArret,
     staleTime: 60_000,
   });
-  const [employees, setEmployees] = useState<EmployeeLite[]>([]);
+  const [employees, setEmployees] = useState<
+    (EmployeeLite & { forfaitJours?: boolean; dureeHebdo?: number | null })[]
+  >([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   // « Du … au … » : ajoute d'un coup les jours ouvrés d'une période (04/12).
   const [periodeDu, setPeriodeDu] = useState("");
@@ -341,6 +360,34 @@ export function AbsenceRequestModal({
   // Soldes qui jugent la pose d'un congé payé : ceux du salarié choisi pour la
   // RH, les siens pour un salarié.
   const soldesPose = isRhLeave ? (rhBalances ?? []) : balances;
+  // Récupération : les heures de chaque jour choisi. Une journée vaut celles du
+  // planning ce jour-là (3 h un mercredi court), comme au serveur.
+  const ficheDuSalarie = employees.find((e) => e.id === selectedEmployeeId);
+  const salarieDeLaPose = isRhMode ? selectedEmployeeId : myEmployeeProfile?.id;
+  const joursDeLaPose = (selectedDays ?? []).map((d) => format(d, 'yyyy-MM-dd'));
+  const moisALire =
+    isOpen && salarieDeLaPose && priseEnHeures(absenceType) ? moisDesJours(joursDeLaPose) : [];
+  const planningsLus = useQueries({
+    queries: moisALire.map((mois) => ({
+      queryKey: ['planning-de-la-recuperation', salarieDeLaPose, mois],
+      queryFn: async () => {
+        const [annee, numero] = mois.split('-').map(Number);
+        const { data } = await getPlannedCalendar(salarieDeLaPose as string, annee, numero);
+        return ((data?.calendrier_prevu ?? []) as JourPrevu[]);
+      },
+      staleTime: 30_000,
+      retry: false,
+    })),
+  });
+  const planningEnLecture = planningsLus.some((q) => q.isLoading);
+  const planningParMois = Object.fromEntries(moisALire.map((mois, i) => [mois, planningsLus[i]?.data]));
+  const heuresPrises = heuresDesJours(modePrise, joursDeLaPose, heuresParJour, (iso) =>
+    // Au forfait jours, le planning est en jours : il ne dit pas les heures.
+    heuresDeLaJournee(iso, ficheDuSalarie?.forfaitJours ? {} : planningParMois, ficheDuSalarie?.dureeHebdo),
+  );
+  // Forfait jours : pas d'heures, donc pas de compteur d'heures (le calendrier
+  // ne propose déjà pas la récupération).
+  const recuperationAuForfait = isRhLeave && Boolean(ficheDuSalarie?.forfaitJours);
   // Pose groupée : un nouveau congé saisi par la RH, hors fenêtre ouverte
   // depuis le calendrier d'un salarié.
   const poseGroupeePossible = isRhLeave && !enModification && salarieInitial === undefined;
@@ -376,6 +423,7 @@ export function AbsenceRequestModal({
       setSalariesChoisis([]);
       setRechercheSalarie("");
       setBilanGroupe(null);
+      setModePrise('journee');
       if (isRhMode) {
         setSelectedEmployeeId(salarieInitial ?? "");
       }
@@ -386,6 +434,7 @@ export function AbsenceRequestModal({
       if (enModification && absenceAModifier) {
         // Le congé à modifier, tel qu'il est : on change ses jours.
         const a = absenceAModifier;
+        setModePrise(Object.keys(a.heures_par_jour ?? {}).length > 0 ? 'heures' : 'journee');
         setAbsenceType(
           estCongeParental(a) ? CHOIX_CONGE_PARENTAL : (a.type as AbsenceTypeValue),
         );
@@ -441,6 +490,8 @@ export function AbsenceRequestModal({
             first_name: e.first_name,
             last_name: e.last_name,
             nom_usage: e.nom_usage ?? null,
+            forfaitJours: isForfaitJour(e.statut, e.is_forfait_jour),
+            dureeHebdo: e.duree_hebdomadaire ?? null,
           })),
         ),
       )
@@ -677,18 +728,8 @@ export function AbsenceRequestModal({
         }
       }
       if (priseEnHeures(absenceType)) {
-        const jours = new Set(
-          (selectedDays ?? []).map((day) => format(day, 'yyyy-MM-dd')),
-        );
-        const heures: Record<string, number> = {};
-        for (const [iso, brut] of Object.entries(heuresParJour)) {
-          if (!jours.has(iso)) continue;
-          const n = Number.parseFloat(brut.replace(',', '.'));
-          if (Number.isFinite(n) && n > 0) heures[iso] = n;
-        }
-        if (Object.keys(heures).length > 0) {
-          payload.heures_par_jour = heures;
-        }
+        const heures = heuresAEnvoyer(modePrise, heuresPrises);
+        if (heures) payload.heures_par_jour = heures;
       }
       if (enGroupe) {
         // Un même congé pour chaque salarié coché : mêmes contrôles que la
@@ -828,23 +869,22 @@ export function AbsenceRequestModal({
       return;
     }
 
+    if (absenceType === 'recuperation_modulation' && recuperationAuForfait && !enModification) {
+      setError(PHRASE_RECUPERATION_AU_FORFAIT);
+      return;
+    }
     if (priseEnHeures(absenceType)) {
-      const jours = (selectedDays ?? []).map((d) => format(d, 'yyyy-MM-dd'));
-      const remplis = jours.filter((iso) => {
-        const n = Number.parseFloat((heuresParJour[iso] ?? '').replace(',', '.'));
-        return Number.isFinite(n) && n > 0;
-      });
-      if (remplis.length > 0 && remplis.length < jours.length) {
-        setError(
-          'Prise en heures : saisissez les heures pour chaque jour sélectionné, ' +
-            'ou laissez tout vide pour des journées entières.',
-        );
+      if (modePrise === 'demi' && planningEnLecture) {
+        setError('Le planning du salarié se charge : réessayez dans un instant.');
+        return;
+      }
+      const refus = refusDePrise(heuresPrises);
+      if (refus) {
+        setError(refus);
         return;
       }
     }
 
-    // Congés payés : blocage salarié si solde insuffisant ; la RH confirme un congé
-    // payé au-delà du solde (payé en entier, solde négatif — décision du 12/10)
     if (absenceType === "conge_paye") {
       const nbJours = quotiteSelectionnee;
       if (effectiveMode === "employee") {
@@ -918,7 +958,7 @@ export function AbsenceRequestModal({
           { value: "repos_compensateur" as const, label: "Repos Compensateur" },
           // Récupération des heures sup mises au compteur : la ligne de solde
           // n'existe que si la société met ses heures sup au compteur.
-          ...(modulationRhRow
+          ...(modulationRhRow && !(recuperationAuForfait && absenceType !== "recuperation_modulation")
             ? [
                 {
                   value: "recuperation_modulation" as const,
@@ -1004,16 +1044,12 @@ export function AbsenceRequestModal({
     if (absenceType === "repos_compensateur" && selectedDaysCount > 0) {
       const reste = soldesPose.find((b) => b.type === "Repos compensateur")?.remaining;
       if (typeof reste !== "number") return null;
-      const heures = (selectedDays ?? []).map((d) =>
-        Number.parseFloat((heuresParJour[format(d, "yyyy-MM-dd")] ?? "").replace(",", ".")),
-      );
-      const saisies = heures.filter((n) => Number.isFinite(n) && n > 0);
       return avertissementSoldeInsuffisantRh({
         type: "repos_compensateur",
         prenom: prenomSalarie,
         solde: reste,
-        demande: saisies.reduce((a, b) => a + b, 0),
-        joursSansHeures: saisies.length === 0 ? selectedDaysCount : 0,
+        demande: modePrise === 'journee' ? 0 : totalDesHeures(heuresPrises),
+        joursSansHeures: modePrise === 'journee' ? selectedDaysCount : 0,
       });
     }
     return null;
@@ -1275,26 +1311,42 @@ export function AbsenceRequestModal({
               absenceType === "recuperation_modulation" &&
               typeof modulationRhRow?.remaining === "number" && (
                 <p className="text-xs text-muted-foreground">
-                  Solde du compteur de récupération : {modulationRhRow.remaining.toFixed(1)} h —
-                  le débit se fait en heures (jours sélectionnés × durée hebdo
-                  ÷ 5). Le salaire du jour est maintenu.
+                  Solde du compteur de récupération : {modulationRhRow.remaining.toFixed(1)} h. Le
+                  salaire est maintenu.
                 </p>
               )}
             {isRhLeave &&
               absenceType === "recuperation_modulation" &&
               typeof modulationRhRow?.remaining === "number" &&
-              modulationRhRow.remaining <= 0 && (
+              !recuperationAuForfait &&
+              (modulationRhRow.remaining <= 0 ||
+                totalDesHeures(heuresPrises) > modulationRhRow.remaining) && (
                 <p
                   data-testid="recup-compteur-negatif"
                   className="text-xs font-medium text-amber-700 dark:text-amber-400"
                 >
-                  Le compteur est vide : la récupération est enregistrée quand même, le
-                  salaire est maintenu et le compteur passe en négatif. Les prochaines
+                  {modulationRhRow.remaining <= 0
+                    ? "Le compteur est vide"
+                    : "La récupération dépasse le compteur"}{" "}
+                  : elle est enregistrée quand même, le salaire est maintenu et le compteur passe en négatif. Les prochaines
                   heures sup mises au compteur le remboursent. Si le salarié avait un
                   solde dans l’ancien logiciel, saisissez-le : Temps de travail & HS,
                   Compteur récup, « Solde initial ».
                 </p>
               )}
+            {recuperationAuForfait && modulationRhRow && (
+              <p
+                data-testid="recuperation-au-forfait"
+                className={cn(
+                  "text-xs",
+                  absenceType === "recuperation_modulation"
+                    ? "font-medium text-destructive"
+                    : "text-muted-foreground",
+                )}
+              >
+                {PHRASE_RECUPERATION_AU_FORFAIT}
+              </p>
+            )}
             {isRhLeave &&
               absenceType === "recuperation_modulation" &&
               rhBalances !== undefined &&
@@ -1484,6 +1536,16 @@ export function AbsenceRequestModal({
             </div>
           )}
 
+          {priseEnHeures(absenceType) && (
+            <ChoixDePrise
+              mode={modePrise}
+              onChange={(mode) => {
+                setError("");
+                setModePrise(mode);
+              }}
+            />
+          )}
+
           {!estChoixCongeParental && (
           <div className="grid gap-2">
             <Label>{isRhArret ? "Période d'arrêt" : "Jours demandés"}</Label>
@@ -1603,52 +1665,18 @@ export function AbsenceRequestModal({
               </p>
             )}
             {priseEnHeures(absenceType) && (selectedDays?.length ?? 0) > 0 && (
-              <div className="space-y-1 rounded-md border p-2">
-                <p className="text-xs text-muted-foreground">
-                  {absenceType === 'recuperation_modulation'
-                    ? 'Heures de récupération par jour (vide = journée entière) :'
-                    : 'Heures de repos par jour (vide = journée entière) :'}
-                </p>
-                {[...(selectedDays ?? [])]
-                  .sort((a, b) => a.getTime() - b.getTime())
-                  .map((day) => {
-                    const iso = format(day, 'yyyy-MM-dd');
-                    return (
-                      <div
-                        key={iso}
-                        className="flex items-center justify-between gap-2"
-                      >
-                        <span className="text-sm capitalize">
-                          {format(day, 'EEEE d MMMM', { locale: fr })}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Input
-                            type="number"
-                            min={0.5}
-                            max={12}
-                            step={0.5}
-                            inputMode="decimal"
-                            placeholder="journée"
-                            className="h-8 w-28 text-right tabular-nums"
-                            value={heuresParJour[iso] ?? ''}
-                            onChange={(e) =>
-                              setHeuresParJour((prev) => ({
-                                ...prev,
-                                [iso]: e.target.value,
-                              }))
-                            }
-                          />
-                          <BoutonRetirerJour jour={day} onRetirer={retirerJour} />
-                        </span>
-                      </div>
-                    );
-                  })}
-                <p className="text-xs text-muted-foreground">
-                  Laissez vide pour une journée entière (le jour est posé au planning).
-                  Si vous saisissez des heures, la journée reste travaillée et seules
-                  ces heures sont retirées du compteur.
-                </p>
-              </div>
+              <JoursDeRecuperation
+                mode={modePrise}
+                jours={selectedDays ?? []}
+                heures={heuresPrises}
+                tapees={heuresParJour}
+                journeeEnHeures={absenceType === 'recuperation_modulation'}
+                onTaper={(iso, valeur) => {
+                  setError('');
+                  setHeuresParJour((prev) => ({ ...prev, [iso]: valeur }));
+                }}
+                croix={(jour) => <BoutonRetirerJour jour={jour} onRetirer={retirerJour} />}
+              />
             )}
             {typeAvecDemiJournees && (selectedDays?.length ?? 0) > 0 && (
               <div className="space-y-1 rounded-md border p-2">

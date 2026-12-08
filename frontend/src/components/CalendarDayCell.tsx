@@ -30,6 +30,7 @@ import { estAbsentATyper } from '@/lib/absentATyper';
 import { libelleApresSortie } from '@/lib/employmentStatus';
 import { estAvantLEntree, jourHorsContratAvecSaisie, libelleAvantEntree } from '@/lib/joursHorsContrat';
 import { enRetard, retardProposable } from '@/lib/arrondiDuJour';
+import { formatQuantiteFr } from '@/lib/employeeAbsencesUtils';
 import { ArriveeDuJour } from '@/components/schedules/ArriveeDuJour';
 import { REFUS_VIDER_ABSENCE, jourGardeParLeVidage, typeDuJourVide } from '@/lib/viderCalendrier';
 import {
@@ -84,6 +85,8 @@ interface CalendarDayCellProps {
    * porte comme un congé, la case dit « Récupération » (retour d'Elsa du 16/11).
    */
   joursRecup?: number[];
+  /** Récupération prise en heures, par jour : la journée reste travaillée. */
+  heuresRecup?: Record<number, number>;
   /** Choix « Récupération (compteur) » : ouvre la pose de la récupération. */
   onPoserRecup?: (dayNumber: number) => void;
   /** Raison pour laquelle la récupération ne peut pas se poser tout de suite (calendrier non enregistré) : grisée, jamais cachée. */
@@ -267,6 +270,7 @@ export function CalendarDayCell({
   premierJourContrat = null,
   premierJourJuge = null,
   joursRecup,
+  heuresRecup,
   onPoserRecup,
   poserRecupIndisponible = null,
   onSignalerArret,
@@ -533,6 +537,11 @@ export function CalendarDayCell({
               {showHolidayHint && (
                 <span className="text-purple-600 ml-0.5">(férié)</span>
               )}
+              {heuresRecup?.[dayNumber] ? (
+                <span className="ml-0.5 text-foreground" data-testid="recuperation-en-heures">
+                  (récup. {formatQuantiteFr(heuresRecup[dayNumber], 'h')})
+                </span>
+              ) : null}
             </button>
           </PopoverTrigger>
           <PopoverContent className="w-52 p-1" align="start" onClick={(e) => e.stopPropagation()}>

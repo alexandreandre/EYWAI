@@ -481,6 +481,7 @@ export function EmployeeDetailCalendarTab(props: CalendarTabProps) {
                                 dernierJourContrat={dernierJourContrat}
                                 dernierJourJuge={dernierJourContrat}
                                 joursRecup={recup.joursRecup}
+                                heuresRecup={recup.heuresRecup}
                                 onSignalerArret={(jour) =>
                                   setDebutArret(new Date(selectedDate.year, selectedDate.month - 1, jour))
                                 }

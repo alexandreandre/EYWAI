@@ -85,6 +85,28 @@ export function joursDeRecuperationDuMois(
     .map((iso) => Number(iso.slice(8, 10)));
 }
 
+/**
+ * Heures de récupération validées du mois, par jour (« 1 h en fin de journée ») :
+ * la journée reste travaillée au calendrier, la case le dit quand même.
+ */
+export function heuresDeRecuperationDuMois(
+  absences: readonly AbsenceRequest[] | undefined,
+  annee: number,
+  mois: number,
+): Record<number, number> {
+  const prefixe = `${annee}-${String(mois).padStart(2, '0')}-`;
+  const heures: Record<number, number> = {};
+  for (const a of absences ?? []) {
+    if (a.type !== 'recuperation_modulation' || a.status !== 'validated') continue;
+    for (const [cle, h] of Object.entries(a.heures_par_jour ?? {})) {
+      if (!cle.startsWith(prefixe)) continue;
+      const jour = Number(cle.slice(8, 10));
+      heures[jour] = (heures[jour] ?? 0) + Number(h);
+    }
+  }
+  return heures;
+}
+
 export interface EtatDeLaRecuperation {
   /** L'option est montrée (société avec compteur, salarié hors forfait jours). */
   proposee: boolean;
@@ -292,6 +314,11 @@ export function useRecuperationAuCalendrier({
     [absences, annee, mois],
   );
 
+  const heuresRecup = useMemo(
+    () => heuresDeRecuperationDuMois(absences, annee, mois),
+    [absences, annee, mois],
+  );
+
   // Le salarié est gardé avec la pose : la vue Planning ferme la saisie du
   // jour (et change de salarié lu) pendant que la fenêtre reste ouverte.
   const [pose, setPose] = useState<PoseDeRecuperation | null>(null);
@@ -315,5 +342,5 @@ export function useRecuperationAuCalendrier({
   });
 
   const { proposee, indisponible } = etat;
-  return { proposee, indisponible, indisponiblePour, joursRecup, poser, modale };
+  return { proposee, indisponible, indisponiblePour, joursRecup, heuresRecup, poser, modale };
 }

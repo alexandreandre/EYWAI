@@ -413,6 +413,7 @@ export function EmployeeCalendarPanel({
                           }
                           signalerArretIndisponible={isDirty ? 'Enregistrez d’abord le calendrier : la saisie de l’arrêt le recharge.' : null}
                           joursRecup={recup.joursRecup}
+                          heuresRecup={recup.heuresRecup}
                           onPoserRecup={recup.proposee ? (jour) => recup.poser([jour]) : undefined}
                           poserRecupIndisponible={recup.indisponible}
                         />

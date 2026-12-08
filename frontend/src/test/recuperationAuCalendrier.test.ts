@@ -92,3 +92,23 @@ describe("L'aide commune reste vraie", () => {
     }
   });
 });
+
+describe("Récupération en heures (08/12) : visible au calendrier", () => {
+  it("compte les heures validées du mois, jour par jour", async () => {
+    const { heuresDeRecuperationDuMois } = await import("@/hooks/useRecuperationAuCalendrier");
+    const absence = (over: object) =>
+      ({ type: "recuperation_modulation", status: "validated", selected_days: ["2026-11-20"], ...over }) as never;
+    expect(
+      heuresDeRecuperationDuMois(
+        [
+          absence({ heures_par_jour: { "2026-11-20": 2 } }),
+          absence({ heures_par_jour: { "2026-11-20": 1, "2026-12-01": 4 } }),
+          absence({ heures_par_jour: { "2026-11-24": 3 }, status: "cancelled" }),
+          absence({ heures_par_jour: null }),
+        ],
+        2026,
+        11,
+      ),
+    ).toEqual({ 20: 3 });
+  });
+});

@@ -45,7 +45,7 @@ from app.shared.domain.conge_parental import (
     periode_du_jour,
     periodes_chainees,
 )
-from app.shared.domain.employment_rules import is_forfait_jour
+from app.shared.domain.employment_rules import est_au_forfait_jours, is_forfait_jour
 from app.modules.absences.infrastructure.repository import absence_repository
 from app.modules.maintenance_settings.application.queries import get_maintenance_settings
 from app.modules.absences.application.queries import (
@@ -60,14 +60,15 @@ def _heures_par_jour_de_recuperation(
     employee_id: str, selected_days: list, heures_par_jour: dict | None = None
 ) -> dict[str, float]:
     """{jour ISO: heures} d'une récupération : les heures saisies (« 3,5 h le
-    14/08 »), sinon la journée = durée hebdomadaire ÷ 5."""
+    14/08 »), sinon les heures prévues au planning ce jour-là (un mercredi de 3 h
+    retire 3 h), à défaut la durée hebdomadaire ÷ 5."""
     if heures_par_jour:
         return {
             str(jour)[:10]: round(float(h), 2) for jour, h in heures_par_jour.items()
         }
     resp = (
         supabase.table("employees")
-        .select("duree_hebdomadaire")
+        .select("duree_hebdomadaire, statut, is_forfait_jour")
         .eq("id", employee_id)
         .limit(1)
         .execute()
@@ -75,7 +76,36 @@ def _heures_par_jour_de_recuperation(
     rows = resp.data or []
     duree = float(rows[0].get("duree_hebdomadaire") or 35) if rows else 35.0
     daily = round(duree / 5.0, 2)
-    return {str(d)[:10]: daily for d in selected_days}
+    jours = [str(d)[:10] for d in selected_days]
+    # Au forfait jours, le planning est en jours (1 = une journée), pas en heures.
+    prevues = {} if rows and est_au_forfait_jours(rows[0]) else _heures_prevues(employee_id, jours)
+    return {jour: prevues.get(jour, daily) for jour in jours}
+
+
+def _heures_prevues(employee_id: str, jours: list[str]) -> dict[str, float]:
+    """{jour ISO: heures} du planning, pour les seuls jours de travail."""
+    prevues: dict[str, float] = {}
+    for annee, mois in sorted({(int(j[:4]), int(j[5:7])) for j in jours}):
+        lignes = (
+            supabase.table("employee_schedules")
+            .select("planned_calendar")
+            .eq("employee_id", employee_id)
+            .eq("year", annee)
+            .eq("month", mois)
+            .limit(1)
+            .execute()
+        ).data
+        if not isinstance(lignes, list) or not lignes:
+            continue
+        for entree in (lignes[0].get("planned_calendar") or {}).get("calendrier_prevu") or []:
+            try:
+                iso = date(annee, mois, int(entree["jour"])).isoformat()
+                heures = round(float(entree.get("heures_prevues") or 0), 2)
+            except (KeyError, TypeError, ValueError):
+                continue
+            if iso in jours and entree.get("type") == "travail" and 0 < heures <= 12:
+                prevues[iso] = heures
+    return prevues
 
 
 def _verifier_modulation_recovery(data: dict[str, Any]):
