@@ -40,6 +40,12 @@ TYPES_SIGNIFICATIFS_A_ZERO_HEURE: frozenset[str] = frozenset(
     }
 )
 
+#: Absence payée posée à 0 h par « Nouveau congé » : `calcul_brut` lui impute sa
+#: journée, la retire puis la remet. Sans elle, l'événement familial d'un salarié
+#: aux heures n'apparaissait pas au bulletin (retour d'Elsa du 08/12). Au forfait
+#: jours, ses lignes viennent de `jours_payes_a_presenter_au_forfait`.
+TYPES_PAYES_A_ZERO_HEURE: frozenset[str] = frozenset({"evenement_familial"})
+
 _MAINTIEN_EVENT_META_KEYS: tuple[str, ...] = (
     "arret_type",
     "subrogation_active",
@@ -545,7 +551,11 @@ def analyser_horaires_du_mois(
         meta = _metadata_for_aggregated_event(
             evenements_finaux, mois, jour_ev, type_ev
         )
-        if v <= 0 and not _conserver_evenement_a_zero_heure(type_ev, meta):
+        if (
+            v <= 0
+            and type_ev not in TYPES_PAYES_A_ZERO_HEURE
+            and not _conserver_evenement_a_zero_heure(type_ev, meta)
+        ):
             continue
         ev_out: Dict[str, Any] = {
             "jour": jour_ev,

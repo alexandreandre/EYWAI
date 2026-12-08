@@ -899,7 +899,12 @@ def calculer_salaire_brut_forfait(
     # (le dixième n'est pas comparé au forfait, CP-MAINT le tranchera).
     lignes_presentees = lignes_des_jours_payes_au_forfait(
         jours_payes_presentes or [],
-        deja_au_calendrier={str(ev.get("date_complete") or "")[:10] for ev in jours_dans_periode},
+        # Un événement familial n'a pas d'autre ligne que celle-ci.
+        deja_au_calendrier={
+            str(ev.get("date_complete") or "")[:10]
+            for ev in jours_dans_periode
+            if ev.get("type") != "evenement_familial"
+        },
         exclus=jours_hors_contrat_set,
         fin_de_la_reprise=getattr(contexte, "fin_de_la_reprise", None),
         date_debut_periode=date_debut_periode,

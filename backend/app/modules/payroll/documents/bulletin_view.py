@@ -938,10 +938,9 @@ def _mention_sous_la_ligne(bulletin: Dict[str, Any], detail: Dict[str, Any]) -> 
 _ABSENCE_D_UN_JOUR = re.compile(r"^(Absence maladie) du (\d{2}/\d{2}/\d{2})$")
 
 
-def _periodes(jours: List[date]) -> str:
-    """« du 05/10/26 au 09/10/26, le 14/10/26 » : jours qui se suivent ; seul un
-    samedi ou un dimanche entre deux ne coupe pas la période (un jour
-    travaillé entre deux arrêts, si)."""
+def _jours_qui_se_suivent(jours: List[date]) -> List[List[date]]:
+    """Les jours par période : seul un samedi ou un dimanche entre deux ne coupe
+    pas la période (un jour travaillé entre deux arrêts, si)."""
     def _suit(avant: date, apres: date) -> bool:
         entre = [avant + timedelta(days=k) for k in range(1, (apres - avant).days)]
         return all(j.weekday() >= 5 for j in entre)
@@ -952,11 +951,76 @@ def _periodes(jours: List[date]) -> str:
             morceaux[-1].append(jour)
         else:
             morceaux.append([jour])
+    return morceaux
+
+
+def _periodes(jours: List[date]) -> str:
+    """« Période : du 05/10/26 au 09/10/26, le 14/10/26 »."""
     textes = [
         f"le {m[0]:%d/%m/%y}" if len(m) == 1 else f"du {m[0]:%d/%m/%y} au {m[-1]:%d/%m/%y}"
-        for m in morceaux
+        for m in _jours_qui_se_suivent(jours)
     ]
     return "Période : " + ", ".join(textes)
+
+
+_FAMILIAL_D_UN_JOUR = re.compile(r"^Absence événement familial du (\d{2}/\d{2}/\d{2})$")
+
+
+def _jour_familial(detail: Any) -> Optional[date]:
+    """Le jour d'une ligne « Absence événement familial du jj/mm/aa », sinon None."""
+    m = _FAMILIAL_D_UN_JOUR.match(str(detail.get("libelle") or "")) if isinstance(detail, dict) else None
+    try:
+        return datetime.strptime(m.group(1), "%d/%m/%y").date() if m else None
+    except ValueError:
+        return None
+
+
+def _evenements_familiaux_par_periode(bulletin: Dict[str, Any]) -> Dict[str, List[Any]]:
+    """Les trois blocs de brut, l'événement familial écrit par période (Elsa, 08/12).
+
+    Le calcul écrit une ligne par jour, et le maintien dans un autre bloc : il
+    s'imprimait avant l'absence qu'il compense. Ici, une ligne par période, en
+    jours, puis le maintien. Montants additionnés tels quels ; une ligne
+    corrigée à la main garde la sienne."""
+    blocs = {
+        source: list(bulletin.get(source) or [])
+        for source in ("calcul_du_brut", "details_conges", "details_absences")
+    }
+    absences = blocs["details_absences"]
+    if not any(_jour_familial(detail) for detail in absences):
+        return blocs
+
+    suite = [
+        detail
+        for detail in blocs["calcul_du_brut"]
+        if isinstance(detail, dict) and str(detail.get("libelle") or "").endswith("(événement familial)")
+    ]
+    blocs["calcul_du_brut"] = [detail for detail in blocs["calcul_du_brut"] if detail not in suite]
+    a_grouper = [d for d in absences if _jour_familial(d) and not d.get("correction")]
+    lignes: List[Any] = []
+    for periode in _jours_qui_se_suivent(list({_jour_familial(d) for d in a_grouper})):
+        du_groupe = [d for d in a_grouper if _jour_familial(d) in periode]
+        perte = round(sum(float(d.get("perte") or 0) for d in du_groupe), 2)
+        # Au forfait, la quantité est déjà en jours ; aux heures, elle est en heures.
+        jours = (
+            round(sum(float(d.get("quantite") or 0) for d in du_groupe), 2)
+            if _est_au_forfait_jours(bulletin)
+            else float(len(periode))
+        )
+        dates = f"du {periode[0]:%d/%m/%y}" + (f" au {periode[-1]:%d/%m/%y}" if len(periode) > 1 else "")
+        lignes.append(
+            {
+                "libelle": f"Absence événement familial {dates}",
+                "quantite": jours,
+                "taux": round(perte / jours, 4) if jours else None,
+                "gain": None,
+                "perte": perte,
+            }
+        )
+    blocs["details_absences"] = [
+        detail for detail in absences if not _jour_familial(detail) or detail.get("correction")
+    ] + lignes + suite
+    return blocs
 
 
 def _arrets_groupes(details: List[Any]) -> List[Any]:
@@ -1004,12 +1068,8 @@ def construire_lignes(bulletin: Dict[str, Any]) -> List[Dict[str, Any]]:
     # `details_maintien` n'est pas imprimé : ce sont les retenues d'arrêt, déjà
     # dans `details_absences`. Les deux blocs imprimaient chaque ligne d'arrêt
     # deux fois (Colorplast, août 2026 : 30 lignes pour 15 jours).
-    for source in (
-        "calcul_du_brut",
-        "details_conges",
-        "details_absences",
-    ):
-        for detail in _arrets_groupes(bulletin.get(source) or []):
+    for details in _evenements_familiaux_par_periode(bulletin).values():
+        for detail in _arrets_groupes(details):
             if isinstance(detail, dict):
                 if detail.get("_periodes"):
                     lignes.append(_ligne_brut({k: v for k, v in detail.items() if k != "_periodes"}))
