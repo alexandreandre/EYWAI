@@ -118,6 +118,11 @@ export function ModifierArretSection({
               <SelectItem value="non">Non : la CPAM verse les IJ au salarié</SelectItem>
             </SelectContent>
           </Select>
+          {arret.subrogation_saisie === false && (
+            <p className="text-xs text-muted-foreground">
+              Rien n&apos;était saisi sur cet arrêt : c&apos;est la règle de la société. Ce choix sera enregistré.
+            </p>
+          )}
         </div>
       )}
       <p className="text-xs text-muted-foreground">

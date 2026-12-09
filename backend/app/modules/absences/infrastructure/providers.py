@@ -499,6 +499,60 @@ class CalendarUpdateProvider(ICalendarUpdateService):
                 ).execute()
         return mois_a_saisir
 
+    def rafraichir_meta_arret(
+        self,
+        employee_id: str,
+        days: List[date],
+        *,
+        arret_type: Optional[str],
+        subrogation_active: Optional[bool],
+        nombre_enfants: int = 0,
+        historique_arrets_annee: Optional[List[Dict[str, Any]]] = None,
+    ) -> None:
+        """Les métadonnées d'un arrêt déjà posé, réécrites sur ses jours, SANS
+        conversion : seuls les jours encore en arrêt, et les week-ends, repos et
+        fériés de la période, les reçoivent. Un jour remis en travail au
+        calendrier (reprise anticipée) le reste ; un mois sans planning n'est pas
+        créé. Pour la modification d'un arrêt (nature, type, subrogation) :
+        relecture du 09/12, la reprojection complète reconvertissait ces jours."""
+        if not days:
+            return
+        debut, fin = min(days).isoformat(), max(days).isoformat()
+        grouped: Dict[tuple, set] = {}
+        for d in days:
+            grouped.setdefault((d.year, d.month), set()).add(d.day)
+        for (year, month), jours in grouped.items():
+            schedule = (
+                supabase.table("employee_schedules")
+                .select("planned_calendar")
+                .match({"employee_id": employee_id, "year": year, "month": month})
+                .maybe_single()
+                .execute()
+            )
+            calendrier = (schedule.data or {}).get("planned_calendar") if schedule else None
+            if not isinstance(calendrier, dict):
+                continue
+            change = False
+            for entry in calendrier.get("calendrier_prevu", []):
+                if entry.get("jour") not in jours:
+                    continue
+                if entry.get("type") not in ("arret_maladie", "weekend", "repos", "ferie"):
+                    continue
+                self._appliquer_meta_arret(
+                    entry,
+                    arret_type=arret_type,
+                    subrogation_active=subrogation_active,
+                    nombre_enfants=nombre_enfants,
+                    historique_arrets_annee=historique_arrets_annee,
+                    date_debut_arret_reel=debut,
+                    date_fin_arret_reel=fin,
+                )
+                change = True
+            if change:
+                supabase.table("employee_schedules").update({"planned_calendar": calendrier}).match(
+                    {"employee_id": employee_id, "year": year, "month": month}
+                ).execute()
+
     def poser_le_motif_du_conge_parental(
         self,
         employee_id: str,

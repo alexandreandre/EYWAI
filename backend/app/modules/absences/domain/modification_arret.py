@@ -4,8 +4,9 @@ Retour d'Elsa du 09/12/2026 : la subrogation d'un arrêt ne se changeait qu'en
 l'annulant puis en le ressaisissant. En le ressaisissant, un accident du travail
 est devenu un arrêt maladie, et le salarié a perdu son maintien (trois mois
 d'ancienneté en accident du travail, un an en maladie, en métallurgie). Ici, la
-même demande garde ses jours, ses pièces, ses IJ saisies et ses signalements ;
-seuls ces trois champs changent, et le planning les reprend.
+même demande garde ses jours, ses pièces et ses IJ saisies ; seuls ces trois
+champs changent, et le planning les reprend. Si la nature change, le motif du
+signalement DSN change aussi : l'écran le dit.
 
 Les dates gardent leur parcours (annuler, ressaisir) : elles portent les IJSS et
 la DSN. Un mi-temps thérapeutique se saisit jour par jour, un arrêt en période :
@@ -16,8 +17,9 @@ Module pur.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any, Optional
+from collections.abc import Iterable, Mapping
+from datetime import date, timedelta
+from typing import Any
 
 from app.modules.absences.domain.date_accident import (
     TYPES_ARRET_ACCIDENT,
@@ -31,6 +33,7 @@ from app.modules.absences.domain.nature_arret import (
 )
 
 MI_TEMPS_THERAPEUTIQUE = "mi_temps_therapeutique"
+CONGE_SUPPLEMENTAIRE_NAISSANCE = "conge_supplementaire_naissance"
 
 #: Les champs qu'une modification peut écrire sur la demande.
 CHAMPS_MODIFIABLES = ("type", "arret_type", "subrogation_active")
@@ -39,12 +42,16 @@ CHAMPS_MODIFIABLES = ("type", "arret_type", "subrogation_active")
 def cible_modification_arret(
     demande: Mapping[str, Any],
     *,
-    type_: Optional[str] = None,
-    arret_type: Optional[str] = None,
-    subrogation_active: Optional[bool] = None,
+    type_: str | None = None,
+    arret_type: str | None = None,
+    subrogation_active: bool | None = None,
 ) -> dict[str, Any]:
-    """Les valeurs voulues ; un champ non fourni garde celle de la demande."""
-    return {
+    """Les valeurs voulues ; un champ non fourni garde celle de la demande.
+
+    Le congé supplémentaire de naissance n'a jamais de subrogation : la CPAM
+    indemnise le salarié, l'employeur n'avance rien (comme à la validation).
+    """
+    cible = {
         "type": type_ or demande.get("type"),
         "arret_type": arret_type or demande.get("arret_type"),
         "subrogation_active": (
@@ -53,11 +60,14 @@ def cible_modification_arret(
             else demande.get("subrogation_active")
         ),
     }
+    if cible["arret_type"] == CONGE_SUPPLEMENTAIRE_NAISSANCE:
+        cible["subrogation_active"] = False
+    return cible
 
 
 def refus_modification_arret(
     demande: Mapping[str, Any], cible: Mapping[str, Any]
-) -> Optional[str]:
+) -> str | None:
     """Pourquoi cette modification ne se fait pas, en français simple ; sinon None."""
     if str(demande.get("type") or "") not in SALARY_CERTIFICATE_ABSENCE_TYPES:
         return "Seul un arrêt de travail se modifie ici."
@@ -118,6 +128,62 @@ def champs_a_ecrire(
     return maj, notes
 
 
+def _bornes(demande: Mapping[str, Any]) -> tuple[date, date] | None:
+    jours = sorted(str(j)[:10] for j in demande.get("selected_days") or [])
+    if not jours:
+        return None
+    return date.fromisoformat(jours[0]), date.fromisoformat(jours[-1])
+
+
+def notes_si_la_nature_change(
+    demande: Mapping[str, Any],
+    maj: Mapping[str, Any],
+    autres_arrets: Iterable[Mapping[str, Any]],
+) -> list[str]:
+    """Ce que la RH doit savoir quand la nature ou le type change.
+
+    - Une prolongation saisie comme demande à part (arrêt voisin, deux jours de
+      reprise au plus) n'est rattachée qu'à un arrêt de sa famille : si la
+      famille change, elle devient un nouvel arrêt (carence, maintien) ; on la
+      nomme pour qu'elle soit changée aussi.
+    - Le motif du signalement DSN suit la nature : un nouveau signalement est
+      à faire.
+    """
+    if "type" not in maj and "arret_type" not in maj:
+        return []
+    from app.modules.payroll.engine.prolongation_arret import (
+        ECART_MAX_PROLONGATION_JOURS,
+        famille_d_arret,
+    )
+
+    notes: list[str] = []
+    bornes = _bornes(demande)
+    ancienne = famille_d_arret(demande.get("arret_type"))
+    nouvelle = famille_d_arret(maj.get("arret_type", demande.get("arret_type")))
+    if bornes and ancienne != nouvelle:
+        debut, fin = bornes
+        ecart = timedelta(days=ECART_MAX_PROLONGATION_JOURS)
+        for autre in autres_arrets:
+            if str(autre.get("id")) == str(demande.get("id")) or autre.get("status") != "validated":
+                continue
+            if str(autre.get("type") or "") not in SALARY_CERTIFICATE_ABSENCE_TYPES:
+                continue
+            b = _bornes(autre)
+            if not b or famille_d_arret(autre.get("arret_type")) != ancienne:
+                continue
+            if fin < b[0] <= fin + ecart or debut - ecart <= b[1] < debut:
+                nature = LIBELLES_NATURE.get(str(autre.get("type")), str(autre.get("type")))
+                notes.append(
+                    f"L'arrêt voisin du {b[0]:%d/%m/%Y} au {b[1]:%d/%m/%Y} reste « {nature} » : "
+                    "s'il prolonge celui-ci, modifiez-le aussi."
+                )
+    if "type" in maj:
+        notes.append(
+            "Le motif du signalement DSN suit la nature : vérifiez « Signalements DSN »."
+        )
+    return notes
+
+
 def _liste(mois: list[tuple[int, int]]) -> str:
     lisibles = [f"{m:02d}/{a}" for a, m in mois]
     if len(lisibles) == 1:
@@ -149,6 +215,7 @@ __all__ = [
     "MI_TEMPS_THERAPEUTIQUE",
     "champs_a_ecrire",
     "cible_modification_arret",
+    "notes_si_la_nature_change",
     "phrase_bulletins_apres_modification",
     "refus_modification_arret",
 ]

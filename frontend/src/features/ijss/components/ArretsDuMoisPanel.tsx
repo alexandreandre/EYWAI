@@ -542,6 +542,7 @@ function FicheArret({
                     type: arret.type,
                     arret_type: arret.arret_type,
                     subrogation_active: arret.subrogation_active,
+                    subrogation_saisie: arret.subrogation_saisie,
                   }}
                   onModifie={() => {
                     rafraichir();

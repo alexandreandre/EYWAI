@@ -19,7 +19,10 @@ const MI_TEMPS = 'mi_temps_therapeutique';
 export interface ArretModifiable {
   type: string;
   arret_type: string | null;
+  /** Celle qui s'applique (saisie, sinon la règle de la société). */
   subrogation_active: boolean;
+  /** false : rien de saisi sur l'arrêt, la règle de la société s'applique. */
+  subrogation_saisie?: boolean;
 }
 
 export interface ChoixArret {
@@ -67,7 +70,12 @@ export function choixInitial(arret: ArretModifiable): ChoixArret {
   };
 }
 
-/** Ce qui change, à envoyer ; null si rien ne change. */
+/**
+ * Ce qui change, à envoyer ; null si rien ne change. La subrogation affichée
+ * est enregistrée telle quelle : un arrêt sans subrogation saisie (import) la
+ * reçoit dès qu'on enregistre une modification, pour que l'écran et la paie
+ * disent la même chose.
+ */
 export function changementsArret(
   arret: ArretModifiable,
   choix: ChoixArret,
@@ -77,8 +85,13 @@ export function changementsArret(
   if (choix.arretType && choix.arretType !== arret.arret_type) {
     payload.arret_type = choix.arretType as ArretType;
   }
-  if (subrogationAChoisir(choix.arretType) && choix.subrogation !== arret.subrogation_active) {
+  const choisir = subrogationAChoisir(choix.arretType);
+  if (choisir && choix.subrogation !== arret.subrogation_active) {
     payload.subrogation_active = choix.subrogation;
   }
-  return Object.keys(payload).length > 0 ? payload : null;
+  if (Object.keys(payload).length === 0) return null;
+  if (choisir && arret.subrogation_saisie === false && payload.subrogation_active === undefined) {
+    payload.subrogation_active = choix.subrogation;
+  }
+  return payload;
 }

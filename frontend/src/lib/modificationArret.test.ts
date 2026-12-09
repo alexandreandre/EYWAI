@@ -55,4 +55,13 @@ describe("modifier un arrêt déjà posé (retour d'Elsa du 09/12)", () => {
     expect(subrogationAChoisir('conge_supplementaire_naissance')).toBe(false);
     expect(changementsArret(csn, { ...choixInitial(csn), subrogation: true })).toBeNull();
   });
+
+  it('un arrêt importé reçoit la subrogation affichée dès qu’on enregistre', () => {
+    const importe = { ...maladie, subrogation_active: true, subrogation_saisie: false };
+    expect(changementsArret(importe, choixInitial(importe))).toBeNull();
+    expect(changementsArret(importe, { ...choixInitial(importe), arretType: 'ald' })).toEqual({
+      arret_type: 'ald',
+      subrogation_active: true,
+    });
+  });
 });

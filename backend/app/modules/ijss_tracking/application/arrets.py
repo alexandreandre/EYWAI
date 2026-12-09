@@ -182,6 +182,12 @@ def lister_arrets_du_mois(company_id: str, year: int, month: int) -> dict[str, A
 
     report = _ReportDesArrets(company_id, year, month, bulletin_suivant, tous_les_arrets)
 
+    # La subrogation qui s'applique : saisie, sinon la règle de la société (un
+    # arrêt importé n'en a pas ; l'écran disait « non », le planning « oui »).
+    from app.modules.absences.application.subrogation_effective import subrogations_effectives
+
+    subrogations = subrogations_effectives(arrets)
+
     lignes: list[dict[str, Any]] = []
     for a in arrets:
         aid = str(a["id"])
@@ -234,7 +240,8 @@ def lister_arrets_du_mois(company_id: str, year: int, month: int) -> dict[str, A
                 "jours_dans_le_mois": jours_dans_le_mois(
                     a.get("selected_days"), year, month
                 ),
-                "subrogation_active": bool(a.get("subrogation_active")),
+                "subrogation_active": bool(subrogations.get(aid)),
+                "subrogation_saisie": isinstance(a.get("subrogation_active"), bool),
                 "certificat_url": certificats.get(a.get("attachment_url") or ""),
                 "certificat_filename": a.get("filename"),
                 "ij_estimees": estimees,

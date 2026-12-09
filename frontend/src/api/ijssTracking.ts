@@ -272,7 +272,10 @@ export interface ArretDuMois {
   date_debut: string | null;
   date_fin: string | null;
   jours_dans_le_mois: number;
+  /** Celle qui s'applique : saisie sur l'arrêt, sinon la règle de la société. */
   subrogation_active: boolean;
+  /** false : l'arrêt n'a pas de subrogation saisie (import), la règle de la société s'applique. */
+  subrogation_saisie?: boolean;
   certificat_url: string | null;
   certificat_filename: string | null;
   ij_estimees: number | null;
