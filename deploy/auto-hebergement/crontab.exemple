@@ -1,0 +1,22 @@
+# Tâches planifiées de la VM. À installer à la bascule seulement, avec l'utilisateur d'exploitation :
+#   crontab /srv/martine/outils/crontab.exemple
+# La machine est à l'heure de Paris (installer.sh).
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+O=/srv/martine/outils/scripts
+J=/srv/martine/journaux
+
+# Sauvegarde de la nuit (base, fichiers, réglages ; local puis distant)
+0 2 * * *   $O/sauvegarder.sh >> $J/sauvegarde-$(date +\%F).log 2>&1
+# Contrôle du matin : sauvegarde de moins de 26 h, disque, relecture d'un échantillon le dimanche
+0 7 * * *   $O/controler-sauvegardes.sh >> $J/controle-$(date +\%F).log 2>&1
+# Mise à jour mensuelle des taux, du 1er au 3 du mois (comme rates-monthly-sync.yml, 5 h 15 UTC)
+15 6 1-3 * * $O/tache.sh taux >> $J/tache-taux-$(date +\%F).log 2>&1
+# Journaux de plus de 90 jours
+30 3 * * *  find /srv/martine/journaux -name '*.log' -mtime +90 -delete
+
+# Les tâches suivantes visent aujourd'hui l'ancien projet « SIRH », pas la vraie paie.
+# Les lancer contre la vraie base serait un comportement nouveau : décision à part.
+# 0 * * * *   $O/tache.sh exports >> $J/tache-exports-$(date +\%F).log 2>&1
+# 30 8 * * *  $O/tache.sh medailles >> $J/tache-medailles-$(date +\%F).log 2>&1
+# 0 8 1 * *   $O/tache.sh conventions >> $J/tache-conventions-$(date +\%F).log 2>&1

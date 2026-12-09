@@ -1,0 +1,68 @@
+# Martine sur un serveur à soi : l'API, le site et l'aiguilleur.
+# Supabase tourne à côté (installation officielle, projet « supabase ») ;
+# ces services rejoignent son réseau pour joindre la base et les fichiers.
+# Toujours lancé par scripts/commun.sh (compose_martine), qui fournit les variables.
+# Ce fichier est lu depuis /srv/martine/outils ; le code construit est celui de /srv/martine/app.
+name: martine
+
+services:
+  api:
+    build:
+      context: ${MARTINE_RACINE:-/srv/martine}/app/backend
+      args:
+        MARTINE_VERSION: ${MARTINE_VERSION:-}
+        MARTINE_COMMIT: ${MARTINE_COMMIT:-}
+    image: martine-api:${MARTINE_VERSION:-local}
+    env_file:
+      - ${MARTINE_RACINE:-/srv/martine}/config/api.env
+    environment:
+      PORT: "8080"
+      SUPABASE_URL: https://${DOMAINE_FICHIERS:?DOMAINE_FICHIERS manquant}
+      SUPABASE_KEY: ${SUPABASE_ANON_KEY:?clé anon absente}
+      SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?clé service absente}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?clé service absente}
+      FRONTEND_URL: https://${DOMAINE_SITE:?DOMAINE_SITE manquant}
+      ALLOWED_ORIGINS_EXTRA: https://${DOMAINE_SITE:?DOMAINE_SITE manquant}
+    restart: unless-stopped
+    networks: [supabase]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  site:
+    build:
+      context: ${MARTINE_RACINE:-/srv/martine}/app/frontend
+      args:
+        VITE_API_URL: https://${DOMAINE_API:?DOMAINE_API manquant}
+        VITE_APP_ENV: ${MARTINE_SITE_ENV:-test}
+        VITE_APP_BUILD_ID: ${MARTINE_COMMIT:-}
+        VITE_APP_VERSION: ${MARTINE_VERSION:-}
+    image: martine-site:${MARTINE_VERSION:-local}
+    environment:
+      PORT: "80"
+    restart: unless-stopped
+    networks: [supabase]
+
+  aiguilleur:
+    image: mirror.gcr.io/library/nginx:alpine
+    ports:
+      - "${AIGUILLEUR_ECOUTE:-8088}:80"
+    environment:
+      DOMAINE_SITE: ${DOMAINE_SITE}
+      DOMAINE_API: ${DOMAINE_API}
+      DOMAINE_FICHIERS: ${DOMAINE_FICHIERS}
+      # Seules ces variables sont remplacées dans le modèle : les $host, $uri… de nginx restent.
+      NGINX_ENVSUBST_FILTER: ^DOMAINE_
+    volumes:
+      - ./aiguilleur/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    depends_on: [api, site]
+    restart: unless-stopped
+    networks: [supabase]
+
+networks:
+  supabase:
+    name: supabase_default
+    external: true

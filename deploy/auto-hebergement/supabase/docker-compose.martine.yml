@@ -1,0 +1,8 @@
+# Ajout à l'installation officielle de Supabase (ajouté à COMPOSE_FILE par installer.sh).
+# Le pooler Postgres n'écoute que sur la machine : personne ne joint la base depuis le réseau.
+# La passerelle (api-gw) est déjà limitée par API_GW_HTTP_PORT=127.0.0.1:8000 dans .env.
+services:
+  supavisor:
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POOLER_PROXY_PORT_TRANSACTION}:6543"
