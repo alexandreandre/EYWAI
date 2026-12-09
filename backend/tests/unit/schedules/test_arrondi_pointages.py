@@ -16,6 +16,7 @@ import pytest
 
 from app.modules.schedules.domain.arrondi_pointages import (
     CLE_ARRONDI,
+    ReglageArrondi,
     arrondir_le_jour,
     debut_retenu,
     depart_arrondi,
@@ -160,6 +161,17 @@ def test_les_debuts_d_un_jour_de_semaine_remplacent_la_liste():
         # Départ anticipé : l'heure pointée, jamais moins.
         ("11:47", "12:00", 15, "11:47"),
         ("12:00", "12:00", 15, "12:00"),
+        # À 2 minutes près, l'heure pile ou la fin attendue qui suit (retour du 08/12).
+        ("15:59", "15:00", 15, "16:00"),
+        ("15:58", "15:00", 30, "16:00"),
+        ("11:59", "11:00", 60, "12:00"),
+        ("12:59", "13:00", 15, "13:00"),
+        ("12:58", "13:00", 15, "13:00"),
+        # Au-delà, rien ne change.
+        ("15:57", "15:00", 15, "15:45"),
+        ("12:57", "13:00", 15, "12:57"),
+        # Seulement l'heure pile : 12 h 14 n'est pas 12 h 15.
+        ("12:29", "12:00", 30, "12:00"),
     ],
 )
 def test_le_depart(fin, attendue, pas, resultat):
@@ -439,3 +451,23 @@ def test_retirer_le_reglage():
 def test_un_reglage_refuse_dit_pourquoi(valeur, morceau):
     with pytest.raises(ValueError, match=morceau):
         valider_arrondi_pointages(valeur)
+
+
+def test_une_semaine_badgee_a_la_minute_pres_tombe_sur_les_heures_validees():
+    """Relevé de Comitech, semaine 44 (retour du 08/12) : sorties à 15 h 59, 12 h 59
+    et 11 h 59, comptées 16 h, 13 h et 12 h comme la gestionnaire les valide."""
+    reglage = ReglageArrondi(
+        debuts=(m("05:00"), m("06:00"), m("07:00")),
+        debuts_par_jour={1: (m("06:00"), m("07:00")), 2: (m("05:00"),), 4: (m("05:30"), m("06:00"), m("06:30"))},
+        pauses={0: 30, 1: 30, 3: 30},
+    )
+    jours = [
+        (date(2026, 10, 27), "05:38", "15:59", 9.75, 8.5, 9.5),
+        (date(2026, 10, 28), "04:41", "12:59", 7.93, 8.0, 8.0),
+        (date(2026, 10, 30), "05:06", "11:59", 6.35, 5.5, 6.5),
+    ]
+    for jour, debut, fin, releve, prevues, attendu in jours:
+        res = arrondir_le_jour(
+            reglage, jour=jour, debut=debut, fin=fin, heures_releve=releve, heures_prevues=prevues
+        )
+        assert res["heures"] == attendu, (jour, res)

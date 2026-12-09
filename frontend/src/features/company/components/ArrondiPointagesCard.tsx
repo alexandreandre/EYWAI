@@ -73,7 +73,7 @@ export default function ArrondiPointagesCard({
         </CardTitle>
         <CardDescription>
           À l&apos;enregistrement d&apos;un relevé, l&apos;arrivée va à l&apos;heure de début du poste et le départ
-          est arrondi vers le bas. Les heures pointées restent au calendrier, les heures arrondies dessous ; ce
+          est arrondi vers le bas, à 2 minutes près (11 h 59 compte 12 h). Les heures pointées restent au calendrier, les heures arrondies dessous ; ce
           sont elles qui comptent.
         </CardDescription>
       </CardHeader>
@@ -131,7 +131,8 @@ export default function ArrondiPointagesCard({
                   <option value="60">à l&apos;heure</option>
                 </select>
                 <p className="text-xs text-muted-foreground">
-                  Un départ avant la fin du poste n&apos;est jamais arrondi.
+                  Un départ avant la fin du poste n&apos;est pas arrondi. À 2 minutes près, il compte pour
+                  l&apos;heure pile ou la fin du poste : 11 h 59 compte 12 h.
                 </p>
               </div>
             </div>

@@ -21,7 +21,11 @@ alors que les équipes commencent à 4 h, 6 h, 8 h et 12 h.
 
 Le départ : avant la fin attendue du poste (début arrondi + heures prévues +
 pause), l'heure pointée reste ; après, elle descend au pas de la société (15 min
-par défaut), jamais sous la fin attendue (12 h 10 → 12 h).
+par défaut), jamais sous la fin attendue (12 h 10 → 12 h). À 2 minutes près, un
+départ compte pour l'heure pile ou la fin attendue qui le suit : badger à 11 h 59,
+c'est partir à 12 h (« ils pointent à l'heure, 12 h pétante », réponse de la
+cliente du 03/12 ; 11 h 59 descendait à 11 h 45, retour du 08/12 sur Comitech).
+12 h 14 reste 12 h : la tolérance ne vaut que pour l'heure pile.
 
 La pause de la société REMPLACE celle du relevé, dont le total déduit déjà les
 sorties badgées : elle n'est retirée qu'une fois. Deux limites :
@@ -74,6 +78,8 @@ PRESENCE_SANS_PAUSE = 6 * 60
 #: (13 h : C. trav. L3131-1).
 TOLERANCE_SORTIE = 15
 AMPLITUDE_MAX = 13 * 60
+#: Départ badgé tant de minutes au plus avant l'heure pile (ou la fin attendue) : elle.
+TOLERANCE_DEPART = 2
 #: Sortie badgée au-delà de la pause (minutes) qui n'est plus une pause.
 SORTIE_EN_PLUS_DE_LA_PAUSE = 60
 
@@ -261,9 +267,13 @@ def debut_retenu(
 
 def depart_arrondi(depart: int, fin_attendue: int, pas: int) -> int:
     """Avant la fin attendue : l'heure pointée ; après : le pas inférieur, jamais
-    sous la fin attendue."""
+    sous la fin attendue. À `TOLERANCE_DEPART` minutes près, la fin attendue ou
+    l'heure pile qui suit (11 h 59 → 12 h, jamais 11 h 45)."""
     if depart <= fin_attendue:
-        return depart
+        return fin_attendue if fin_attendue - depart <= TOLERANCE_DEPART else depart
+    heure_pile = -(-depart // 60) * 60
+    if heure_pile - depart <= TOLERANCE_DEPART:
+        return heure_pile
     return max(fin_attendue, depart // pas * pas)
 
 
