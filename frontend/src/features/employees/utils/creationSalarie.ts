@@ -260,7 +260,7 @@ function fusionnerObjet(actuel: Dictionnaire, extrait: Dictionnaire): Dictionnai
 const TAUX_PREVOYANCE = ['salarial', 'patronal', 'forfait_social'] as const;
 
 /**
- * Le contrat et le questionnaire PDF donnent les taux de prévoyance en % (le prompt
+ * Le contrat PDF donne les taux de prévoyance en % (le prompt
  * les demande ainsi) ; la fiche les stocke en fraction ([D1], 13/10/2026). Un taux
  * illisible reste tel quel : le formulaire le refuse sous le champ.
  */

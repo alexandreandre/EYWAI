@@ -154,13 +154,6 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
   // État pour le type de document fourni (pièce d'identité ou titre de séjour)
   const [identityDocumentType, setIdentityDocumentType] = useState<"identity" | "residence_permit">("identity");
 
-  // États pour le dépôt de questionnaire d'embauche PDF
-  const [uploadedQuestionnaireFile, setUploadedQuestionnaireFile] = useState<File | null>(null);
-  const [isExtractingQuestionnaire, setIsExtractingQuestionnaire] = useState(false);
-  const [questionnaireExtractionError, setQuestionnaireExtractionError] = useState<string | null>(null);
-  const [questionnaireExtractionSuccess, setQuestionnaireExtractionSuccess] = useState(false);
-  const [isQuestionnaireDragging, setIsQuestionnaireDragging] = useState(false);
-
   // État pour la génération automatique de contrat PDF
   const [generatePdfContract, setGeneratePdfContract] = useState(false);
 
@@ -672,103 +665,6 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
     }
   };
 
-  // Fonction pour traiter un fichier questionnaire d'embauche PDF (utilisée par upload et drag & drop)
-  const processQuestionnairePdfFile = async (file: File) => {
-    // Vérifier que c'est bien un PDF
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      setQuestionnaireExtractionError("Veuillez sélectionner un fichier PDF.");
-      return;
-    }
-
-    setUploadedQuestionnaireFile(file);
-    setIsExtractingQuestionnaire(true);
-    setQuestionnaireExtractionError(null);
-    setQuestionnaireExtractionSuccess(false);
-
-    try {
-      // Créer un FormData pour envoyer le fichier
-      const formData = new FormData();
-      formData.append('file', file);
-
-      // Appeler l'API d'extraction du questionnaire
-      const response = await apiClient.post('/api/contract-parser/extract-questionnaire-from-pdf', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      });
-
-      const extractedData = response.data.extracted_data;
-      const warnings = response.data.warnings || [];
-
-      const mergedValues = fusionnerExtractionContrat(form.getValues(), extractedData);
-      if (mergedValues.specificites_paie?.mutuelle?.lignes_specifiques) {
-        mergedValues.specificites_paie.mutuelle.lignes_specifiques = 
-          mergedValues.specificites_paie.mutuelle.lignes_specifiques.map((ligne: any, index: number) => ({
-            ...ligne,
-            id: ligne.id || `mutuelle_extracted_${Date.now() + index}` // Garantit un ID
-          }));
-      }
-      
-      if (mergedValues.specificites_paie?.prevoyance?.lignes_specifiques) {
-         mergedValues.specificites_paie.prevoyance.lignes_specifiques = 
-          mergedValues.specificites_paie.prevoyance.lignes_specifiques.map((ligne: any, index: number) => ({
-            ...ligne,
-            id: ligne.id || `prevoyance_extracted_${Date.now() + index}` // Garantit un ID
-          }));
-      }
-
-      // Réinitialiser le formulaire avec les nouvelles valeurs
-      form.reset(mergedValues);
-
-      setQuestionnaireExtractionSuccess(true);
-
-      // Afficher les avertissements s'il y en a
-      if (warnings.length > 0) {
-        log.warn("Avertissements lors de l'extraction du questionnaire :", warnings);
-        setQuestionnaireExtractionError(`Extraction réussie avec des avertissements : ${warnings.join(', ')}`);
-      }
-
-    } catch (error: any) {
-      log.error("Erreur lors de l'extraction du questionnaire :", error);
-      const errorMessage = error.response?.data?.detail || "Erreur lors de l'extraction du questionnaire d'embauche. Veuillez réessayer.";
-      setQuestionnaireExtractionError(errorMessage);
-    } finally {
-      setIsExtractingQuestionnaire(false);
-    }
-  };
-
-  // Fonction pour extraire les données d'un questionnaire PDF (upload via clic)
-  const handleQuestionnairePdfUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    await processQuestionnairePdfFile(file);
-  };
-
-  // Gestion du drag & drop pour le questionnaire
-  const handleQuestionnaireDragOver = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsQuestionnaireDragging(true);
-  };
-
-  const handleQuestionnaireDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsQuestionnaireDragging(false);
-  };
-
-  const handleQuestionnaireDrop = async (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsQuestionnaireDragging(false);
-
-    const files = e.dataTransfer.files;
-    if (files && files.length > 0) {
-      const file = files[0];
-      await processQuestionnairePdfFile(file);
-    }
-  };
-
   const onSubmit = async (values: CreateEmployeeFormValues) => {
   setServerError(null);
   setServerFieldErrors(null);
@@ -943,9 +839,6 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
     setRibExtractionError(null);
     setRibExtractionSuccess(false);
     setUploadedIdFile(null);
-    setUploadedQuestionnaireFile(null);
-    setQuestionnaireExtractionError(null);
-    setQuestionnaireExtractionSuccess(false);
     setGeneratePdfContract(false);
     setIdentityDocumentType("identity");
   };
@@ -962,7 +855,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
         fermerSansEnregistrer();
         return;
       }
-      if (saisieNonEnregistree(form.formState.isDirty, Boolean(uploadedFile || uploadedRibFile || uploadedIdFile || uploadedQuestionnaireFile))) {
+      if (saisieNonEnregistree(form.formState.isDirty, Boolean(uploadedFile || uploadedRibFile || uploadedIdFile))) {
         setConfirmerFermeture(true);
         return;
       }
@@ -1061,64 +954,6 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                           )}
                         </div>
                       )}
-                      <div
-                        className={`mb-6 p-4 border-2 border-dashed rounded-lg transition-all ${
-                          isQuestionnaireDragging
-                            ? 'border-orange-500 bg-orange-50'
-                            : 'border-gray-300 bg-gray-50'
-                        }`}
-                        onDragOver={handleQuestionnaireDragOver}
-                        onDragLeave={handleQuestionnaireDragLeave}
-                        onDrop={handleQuestionnaireDrop}
-                      >
-                        <div className="flex items-center gap-3 mb-3">
-                          <FileText className="h-5 w-5 text-orange-600" />
-                          <h3 className="font-semibold text-lg">Déposer un questionnaire d'embauche PDF</h3>
-                        </div>
-                        <p className="text-sm text-muted-foreground mb-3">
-                          {isQuestionnaireDragging
-                            ? "Déposez votre questionnaire PDF ici..."
-                            : "Glissez-déposez un questionnaire d'embauche PDF ou cliquez pour sélectionner un fichier. L'IA préremplira automatiquement les champs."
-                          }
-                        </p>
-                        <div className="flex items-center gap-3">
-                          <label htmlFor="questionnaire-pdf-upload" className="cursor-pointer">
-                            <div className="flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-md hover:bg-orange-700 transition-colors">
-                              <Upload className="h-4 w-4" />
-                              <span>{uploadedQuestionnaireFile ? 'Changer le fichier' : 'Choisir un PDF'}</span>
-                            </div>
-                            <input
-                              id="questionnaire-pdf-upload"
-                              type="file"
-                              accept=".pdf"
-                              onChange={handleQuestionnairePdfUpload}
-                              className="hidden"
-                            />
-                          </label>
-                          {uploadedQuestionnaireFile && (
-                            <span className="text-sm text-gray-600 flex items-center gap-2">
-                              <FileText className="h-4 w-4" />
-                              {uploadedQuestionnaireFile.name}
-                            </span>
-                          )}
-                        </div>
-                        {isExtractingQuestionnaire && (
-                          <div className="mt-3 flex items-center gap-2 text-orange-600">
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                            <span className="text-sm">Extraction des données du questionnaire en cours...</span>
-                          </div>
-                        )}
-                        {questionnaireExtractionSuccess && !questionnaireExtractionError && (
-                          <div className="mt-3">
-                            <p className="text-sm text-green-600 font-medium">✓ Extraction du questionnaire réussie</p>
-                          </div>
-                        )}
-                        {questionnaireExtractionError && (
-                          <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-md">
-                            <p className="text-sm text-red-700">{questionnaireExtractionError}</p>
-                          </div>
-                        )}
-                      </div>
                       <div
                         className={`mb-6 p-3 border-2 border-dashed rounded-lg transition-all ${
                           isRibDragging
