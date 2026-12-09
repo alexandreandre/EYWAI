@@ -12,8 +12,10 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Fiche du salarié, carte « Contrats » : « Prolonger le CDD », « Passer en CDI » et « Préparer la sortie », au même endroit. À 30 jours de la fin, la carte demande ce qui se passe ; fin dépassée, elle le dit en rouge. La loi se vérifie à la saisie (2 renouvellements, 18 mois), sans bloquer.
 - Passage en CDI : ancienneté gardée, pas de prime de précarité, et la DSN déclare l'ancienne nature du contrat (bloc « Changements contrat »).
 - Un CDD déjà renouvelé avant Martine (fin plus tardive que celle de l'ancienne DSN) compte ce renouvellement : le suivant est le 2e, l'historique dit « fait avant Martine ».
+- Arrêts & IJ, détail d'un arrêt : « Modifier la nature ou la subrogation ». La nature (maladie, accident du travail…), le type d'arrêt et la subrogation se changent sans annuler l'arrêt : jours, pièces et IJ saisies restent, le bulletin du mois passe « À recalculer ».
 
 ### Corrigé
+- Un arrêt posé avec « Subrogation : non » garde ce choix, même quand il est validé par un autre chemin que la fenêtre de saisie.
 - Congé supplémentaire de naissance : il n'acquiert plus de congés payés (la loi ne le compte comme du travail que pour l'ancienneté), et le dixième ne reconstitue aucun salaire pour lui. L'avis « à vérifier » du bulletin devient une phrase sûre.
 - Onglet « Détail » et état récapitulatif : un jour de congé retire ses heures (6,20 ou 7 h), et non 1 h.
 - Poser une récupération : « Journée », « Demi-journée » ou « Heures » se choisit à l'écran. Une journée retire les heures prévues ce jour-là. Les heures posées se voient au calendrier.
