@@ -6,6 +6,7 @@ logger = get_logger("modules.payroll.engine.calcul_conges")
 from .contexte import ContextePaie
 from . import legal_constants as lc
 from .iccp_arbitrage import (
+    MaintienHoraireDetail,
     arbitrer_iccp,
     calculer_maintien_horaire,
     lire_parametres_conges,
@@ -41,11 +42,18 @@ def _lire_majoration_hs(contexte: ContextePaie) -> float:
 
 
 def calculer_indemnite_conges(
-    contexte: ContextePaie, nombre_jours_conges: float, salaire_horaire_base: float
+    contexte: ContextePaie,
+    nombre_jours_conges: float,
+    salaire_horaire_base: float,
+    *,
+    valeur_du_jour: float | None = None,
 ) -> Dict[str, Any]:
     """
     Calcule l'indemnité de congés payés en comparant les deux méthodes
     et en retournant la plus avantageuse pour le salarié, en tenant compte des HS structurelles.
+
+    `valeur_du_jour` (forfait jours) : le maintien vaut ce montant par jour, sans
+    passer par la durée hebdomadaire, qu'un forfait en jours n'a pas.
     """
     log_payroll_debug(logger, "INFO: Démarrage du calcul de l'indemnité de congés payés...")
 
@@ -84,6 +92,9 @@ def calculer_indemnite_conges(
         heures_supp_par_jour=heures_supp_structurelles_par_jour,
         majoration_hs=majoration_hs,
     )
+    if valeur_du_jour is not None:
+        montant = round(float(nombre_jours_conges) * valeur_du_jour, 2)
+        maintien = MaintienHoraireDetail(part_normale=montant, total=montant)
 
     # L3141-24 I : période d'acquisition, pas cumul de la période en cours.
     # La photographie est entrée par le canal des cumuls du générateur ; aucun

@@ -142,7 +142,6 @@ def test_forfait_conges_et_evenement_familial_imprimes_en_jours_brut_inchange():
     assert absence["quantite"] == indemnite["quantite"] == 1.5
     assert absence["perte"] == indemnite["gain"] == round(1.5 * 3551.41 / 21.67, 2)
     assert _imprime(absence) == absence["perte"] and _imprime(indemnite) == indemnite["gain"]
-    assert indemnite["dixieme_non_compare"] is True
     familial = lignes["Absence événement familial du 25/11/26"]
     maintien = lignes["Maintien de salaire (événement familial)"]
     assert familial["quantite"] == maintien["quantite"] == 1.0
@@ -174,10 +173,58 @@ def test_forfait_un_jour_qui_a_deja_son_evenement_ou_hors_periode_n_imprime_rien
     assert _lignes_conges(resultat) == []
 
 
-def test_forfait_l_ecran_ne_dit_pas_que_le_dixieme_a_ete_compare():
+def _reference(base: float, droits: float = 25.0, restants: float = 25.0) -> dict:
+    return {
+        "coefficient_jours_evenements": 1.0,
+        "periode_precedente": {"base": base, "droits": droits, "restants": restants},
+    }
+
+
+def test_forfait_le_dixieme_l_emporte_quand_il_est_plus_favorable():
+    """L3141-24 vaut au forfait jours : le plus avantageux, comme aux heures.
+
+    3 551,41 € par mois, 50 000 € sur la période d'acquisition (primes) : un
+    jour au dixième vaut 50 000 × 10 % ÷ 25 = 200 €, au maintien 163,89 €.
+    """
+    ctx, calendrier = _forfait()
+    ctx.cumuls["reference_dixieme_conges"] = _reference(50000.0)
+    resultat = calcul_brut_forfait.calculer_salaire_brut_forfait(
+        ctx,
+        calendrier_saisie=calendrier,
+        date_debut_periode=date(2026, 11, 1),
+        date_fin_periode=date(2026, 11, 30),
+        jours_payes_presentes=[{"type": "conges_payes", "date_complete": "2026-11-23"}],
+    )
+    absence, indemnite = _lignes_conges(resultat)
+    assert absence["perte"] == round(3551.41 / 21.67, 2) == 163.89
+    assert indemnite["libelle"] == "Indemnité de congés payés (règle du 1/10ème)"
+    assert indemnite["gain"] == 200.0
+    assert resultat["salaire_brut_total"] == round(3551.41 + 200.0 - 163.89, 2)
+    bulletin = creer_bulletin_final(ctx, resultat["salaire_brut_total"], resultat["lignes_composants_brut"], [], NETS, [], 2026, 11)
+    assert "règle du 1/10ème (soit 200,00 €)" in bulletin["arbitrage_conges"]
+
+
+def test_forfait_le_maintien_reste_quand_il_est_plus_favorable():
+    ctx, calendrier = _forfait()
+    ctx.cumuls["reference_dixieme_conges"] = _reference(36000.0)
+    resultat = calcul_brut_forfait.calculer_salaire_brut_forfait(
+        ctx,
+        calendrier_saisie=calendrier,
+        date_debut_periode=date(2026, 11, 1),
+        date_fin_periode=date(2026, 11, 30),
+        jours_payes_presentes=[{"type": "conges_payes", "date_complete": "2026-11-23"}],
+    )
+    absence, indemnite = _lignes_conges(resultat)
+    assert indemnite["libelle"] == "Indemnité de congés payés"
+    assert absence["perte"] == indemnite["gain"] == 163.89
+    assert resultat["salaire_brut_total"] == 3551.41
+
+
+def test_forfait_sans_salaires_de_reference_le_bulletin_dit_le_maintien_seul():
     ctx = build_test_contexte(statut="Cadre", salaire_base=3551.41)
     ctx.year = 2026
     lignes = calcul_brut_forfait.lignes_des_jours_payes_au_forfait(
+        ctx,
         [{"type": "conges_payes", "date_complete": "2026-11-23"}],
         deja_au_calendrier=set(),
         exclus=set(),
@@ -189,8 +236,8 @@ def test_forfait_l_ecran_ne_dit_pas_que_le_dixieme_a_ete_compare():
     )
     bulletin = creer_bulletin_final(ctx, 3551.41, lignes, [], NETS, [], 2026, 11)
     assert bulletin["arbitrage_conges"] == (
-        "L'indemnité de congés payés est calculée au maintien de salaire (163,89 €) ; "
-        "au forfait jours, le dixième n'est pas encore comparé."
+        "L'indemnité de congés payés a été calculée selon le maintien de salaire (163,89 €). "
+        "Dixième non comparable : rémunération de la période d'acquisition inconnue."
     )
     assert [l["libelle"] for l in bulletin["details_conges"]] == [
         "Absence congés payés (1 jour : 23/11)",
