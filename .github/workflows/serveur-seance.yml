@@ -1,7 +1,7 @@
-# Serveur de test gardé allumé le 08/12/2026 de 6 h 30 à 18 h (Paris), puis rendu à la mise en veille.
+# Serveur de test gardé allumé le 09/12/2026 jusqu'à 18 h (Paris), puis rendu à la mise en veille.
 # L'heure vient du délai d'attente des environnements seance-allumer et seance-eteindre (aucune machine ne tourne pendant l'attente).
 # Branche à part : ne contient que ce fichier, ne déploie rien.
-name: Serveur de test, séance du 08/12
+name: Serveur de test, séance du 09/12
 on:
   push:
     branches: [ci/serveur-seance]
@@ -35,7 +35,7 @@ jobs:
           project_id: ${{ vars.GCP_PROJECT_ID }}
       - name: Garder une instance, sauf si la séance est finie
         run: |
-          if [ "$(date -u +%Y%m%d%H%M)" -ge 202612081655 ]; then echo "séance finie, rien fait"; exit 0; fi
+          if [ "$(date -u +%Y%m%d%H%M)" -ge 202612091655 ]; then echo "séance finie, rien fait"; exit 0; fi
           for k in 1 2 3 4 5; do gcloud run services update "$SERVICE" --region europe-west1 --min 1 --quiet --format=none && exit 0; sleep 60; done; exit 1
   eteindre:
     name: Éteindre
