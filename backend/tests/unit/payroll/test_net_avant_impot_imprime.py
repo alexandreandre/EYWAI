@@ -16,9 +16,10 @@ from app.modules.payroll.domain.net_avant_impot_imprime import net_avant_impot_i
 pytestmark = pytest.mark.unit
 
 
-def _bulletin(net_paye: float, avant_impot: float, impot: float, **autres) -> dict:
+def _bulletin(net_paye: float, avant_impot: float, impot: float, retenu: float = 0.0, **autres) -> dict:
     return {
         "net_a_payer": net_paye,
+        "remboursements_avances": {"total_rembourse": retenu},
         "synthese_net": {
             "net_social_avant_impot": avant_impot,
             "montant_net_social": avant_impot,
@@ -29,7 +30,7 @@ def _bulletin(net_paye: float, avant_impot: float, impot: float, **autres) -> di
 
 
 def test_acompte_et_saisie_retires_avant_impot():
-    bulletin = _bulletin(1141.50, 1591.50, 0.0)
+    bulletin = _bulletin(1141.50, 1591.50, 0.0, retenu=450.0)
     assert net_avant_impot_imprime(bulletin) == 1141.50
     assert construire_pied(bulletin)["net_avant_impot"] == 1141.50
     assert construire_pied(bulletin)["montant_net_social"] == 1591.50
@@ -41,7 +42,7 @@ def test_acompte_et_saisie_retires_avant_impot():
 
 def test_avec_impot_le_bulletin_s_additionne():
     """Jean-René V. : 2 490,41 − 1 000 − 250 = 1 240,41 avant impôt, 109,36 d'impôt, 1 131,05 payés."""
-    assert net_avant_impot_imprime(_bulletin(1131.05, 2490.41, 109.36)) == 1240.41
+    assert net_avant_impot_imprime(_bulletin(1131.05, 2490.41, 109.36, retenu=1250.0)) == 1240.41
 
 
 def test_sans_retenue_rien_ne_change():
@@ -49,4 +50,4 @@ def test_sans_retenue_rien_ne_change():
 
 
 def test_un_bulletin_repris_garde_le_montant_de_l_ancien_logiciel():
-    assert net_avant_impot_imprime(_bulletin(1205.20, 1615.41, 0.0, reprise={"source": "quadra"})) == 1615.41
+    assert net_avant_impot_imprime(_bulletin(1205.20, 1615.41, 0.0, retenu=410.21, reprise={"source": "quadra"})) == 1615.41
