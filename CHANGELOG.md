@@ -11,6 +11,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ### Corrigé
 - Poser une récupération : « Journée », « Demi-journée » ou « Heures » se choisit à l'écran. Une journée retire les heures prévues ce jour-là. Les heures posées se voient au calendrier.
+- Congés d'ancienneté : ils s'ajoutent au N-1 le 1er juin, et ne comptent plus deux fois dans un solde repris de l'ancien logiciel (LEWIS, Cartol). Allumer ou éteindre le réglage ne change plus ces soldes.
 - Tableau des congés du bulletin : « Total pris » compte les jours pris avant Martine, lus sur le dernier bulletin de l'ancien logiciel, puis ceux posés dans Martine. Même chose pour les RTT.
 - Régler les congés payés au maintien sur une société : seuls les brouillons avec des congés passent « À recalculer », plus tous ceux de la société.
 - Événement familial au bulletin : une ligne avec la période et le nombre de jours, suivie du maintien de salaire, pour tous les salariés. Aux heures, un événement posé par « Nouveau congé » n'y apparaissait pas.

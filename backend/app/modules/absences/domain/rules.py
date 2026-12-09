@@ -858,13 +858,6 @@ def _resolve_cp_adjustment_for_ref_date(
             reprise_des_arrets=_date_de_reprise_des_arrets(adjustment, reprise_au),
         ),
     )
-    prev_supp = _supplemental_cp_for_period_end(
-        prev_end,
-        cp_seniority=cp_seniority,
-        employee_ctx=employee_ctx,
-        policy=policy,
-    )
-    prev_acquis += prev_supp
     prev_pris = count_absence_days_taken(
         validated_requests,
         "conge_paye",
@@ -872,6 +865,8 @@ def _resolve_cp_adjustment_for_ref_date(
         period_start=prev_start,
         period_end=prev_end,
     )
+    # Sans les jours d'ancienneté de la période : ils naissent à sa clôture et
+    # s'ajoutent au N-1, en plus du solde qui se reporte.
     rolled_n1_opening = round(closing_prev_n - (prev_acquis - prev_pris), 2)
 
     return dataclasses.replace(
@@ -956,12 +951,19 @@ def compute_cp_period_balances(
         jours_non_assimiles=absences_non_assimilees,
         reprise_des_absences=reprise_des_arrets,
     )
-    prev_supp = _supplemental_cp_for_period_end(
+    # Jours d'ancienneté : le droit s'apprécie « à la date d'expiration de la
+    # période de référence » (convention de la métallurgie, art. 89, texte
+    # consolidé du GIM, 10/06/2024) ; ils s'ajoutent au N-1 le 1er juin. Un solde
+    # repris de l'ancien logiciel après cette date les comprend déjà : les
+    # rajouter les comptait deux fois dès que la société allumait le réglage.
+    anciennete_en_vigueur = _supplemental_cp_for_period_end(
         prev_end,
         cp_seniority=cp_seniority,
         employee_ctx=employee_ctx,
         policy=policy,
     )
+    reprise = adjustment.cp_opening_reference_date or reprise_au
+    prev_supp = 0.0 if reprise is not None and reprise >= current_start else anciennete_en_vigueur
     prev_acquis += prev_supp
     prev_pris = count_absence_days_taken(
         validated_requests,
@@ -992,13 +994,6 @@ def compute_cp_period_balances(
         jours_non_assimiles=absences_non_assimilees,
         reprise_des_absences=reprise_des_arrets,
     )
-    current_supp = _supplemental_cp_for_period_end(
-        current_end,
-        cp_seniority=cp_seniority,
-        employee_ctx=employee_ctx,
-        policy=policy,
-    )
-    current_acquis += current_supp
     days_taken_current = count_absence_days_taken(
         validated_requests,
         "conge_paye",
@@ -1041,7 +1036,8 @@ def compute_cp_period_balances(
             0.0, round(n1_remaining + n_remaining_capped, 2)
         ),
         "cp_seniority_n1": prev_supp,
-        "cp_seniority_n": current_supp,
+        "cp_seniority_n": 0.0,
+        "cp_seniority_en_vigueur": anciennete_en_vigueur,
     }
 
 
@@ -1229,7 +1225,7 @@ def compute_absence_balances(
         employee_ctx=employee_ctx,
         jours_non_assimiles=jours_non_assimiles,
     )
-    seniority_n = float(cp_periods.get("cp_seniority_n") or 0)
+    seniority_n = float(cp_periods.get("cp_seniority_en_vigueur") or 0)
 
     if policy.cp_carryover_enabled:
         cp = {

@@ -4,6 +4,7 @@ Requêtes de lecture — employees, employee_schedules, repos_compensateur_credi
 Pas de logique métier : uniquement lecture Supabase. Comportement identique à l'ancien routeur.
 """
 
+import calendar
 from datetime import date
 from typing import Any, Dict, List, Optional
 
@@ -126,17 +127,21 @@ def list_absence_requests_validated_for_cp(
     return (result.data or []) if result else []
 
 
-def soldes_du_bulletin_repris(employee_id: str, year: int, month: int) -> Optional[Dict[str, Any]]:
-    """Les compteurs de congés du bulletin repris de l'ancien logiciel, sinon None."""
+def dernier_bulletin_repris(employee_id: str) -> Optional[tuple[date, Dict[str, Any]]]:
+    """Le dernier bulletin repris de l'ancien logiciel : la fin de son mois et ses
+    compteurs de congés ; None s'il n'y en a pas."""
     r = (
         supabase.table("payslips")
-        .select("soldes:payslip_data->pied_de_page->solde_conges")
+        .select("year, month, soldes:payslip_data->pied_de_page->solde_conges")
         .eq("employee_id", employee_id)
-        .eq("year", year)
-        .eq("month", month)
         .eq("origine", "importe")
+        .order("year", desc=True)
+        .order("month", desc=True)
         .limit(1)
         .execute()
     )
-    soldes = r.data[0].get("soldes") if r and r.data else None
-    return soldes if isinstance(soldes, dict) else None
+    ligne = r.data[0] if r and r.data else None
+    if not isinstance(ligne, dict) or not isinstance(ligne.get("soldes"), dict):
+        return None
+    annee, mois = int(ligne["year"]), int(ligne["month"])
+    return date(annee, mois, calendar.monthrange(annee, mois)[1]), ligne["soldes"]

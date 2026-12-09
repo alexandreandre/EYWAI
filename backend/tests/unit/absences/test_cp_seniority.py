@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 
 from app.modules.absences.domain.cp_seniority import (
     CpSenioritySettings,
@@ -11,7 +13,7 @@ from app.modules.absences.domain.cp_seniority import (
     compute_cp_seniority_grant,
     resolve_employee_category,
 )
-from app.modules.absences.domain.leave_policy import LeavePolicySettings
+from app.modules.absences.domain.leave_policy import LeavePolicySettings, EmployeeLeaveAdjustment
 from app.modules.absences.domain.rules import (
     compute_absence_balances,
     compute_cp_period_balances,
@@ -186,7 +188,9 @@ class TestLewisAgreementPreset:
 
 
 class TestCpSeniorityBalanceIntegration:
-    def test_compute_cp_period_includes_supplemental(self):
+    def test_les_jours_naissent_a_la_fin_de_la_periode_dans_le_n_1(self):
+        """Convention de la métallurgie, art. 89 : le droit s'apprécie à l'expiration
+        de la période de référence. Rien dans le N en cours."""
         ref = date(2026, 6, 15)
         hire = date(2016, 1, 1)
         ctx = EmployeeCpSeniorityContext(hire_date=hire, statut="Cadre")
@@ -199,8 +203,39 @@ class TestCpSeniorityBalanceIntegration:
             cp_seniority=settings,
             employee_ctx=ctx,
         )
-        assert periods["cp_seniority_n"] == 3
-        assert periods["periode_courante"]["acquis"] >= 3
+        sans = compute_cp_period_balances(hire, [], ref, policy=LeavePolicySettings())
+        assert periods["cp_seniority_n1"] == 3
+        assert periods["n1_remaining"] == sans["n1_remaining"] + 3
+        assert periods["cp_seniority_n"] == 0
+        assert periods["n_remaining"] == sans["n_remaining"]
+
+    @pytest.mark.parametrize("mois", (9, 10, 12))
+    def test_un_solde_repris_les_comprend_deja(self, mois):
+        """Allumer (ou éteindre) les congés d'ancienneté ne change jamais un solde repris
+        de l'ancien logiciel (10/11/2026 : 1 à 3 jours de trop chez LEWIS et Cartol)."""
+        hire = date(2016, 1, 1)
+        ctx = EmployeeCpSeniorityContext(hire_date=hire, statut="Cadre")
+        reprise = EmployeeLeaveAdjustment(
+            cp_n1_opening_balance=-8.0, cp_n_opening_balance=-0.01, cp_opening_reference_date=date(2026, 9, 30)
+        )
+        ref = date(2026, mois, 28) if mois != 9 else date(2026, 9, 30)
+        communs = dict(policy=LeavePolicySettings(), adjustment=reprise)
+        eteint = compute_cp_period_balances(hire, [], ref, **communs)
+        allume = compute_cp_period_balances(
+            hire, [], ref, cp_seniority=_settings_enabled(), employee_ctx=ctx, **communs
+        )
+        assert (allume["n1_remaining"], allume["n_remaining"]) == (eteint["n1_remaining"], eteint["n_remaining"])
+
+    def test_au_1er_juin_suivant_ils_s_ajoutent_au_solde_repris(self):
+        hire = date(2016, 1, 1)
+        ctx = EmployeeCpSeniorityContext(hire_date=hire, statut="Cadre")
+        reprise = EmployeeLeaveAdjustment(cp_n_opening_balance=-2.0, cp_opening_reference_date=date(2026, 9, 30))
+        communs = dict(policy=LeavePolicySettings(), adjustment=reprise)
+        mai = compute_cp_period_balances(hire, [], date(2027, 5, 31), **communs)
+        juin = compute_cp_period_balances(
+            hire, [], date(2027, 6, 30), cp_seniority=_settings_enabled(), employee_ctx=ctx, **communs
+        )
+        assert juin["n1_remaining"] == mai["n_remaining"] + 3
 
     def test_available_cp_includes_seniority(self):
         ref = date(2026, 6, 15)

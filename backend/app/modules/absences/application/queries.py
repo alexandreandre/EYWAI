@@ -18,7 +18,7 @@ from app.core.logging import get_logger
 logger = get_logger("modules.absences.application.queries")
 
 import calendar
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
@@ -61,12 +61,12 @@ from app.modules.absences.infrastructure.providers import (
 )
 from app.modules.absences.application.service import resolve_employee_id_for_user
 from app.modules.absences.infrastructure.queries import (
+    dernier_bulletin_repris,
     get_employee_hire_date,
     get_employee_company_id,
     get_employees_hire_dates_batch,
     get_planned_calendar,
     get_repos_credits_by_employee_year,
-    soldes_du_bulletin_repris,
 )
 from app.modules.absences.infrastructure.repository import absence_repository
 from app.modules.maintenance_settings.application.queries import get_maintenance_settings
@@ -858,10 +858,13 @@ def get_absence_balances_for_payslip(
                 )
     if not sans_la_reprise:
         _poser_les_pris_de_l_ancien_logiciel(
-            balances, employee_id, getattr(adjustment, "cp_opening_reference_date", None), ref_date,
-            lambda jusqu_a: compute_cp_balances_for_bulletin(
+            balances,
+            employee_id,
+            getattr(adjustment, "cp_opening_reference_date", None),
+            ref_date,
+            compteurs_jusqu_a=lambda jour: compute_cp_balances_for_bulletin(
                 hire_date,
-                conges_jusqu_a(validated_list, jusqu_a),
+                conges_jusqu_a(validated_list, jour),
                 ref_date,
                 policy=policy,
                 adjustment=adjustment,
@@ -869,6 +872,7 @@ def get_absence_balances_for_payslip(
                 jours_non_assimiles=absences_non_assimilees,
                 **extras,
             ),
+            report_sur_n1=bool(getattr(policy, "cp_carryover_enabled", True)),
         )
     return poser_les_ajustements_des_compteurs(balances)
 
@@ -878,35 +882,58 @@ def _poser_les_pris_de_l_ancien_logiciel(
     employee_id: str,
     reprise: date | None,
     ref_date: date,
+    *,
     compteurs_jusqu_a: Callable[[date], dict[str, dict]],
+    report_sur_n1: bool = True,
 ) -> None:
-    """`pris_repris` : les congés pris chez l'ancien logiciel, lus sur son dernier
-    bulletin (le mois de la reprise), pour que « Total pris » les compte (retour
-    d'Elsa du 08/12). Moins ceux que Martine compte déjà jusqu'à cette date.
+    """`pris_repris` : ce que « Total pris » doit compter en plus des congés que
+    Martine décompte (retour d'Elsa du 08/12) : les jours pris chez l'ancien
+    logiciel, lus sur son dernier bulletin, et ceux qu'un recalage à la main a
+    absorbés depuis. Aucun solde ne change.
 
-    Sans bulletin repris à cette date, ou une période de congés plus tard, rien
-    n'est posé : l'impression retombe sur l'ajustement. Aucun solde ne change.
+    Sans bulletin repris, ou à la période de congés suivante, rien n'est posé :
+    l'impression retombe sur l'ajustement.
     """
     if reprise is None or reprise > ref_date:
         return
     try:
-        repris = soldes_du_bulletin_repris(employee_id, reprise.year, reprise.month)
+        repris = dernier_bulletin_repris(employee_id)
+        if repris is None:
+            return
+        fin_du_bulletin, soldes = repris
+        courant = (balances.get("conges_payes") or {}).get("periode")
+        if fin_du_bulletin > reprise or (soldes.get("conges_payes") or {}).get("periode") != courant:
+            return
+        # Congés posés dans Martine, puis absorbés par un recalage plus récent.
+        absorbes = 0.0
+        if fin_du_bulletin < reprise:
+            absorbes = count_absence_days_taken(
+                absence_repository.list_validated_for_employees([employee_id], avec_coupure_de_reprise=False),
+                "conge_paye",
+                reprise,
+                period_start=fin_du_bulletin + timedelta(days=1),
+                period_end=reprise,
+            )
+        avant = compteurs_jusqu_a(reprise)
     except Exception:  # un affichage : jamais de bulletin empêché
-        logger.warning("Bulletin repris illisible pour %s", employee_id, exc_info=True)
+        logger.warning("Congés pris avant la reprise illisibles pour %s", employee_id, exc_info=True)
         return
-    courant = (balances.get("conges_payes") or {}).get("periode")
-    if not repris or not courant or (repris.get("conges_payes") or {}).get("periode") != courant:
-        return
-    avant = compteurs_jusqu_a(reprise)
-    for cle, ligne in (("conges_payes", "periode_courante"), ("conges_payes_periode_precedente", "periode_precedente")):
-        compteur, ancien = balances.get(cle), repris.get(cle)
+    n1 = soldes.get("conges_payes_periode_precedente") or {}
+    sur_n1 = min(absorbes, max(0.0, float(n1.get("solde") or 0.0))) if report_sur_n1 else 0.0
+    for cle, ligne, en_plus in (
+        ("conges_payes_periode_precedente", "periode_precedente", sur_n1),
+        ("conges_payes", "periode_courante", absorbes - sur_n1),
+    ):
+        compteur, ancien = balances.get(cle), soldes.get(cle)
         if not isinstance(compteur, dict) or not isinstance(ancien, dict):
             continue
         if ancien.get("periode") != compteur.get("periode"):
             continue
         balances[cle] = {
             **compteur,
-            "pris_repris": round(float(ancien.get("pris") or 0.0) - float(avant[ligne].get("pris") or 0.0), 2),
+            "pris_repris": round(
+                float(ancien.get("pris") or 0.0) + en_plus - float(avant[ligne].get("pris") or 0.0), 2
+            ),
         }
 
 
