@@ -40,8 +40,9 @@ def refus_modification(ancienne: Mapping[str, Any]) -> str | None:
     if type_ not in TYPES_MODIFIABLES:
         if type_.startswith("arret"):
             return (
-                "Un arrêt ne se modifie pas ici : ses dates portent les IJSS et la DSN. "
-                "Annulez-le puis ressaisissez-le."
+                "Un arrêt ne se modifie pas ici : sa nature, son type et sa subrogation "
+                "se changent dans « Arrêts & IJ » ; pour ses dates, qui portent les IJSS "
+                "et la DSN, annulez-le puis ressaisissez-le."
             )
         return "Ce type d'absence ne se modifie pas après création."
     statut = str(ancienne.get("status") or "")

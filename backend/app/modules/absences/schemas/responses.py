@@ -32,6 +32,8 @@ class AbsenceRequest(BaseModel):
     jours_payes: float | None = None  # Pour conge_paye : jours décomptés du solde (demande entière depuis le 12/10)
     demi_journees: dict[str, str] | None = None  # {"2026-09-14": "matin"} — demi-journées de CP
     arret_type: str | None = None
+    # Subrogation d'un arrêt (None hors arrêt) : l'écran la montre et la modifie.
+    subrogation_active: bool | None = None
     manager_approved_at: datetime | None = None
     manager_rejected_at: datetime | None = None
     manager_rejection_reason: str | None = None

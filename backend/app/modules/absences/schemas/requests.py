@@ -236,6 +236,14 @@ class AbsenceRequestCreate(BaseModel):
         return self
 
 
+class AbsenceArretUpdate(BaseModel):
+    """Nature, type d'arrêt ou subrogation d'un arrêt déjà posé ; un champ absent ne change pas."""
+
+    type: Optional[AbsenceType] = None
+    arret_type: Optional[ArretType] = None
+    subrogation_active: Optional[bool] = None
+
+
 class AbsenceDateAccidentUpdate(BaseModel):
     """Date de l'accident ou de la première constatation d'un arrêt ; None la retire."""
 

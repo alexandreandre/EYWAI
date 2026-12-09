@@ -87,6 +87,7 @@ from app.modules.absences.schemas.requests import (
     AbsenceRequestBulkCreate,
     AbsenceRequestCreate,
     AbsenceRequestModification,
+    AbsenceArretUpdate,
     AbsenceDateAccidentUpdate,
     AbsenceRequestStatusUpdate,
     ManagerApprovalRequest,
@@ -762,6 +763,57 @@ def update_absence_date_accident(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return _enrich_single_absence_row(ligne)
+
+
+@router.patch("/requests/{request_id}/arret", response_model=AbsenceRequest)
+def modifier_arret_pose(
+    request_id: str,
+    payload: AbsenceArretUpdate,
+    http_request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    """Nature, type d'arrêt ou subrogation d'un arrêt déjà posé, sans l'annuler (RH).
+
+    Retour d'Elsa du 09/12 : annuler puis ressaisir pour changer la subrogation
+    avait changé la nature de l'arrêt. Les jours, pièces et IJ saisies restent.
+    """
+    from app.modules.absences.application.modifier_arret import modifier_arret
+
+    company_id = _require_rh_company_context(current_user)
+    avant = absence_router.get_absence_by_id(request_id) or {}
+    try:
+        ligne = modifier_arret(
+            request_id,
+            company_id,
+            type_=payload.type,
+            arret_type=payload.arret_type,
+            subrogation_active=payload.subrogation_active,
+        )
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    try:
+        log_audit_event(
+            company_id=company_id,
+            user_id=str(current_user.id),
+            user_email=current_user.email,
+            action="absence.arret.update",
+            resource_type="absence_request",
+            resource_id=str(request_id),
+            details={
+                "employee_id": str(ligne.get("employee_id") or ""),
+                "avant": {k: avant.get(k) for k in ("type", "arret_type", "subrogation_active")},
+                "apres": {k: ligne.get(k) for k in ("type", "arret_type", "subrogation_active")},
+            },
+            ip_address=http_request.client.host if http_request.client else None,
+        )
+    except Exception:
+        logger.exception("Journal d'audit non écrit pour la modification de l'arrêt %s", request_id)
+    notes = list(ligne.get("notes") or [])
+    return {**_enrich_single_absence_row(ligne), "notes": notes}
 
 
 @router.put("/requests/{request_id}/jours", response_model=AbsenceRequest)

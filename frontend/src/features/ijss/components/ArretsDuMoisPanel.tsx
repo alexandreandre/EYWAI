@@ -65,6 +65,7 @@ import { ControleIndisponible } from '@/features/payroll/components/ControleIndi
 import { useActiveCompanyId } from '@/hooks/queries/useCompanyId';
 import { useToast } from '@/hooks/use-toast';
 import { libelleTypeArret } from '@/lib/employeeAbsencesUtils';
+import { ModifierArretSection } from './ModifierArretSection';
 import { getUserErrorMessage } from '@/lib/errorMessages';
 
 const LIBELLES_NATURE: Record<string, string> = {
@@ -533,6 +534,21 @@ function FicheArret({
                 <span className="text-muted-foreground">Maintien en {libelleMois} : </span>
                 {maintien?.texte}
               </p>
+              <div className="pt-2">
+                <ModifierArretSection
+                  key={arret.absence_id}
+                  absenceId={arret.absence_id}
+                  arret={{
+                    type: arret.type,
+                    arret_type: arret.arret_type,
+                    subrogation_active: arret.subrogation_active,
+                  }}
+                  onModifie={() => {
+                    rafraichir();
+                    onClose();
+                  }}
+                />
+              </div>
             </section>
 
             <section className="mt-6 space-y-3 rounded-md border p-4">

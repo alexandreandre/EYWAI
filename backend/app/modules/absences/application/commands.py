@@ -351,6 +351,12 @@ def create_absence_request(
     arret_type = getattr(request_data, "arret_type", None)
     if isinstance(arret_type, str) and arret_type:
         db_data["arret_type"] = arret_type
+    # La subrogation choisie à la création est gardée : la validation ne la
+    # recalcule que si elle est vide (retour du 09/12 : un arrêt posé « sans
+    # subrogation » puis validé sans la redire prenait le réglage de la société).
+    subrogation = getattr(request_data, "subrogation_active", None)
+    if isinstance(subrogation, bool) and absence_type in IJSS_ELIGIBLE_TYPES:
+        db_data["subrogation_active"] = subrogation
 
     return absence_repository.create(db_data)
 

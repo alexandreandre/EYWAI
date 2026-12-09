@@ -53,6 +53,8 @@ export interface AbsenceRequest {
   /** Repos compensateur en heures : {"2026-09-14": 2} — la journée reste travaillée. */
   heures_par_jour?: Record<string, number> | null;
   arret_type?: ArretType | null;
+  /** Subrogation d'un arrêt (null hors arrêt). */
+  subrogation_active?: boolean | null;
   /** Saisie RH au-delà du solde (RTT, congés payés) : posée malgré tout, à dire. */
   avertissement?: string | null;
   /**
@@ -201,6 +203,17 @@ export interface AbsenceCreationPayload {
   /** Arrêt saisi par la RH : subrogation choisie ; absente = règle de la société. */
   subrogation_active?: boolean;
 }
+
+/** Ce qu'on change d'un arrêt déjà posé ; un champ absent ne change pas. */
+export interface ModificationArretPayload {
+  type?: AbsenceRequest['type'];
+  arret_type?: ArretType;
+  subrogation_active?: boolean;
+}
+
+/** (RH) Nature, type d'arrêt ou subrogation d'un arrêt déjà posé, sans l'annuler. */
+export const modifierArret = (id: string, payload: ModificationArretPayload) =>
+  apiClient.patch<AbsenceRequest>(`/api/absences/requests/${id}/arret`, payload);
 
 /** (RH) Date de l'accident ou de la première constatation d'un arrêt déjà saisi. */
 export const updateAbsenceDateAccident = (id: string, date_accident: string | null) =>
