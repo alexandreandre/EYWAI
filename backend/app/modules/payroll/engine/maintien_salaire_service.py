@@ -1318,8 +1318,7 @@ def _calculer_maintien_employeur(
             logger.warning("Taux horaire du maintien illisible : maintien en jours ouvrés à 0 €", exc_info=True)
             signaler_repli(contexte, CODE_REPLI_TAUX_MAINTIEN)
             taux_horaire_base = 0.0
-        # L'absence est retenue à l'horaire réel du mois (R-381) : la journée
-        # maintenue se valorise au même taux.
+        # La journée maintenue se valorise au taux de la retenue d'absence.
         taux_horaire_base *= float(getattr(contexte, "coefficient_horaire_reel", 1.0) or 1.0)
         # Une journée maintenue restitue ce que l'absence a retiré : la base
         # légale ET la quote-part d'heures sup structurelles de la journée. Sans
@@ -2023,7 +2022,7 @@ def _base_des_jours(
         mois_entier=bool(mois_entier),
         jours_du_mois=jours_du_mois,
         salaire_du_mois=salaire,
-        # Même taux que la retenue d'absence (horaire réel du mois, R-381).
+        # Même taux que la retenue d'absence.
         taux_horaire_base=taux_horaire_base
         * float(getattr(contexte, "coefficient_horaire_reel", 1.0) or 1.0),
         duree_hebdo=duree_hebdo,

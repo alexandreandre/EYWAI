@@ -11,6 +11,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - « Valider les bulletins prêts » : liste à cocher, un salarié décoché reste en brouillon.
 
 ### Corrigé
+- Contrats à l'heure : une absence se retient au taux de base, comme au cabinet. Au-delà de la moitié du mois, jamais plus que les jours non travaillés.
 - Poser une récupération : « Journée », « Demi-journée » ou « Heures » se choisit à l'écran. Une journée retire les heures prévues ce jour-là. Les heures posées se voient au calendrier.
 - Congés d'ancienneté : ils s'ajoutent au N-1 le 1er juin, et ne comptent plus deux fois dans un solde repris de l'ancien logiciel (LEWIS, Cartol). Allumer ou éteindre le réglage ne change plus ces soldes.
 - Tableau des congés du bulletin : « Total pris » compte les jours pris avant Martine, lus sur le dernier bulletin de l'ancien logiciel, puis ceux posés dans Martine. Même chose pour les RTT.

@@ -1,9 +1,7 @@
-"""R-381 : la retenue d'absence se calcule à l'horaire réel du mois.
+"""La retenue d'absence se fait au taux de base (retour du 08/12/2026).
 
-Cass. soc. 11/02/1982, n° 80-40.359 : salaire du mois divisé par les heures de
-travail du mois considéré (lu via Human Avocats, Payfit et Fiche-paie : Légifrance
-ne s'ouvre pas). Un réglage de société garde le taux moyen pour une convention
-qui l'imposerait.
+Une société peut choisir l'horaire réel du mois (R-381 ; Cass. soc. 11/02/1982,
+n° 80-40.359) : salaire du mois divisé par les heures de travail de ce mois-là.
 """
 
 from datetime import date
@@ -26,8 +24,11 @@ JOURS_MOYENS = 151.67 / 7
 SALAIRE = 2000.0
 
 
-def _contexte(**kwargs):
-    return build_test_contexte(salaire_base=SALAIRE, duree_hebdo=35.0, **kwargs)
+def _contexte(methode="horaire_reel", **kwargs):
+    ctx = build_test_contexte(salaire_base=SALAIRE, duree_hebdo=kwargs.pop("duree_hebdo", 35.0), **kwargs)
+    if methode:
+        ctx.entreprise.setdefault("parametres_paie", {})["methode_retenue_absence"] = methode
+    return ctx
 
 
 def _absence(iso, type_ev="absence_non_remuneree", heures=7.0):
@@ -68,12 +69,55 @@ def test_tous_les_jours_du_mois_retiennent_le_salaire():
     assert retenue == pytest.approx(SALAIRE, abs=0.5)
 
 
-def test_le_reglage_de_societe_garde_le_taux_moyen():
-    ctx = _contexte()
-    ctx.entreprise.setdefault("parametres_paie", {})["methode_retenue_absence"] = "taux_moyen"
-    assert coefficient_horaire_reel(ctx, date(2026, 7, 7)) == 1.0
-    res = calculer_salaire_brut(ctx, [_absence("2026-07-07")], *JUILLET, [])
-    assert _ligne(res, "Absence non rémunérée")["perte"] == pytest.approx(round(7 * SALAIRE / 151.67, 2), abs=0.01)
+@pytest.mark.parametrize("periode,jour", [(JUILLET, "2026-07-07"), (FEVRIER, "2026-02-03")])
+def test_sans_reglage_l_absence_se_retient_au_taux_de_base(periode, jour):
+    """Le taux imprimé de l'absence est celui du salaire de base, mois court ou long."""
+    res = calculer_salaire_brut(_contexte(methode=None), [_absence(jour)], *periode, [])
+    ligne, base = _ligne(res, "Absence non rémunérée"), _ligne(res, "Salaire de base")
+    assert ligne["taux"] == base["taux"]
+    assert ligne["perte"] == pytest.approx(round(7 * SALAIRE / 151.67, 2), abs=0.01)
+
+
+def test_a_39_h_la_retenue_se_partage_comme_le_cabinet():
+    """7,8 h : 7 h au taux de base, 0,8 h au taux des heures sup de l'horaire."""
+    res = calculer_salaire_brut(
+        _contexte(methode=None, duree_hebdo=39.0), [_absence("2026-07-07", heures=7.8)], *JUILLET, []
+    )
+    ligne, base = _ligne(res, "Absence non rémunérée"), _ligne(res, "Salaire de base")
+    assert (ligne["quantite"], ligne["taux"]) == (7.0, base["taux"])
+
+
+def _arrets(periode, sauf=()):
+    debut, fin = periode
+    jours = [date(debut.year, debut.month, j) for j in range(1, fin.day + 1)]
+    return [
+        {**_absence(j.isoformat(), "arret_maladie"), "arret_type": "maladie_simple"}
+        for j in jours
+        if j.weekday() < 5 and j.day not in sauf
+    ]
+
+
+@pytest.mark.parametrize("periode", [JUILLET, FEVRIER])
+def test_sans_reglage_un_mois_entier_d_absence_retient_le_salaire(periode):
+    res = calculer_salaire_brut(_contexte(methode=None), _arrets(periode), *periode, [], nb_jours_travail_planifies=0)
+    assert res["salaire_brut_total"] == pytest.approx(0.0, abs=0.01)
+
+
+def test_le_seul_jour_travaille_d_un_mois_long_est_paye():
+    """Juillet, 22 jours d'absence sur 23 : au taux de base, le brut serait négatif."""
+    res = calculer_salaire_brut(_contexte(methode=None), _arrets(JUILLET, sauf=(1,)), *JUILLET, [], nb_jours_travail_planifies=1)
+    assert res["salaire_brut_total"] == pytest.approx(SALAIRE / 23, abs=0.5)
+
+
+def test_jusqu_a_la_moitie_du_mois_le_taux_reste_celui_de_base():
+    res = calculer_salaire_brut(_contexte(methode=None), _arrets(JUILLET, sauf=range(16, 32)), *JUILLET, [])
+    arret = next(l for l in res["lignes_composants_brut"] if l.get("is_arret_maladie"))
+    assert arret["taux"] == _ligne(res, "Salaire de base")["taux"]
+
+
+def test_un_mi_temps_therapeutique_garde_l_horaire_reel():
+    jour = {**_absence("2026-07-07", "arret_maladie"), "mi_temps_therapeutique": True}
+    assert coefficient_horaire_reel(_contexte(methode=None), date(2026, 7, 8), [jour]) == pytest.approx(JOURS_MOYENS / 23)
 
 
 def test_le_mois_d_entree_garde_son_prorata():
