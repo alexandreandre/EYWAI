@@ -27,6 +27,15 @@ export const libelleSemaines = (semaines: number[]): string => {
 export const estSurLeMoisCivil = (fenetre: PeriodeVariables): boolean =>
   fenetre.debut === fenetre.mois_civil[0] && fenetre.fin === fenetre.mois_civil[1];
 
+/**
+ * L'activité partielle ne suit pas la fenêtre des variables : le bulletin paie
+ * les jours chômés du mois civil, du 1er au dernier jour (R5122-14, côté
+ * serveur `bornes_du_bulletin`). Dit à côté d'une fenêtre décalée, pour qu'on
+ * ne croie pas les jours de fin de mois perdus (LEWIS, retour d'Elsa du 08/12).
+ */
+export const libelleActivitePartielle = (fenetre: PeriodeVariables): string =>
+  `Activité partielle : mois civil, du ${formatFr(fenetre.mois_civil[0])} au ${formatFr(fenetre.mois_civil[1])}.`;
+
 const MOIS_EN_CLAIR = [
   'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
   'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',

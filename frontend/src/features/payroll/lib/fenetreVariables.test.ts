@@ -4,6 +4,7 @@ import {
   messageEchecFenetre,
   estSurLeMoisCivil,
   formatFr,
+  libelleActivitePartielle,
   libelleSemaines,
 } from './fenetreVariables';
 import type { PeriodeVariables } from '@/api/periodeVariables';
@@ -43,6 +44,14 @@ describe('libelleSemaines', () => {
 
   it('rend une chaîne vide sans semaine', () => {
     expect(libelleSemaines([])).toBe('');
+  });
+});
+
+describe('libelleActivitePartielle', () => {
+  it('dit le mois civil, pas la fenêtre décalée des variables', () => {
+    expect(libelleActivitePartielle(COLORPLAST_JUILLET)).toBe(
+      'Activité partielle : mois civil, du 01/07/2026 au 31/07/2026.',
+    );
   });
 });
 

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import {
   estSurLeMoisCivil,
   formatFr,
+  libelleActivitePartielle,
   libelleSemaines,
 } from '@/features/payroll/lib/fenetreVariables';
 import {
@@ -95,6 +96,7 @@ export function BlocPeriodeVariables({ year, month, lectureSeule = false }: Prop
           Du <strong>{formatFr(fenetre.debut)}</strong> au{' '}
           <strong>{formatFr(fenetre.fin)}</strong> — {libelleSemaines(fenetre.semaines)}.
         </p>
+        <p className="text-sm text-muted-foreground">{libelleActivitePartielle(fenetre)}</p>
         {mentionBulletins}
         <Button
           type="button"
@@ -116,6 +118,7 @@ export function BlocPeriodeVariables({ year, month, lectureSeule = false }: Prop
         Du <strong>{formatFr(fenetre.debut)}</strong> au{' '}
         <strong>{formatFr(fenetre.fin)}</strong> — {libelleSemaines(fenetre.semaines)}.
       </p>
+      <p className="text-sm text-muted-foreground">{libelleActivitePartielle(fenetre)}</p>
       <p className="text-xs text-muted-foreground">
         Le début est la suite du mois précédent et n'est pas modifiable.
       </p>

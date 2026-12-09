@@ -40,7 +40,7 @@ export function EmployeeDetailSaisiesTab({
                   {fenetre && !estSurLeMoisCivil(fenetre) ? (
                     <>
                       {" "}Heures sup et paniers sont comptés du {formatFr(fenetre.debut)} au{" "}
-                      {formatFr(fenetre.fin)}.
+                      {formatFr(fenetre.fin)} ; l'activité partielle, sur le mois civil.
                     </>
                   ) : null}
                 </CardDescription>
