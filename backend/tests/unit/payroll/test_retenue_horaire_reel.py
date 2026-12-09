@@ -116,7 +116,7 @@ def test_jusqu_a_la_moitie_du_mois_le_taux_reste_celui_de_base():
 
 
 def test_un_mi_temps_therapeutique_garde_l_horaire_reel():
-    jour = {**_absence("2026-07-07", "arret_maladie"), "mi_temps_therapeutique": True}
+    jour = {**_absence("2026-07-07", "arret_maladie"), "arret_type": "mi_temps_therapeutique"}
     assert coefficient_horaire_reel(_contexte(methode=None), date(2026, 7, 8), [jour]) == pytest.approx(JOURS_MOYENS / 23)
 
 

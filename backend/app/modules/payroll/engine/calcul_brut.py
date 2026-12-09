@@ -233,7 +233,7 @@ def coefficient_horaire_reel(
         jour_absent = date.fromisoformat(evenement["date_complete"])
         if (jour_absent.year, jour_absent.month) != (jour.year, jour.month):
             continue
-        if evenement.get("mi_temps_therapeutique"):
+        if evenement.get("arret_type") == "mi_temps_therapeutique":
             return reel
         if (
             str(evenement.get("type") or "").startswith(TYPES_RETENUS)
