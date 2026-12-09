@@ -130,6 +130,24 @@ class TestDemandes:
         )
         assert jours == frozenset({date(2026, 10, 5)})
 
+    @pytest.mark.parametrize("nature", ["arret_maternite", "arret_paternite"])
+    def test_conge_supplementaire_de_naissance_est_non_assimile(self, nature):
+        """L3141-5 ne le cite pas ; L1225-46-3 ne l'assimile que pour l'ancienneté
+        (lus sur code.travail.gouv.fr le 09/12/2026)."""
+        jours = jours_non_assimiles_des_demandes(
+            [
+                {
+                    "type": nature,
+                    "arret_type": "conge_supplementaire_naissance",
+                    "status": "validated",
+                    "selected_days": ["2026-10-01", "2026-10-02", "2026-10-03"],
+                },
+                {"type": nature, "arret_type": "maternite", "status": "validated", "selected_days": ["2026-10-05"]},
+                {"type": nature, "arret_type": "paternite", "status": "validated", "selected_days": ["2026-10-06"]},
+            ]
+        )
+        assert jours == frozenset({date(2026, 10, 1), date(2026, 10, 2), date(2026, 10, 3)})
+
 
 class TestAcquis:
     def test_mois_absent_n_acquiert_rien(self):
@@ -195,6 +213,27 @@ class TestAcquis:
             date(2026, 6, 1), demandes, date(2026, 10, 31), policy=OUVRES
         )
         assert lignes["periode_courante"]["acquis"] == pytest.approx(8.33)
+
+    def test_conge_de_naissance_retire_comme_un_sans_solde(self):
+        """Congé du 01/10 au 09/10 (jours calendaires, comme tout arrêt) : 7 jours
+        ouvrés absents, le même acquis qu'un sans solde sur ces 7 jours."""
+        neuf_jours = [(date(2026, 10, 1) + timedelta(days=i)).isoformat() for i in range(9)]
+        conge = [{
+            "type": "arret_maternite",
+            "arret_type": "conge_supplementaire_naissance",
+            "status": "validated",
+            "selected_days": neuf_jours,
+        }]
+        sans_solde = [{
+            "type": "sans_solde",
+            "status": "validated",
+            "selected_days": [j.isoformat() for j in sorted(_jours_ouvres(date(2026, 10, 1), date(2026, 10, 9)))],
+        }]
+        avec_conge = compute_cp_balances_for_bulletin(date(2026, 6, 1), conge, date(2026, 10, 31), policy=OUVRES)
+        avec_sans_solde = compute_cp_balances_for_bulletin(date(2026, 6, 1), sans_solde, date(2026, 10, 31), policy=OUVRES)
+        sans_rien = compute_cp_balances_for_bulletin(date(2026, 6, 1), [], date(2026, 10, 31), policy=OUVRES)
+        assert avec_conge["periode_courante"]["acquis"] == avec_sans_solde["periode_courante"]["acquis"]
+        assert avec_conge["periode_courante"]["acquis"] < sans_rien["periode_courante"]["acquis"]
 
     def test_ouvrables_meme_regle(self):
         acquis = calculate_acquired_cp(

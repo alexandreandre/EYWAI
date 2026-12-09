@@ -152,7 +152,8 @@ def test_l_indemnite_de_la_cpam_n_est_pas_estimee():
 def test_la_rh_est_prevenue_de_l_indemnite_et_des_conges_payes():
     alertes = " ".join(_conge(_settings())["alertes"])
     assert "versée par la CPAM" in alertes
-    assert "L3141-5" in alertes
+    assert "n'en acquiert pas" in alertes
+    assert "À vérifier" not in alertes
 
 
 def test_le_motif_dit_le_conge_meme_sans_anciennete():
@@ -174,9 +175,13 @@ def test_le_bulletin_dit_le_conge():
     assert LIBELLES_ARRET[nature] == "congé supplémentaire de naissance"
 
 
-def test_le_dixieme_ne_retient_pas_le_taux_de_la_maladie():
-    assert part_reconstituee(CSN) == 1.0
-    assert part_reconstituee("Absence congé supplémentaire de naissance du 04/01/27") == 1.0
+def test_le_dixieme_ne_reconstitue_aucun_salaire():
+    """Pas une période de travail effectif pour les congés (L3141-5, L1225-46-3)."""
+    assert part_reconstituee(CSN) == 0.0
+    assert part_reconstituee("Absence congé supplémentaire de naissance du 04/01/27") == 0.0
+    # Le congé de naissance de trois jours (événement familial) ne change pas.
+    assert part_reconstituee("Absence congé de naissance") == 0.0
+    assert part_reconstituee("Absence maternité") == 1.0
 
 
 @pytest.mark.parametrize("nature", ["arret_maternite", "arret_paternite"])

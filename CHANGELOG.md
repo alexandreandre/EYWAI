@@ -14,6 +14,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Un CDD déjà renouvelé avant Martine (fin plus tardive que celle de l'ancienne DSN) compte ce renouvellement : le suivant est le 2e, l'historique dit « fait avant Martine ».
 
 ### Corrigé
+- Congé supplémentaire de naissance : il n'acquiert plus de congés payés (la loi ne le compte comme du travail que pour l'ancienneté), et le dixième ne reconstitue aucun salaire pour lui. L'avis « à vérifier » du bulletin devient une phrase sûre.
 - Onglet « Détail » et état récapitulatif : un jour de congé retire ses heures (6,20 ou 7 h), et non 1 h.
 - Poser une récupération : « Journée », « Demi-journée » ou « Heures » se choisit à l'écran. Une journée retire les heures prévues ce jour-là. Les heures posées se voient au calendrier.
 - Congés d'ancienneté : ils s'ajoutent au N-1 le 1er juin, et ne comptent plus deux fois dans un solde repris de l'ancien logiciel (LEWIS, Cartol). Allumer ou éteindre le réglage ne change plus ces soldes.

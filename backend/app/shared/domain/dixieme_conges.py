@@ -41,7 +41,8 @@ def _montant(ligne: Mapping[str, Any], cle: str) -> float:
 
 
 def part_reconstituee(libelle: Any) -> float:
-    """L3141-24 I : maladie ordinaire 80 %, AT/MP et parentalité 100 %.
+    """L3141-24 I : maladie ordinaire 80 %, AT/MP et parentalité 100 %, congé
+    supplémentaire de naissance 0 %.
 
     Le temps partiel thérapeutique n'est pas une suspension pour arrêt : pas
     de salaire fictif à 80 % (Service public F144, rémunération du travail
@@ -52,6 +53,11 @@ def part_reconstituee(libelle: Any) -> float:
     texte = texte_normalise(libelle)
     if "therapeutique" in texte:
         return 0.0
+    # Le congé supplémentaire de naissance n'est pas une période de travail
+    # effectif pour les congés (L3141-5 ne le cite pas ; L1225-46-3 ne
+    # l'assimile que pour l'ancienneté) : aucun salaire reconstitué.
+    if "naissance" in texte and "supplementaire" in texte:
+        return 0.0
     if "non professionnel" in texte or "non professionnelle" in texte:
         return 0.8
     if texte in {"at", "a t", "at mp"} or re.search(r"\b(?:absence|arret) (?:at|a t)\b", texte):
@@ -59,7 +65,6 @@ def part_reconstituee(libelle: Any) -> float:
     if any(mot in texte for mot in (
         "accident travail", "accident du travail", "accident trajet", "accident de trajet",
         "rechute at", "maladie professionnelle", "maternite", "paternite", "adoption",
-        "conge supplementaire naissance", "conge supplementaire de naissance",
         "activite partielle", "chomage partiel",
     )):
         return 1.0

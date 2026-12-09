@@ -875,9 +875,9 @@ ALERTE_CONGE_NAISSANCE_INDEMNITE = (
     "et ne la porte pas au bulletin."
 )
 ALERTE_CONGE_NAISSANCE_CONGES_PAYES = (
-    "Congés payés pendant le congé supplémentaire de naissance : Martine les acquiert "
-    "comme pendant un congé paternité, mais la version de l'article L3141-5 qu'elle a "
-    "pu lire (24/12/2025) ne cite pas ce congé. À vérifier."
+    "Congés payés : le congé supplémentaire de naissance n'en acquiert pas. L'article "
+    "L3141-5 ne le compte pas comme du travail effectif, et L1225-46-3 ne l'assimile "
+    "que pour l'ancienneté. Si un accord en donne, ajoutez-les à la main."
 )
 
 
