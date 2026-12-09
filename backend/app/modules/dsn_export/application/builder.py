@@ -12,6 +12,10 @@ from app.modules.dsn_export.domain.changement_convention import (
     bloc_changement_convention,
     idcc_du_mois,
 )
+from app.modules.dsn_export.domain.changement_nature import (
+    bloc_changement_nature,
+    contrat_du_mois,
+)
 from app.modules.dsn_export.domain.changement_pcs import bloc_changement_pcs, pcs_du_mois
 from app.modules.dsn_export.domain.changement_temps_travail import (
     blocs_changement_temps_travail,
@@ -1082,6 +1086,8 @@ def build_individu_from_payroll(
         _classification(employee), period, (unite, q_ref, quotite, modalite)
     )
     nature = map_contract_nature_to_dsn(employee.get("contract_type"))
+    # Un mois antérieur au passage en CDI se déclare avec l'ancienne nature.
+    nature, _, _ = contrat_du_mois(_classification(employee), period, nature, "", "")
     statut = map_statut_to_dsn(employee.get("statut"), is_cadre=_is_cadre(employee))
     date_debut = iso_to_dsn_date(debut_du_contrat(employee))
     if not date_debut:
@@ -1539,14 +1545,18 @@ def build_individu_from_payroll(
     date_fin_prev = iso_to_dsn_date(
         employee.get("contract_end_date") or employee.get("date_fin_contrat")
     ) or _fin_reprise_du_contrat(reprise, date_debut)
-    if date_fin_prev:
-        rubriques_contrat["S21.G00.40.010"] = date_fin_prev
     motif_recours = str(
         classification.get("motif_recours")
         or employee.get("motif_recours_cdd")
         or reprise.get("motif_recours")
         or ""
     )
+    # Avant un passage en CDI : la fin prévue et le motif du CDD ; un CDI n'en déclare pas.
+    _, date_fin_prev, motif_recours = contrat_du_mois(
+        classification, period, nature, date_fin_prev, motif_recours
+    )
+    if date_fin_prev:
+        rubriques_contrat["S21.G00.40.010"] = date_fin_prev
     if motif_recours:
         rubriques_contrat["S21.G00.40.021"] = motif_recours
     if idcc:
@@ -2015,6 +2025,11 @@ def build_parsed_dsn_from_payroll(
                         debut_du_contrat(employee),
                     )
                 )
+                nature_changee = bloc_changement_nature(
+                    _classification(employee), period, periodes_declarees, debut_du_contrat(employee)
+                )
+                if nature_changee:
+                    changements.append(nature_changee)
                 if changements:
                     ind.contrats[0].changements = changements
             precedent = row.get("contrat_precedent")

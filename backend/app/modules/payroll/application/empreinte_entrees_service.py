@@ -107,8 +107,11 @@ _CLES_SAISIE = (
 #: Clés de `specificites_paie` que seules la DSN (export et import) lisent :
 #: les poser ou les corriger ne change aucun bulletin.
 #: `jtc_atelier` n'est lu que par le calcul annuel des JTC (janvier) : aucun
-#: bulletin ne le lit non plus.
-_SPECIFICITES_DSN_SEULE = frozenset({"affiliations_psc", "dsn_reprise", "jtc_atelier"})
+#: bulletin ne le lit non plus. `historique_contrat` (renouvellements, passage en
+#: CDI : 09/12/2026) n'est lu que par l'écran.
+_SPECIFICITES_DSN_SEULE = frozenset(
+    {"affiliations_psc", "dsn_reprise", "jtc_atelier", "historique_contrat"}
+)
 #: Clés de la prévoyance de la fiche qu'aucun calcul ne lit (le moteur ne lit que
 #: `adhesion` et `lignes_specifiques`) : la formule de société d'où viennent les lignes
 #: (02/11/2026) et la marque « attribuée d'office » (04/12/2026, envoyée à faux par

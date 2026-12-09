@@ -50,6 +50,7 @@ from app.modules.dsn_export.domain.versements_complementaires import (
 )
 from app.modules.dsn_export.domain.writer import encode_dsn_bytes
 from app.modules.dsn_export.domain.changement_convention import avis_changements_convention
+from app.modules.dsn_export.domain.changement_nature import avis_changements_nature
 from app.modules.dsn_export.domain.changement_temps_travail import avis_changements_temps_travail
 from app.modules.dsn_export.infrastructure import settings_repository
 from app.modules.dsn_import.domain.parser import parse_dsn_content
@@ -886,6 +887,9 @@ def preview_dsn(
     avis_convention = avis_changements_convention(employees_data, period, deposees)
     if avis_convention:
         warnings = [*warnings, avis_convention]
+    avis_nature = avis_changements_nature(employees_data, period, deposees)
+    if avis_nature:
+        warnings = [*warnings, avis_nature]
     if period in deposees:
         warnings = [
             *warnings,

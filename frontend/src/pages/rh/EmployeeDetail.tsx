@@ -673,6 +673,7 @@ export default function EmployeeDetail() {
         <EmployeeContractPeriodsCard
           employee={employee}
           onEmployeeUpdated={(updated) => updateEmployeeCache(employeeId, updated)}
+          onCorriger={() => setProfileEditOpen(true)}
         />
       )}
 

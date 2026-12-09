@@ -353,6 +353,31 @@ class TestEcritures:
         }
         assert fiche["specificites_paie"]["cdd_sans_iccp"] is True  # la fiche lue n'est pas modifiée
 
+    def test_l_historique_et_la_note_de_nature_restent_au_contrat_range(self):
+        """Renouvellements et passage en CDI (09/12/2026) : propres au contrat rangé."""
+        historique = [{"evenement": "renouvellement", "rang": 1}]
+        note = {"date": "2026-04-01", "anciens": {"S21.G00.41.004": "02"}}
+        fiche = {
+            **FICHE,
+            "classification_conventionnelle": {"pcs": "676a", "nature_changement": note},
+            "specificites_paie": {"historique_contrat": historique, "mutuelle": {"adhesion": True}},
+        }
+        _, nouvelle, _ = ecritures(fiche, PRECEDENT, _demande())
+        assert nouvelle["specificites_paie"] == {"mutuelle": {"adhesion": True}}
+        assert "nature_changement" not in nouvelle["classification_conventionnelle"]
+        rangee = fiche_rangee(fiche, nouvelle)
+        assert rangee["specificites_paie"]["historique_contrat"] == historique
+        assert rangee["classification_conventionnelle"]["nature_changement"] == note
+
+    def test_l_historique_retire_avec_un_drapeau_remis_a_zero(self):
+        fiche = {
+            **FICHE,
+            "specificites_paie": {"historique_contrat": [], "cdd_sans_iccp": True},
+        }
+        _, nouvelle, _ = ecritures(fiche, PRECEDENT, _demande())
+        assert "historique_contrat" not in nouvelle["specificites_paie"]
+        assert nouvelle["specificites_paie"]["cdd_sans_iccp"] is False
+
     def test_sans_drapeau_d_alternance_les_specificites_ne_sont_pas_reecrites(self):
         fiche = {**FICHE, "specificites_paie": {"mutuelle": {"adhesion": True}}}
         _, nouvelle, _ = ecritures(fiche, PRECEDENT, _demande())

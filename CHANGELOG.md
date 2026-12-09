@@ -9,6 +9,8 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Forfait jours : la prime « Rachat de jours de repos » se calcule avec le nombre de jours et la majoration, et le bulletin applique l'allègement de cotisations et d'impôt au-delà de 218 jours. Un forfait dépassé se signale sur le bulletin.
 - Arrondi des arrivées et des départs des relevés de pointage, réglable par société ; retard affiché au calendrier, et prime perdue si la règle le dit. Sans réglage, rien ne change.
 - « Valider les bulletins prêts » : liste à cocher, un salarié décoché reste en brouillon.
+- Fiche du salarié, carte « Contrats » : « Prolonger le CDD », « Passer en CDI » et « Préparer la sortie », au même endroit. À 30 jours de la fin, la carte demande ce qui se passe ; fin dépassée, elle le dit en rouge. La loi se vérifie à la saisie (2 renouvellements, 18 mois), sans bloquer.
+- Passage en CDI : ancienneté gardée, pas de prime de précarité, et la DSN déclare l'ancienne nature du contrat (bloc « Changements contrat »).
 
 ### Corrigé
 - Onglet « Détail » et état récapitulatif : un jour de congé retire ses heures (6,20 ou 7 h), et non 1 h.

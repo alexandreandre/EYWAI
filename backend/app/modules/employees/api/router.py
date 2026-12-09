@@ -26,6 +26,7 @@ from app.modules.webhooks.application.service import trigger_webhook_event
 from app.modules.employees.application import (
     commands,
     contract_periods,
+    contrat_en_cours,
     nouveau_contrat,
     queries,
 )
@@ -672,6 +673,65 @@ def remove_contract_period(
         details={"period_id": period_id},
         ip_address=request.client.host if request.client else None,
     )
+
+
+@router.post("/{employee_id}/contract/renewal")
+def post_contract_renewal(
+    employee_id: str,
+    payload: contrat_en_cours.ProlongationIn,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    """Prolonge le CDD de la fiche (renouvellement) : même contrat, nouvelle date de fin."""
+    company_id = _rh_employee(current_user, employee_id)
+    try:
+        resultat = contrat_en_cours.prolonger(employee_id, company_id, payload)
+    except contrat_en_cours.GesteRefuse as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    log_audit_event(
+        company_id=str(company_id),
+        user_id=str(current_user.id),
+        user_email=current_user.email,
+        action="employee.contract.renewal",
+        resource_type="employee",
+        resource_id=employee_id,
+        details={
+            "nouvelle_fin": payload.nouvelle_fin.isoformat(),
+            "date_avenant": payload.date_avenant.isoformat(),
+            "avertissements": resultat["avertissements"],
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    return resultat
+
+
+@router.post("/{employee_id}/contract/cdi")
+def post_contract_cdi(
+    employee_id: str,
+    payload: contrat_en_cours.PassageCdiIn,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+):
+    """Le CDD de la fiche devient un CDI, sans coupure : même contrat, ancienneté gardée."""
+    company_id = _rh_employee(current_user, employee_id)
+    try:
+        resultat = contrat_en_cours.passer_en_cdi(employee_id, company_id, payload)
+    except contrat_en_cours.GesteRefuse as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    log_audit_event(
+        company_id=str(company_id),
+        user_id=str(current_user.id),
+        user_email=current_user.email,
+        action="employee.contract.cdi",
+        resource_type="employee",
+        resource_id=employee_id,
+        details={
+            "date_effet": payload.date_effet.isoformat(),
+            "avertissements": resultat["avertissements"],
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+    return resultat
 
 
 @router.get("/{employee_id}/new-contract")

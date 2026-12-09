@@ -236,13 +236,23 @@ def _de_cdd_a_cdd(precedent: ContratPrecedent, demande: Demande) -> bool:
     return precedent.contract_type.strip().upper() == "CDD" and demande.contract_type == "CDD"
 
 
+#: Les événements du contrat rangé (renouvellements, passage en CDI) : la fiche
+#: rangée les garde, le nouveau contrat repart sans.
+_HISTORIQUE_DU_CONTRAT = "historique_contrat"
+#: La note DSN d'un changement de nature (passage en CDI) : propre au contrat rangé.
+_NATURE_CHANGEE = "nature_changement"
+
+
 def _specificites_du_nouveau_contrat(specificites: Any, garder_motif: bool) -> dict[str, Any] | None:
     """Les spécificités de paie, ce qui était propre au contrat rangé remis à
     zéro : drapeaux (alternance, exclusions de fin de contrat), groupe par
-    groupe, et reprise DSN (début et fin repris, motif de recours) ; None si rien
-    n'était posé (rien à réécrire)."""
+    groupe, reprise DSN (début et fin repris, motif de recours) et historique du
+    contrat ; None si rien n'était posé (rien à réécrire)."""
     if not isinstance(specificites, Mapping):
         return None
+    if _HISTORIQUE_DU_CONTRAT in specificites:
+        sans_historique = {k: v for k, v in specificites.items() if k != _HISTORIQUE_DU_CONTRAT}
+        return _specificites_du_nouveau_contrat(sans_historique, garder_motif) or sans_historique
     remis: dict[str, Any] = {}
     for groupe in DRAPEAUX_DU_CONTRAT:
         if any(specificites.get(cle) for cle in groupe):
@@ -264,6 +274,7 @@ def _classification_du_nouveau_contrat(fiche: Mapping[str, Any], garder_motif: b
     classification = fiche.get("classification_conventionnelle")
     nouvelle = dict(classification) if isinstance(classification, Mapping) else {}
     nouvelle["numero_contrat_dsn"] = numero_suivant(numero_du_contrat(dict(fiche)))
+    nouvelle.pop(_NATURE_CHANGEE, None)
     if not garder_motif:
         nouvelle.pop(_MOTIF, None)
     return nouvelle

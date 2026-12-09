@@ -82,3 +82,34 @@ export async function createNewContract<E = unknown>(
   );
   return data;
 }
+
+/** Réponse de « Prolonger le CDD » et « Passer en CDI » : la fiche relue. */
+export interface GesteContratResult<E = unknown> {
+  message: string;
+  avertissements: string[];
+  employee: E;
+}
+
+/** Renouvellement du CDD de la fiche : même contrat, nouvelle date de fin. */
+export async function prolongerCdd<E = unknown>(
+  employeeId: string,
+  body: { nouvelle_fin: string; date_avenant: string },
+): Promise<GesteContratResult<E>> {
+  const { data } = await apiClient.post<GesteContratResult<E>>(
+    `/api/employees/${employeeId}/contract/renewal`,
+    body,
+  );
+  return data;
+}
+
+/** Le CDD de la fiche devient un CDI, sans coupure. */
+export async function passerEnCdi<E = unknown>(
+  employeeId: string,
+  body: { date_effet: string },
+): Promise<GesteContratResult<E>> {
+  const { data } = await apiClient.post<GesteContratResult<E>>(
+    `/api/employees/${employeeId}/contract/cdi`,
+    body,
+  );
+  return data;
+}

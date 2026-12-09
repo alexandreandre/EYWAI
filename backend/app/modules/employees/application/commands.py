@@ -47,11 +47,13 @@ from app.modules.collective_agreements.domain.convention_datee import (
     jour,
 )
 from app.modules.dsn_export.domain.changement_convention import appliquer_changement_convention
+from app.modules.dsn_export.domain.changement_nature import appliquer_changement_nature
 from app.modules.dsn_export.domain.changement_temps_travail import (
     appliquer_changement_temps_travail,
     valeurs_dsn,
 )
-from app.modules.dsn_export.domain.contract_map import debut_du_contrat
+from app.modules.dsn_export.domain.contract_map import debut_du_contrat, map_contract_nature_to_dsn
+from app.modules.employees.domain.contrat_en_cours import CHAMP_DATE_NATURE
 from app.modules.dsn_export.infrastructure import settings_repository
 from app.modules.payroll.engine.forfait_individuel import CLE_FORFAIT_INDIVIDUEL
 from app.modules.pcs_ese.domain.changement import appliquer_changement_pcs
@@ -993,6 +995,38 @@ def _avec_changement_temps_travail(
     )
 
 
+def _avec_changement_nature(
+    employee_id: str,
+    update_data: Dict[str, Any],
+    depuis_import: bool,
+    date_effet: Optional[_date] = None,
+) -> None:
+    """Nature du contrat changée (un CDD passé en CDI, par le geste ou par « Corriger ») :
+    l'ancienne reste sur la fiche pour le bloc S21.G00.41 de la DSN, avec la fin prévue et
+    le motif du contrat d'avant. Sans date d'effet, le premier du mois. Un import DSN ne
+    note rien."""
+    if "contract_type" not in update_data:
+        return
+    fiche_avant = _employee_repository.get_by_id_only(employee_id) or {}
+    if not fiche_avant.get("company_id"):
+        return
+    if map_contract_nature_to_dsn(fiche_avant.get("contract_type")) == map_contract_nature_to_dsn(
+        update_data.get("contract_type")
+    ):
+        return
+    jour_effet = date_effet or _aujourd_hui().replace(day=1)
+    update_data["classification_conventionnelle"] = appliquer_changement_nature(
+        fiche_avant,
+        update_data.get("contract_type"),
+        update_data.get("classification_conventionnelle"),
+        date_effet=jour_effet,
+        depuis_import=depuis_import,
+        periodes_declarees=frozenset()
+        if depuis_import
+        else periodes_deposees(str(fiche_avant["company_id"])),
+    )
+
+
 def update_employee(
     employee_id: str, update_data: Dict[str, Any], *, depuis_import: bool = False
 ) -> Dict[str, Any]:
@@ -1012,6 +1046,9 @@ def update_employee(
     _avec_changement_pcs(employee_id, update_data, depuis_import, date_classification)
     _avec_changement_convention(employee_id, update_data, depuis_import, date_classification)
     _avec_classification_datee(employee_id, update_data, date_classification)
+    # La date d'effet d'un changement de nature (« Passer en CDI ») : pas une colonne.
+    date_nature = jour(update_data.pop(CHAMP_DATE_NATURE, None))
+    _avec_changement_nature(employee_id, update_data, depuis_import, date_nature)
 
     if "is_temps_partiel" in update_data or "duree_hebdomadaire" in update_data:
         curr = _employee_repository.get_by_id_only(employee_id) or {}
