@@ -169,6 +169,13 @@ jobs:
             echo "::error::supabase/migrations/$MIGRATION introuvable sur cette branche."
             exit 1
           fi
+          # Un BEGIN/COMMIT dans le fichier fermerait trop tôt la transaction unique posée
+          # plus bas : la migration serait validée avant son inscription au registre et
+          # avant le contrôle des déclencheurs, et resterait en base si ce contrôle échoue.
+          if grep -qiE '^[[:space:]]*(begin|commit|rollback|start[[:space:]]+transaction)[[:space:]]*;' "supabase/migrations/$MIGRATION"; then
+            echo "::error::$MIGRATION contient BEGIN/COMMIT : les retirer, le déploiement pose lui-même la transaction."
+            exit 1
+          fi
           echo "Migration à appliquer : $MIGRATION"
           cat "supabase/migrations/$MIGRATION"
 
