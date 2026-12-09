@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from app.modules.payroll.domain.net_avant_impot_imprime import net_avant_impot_imprime
 from app.modules.payroll.documents.bulletin_view import (
     LIBELLES_CEGID,
     _colonne_conges,
@@ -177,7 +178,7 @@ def _net(bulletin: dict[str, Any]) -> dict[str, Any]:
     synthese = _dict(bulletin.get("synthese_net"))
     pied = _dict(bulletin.get("pied_de_page"))
     lignes = [
-        {"libelle": "Net à payer avant impôt sur le revenu", "montant": _nombre(synthese.get("net_social_avant_impot"))},
+        {"libelle": "Net à payer avant impôt sur le revenu", "montant": _nombre(net_avant_impot_imprime(bulletin))},
         {"libelle": "Montant net social", "montant": _nombre(synthese.get("montant_net_social"))},
         {"libelle": "Net imposable", "montant": _nombre(synthese.get("net_imposable"))},
     ]

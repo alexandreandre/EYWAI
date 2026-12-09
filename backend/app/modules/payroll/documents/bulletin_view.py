@@ -19,6 +19,7 @@ from app.modules.payroll.domain.report_nap_negatif import (
 from app.modules.payroll.engine.corrections_manuelles import mentions_des_regularisations
 from app.modules.payroll.engine.corrections_du_bulletin import mentions_des_corrections
 from app.modules.payroll.domain.ijss_deduites import mention_ijss_deduites
+from app.modules.payroll.domain.net_avant_impot_imprime import net_avant_impot_imprime
 from app.modules.payroll.domain.libelle_affiche import classification_lisible, libelle_sans_origine
 
 CIVILITES_MASCULINES = {"M", "H", "MR", "MASCULIN", "1"}
@@ -1382,7 +1383,8 @@ def construire_pied(bulletin: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         "montant_net_social": synthese.get("montant_net_social"),
-        "net_avant_impot": synthese.get("net_social_avant_impot"),
+        # Le net payé plus l'impôt : acomptes, saisies et prêts déjà retirés (Elsa, 08/12).
+        "net_avant_impot": net_avant_impot_imprime(bulletin),
         "modele_definitif": definitif,
         # Article 1er : pas de ligne « dont évolution » ; elle n'existe qu'au modèle adapté.
         "evolution_remuneration": None if definitif else _evolution_remuneration(bulletin),
