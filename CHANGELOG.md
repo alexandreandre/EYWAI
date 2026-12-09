@@ -23,6 +23,9 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Un arrêt remplace l'activité partielle, l'absence non payée ou l'école au calendrier ; l'annuler rend le jour d'avant.
 - Bulletin et onglet Détail : plus de « (import DSN) », classe de la métallurgie lisible, mutuelle nommée. Tableaux PDF : ni nom ni montant coupé.
 
+### Retiré
+- Création d'un salarié : le dépôt du questionnaire d'embauche, qui se lisait mal. Le contrat et le RIB se déposent toujours.
+
 ## paie-2026-11-13.4
 
 ### Calendriers : bulletins et planning pendant un enregistrement
