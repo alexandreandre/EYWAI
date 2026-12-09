@@ -61,6 +61,12 @@ Pas de table ni de migration.
   `passage_cdi` : date d'effet, ancien type, ancienne fin). Aucun bulletin ne la lit :
   elle est hors de l'empreinte. « Nouveau contrat » la retire de la fiche ; la fiche
   rangée la garde.
+- Renouvellement fait avant Martine (ou hors du bouton) : la fin déclarée par l'ancienne
+  DSN (`dsn_reprise.date_fin_contrat`) est plus tôt que la première fin connue du CDD
+  (celle de la fiche, ou l'ancienne fin du premier événement noté), et pas avant son
+  début : un renouvellement est compté et montré « fait avant Martine », sans date. Il
+  s'écrit dans l'historique au premier geste (prolonger, passer en CDI) : noté, il
+  n'est plus déduit. Seul le dernier renouvellement d'avant se voit.
 - `classification_conventionnelle.nature_changement` : la note DSN, posée par le
   serveur dans `update_employee` à chaque changement de nature (le geste « Passer en
   CDI » ou « Corriger »), comme `temps_travail_changement`. Elle garde l'ancienne

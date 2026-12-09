@@ -80,13 +80,66 @@ def duree_du_contrat(debut: date, fin: date) -> tuple[int, int]:
 
 
 def historique(fiche: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Les événements notés sur la fiche (renouvellements, passage en CDI)."""
     specificites = fiche.get("specificites_paie")
     liste = specificites.get(CLE_HISTORIQUE) if isinstance(specificites, Mapping) else None
     return [dict(e) for e in liste if isinstance(e, Mapping)] if isinstance(liste, list) else []
 
 
+def _fin_de_l_ancienne_dsn(fiche: Mapping[str, Any]) -> date | None:
+    """La fin du contrat déclarée par l'ancien logiciel (reprise DSN, JJMMAAAA ou ISO)."""
+    specificites = fiche.get("specificites_paie")
+    reprise = specificites.get("dsn_reprise") if isinstance(specificites, Mapping) else None
+    brut = str((reprise or {}).get("date_fin_contrat") or "").strip() if isinstance(reprise, Mapping) else ""
+    if len(brut) == 8 and brut.isdigit():
+        try:
+            return date(int(brut[4:]), int(brut[2:4]), int(brut[:2]))
+        except ValueError:
+            return None
+    return _date(brut)
+
+
+def renouvellement_avant_martine(fiche: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Le renouvellement fait avant Martine, ou hors du bouton « Prolonger » (09/12/2026).
+
+    L'ancienne DSN déclarait une fin ; la fiche du CDD en porte une plus tardive, sans
+    renouvellement noté qui l'explique : le CDD a été renouvelé une fois. Seul le dernier
+    renouvellement d'avant se voit (la DSN ne garde que la dernière fin déclarée)."""
+    if not est_cdd(fiche.get("contract_type")):
+        return None
+    ancienne = _fin_de_l_ancienne_dsn(fiche)
+    notes = historique(fiche)
+    premiere = _date(notes[0].get("ancienne_fin")) if notes else _date(fiche.get("contract_end_date"))
+    debut = debut_du_contrat(fiche)
+    if ancienne is None or premiere is None or ancienne >= premiere:
+        return None
+    if debut is not None and ancienne < debut:
+        return None
+    return {
+        "evenement": "renouvellement",
+        "rang": 1,
+        "avant_martine": True,
+        "date_avenant": None,
+        "ancienne_fin": ancienne.isoformat(),
+        "nouvelle_fin": premiere.isoformat(),
+    }
+
+
+def historique_complet(fiche: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Les événements du contrat, celui d'avant Martine compris, renouvellements numérotés
+    dans l'ordre."""
+    avant = renouvellement_avant_martine(fiche)
+    evenements = ([avant] if avant else []) + historique(fiche)
+    rang = 0
+    for e in evenements:
+        if e.get("evenement") == "renouvellement":
+            rang += 1
+            e["rang"] = rang
+    return evenements
+
+
 def nombre_de_renouvellements(fiche: Mapping[str, Any]) -> int:
-    return sum(1 for e in historique(fiche) if e.get("evenement") == "renouvellement")
+    return sum(1 for e in historique_complet(fiche) if e.get("evenement") == "renouvellement")
 
 
 def motif_de_recours(fiche: Mapping[str, Any]) -> str:
@@ -208,7 +261,8 @@ def ecritures_prolongation(
     """La mise à jour de la fiche : la nouvelle fin, et le renouvellement noté.
 
     Seule la clé de l'historique part dans les spécificités : `update_employee` les
-    fusionne avec celles de la fiche."""
+    fusionne avec celles de la fiche. Le renouvellement d'avant Martine y est écrit avec
+    lui : noté, il n'est plus déduit (pas de double compte)."""
     evenement = {
         "evenement": "renouvellement",
         "rang": nombre_de_renouvellements(fiche) + 1,
@@ -219,7 +273,7 @@ def ecritures_prolongation(
     }
     return {
         "contract_end_date": nouvelle_fin.isoformat(),
-        "specificites_paie": {CLE_HISTORIQUE: historique(fiche) + [evenement]},
+        "specificites_paie": {CLE_HISTORIQUE: historique_complet(fiche) + [evenement]},
     }
 
 
@@ -237,7 +291,8 @@ def ecritures_passage_cdi(
         "ancienne_fin": str(fiche.get("contract_end_date") or "")[:10] or None,
         "enregistre_le": aujourd_hui.isoformat(),
     }
-    specificites: dict[str, Any] = {CLE_HISTORIQUE: historique(fiche) + [evenement]}
+    # Le renouvellement d'avant Martine s'écrit : la fin de la reprise, qui le montrait, est vidée.
+    specificites: dict[str, Any] = {CLE_HISTORIQUE: historique_complet(fiche) + [evenement]}
     actuelles = fiche.get("specificites_paie")
     reprise = actuelles.get("dsn_reprise") if isinstance(actuelles, Mapping) else None
     if isinstance(reprise, Mapping) and (reprise.get("motif_recours") or reprise.get("date_fin_contrat")):

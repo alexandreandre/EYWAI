@@ -11,6 +11,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - « Valider les bulletins prêts » : liste à cocher, un salarié décoché reste en brouillon.
 - Fiche du salarié, carte « Contrats » : « Prolonger le CDD », « Passer en CDI » et « Préparer la sortie », au même endroit. À 30 jours de la fin, la carte demande ce qui se passe ; fin dépassée, elle le dit en rouge. La loi se vérifie à la saisie (2 renouvellements, 18 mois), sans bloquer.
 - Passage en CDI : ancienneté gardée, pas de prime de précarité, et la DSN déclare l'ancienne nature du contrat (bloc « Changements contrat »).
+- Un CDD déjà renouvelé avant Martine (fin plus tardive que celle de l'ancienne DSN) compte ce renouvellement : le suivant est le 2e, l'historique dit « fait avant Martine ».
 
 ### Corrigé
 - Onglet « Détail » et état récapitulatif : un jour de congé retire ses heures (6,20 ou 7 h), et non 1 h.

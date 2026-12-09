@@ -119,6 +119,14 @@ describe('carte « Contrats »', () => {
     expect(t).toContain('15/12/2026 Renouvellement 1 : fin repoussée au 31/03/2027');
   });
 
+  it('un CDD déjà renouvelé avant Martine : l’historique le dit, sans date', () => {
+    const t = texte(
+      rendre(salarie({ specificites_paie: { dsn_reprise: { motif_recours: '02', date_fin_contrat: '31102026' } } })),
+    );
+    expect(t).toContain('21/09/2026 Début du CDD, fin prévue le 31/10/2026');
+    expect(t).toContain('— Renouvellement 1, fait avant Martine : fin repoussée du 31/10/2026 au 23/12/2026');
+  });
+
   it('après le passage en CDI : CDI depuis sa date, sans geste', () => {
     const t = texte(
       rendre(
@@ -175,6 +183,19 @@ describe('fenêtres', () => {
     expect(t).toContain('Avenant signé le');
     expect(t).toContain('Pas de prime de précarité maintenant');
     expect(t).toContain('Enregistrer la prolongation');
+  });
+
+  it('« Prolonger le CDD » compte le renouvellement d’avant Martine', () => {
+    const t = rendreFenetre(
+      createElement(ProlongerCddDialog, {
+        open: true,
+        onOpenChange: () => undefined,
+        employee: salarie({ specificites_paie: { dsn_reprise: { date_fin_contrat: '31102026' } } }),
+        onEnregistre: () => undefined,
+        onPasserEnCdi: () => undefined,
+      }),
+    );
+    expect(t).toContain('CDD du 21/09/2026 au 23/12/2026, 1 renouvellement déjà.');
   });
 
   it('« Passer en CDI » : le lendemain de la fin proposé', () => {

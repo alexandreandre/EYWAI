@@ -22,7 +22,9 @@ const STATUTS_PARTIS = ['parti', 'sorti', 'inactif'];
 export interface EvenementContrat {
   evenement: string;
   rang?: number;
-  date_avenant?: string;
+  /** Déduit de l'ancienne DSN : renouvelé avant Martine, ou hors du bouton. */
+  avant_martine?: boolean;
+  date_avenant?: string | null;
   ancienne_fin?: string | null;
   nouvelle_fin?: string;
   date_effet?: string;
@@ -110,8 +112,47 @@ export function historiqueDuContrat(fiche: FicheContrat): EvenementContrat[] {
     : [];
 }
 
+/** La fin du contrat déclarée par l'ancien logiciel (reprise DSN, JJMMAAAA ou ISO). */
+function finDeLAncienneDsn(fiche: FicheContrat): string {
+  const brut = String(objet(objet(fiche.specificites_paie).dsn_reprise).date_fin_contrat ?? '').trim();
+  if (/^\d{8}$/.test(brut)) return `${brut.slice(4, 8)}-${brut.slice(2, 4)}-${brut.slice(0, 2)}`;
+  return /^\d{4}-\d{2}-\d{2}/.test(brut) ? brut.slice(0, 10) : '';
+}
+
+/**
+ * Le renouvellement fait avant Martine, ou hors du bouton « Prolonger » (09/12/2026) :
+ * l'ancienne DSN déclarait une fin, la fiche du CDD en porte une plus tardive sans
+ * renouvellement noté qui l'explique. Même règle que le serveur.
+ */
+export function renouvellementAvantMartine(fiche: FicheContrat): EvenementContrat | null {
+  if (!estCdd(fiche.contract_type)) return null;
+  const ancienne = finDeLAncienneDsn(fiche);
+  const notes = historiqueDuContrat(fiche);
+  const premiere = notes.length > 0 ? jour(notes[0].ancienne_fin) : jour(fiche.contract_end_date);
+  const debut = debutDuContrat(fiche);
+  if (!ancienne || !premiere || ancienne >= premiere) return null;
+  if (debut && ancienne < debut) return null;
+  return {
+    evenement: 'renouvellement',
+    rang: 1,
+    avant_martine: true,
+    date_avenant: null,
+    ancienne_fin: ancienne,
+    nouvelle_fin: premiere,
+  };
+}
+
+/** Les événements du contrat, celui d'avant Martine compris, renouvellements numérotés. */
+export function historiqueComplet(fiche: FicheContrat): EvenementContrat[] {
+  const avant = renouvellementAvantMartine(fiche);
+  let rang = 0;
+  return [...(avant ? [avant] : []), ...historiqueDuContrat(fiche)].map((e) =>
+    e.evenement === 'renouvellement' ? { ...e, rang: (rang += 1) } : e,
+  );
+}
+
 export function nombreDeRenouvellements(fiche: FicheContrat): number {
-  return historiqueDuContrat(fiche).filter((e) => e.evenement === 'renouvellement').length;
+  return historiqueComplet(fiche).filter((e) => e.evenement === 'renouvellement').length;
 }
 
 export function motifDeRecours(fiche: FicheContrat): string {
@@ -261,7 +302,7 @@ export function recapPassageCdi(fiche: FicheContrat, dateEffet: string): Recapit
 export function lignesDeLHistorique(
   employee: FicheContrat,
 ): { date: string; texte: string; premiere: boolean }[] {
-  const evenements = historiqueDuContrat(employee);
+  const evenements = historiqueComplet(employee);
   if (evenements.length === 0) return [];
   const passage = evenements.find((e) => e.evenement === 'passage_cdi');
   const typeInitial = passage ? passage.ancien_type || 'CDD' : employee.contract_type;
@@ -274,7 +315,13 @@ export function lignesDeLHistorique(
     },
   ];
   for (const e of evenements) {
-    if (e.evenement === 'renouvellement') {
+    if (e.evenement === 'renouvellement' && e.avant_martine) {
+      lignes.push({
+        date: '',
+        texte: `Renouvellement ${e.rang ?? ''}, fait avant Martine : fin repoussée du ${jjmmaaaa(e.ancienne_fin)} au ${jjmmaaaa(e.nouvelle_fin)}`,
+        premiere: false,
+      });
+    } else if (e.evenement === 'renouvellement') {
       lignes.push({
         date: jour(e.date_avenant),
         texte: `Renouvellement ${e.rang ?? ''} : fin repoussée au ${jjmmaaaa(e.nouvelle_fin)}`,

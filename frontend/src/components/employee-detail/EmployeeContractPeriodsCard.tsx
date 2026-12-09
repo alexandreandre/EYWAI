@@ -246,7 +246,7 @@ export function EmployeeContractPeriodsCard({
               {historique.map((ligne) => (
                 <li key={`${ligne.date}-${ligne.texte}`} className="flex gap-3">
                   <span className="w-20 shrink-0 tabular-nums text-muted-foreground">
-                    {jjmmaaaa(ligne.date)}
+                    {jjmmaaaa(ligne.date) || '—'}
                   </span>
                   <span>{ligne.texte}</span>
                 </li>

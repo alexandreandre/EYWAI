@@ -4,8 +4,11 @@ import {
   debutDuCdi,
   dureeDuContrat,
   etatDuContrat,
+  historiqueComplet,
   libelleDuree,
   libelleFinDans,
+  lignesDeLHistorique,
+  nombreDeRenouvellements,
   plafondEnMois,
   recapPassageCdi,
   recapProlongation,
@@ -125,5 +128,73 @@ describe('Passer en CDI', () => {
     expect(recap.refus).toBeNull();
     expect(recap.avertissements[0]).toContain('24/12/2026');
     expect(recap.avertissements[0]).toContain('Nouveau contrat');
+  });
+});
+
+describe('renouvellement fait avant Martine (fin de l’ancienne DSN, mêmes cas que le serveur)', () => {
+  const repris = { dsn_reprise: { motif_recours: '02', date_fin_contrat: '31102026' } };
+
+  it('compte un renouvellement quand la fiche porte une fin plus tardive', () => {
+    const fiche = cdd({ specificites_paie: repris });
+    expect(historiqueComplet(fiche)).toEqual([
+      {
+        evenement: 'renouvellement',
+        rang: 1,
+        avant_martine: true,
+        date_avenant: null,
+        ancienne_fin: '2026-10-31',
+        nouvelle_fin: '2026-12-23',
+      },
+    ]);
+    expect(recapProlongation(fiche, '2027-12-27', '2026-12-15').rang).toBe(2);
+  });
+
+  it('le troisième est signalé', () => {
+    const fiche = cdd({
+      contract_end_date: '2027-03-31',
+      specificites_paie: {
+        ...repris,
+        historique_contrat: [{ evenement: 'renouvellement', rang: 1, ancienne_fin: '2026-12-23', nouvelle_fin: '2027-03-31' }],
+      },
+    });
+    const recap = recapProlongation(fiche, '2027-06-30', '2027-03-01');
+    expect(recap.rang).toBe(3);
+    expect(recap.avertissements[0]).toContain('3e renouvellement');
+  });
+
+  it('noté une fois écrit, il n’est plus compté deux fois', () => {
+    const fiche = cdd({
+      contract_end_date: '2027-12-27',
+      specificites_paie: {
+        ...repris,
+        historique_contrat: [
+          { evenement: 'renouvellement', rang: 1, avant_martine: true, ancienne_fin: '2026-10-31', nouvelle_fin: '2026-12-23' },
+          { evenement: 'renouvellement', rang: 2, ancienne_fin: '2026-12-23', nouvelle_fin: '2027-12-27' },
+        ],
+      },
+    });
+    expect(nombreDeRenouvellements(fiche)).toBe(2);
+  });
+
+  it('une fin ISO se lit aussi', () => {
+    expect(nombreDeRenouvellements(cdd({ specificites_paie: { dsn_reprise: { date_fin_contrat: '2026-10-31' } } }))).toBe(1);
+  });
+
+  it.each([
+    [{ specificites_paie: { dsn_reprise: { date_fin_contrat: '23122026' } } }],
+    [{ specificites_paie: { dsn_reprise: { date_fin_contrat: '31012027' } } }],
+    [{ specificites_paie: { dsn_reprise: { date_fin_contrat: '31082026' } } }],
+    [{ specificites_paie: { dsn_reprise: { date_fin_contrat: 'illisible' } } }],
+    [{ specificites_paie: repris, contract_type: 'Apprentissage' }],
+    [{ specificites_paie: repris, contract_type: 'CDI', contract_end_date: null }],
+  ])('rien n’est déduit hors de ce cas (%#)', (champs) => {
+    expect(historiqueComplet(cdd(champs))).toEqual([]);
+  });
+
+  it('l’historique de la carte le dit', () => {
+    expect(lignesDeLHistorique(cdd({ specificites_paie: repris })).map((l) => [l.date, l.texte])).toEqual([
+      ['2026-09-21', 'Début du CDD, fin prévue le 31/10/2026'],
+      ['', 'Renouvellement 1, fait avant Martine : fin repoussée du 31/10/2026 au 23/12/2026'],
+    ]);
   });
 });
