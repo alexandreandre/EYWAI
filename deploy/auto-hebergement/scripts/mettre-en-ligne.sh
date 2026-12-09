@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2029  # les variables sont voulues côté Mac dans les commandes ssh
 # À lancer sur le Mac, VPN actif : met en ligne une branche ou un commit sur la VM.
 # Mêmes gardes que deploy-test-env.yml : commit poussé, CI verte, version paie-AAAA-MM-JJ.N,
 # migration seulement si on la nomme, étiquette posée seulement si tout a réussi.
@@ -64,17 +65,31 @@ done
 jour="$(TZ=Europe/Paris date +%Y-%m-%d)"
 dernier="$(git tag -l "paie-$jour.*" | sed "s/^paie-$jour\.//" | sort -n | tail -1)"
 version="paie-$jour.$(( ${dernier:-0} + 1 ))"
-en_ligne="$(git tag -l 'paie-*' --sort=-creatordate | head -1)"
-if [ -n "$en_ligne" ] && ! git merge-base --is-ancestor "$en_ligne" "$commit"; then
-  dire "ATTENTION : ce commit ne contient pas $en_ligne, la dernière version mise en ligne."
+# Version en ligne lue sur la VM (les étiquettes paie-* servent aussi à Cloud Run).
+en_ligne="$(ssh "$vm" "tail -1 /srv/martine/config/versions.log 2>/dev/null" || true)"
+en_ligne_version="$(cut -d' ' -f3 <<<"$en_ligne")"; en_ligne_commit="$(cut -d' ' -f4 <<<"$en_ligne")"
+if [ -n "$en_ligne_commit" ] && git cat-file -e "$en_ligne_commit^{commit}" 2>/dev/null \
+   && ! git merge-base --is-ancestor "$en_ligne_commit" "$commit"; then
+  dire "ATTENTION : ce commit ne contient pas $en_ligne_version, la version en ligne sur la VM."
   read -r -p "Ce qu'elle apportait disparaîtra. Continuer ? (oui/non) " r
   [ "$r" = "oui" ] || mourir "abandon"
 fi
 dire "version $version${migration:+, migration $migration}"
 
-# 4. Sur la VM
+# 4. Sur la VM, détaché : une coupure du VPN n'interrompt pas la mise en ligne.
+journal="/srv/martine/journaux/mise-en-ligne-$version.log"
 ssh "$vm" "git -C /srv/martine/app fetch --quiet origin --tags --force"
-ssh -t "$vm" "/srv/martine/outils/scripts/vm-mettre-a-jour.sh '$commit' '$version' '$migration'"
+ssh "$vm" "setsid -f /srv/martine/outils/scripts/vm-mettre-a-jour.sh '$commit' '$version' '$migration' </dev/null >/dev/null 2>&1"
+dire "mise en ligne lancée sur la VM ; si la connexion coupe, la suivre avec :"
+dire "  ssh $vm tail -f $journal   (le code de sortie arrive dans $journal.fin)"
+suivre="until [ -f '$journal.fin' ]; do sleep 2; done"
+ssh "$vm" "touch '$journal'; ( $suivre ) & tail -n +1 --pid=\$! -f '$journal'" || true
+code="$(ssh "$vm" "cat '$journal.fin' 2>/dev/null" || true)"; code="${code:-inconnu}"
+if [ "$code" = "inconnu" ]; then
+  mourir "résultat inconnu (connexion coupée ?) : lire $journal.fin sur la VM ; s'il contient 0, poser l'étiquette :
+  git tag -a $version -m 'Martine mise en ligne sur la VM depuis $ref' $commit && git push origin refs/tags/$version"
+fi
+[ "$code" = "0" ] || mourir "mise en ligne en échec sur la VM (code $code) : pas d'étiquette posée"
 
 # 5. Étiquette, seulement après succès
 git tag -a "$version" -m "Martine mise en ligne sur la VM depuis $ref" "$commit"

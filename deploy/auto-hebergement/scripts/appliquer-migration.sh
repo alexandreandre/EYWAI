@@ -16,11 +16,21 @@ if [ -n "$migration" ]; then
     || mourir "nom attendu : AAAAMMJJHHMMSS_nom_en_minuscules.sql"
   [ -f "$app/supabase/migrations/$migration" ] || mourir "supabase/migrations/$migration introuvable dans $app"
 
+  # Un BEGIN/COMMIT dans le fichier validerait la migration avant son inscription au registre
+  # et avant le contrôle des déclencheurs : la transaction unique ne tiendrait plus.
+  if grep -qiE '^[[:space:]]*(begin|commit|rollback|start[[:space:]]+transaction)[[:space:]]*;' \
+      "$app/supabase/migrations/$migration"; then
+    mourir "$migration contient BEGIN/COMMIT : les retirer (la transaction est posée par ce script)"
+  fi
+
   version="${migration%%_*}"; nom="${migration#*_}"; nom="${nom%.sql}"
   deja="$(psql_nouvelle -At -c "select count(*) from supabase_migrations.schema_migrations where version = '$version'")"
   [ "$deja" = "0" ] || mourir "migration $version déjà inscrite au registre : mettre en ligne sans --migration"
 
-  "$DOSSIER_SCRIPTS/sauvegarder.sh" --avant-migration || mourir "sauvegarde impossible : migration non appliquée"
+  # vm-mettre-a-jour.sh vient d'en faire une : pas deux de suite.
+  if [ -z "${MARTINE_SAUVEGARDE_FAITE:-}" ]; then
+    "$DOSSIER_SCRIPTS/sauvegarder.sh" --avant-migration || mourir "sauvegarde impossible : migration non appliquée"
+  fi
 
   dire "migration $migration"
   # Les trois fichiers à la suite, dans une seule transaction (--single-transaction -f -) :
@@ -34,9 +44,10 @@ if [ -n "$migration" ]; then
   dire "migration appliquée et inscrite au registre ($version, $nom)"
 fi
 
+# Joués avec leur dossier : controle_declencheurs.sql inclut son voisin par « \ir ».
 dire "contrôle du schéma (déclencheurs, essais annulés)"
-psql_nouvelle < "$app/supabase/controles/controle_declencheurs.sql"
+psql_fichier_du_depot "$app/supabase/controles/controle_declencheurs.sql"
 dire "contrôle des colonnes connues des tests"
-psql_nouvelle -v colonnes="$(cat "$app/backend/tests/fixtures/schema_colonnes.json")" \
-  < "$app/supabase/controles/controle_colonnes.sql"
+psql_fichier_du_depot "$app/supabase/controles/controle_colonnes.sql" \
+  -v colonnes="$(cat "$app/backend/tests/fixtures/schema_colonnes.json")"
 dire "schéma conforme"

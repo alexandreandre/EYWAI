@@ -32,7 +32,9 @@ exporter_cles_supabase() {
   POSTGRES_PASSWORD="$(valeur_supabase POSTGRES_PASSWORD)"
   [ -n "$SUPABASE_ANON_KEY" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] && [ -n "$POSTGRES_PASSWORD" ] \
     || mourir "clés Supabase introuvables dans $SUPABASE_DIR/.env"
-  export SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY POSTGRES_PASSWORD
+  # PGPASSWORD : passé aux conteneurs par « -e PGPASSWORD » (nom seul), jamais en clair dans ps.
+  PGPASSWORD="$POSTGRES_PASSWORD"
+  export SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY POSTGRES_PASSWORD PGPASSWORD
 }
 
 # Version en ligne : dernière ligne de config/versions.log (« date heure version commit »).
@@ -61,17 +63,33 @@ EOF
 
 compose_supabase() { (cd "$SUPABASE_DIR" && docker compose "$@"); }
 
+# Démarre Supabase et attend que TOUS ses services soient prêts : auth et storage
+# créent leurs tables au démarrage, une restauration ne doit pas passer avant eux.
+demarrer_supabase() { compose_supabase up -d --wait --wait-timeout 600; }
+
 # psql dans le conteneur de la base, en postgres (lecture de fichiers via stdin).
 psql_nouvelle() {
-  docker exec -i -e PGPASSWORD="$POSTGRES_PASSWORD" supabase-db \
+  docker exec -i -e PGPASSWORD supabase-db \
     psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -X -q "$@"
+}
+
+# Joue un fichier SQL du dépôt dans la base de la VM, avec son dossier : les « \ir »
+# (inclusion relative) du fichier trouvent ainsi leurs voisins.
+psql_fichier_du_depot() {
+  local fichier="$1"; shift
+  local dossier; dossier="$(dirname "$fichier")"
+  docker exec supabase-db rm -rf /tmp/sql-depot
+  docker cp "$dossier/." supabase-db:/tmp/sql-depot/
+  docker exec -i -e PGPASSWORD supabase-db \
+    psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -X -q "$@" -f "/tmp/sql-depot/$(basename "$fichier")"
+  docker exec supabase-db rm -rf /tmp/sql-depot
 }
 
 # psql vers l'ancienne base (Supabase cloud), depuis l'image Postgres de Supabase.
 psql_ancienne() {
   [ -n "${ANCIENNE_BASE_URL:-}" ] || mourir "ANCIENNE_BASE_URL vide dans $REGLAGES"
-  docker run --rm -i --network host --entrypoint psql "$(image_postgres)" \
-    "$ANCIENNE_BASE_URL" -v ON_ERROR_STOP=1 -X -q "$@"
+  docker run --rm -i --network host -e ANCIENNE_BASE_URL --entrypoint sh "$(image_postgres)" \
+    -c 'exec psql "$ANCIENNE_BASE_URL" -v ON_ERROR_STOP=1 -X -q "$@"' psql "$@"
 }
 
 image_postgres() { docker inspect --format '{{.Config.Image}}' supabase-db; }
@@ -81,17 +99,22 @@ alerter() {
   "$DOSSIER_SCRIPTS/alerte.sh" "$sujet" "$corps" || dire "alerte non envoyée : $sujet"
 }
 
-# Lance la commande de la CLI Supabase « db dump » avec le bon nom d'option selon sa version.
+# « supabase db dump » choisit l'image de pg_dump d'après le config.toml du dossier courant :
+# celui du dépôt dit Postgres 15, la base est en 17. On lui donne donc un dossier à lui.
 supabase_dump() {
   local url="$1"; shift
-  if grep -q -- '--db-url' <<<"$(supabase db dump --help 2>&1)"; then
-    supabase db dump --db-url "$url" "$@"
-  else
-    supabase db dump --remote="$url" "$@"
+  local cli="$MARTINE_RACINE/config/cli"
+  if [ ! -f "$cli/supabase/config.toml" ]; then
+    mkdir -p "$cli/supabase"
+    printf 'project_id = "martine-vm"\n\n[db]\nmajor_version = 17\n' > "$cli/supabase/config.toml"
   fi
+  local option=(--db-url "$url")
+  grep -q -- '--db-url' <<<"$(supabase db dump --help 2>&1)" || option=(--remote="$url")
+  (cd "$cli" && supabase --workdir "$cli" db dump "${option[@]}" "$@")
 }
 
-# Restaure un jeu de dumps (roles.sql, schema.sql, data.sql, historique) dans la base de la VM.
+# Restaure un jeu de dumps (roles.sql, schema.sql, data.sql, historique) dans la base de la VM,
+# en UNE transaction : soit tout passe (registre des migrations compris), soit rien.
 # Procédure officielle Supabase « Backup and Restore using the CLI ».
 restaurer_dumps() {
   local dossier="$1"
@@ -100,16 +123,15 @@ restaurer_dumps() {
   done
   # Erreur connue de la doc Supabase : ce GRANT échoue hors plateforme.
   sed -i -E 's/^(GRANT "postgres" TO "cli_login_postgres".*)$/-- \1/' "$dossier/roles.sql"
+  docker exec supabase-db rm -rf /tmp/restauration
   docker cp "$dossier/." supabase-db:/tmp/restauration/
-  docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" supabase-db psql -h 127.0.0.1 -U postgres -d postgres -X \
+  docker exec -e PGPASSWORD supabase-db psql -h 127.0.0.1 -U postgres -d postgres -X \
     --single-transaction --variable ON_ERROR_STOP=1 \
     --file /tmp/restauration/roles.sql \
     --file /tmp/restauration/schema.sql \
-    --command 'SET session_replication_role = replica' \
-    --file /tmp/restauration/data.sql
-  docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" supabase-db psql -h 127.0.0.1 -U postgres -d postgres -X \
-    --single-transaction --variable ON_ERROR_STOP=1 \
     --file /tmp/restauration/historique_schema.sql \
+    --command 'SET session_replication_role = replica' \
+    --file /tmp/restauration/data.sql \
     --file /tmp/restauration/historique_data.sql
   docker exec supabase-db rm -rf /tmp/restauration
 }
@@ -118,4 +140,10 @@ base_vide() {
   local n
   n="$(psql_nouvelle -At -c "select count(*) from information_schema.tables where table_schema = 'public'")"
   [ "$n" = "0" ]
+}
+
+# Verrou des données : sauvegarde, copie et restauration ne se croisent jamais.
+prendre_verrou_donnees() {
+  exec 8>"$MARTINE_RACINE/sauvegardes/.verrou-donnees"
+  flock -w 3600 8 || mourir "une sauvegarde, une copie ou une restauration tourne depuis plus d'une heure"
 }

@@ -11,6 +11,8 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/commun.sh"
 
 VERSION_SUPABASE="self-hosted/v0.8.6"
+# CLI Supabase fixée : « db dump --db-url » est déprécié dans la 3.x et doit disparaître en 4.
+VERSION_CLI="3.5.0"
 
 [ "$(id -u)" != "0" ] || mourir "lancer avec l'utilisateur d'exploitation (sudo est appelé quand il faut), pas root"
 . /etc/os-release
@@ -20,7 +22,7 @@ case "${ID:-}" in ubuntu|debian) ;; *) mourir "système non prévu : ${PRETTY_NA
 dire "1/8 dossiers sous $MARTINE_RACINE"
 [ -d "$MARTINE_RACINE" ] && [ -w "$MARTINE_RACINE" ] || mourir "$MARTINE_RACINE absent ou non inscriptible (voir l'en-tête de ce script)"
 mkdir -p "$MARTINE_RACINE"/{config,copie,sauvegardes,journaux}
-chmod 700 "$MARTINE_RACINE/config" "$MARTINE_RACINE/copie" "$MARTINE_RACINE/sauvegardes"
+chmod 700 "$MARTINE_RACINE/config" "$MARTINE_RACINE/copie" "$MARTINE_RACINE/sauvegardes" "$MARTINE_RACINE/journaux"
 
 if [ ! -f "$REGLAGES" ]; then
   cp "$DOSSIER_DEPLOIEMENT/reglages.env.exemple" "$REGLAGES"
@@ -60,6 +62,16 @@ fi
 dire "4/8 réglages de Supabase"
 env_sb="$SUPABASE_DIR/.env"
 chmod 600 "$env_sb"
+# Si setup.sh s'est arrêté avant de générer les secrets, .env garde ceux publiés sur GitHub.
+if [ -f "$SUPABASE_DIR/.env.example" ]; then
+  for cle in JWT_SECRET ANON_KEY SERVICE_ROLE_KEY POSTGRES_PASSWORD DASHBOARD_PASSWORD; do
+    a="$({ grep -E "^$cle=" "$env_sb" || true; } | tail -1)"
+    b="$({ grep -E "^$cle=" "$SUPABASE_DIR/.env.example" || true; } | tail -1)"
+    if [ -z "$a" ] || [ "$a" = "$b" ]; then
+      mourir "$cle a encore sa valeur d'exemple : effacer $SUPABASE_DIR (sudo rm -rf) et relancer installer.sh"
+    fi
+  done
+fi
 regler() {  # regler NOM valeur : remplace la ligne NOM=… ou l'ajoute
   if grep -qE "^$1=" "$env_sb"; then
     sed -i "s|^$1=.*$|$1=$2|" "$env_sb"
@@ -83,9 +95,9 @@ esac
 
 # 5. CLI Supabase (copie des données et sauvegardes au format de la doc Supabase)
 dire "5/8 CLI Supabase"
-if ! command -v supabase >/dev/null; then
+if [ "$(supabase --version 2>/dev/null || true)" != "$VERSION_CLI" ]; then
   arch="$(dpkg --print-architecture)"
-  url="$(curl -fsSL https://api.github.com/repos/supabase/cli/releases/latest \
+  url="$(curl -fsSL "https://api.github.com/repos/supabase/cli/releases/tags/v$VERSION_CLI" \
     | jq -r --arg a "_linux_${arch}.deb" '.assets[] | select(.name | endswith($a)) | .browser_download_url' | head -1)"
   [ -n "$url" ] || mourir "paquet de la CLI Supabase introuvable pour $arch"
   deb="$(mktemp --suffix=.deb)"
@@ -115,6 +127,6 @@ if [ "$DOSSIER_DEPLOIEMENT" != "$MARTINE_RACINE/outils" ]; then
 fi
 
 # 8. Démarrage de Supabase
-dire "8/8 démarrage de Supabase"
-compose_supabase up -d
+dire "8/8 démarrage de Supabase (attente de tous les services)"
+demarrer_supabase
 dire "Installation terminée. Suite : config/api.env (exporter-reglages.sh depuis le Mac), puis $MARTINE_RACINE/outils/scripts/demarrer.sh"

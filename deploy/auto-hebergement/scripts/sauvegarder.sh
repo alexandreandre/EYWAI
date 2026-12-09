@@ -9,6 +9,10 @@
 #     neuf, comme la copie initiale (restaurer.sh) ;
 #   - pg_dump brut (-Fc) : pour aller rechercher une table ou une ligne (pg_restore).
 # Conservation : 30 jours, puis une par mois pendant 5 ans ; les « avant-… » 90 jours.
+# Les « avant-… » ne bloquent pas sur le dépôt distant (alerte seulement) : une mise en ligne
+# ou une restauration ne doit pas dépendre de Google Cloud.
+# Garde-fou : une base dont les données fondent de moitié depuis la dernière sauvegarde n'est
+# pas sauvegardée (alerte) ; MARTINE_ACCEPTER_BAISSE=1 pour passer outre, après vérification.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/commun.sh"
 charger_reglages
@@ -18,21 +22,24 @@ motif="${1:---nuit}"
 case "$motif" in --nuit|--avant-*) ;; *) mourir "option inconnue : $motif";; esac
 etiquette="${motif#--}"; famille="${etiquette%%-*}"   # nuit | avant
 
-# Toute sortie en erreur, quelle qu'en soit la cause, envoie une alerte.
+dumps="$MARTINE_RACINE/sauvegardes/dumps"
+
+# Toute sortie en erreur, quelle qu'en soit la cause, envoie une alerte ; les dumps en clair
+# ne restent jamais sur le disque.
 fin() {
   local code=$?
+  rm -f "${dumps:?}"/* 2>/dev/null || true
   [ "$code" -eq 0 ] || alerter "SAUVEGARDE EN ÉCHEC ($etiquette)" "La sauvegarde « $etiquette » a échoué (code $code).
 Journal : $MARTINE_RACINE/journaux/sauvegarde-$(date +%F).log"
 }
 trap fin EXIT
 
-exec 9>"$MARTINE_RACINE/sauvegardes/.verrou"
-flock -w 3600 9 || mourir "une autre sauvegarde tourne depuis plus d'une heure"
+# Appelée par copier-donnees.sh ou restaurer.sh, qui tiennent déjà le verrou.
+[ -n "${MARTINE_VERROU_TENU:-}" ] || prendre_verrou_donnees
 
 export RESTIC_PASSWORD_FILE="$MARTINE_RACINE/config/restic.motdepasse"
 [ -s "$RESTIC_PASSWORD_FILE" ] || mourir "mot de passe restic absent ($RESTIC_PASSWORD_FILE)"
 
-dumps="$MARTINE_RACINE/sauvegardes/dumps"
 mkdir -p "$dumps"; chmod 700 "$dumps"
 rm -f "${dumps:?}"/*
 
@@ -52,10 +59,17 @@ supabase_dump "$url" -f "$dumps/historique_data.sql" --use-copy --data-only --sc
 
 # 2. Base brute, depuis le conteneur (même version de pg_dump que le serveur)
 dire "2/4 base (pg_dump brut)"
-docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" supabase-db \
+docker exec -e PGPASSWORD supabase-db \
   pg_dump -h 127.0.0.1 -U supabase_admin -d postgres -Fc > "$dumps/base.dump"
 [ -s "$dumps/base.dump" ] || mourir "dump brut vide"
 chmod 600 "$dumps"/*
+
+# Garde-fou : données fondues de moitié depuis la dernière sauvegarde réussie
+taille="$(stat -c %s "$dumps/data.sql")"
+repere="$MARTINE_RACINE/sauvegardes/taille-donnees"
+if [ -f "$repere" ] && [ "$taille" -lt $(( $(cat "$repere") / 2 )) ] && [ -z "${MARTINE_ACCEPTER_BAISSE:-}" ]; then
+  mourir "données anormalement petites ($taille octets contre $(cat "$repere") la dernière fois) : base vidée ? Sauvegarde refusée"
+fi
 
 a_sauver=(
   "$dumps"
@@ -64,14 +78,14 @@ a_sauver=(
   "$SUPABASE_DIR/docker-compose.martine.yml"
   "$MARTINE_RACINE/config"
 )
-sauver() {  # sauver DEPOT
+sauver() {  # sauver DEPOT — « || return 1 » partout : appelée aussi dans un « if », où set -e ne joue pas
   local depot="$1"
-  restic -r "$depot" cat config >/dev/null 2>&1 || restic -r "$depot" init
+  restic -r "$depot" cat config >/dev/null 2>&1 || restic -r "$depot" init || return 1
   restic -r "$depot" backup --quiet --tag "$famille" --tag "$etiquette" \
-    --exclude "$RESTIC_PASSWORD_FILE" "${a_sauver[@]}"
+    --exclude "$RESTIC_PASSWORD_FILE" "${a_sauver[@]}" || return 1
   if [ "$famille" = "nuit" ]; then
-    restic -r "$depot" forget --quiet --tag nuit --keep-daily 30 --keep-monthly 60 --prune
-    restic -r "$depot" forget --quiet --tag avant --keep-within 90d --prune
+    restic -r "$depot" forget --quiet --tag nuit --keep-daily 30 --keep-monthly 60 --prune || return 1
+    restic -r "$depot" forget --quiet --tag avant --keep-within 90d --prune || return 1
   fi
 }
 
@@ -80,11 +94,15 @@ sauver "$RESTIC_DEPOT_LOCAL"
 
 if [ -n "${RESTIC_DEPOT_DISTANT:-}" ]; then
   dire "4/4 dépôt distant ($RESTIC_DEPOT_DISTANT)"
-  sauver "$RESTIC_DEPOT_DISTANT"
+  if [ "$famille" = "nuit" ]; then
+    sauver "$RESTIC_DEPOT_DISTANT"
+  elif ! sauver "$RESTIC_DEPOT_DISTANT"; then
+    alerter "SAUVEGARDE DISTANTE EN ÉCHEC ($etiquette)" "La copie locale est faite ; la copie distante a échoué. Elle repartira avec la sauvegarde de la nuit."
+  fi
 else
   dire "4/4 pas de dépôt distant réglé (RESTIC_DEPOT_DISTANT vide)"
 fi
 
-rm -f "${dumps:?}"/*
+echo "$taille" > "$repere"
 date '+%F %T' > "$MARTINE_RACINE/sauvegardes/derniere-reussie-$famille"
 dire "sauvegarde « $etiquette » réussie"

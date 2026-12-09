@@ -25,17 +25,9 @@ travail="$MARTINE_RACINE/copie/derniere"
 mkdir -p "$travail"; chmod 700 "$travail"
 exec > >(tee -a "$MARTINE_RACINE/journaux/copie-$(date +%F).log") 2>&1
 
-attendre_base() {
-  for _ in $(seq 1 60); do
-    [ "$(docker inspect --format '{{.State.Health.Status}}' supabase-db 2>/dev/null)" = "healthy" ] && return 0
-    sleep 5
-  done
-  mourir "la base de la VM ne démarre pas"
-}
-
 if [ "$mode" != "--fichiers-seuls" ]; then
   # 1. Base de la VM : neuve, ou effacée sur confirmation tapée
-  attendre_base
+  demarrer_supabase
   if ! base_vide; then
     [ "$mode" = "--ecraser" ] || mourir "la base de la VM contient déjà des tables : relancer avec --ecraser pour tout effacer et recopier"
     echo
@@ -43,14 +35,15 @@ if [ "$mode" != "--fichiers-seuls" ]; then
     echo "puis remplacés par ceux de l'ancien Supabase."
     read -r -p "Taper « EFFACER $(hostname -s) » pour continuer : " reponse
     [ "$reponse" = "EFFACER $(hostname -s)" ] || mourir "abandon"
-    "$DOSSIER_SCRIPTS/sauvegarder.sh" --avant-ecrasement || mourir "sauvegarde impossible : rien n'est effacé"
+    prendre_verrou_donnees
+    MARTINE_VERROU_TENU=1 "$DOSSIER_SCRIPTS/sauvegarder.sh" --avant-ecrasement || mourir "sauvegarde impossible : rien n'est effacé"
     dire "arrêt de Martine et de Supabase, effacement"
     # Martine d'abord : ses conteneurs sont branchés sur le réseau de Supabase.
     compose_martine down || true
     compose_supabase down -v
     sudo rm -rf "$SUPABASE_DIR/volumes/db/data" "$SUPABASE_DIR/volumes/storage"
-    compose_supabase up -d
-    attendre_base
+    # Tous les services prêts (auth et storage créent leurs tables) avant de restaurer.
+    demarrer_supabase
     base_vide || mourir "la base n'est pas vide après effacement"
   fi
 
@@ -67,7 +60,7 @@ if [ "$mode" != "--fichiers-seuls" ]; then
   chmod 600 "$travail"/*.sql
   ls -lh "$travail"
 
-  # 3. Restauration
+  # 3. Restauration (une seule transaction : en cas d'échec, la base reste vide)
   dire "3/5 restauration dans la base de la VM"
   compose_martine stop api 2>/dev/null || true
   restaurer_dumps "$travail"
@@ -80,7 +73,7 @@ psql_nouvelle -At -F $'\t' \
   -c "select bucket_id, name, coalesce(metadata->>'mimetype', '') from storage.objects order by bucket_id, name" \
   > "$travail/fichiers.tsv"
 dire "$(wc -l < "$travail/fichiers.tsv") fichiers à copier"
-[ "$mode" = "--fichiers-seuls" ] || rm -f "$travail/manifeste.jsonl"
+[ "$mode" = "--fichiers-seuls" ] || rm -f "$travail/manifeste.jsonl" "$travail/absents.tsv"
 touch "$travail/manifeste.jsonl"
 
 lancer_copie() {
@@ -95,6 +88,10 @@ lancer_copie() {
 }
 lancer_copie || mourir "des fichiers n'ont pas été copiés : relancer « copier-donnees.sh --fichiers-seuls »"
 lancer_copie --verifier || mourir "vérification des fichiers en échec"
+if [ -s "$travail/absents.tsv" ]; then
+  dire "ATTENTION : $(wc -l < "$travail/absents.tsv") fichiers sont fichés dans l'ancienne base mais absents de l'ancien stockage"
+  dire "(déjà perdus avant la copie, rien à copier) : liste dans $travail/absents.tsv"
+fi
 
 # 5. Martine repart, puis comparaison des deux bases
 dire "5/5 redémarrage de Martine et comparaison"
