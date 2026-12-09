@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from app.modules.payroll.domain.heures_de_conges import heures_de_conges
+
 TEXTE_ABSENT = "Pas de bulletin le mois dernier"
 
 _MOT_HS = "Heures suppl."
@@ -83,16 +85,12 @@ def _heures_sup(data: Mapping[str, Any]) -> float:
 
 
 def _heures_absences(data: Mapping[str, Any]) -> float:
-    total = 0.0
-    for section in ("details_absences", "details_conges"):
-        for ligne in data.get(section) or []:
-            if not isinstance(ligne, dict):
-                continue
-            quantite = _nombre(ligne.get("quantite"))
-            if quantite is None:
-                continue
-            total += quantite
-    return round(total, 2)
+    quantites = [
+        _nombre(ligne.get("quantite"))
+        for ligne in data.get("details_absences") or []
+        if isinstance(ligne, dict)
+    ]
+    return round(sum(q for q in quantites if q is not None) + (heures_de_conges(data) or 0.0), 2)
 
 
 def _nombre(valeur: Any) -> float | None:

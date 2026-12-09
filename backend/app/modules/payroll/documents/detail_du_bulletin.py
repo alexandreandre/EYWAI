@@ -27,6 +27,7 @@ from app.modules.payroll.documents.bulletin_view import (
     _lignes_hors_brut,
     construire_compteurs,
 )
+from app.modules.payroll.domain.heures_de_conges import heures_de_conges
 from app.modules.payroll.domain.libelle_affiche import libelle_sans_origine
 
 MOIS_LONGS = (
@@ -272,7 +273,6 @@ def heures_du_mois(bulletin: dict[str, Any]) -> list[dict[str, Any]]:
 
     `valeur` None : le bulletin n'a pas la ligne (l'écran écrit « — »)."""
     brut = _liste(bulletin.get("calcul_du_brut"))
-    conges = _liste(bulletin.get("details_conges"))
     absences = _liste(bulletin.get("details_absences"))
     forfait = bool(bulletin.get("forfait_jours_annuel")) or any(
         _libelle(l).lower().startswith("salaire de base") and "forfait" in _libelle(l).lower() for l in brut
@@ -314,9 +314,7 @@ def heures_du_mois(bulletin: dict[str, Any]) -> list[dict[str, Any]]:
                 if _nombre(l.get("perte")) and _libelle(l).startswith(("Absence", "Abs."))
             ]
         )
-        conges_payes = _somme(
-            l for l in conges if _nombre(l.get("perte")) and _libelle(l).startswith("Absence congés payés")
-        )
+        conges_payes = heures_de_conges(bulletin)
         travaillees = None
         if contrat is not None:
             # Une absence du mois entier peut dépasser l'horaire (mois de 154 h retenues

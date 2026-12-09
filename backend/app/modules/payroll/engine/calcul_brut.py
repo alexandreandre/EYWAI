@@ -2784,7 +2784,10 @@ def calculer_salaire_brut(
             else f"({_format_jours_conges(float(resultat_conges['nombre_jours']))})"
         )
         # CP-JOURS (M22, 03/12) : en jours, une seule indemnité, montants inchangés.
-        lignes_composants_brut.extend(lignes_conges_en_jours(libelle_conges, resultat_conges))
+        lignes_conges = lignes_conges_en_jours(libelle_conges, resultat_conges)
+        # Lu par `heures_de_conges` : l'onglet « Détail » et l'état récapitulatif.
+        lignes_conges[0]["heures"] = round(resultat_conges["total_heures_absence"], 2)
+        lignes_composants_brut.extend(lignes_conges)
 
     # 6. Ajout des primes, avantages et calcul des totaux
     # La prime d'ancienneté suit le temps payé du mois (CCN métallurgie, art.

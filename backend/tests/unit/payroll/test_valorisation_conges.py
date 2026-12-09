@@ -463,6 +463,10 @@ def _lignes_cp(donnees: dict) -> list[tuple]:
 
 
 def _empreinte(donnees: dict) -> str:
+    # Les heures du congé, gardées sur sa ligne depuis le 09/12/2026 pour l'onglet
+    # « Détail » : aucun montant n'en dépend.
+    conges = [{k: v for k, v in l.items() if k != "heures"} for l in donnees.get("details_conges") or []]
+    donnees = {**donnees, "details_conges": conges}
     return hashlib.sha256(
         json.dumps(donnees, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()

@@ -220,6 +220,18 @@ class TestHeures:
         assert heures["Heures complémentaires payées"] is None
         assert heures["Heures mises au compteur de récupération"] == 14.0
 
+    @pytest.mark.parametrize("heures", [{}, {"heures": 7.0}], ids=["avant", "ligne_avec_ses_heures"])
+    def test_un_conge_en_jours_se_compte_en_heures(self, heures):
+        """Depuis le 04/12, la ligne dit 1 jour : l'onglet en retirait 1 h."""
+        bulletin = _bulletin(
+            details_conges=[
+                {"libelle": "Absence congés payés (1 jour : 23/10)", "quantite": 1.0, "taux": 87.97, "perte": 87.97, **heures},
+                {"libelle": "Indemnité de congés payés", "quantite": 1.0, "taux": 87.97, "gain": 87.97},
+            ]
+        )
+        valeurs = self._valeurs(bulletin)
+        assert (valeurs["Heures de congés payés"], valeurs["Heures travaillées"]) == (7.0, 130.67)
+
     def test_jamais_d_heures_travaillees_negatives(self):
         """Absence du mois entier : 154 h retenues pour 151,67 h de contrat."""
         bulletin = _bulletin(
