@@ -85,7 +85,7 @@ class TestGetPrimesCatalogue:
     """Query get_primes_catalogue."""
 
     def test_returns_catalogue_from_provider(self):
-        """Délègue au primes_catalogue_provider, retourne la liste."""
+        """Le catalogue de la base, puis le rachat de jours de repos du forfait jours."""
         catalogue = [
             {"code": "prime_exceptionnelle", "libelle": "Prime exceptionnelle"},
             {"code": "acompte", "libelle": "Acompte"},
@@ -96,15 +96,48 @@ class TestGetPrimesCatalogue:
             provider.get_primes_catalogue.return_value = catalogue
             result = queries.get_primes_catalogue()
 
-        assert result == catalogue
+        assert result[:-1] == catalogue
+        assert result[-1]["id"] == "rachat_jours_repos"
+        assert len(catalogue) == 2  # la liste du provider n'est pas modifiée
         provider.get_primes_catalogue.assert_called_once()
 
-    def test_returns_empty_list_when_provider_returns_empty(self):
-        """Provider retourne [] → liste vide."""
+    def test_catalogue_vide_garde_le_rachat(self):
+        """Provider retourne [] → le rachat de jours de repos seul."""
         with patch(
             "app.modules.monthly_inputs.application.queries.primes_catalogue_provider"
         ) as provider:
             provider.get_primes_catalogue.return_value = []
             result = queries.get_primes_catalogue()
 
-        assert result == []
+        assert [p["id"] for p in result] == ["rachat_jours_repos"]
+
+
+class TestValeurDuJourRachete:
+    """Prix d'un jour de repos racheté, proposé à l'écran (forfait jours)."""
+
+    def _valeur(self, fiche):
+        with patch(
+            "app.modules.monthly_inputs.application.queries.fiche_pour_le_rachat",
+            return_value=fiche,
+        ):
+            return queries.valeur_du_jour_rachete("e1", "c1")
+
+    def test_salaire_divise_par_les_jours_ouvres_de_la_societe(self):
+        fiche = {"is_forfait_jour": True, "statut": "Cadre", "salaire_de_base": {"valeur": 4400.0}}
+        assert self._valeur({**fiche, "forfait_jours_ouvres_mois": 22}) == {
+            "au_forfait_jours": True,
+            "valeur_jour": 200.0,
+            "majoration_minimale": 10.0,
+        }
+        # Sans réglage de la société : 21,67.
+        assert self._valeur(fiche)["valeur_jour"] == 203.05
+
+    def test_hors_forfait_jours_pas_de_prix(self):
+        valeur = self._valeur(
+            {"is_forfait_jour": False, "statut": "Cadre", "salaire_de_base": {"valeur": 4400.0}}
+        )
+        assert (valeur["au_forfait_jours"], valeur["valeur_jour"]) == (False, None)
+
+    def test_fiche_sans_salaire_ou_absente(self):
+        assert self._valeur({"is_forfait_jour": True, "salaire_de_base": None})["valeur_jour"] is None
+        assert self._valeur(None) is None

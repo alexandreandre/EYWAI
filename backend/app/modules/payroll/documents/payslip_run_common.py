@@ -56,6 +56,7 @@ def mettre_a_jour_cumuls(
     heures_remunerees_mois: float | None = None,
     regularisation_reduction_generale: float = 0.0,
     jours_travailles_forfait_mois: float | None = None,
+    jours_rachetes_forfait_mois: float = 0.0,
 ) -> None:
     """Écrit le fichier cumuls du mois avec les valeurs du bulletin."""
     nouveaux_cumuls_data = json.loads(json.dumps(contexte.cumuls))
@@ -135,6 +136,15 @@ def mettre_a_jour_cumuls(
 
     if jours_travailles_forfait_mois is not None:
         _cumuler_les_jours_du_forfait(cumuls, mois, jours_travailles_forfait_mois)
+    # Jours de repos rachetés depuis janvier : le rang des suivants (218 jours).
+    from app.modules.payroll.engine.rachat_jours_forfait import CLE_CUMUL_JOURS_RACHETES
+
+    if mois == 1:
+        cumuls.pop(CLE_CUMUL_JOURS_RACHETES, None)
+    if jours_rachetes_forfait_mois:
+        cumuls[CLE_CUMUL_JOURS_RACHETES] = round(
+            float(cumuls.get(CLE_CUMUL_JOURS_RACHETES) or 0.0) + float(jours_rachetes_forfait_mois), 2
+        )
 
     # Plafond ANNUEL d'exonération IR des HS/HC (art. 81 quater CGI, 7 500 €
     # net/an, cf. legal_constants.PLAFOND_EXONERATION_IR_HS_ANNUEL_NET).

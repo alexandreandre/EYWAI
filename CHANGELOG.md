@@ -6,6 +6,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 ## Pas encore déployé
 
 ### Ajouté
+- Forfait jours : la prime « Rachat de jours de repos » se calcule avec le nombre de jours et la majoration, et le bulletin applique l'allègement de cotisations et d'impôt au-delà de 218 jours. Un forfait dépassé se signale sur le bulletin.
 - Arrondi des arrivées et des départs des relevés de pointage, réglable par société ; retard affiché au calendrier, et prime perdue si la règle le dit. Sans réglage, rien ne change.
 - « Valider les bulletins prêts » : liste à cocher, un salarié décoché reste en brouillon.
 

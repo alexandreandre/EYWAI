@@ -23,6 +23,8 @@ import copy
 from dataclasses import dataclass
 from typing import Any, Iterator
 
+from app.modules.payroll.engine.rachat_jours_forfait import PRIME_ID_RACHAT
+
 _SECTIONS = ("calcul_du_brut", "primes_non_soumises")
 _TOLERANCE = 0.005
 
@@ -39,7 +41,12 @@ CHAMPS_PRIME_AJOUTEE = (
 
 
 def prime_ajoutee_propre(brute: dict[str, Any]) -> dict[str, Any]:
-    return {cle: brute[cle] for cle in CHAMPS_PRIME_AJOUTEE if cle in brute}
+    propre = {cle: brute[cle] for cle in CHAMPS_PRIME_AJOUTEE if cle in brute}
+    # Un rachat de jours de repos (forfait jours) garde son nombre de jours : c'est
+    # lui qui ouvre l'allègement.
+    if propre.get("catalog_prime_id") == PRIME_ID_RACHAT and brute.get("payroll_quantity"):
+        propre["payroll_quantity"] = brute["payroll_quantity"]
+    return propre
 
 
 @dataclass(frozen=True)

@@ -73,6 +73,8 @@ class PrimeAjoutee(BaseModel):
     #: avance…) : le montant porte alors son signe.
     sur_le_net: bool = False
     catalog_prime_id: str | None = Field(None, max_length=120)
+    #: Nombre de jours d'un rachat de jours de repos (forfait jours).
+    payroll_quantity: float | None = Field(None, gt=0, le=366)
 
 
 class PrimeCorrigee(BaseModel):

@@ -65,6 +65,8 @@ import { erreurPeriodeSaisie, libelleAvecPeriode } from '@/components/saisies/pe
 import { PeriodeSaisieFields } from '@/components/saisies/PeriodeSaisieFields';
 import { SITUATIONS_REPAS, SITUATION_REPAS_PAR_DEFAUT, type SituationRepas } from "@/lib/situationsRepas";
 import { afficherBlocPanier, casesApresNouveauNom, champsDuPanier, estUnPanier } from "@/components/saisies/panierSaisie";
+import { BlocRachatDeJours } from '@/components/saisies/BlocRachatDeJours';
+import { PRIME_RACHAT_DE_JOURS, champsDuRachat, erreurDuRachat } from '@/components/saisies/rachatDeJours';
 import { nomAffiche, searchableName } from '@/lib/employeeName';
 
 // --- Types & Interfaces ---
@@ -128,6 +130,9 @@ export function SaisieModal({ isOpen, onClose, onSave, employees, employeeScopeI
   // Id de la prime du CATALOGUE national sélectionnée (null = prime maison).
   const [catalogPrimeId, setCatalogPrimeId] = useState<string | null>(null);
   const [showCreatePrimeForm, setShowCreatePrimeForm] = useState(false);
+  // Rachat de jours de repos : un forfait jours seulement (null : pas encore su).
+  const [auForfaitJours, setAuForfaitJours] = useState<boolean | null>(null);
+  const estUnRachat = !isCustomPrime && catalogPrimeId === PRIME_RACHAT_DE_JOURS;
   const [primeForm, setPrimeForm] = useState(initialPrimeForm);
   const [isCalculating, setIsCalculating] = useState(false);
   const [isReverseCalculating, setIsReverseCalculating] = useState(false);
@@ -260,6 +265,14 @@ export function SaisieModal({ isOpen, onClose, onSave, employees, employeeScopeI
       return;
     }
 
+    const erreurRachat = estUnRachat
+      ? erreurDuRachat({ nombreDeSalaries: formData.selectedEmployees.length, jours: formData.nombre, auForfaitJours })
+      : null;
+    if (erreurRachat) {
+      toast({ title: 'Rachat de jours', description: erreurRachat, variant: 'destructive' });
+      return;
+    }
+
     // Une prime à 0 € ne fait rien sur le bulletin (catalogue prérempli à 0) : refusée.
     const erreurMontant = erreurMontantNul(isCustomPrime ? sens : 'prime', formData.amount);
     if (erreurMontant) {
@@ -360,6 +373,7 @@ export function SaisieModal({ isOpen, onClose, onSave, employees, employeeScopeI
         catalog_prime_id: isCustomPrime ? undefined : catalogPrimeId ?? undefined,
         // Nombre et situation : seulement pour un panier non soumis (le moteur les ignore sinon).
         ...champsDuPanier(formData.name, champs, formData.nombre, formData.situationRepas),
+        ...champsDuRachat(estUnRachat ? catalogPrimeId : null, formData.nombre),
         year: currentYear,
         month: currentMonth,
       };
@@ -760,6 +774,15 @@ export function SaisieModal({ isOpen, onClose, onSave, employees, employeeScopeI
           {/* Masquer les champs du formulaire principal si on est en mode création de prime */}
           {!showCreatePrimeForm && (
             <>
+              {estUnRachat && (
+                <BlocRachatDeJours
+                  employeeId={formData.selectedEmployees.length === 1 ? formData.selectedEmployees[0] : null}
+                  jours={formData.nombre}
+                  onJours={(nombre) => setFormData(p => ({ ...p, nombre }))}
+                  onMontant={(amount) => setFormData(p => ({ ...p, amount }))}
+                  onAuForfaitJours={setAuForfaitJours}
+                />
+              )}
               <div className="grid gap-2">
                 <Label>Montant (€) {isCalculating && <span className="text-muted-foreground">(calcul en cours...)</span>}</Label>
                 <ChampDecimal

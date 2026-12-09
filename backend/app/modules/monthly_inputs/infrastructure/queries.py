@@ -49,3 +49,22 @@ class SupabasePrimesCatalogueProvider(IPrimesCatalogueProvider):
 
 
 primes_catalogue_provider = SupabasePrimesCatalogueProvider()
+
+
+def fiche_pour_le_rachat(employee_id: str, company_id: str) -> dict[str, Any] | None:
+    """Ce qu'il faut d'un salarié pour proposer le prix d'un jour de repos racheté."""
+    fiches = (
+        supabase.table("employees")
+        .select("id, statut, is_forfait_jour, salaire_de_base")
+        .eq("id", employee_id)
+        .eq("company_id", company_id)
+        .limit(1)
+        .execute()
+    ).data
+    if not fiches:
+        return None
+    societes = (
+        supabase.table("companies").select("settings").eq("id", company_id).limit(1).execute()
+    ).data
+    reglages = (societes[0].get("settings") if societes else None) or {}
+    return {**fiches[0], "forfait_jours_ouvres_mois": reglages.get("forfait_jours_ouvres_mois")}

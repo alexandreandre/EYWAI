@@ -24,7 +24,10 @@ from app.modules.payroll.engine.analyser_jours_forfait import (
     jours_payes_a_presenter_au_forfait,
 )
 from app.modules.payroll.engine.bulletin import creer_bulletin_final, creer_bulletin_sortie
-from app.modules.payroll.engine.calcul_brut_forfait import calculer_salaire_brut_forfait
+from app.modules.payroll.engine.calcul_brut_forfait import (
+    _diviseur_jour_absence,
+    calculer_salaire_brut_forfait,
+)
 from app.modules.payroll.engine.calcul_cotisations import (
     calculer_cotisations,
     jours_maintenus_du_mois,
@@ -116,6 +119,11 @@ from app.modules.payroll.infrastructure.salaires_de_reference import (
 from app.modules.payroll.engine.lien_saisie import lier_a_la_saisie
 from app.modules.payroll.engine import legal_constants as lc
 from app.modules.payroll.engine.ppv import classer_ppv, est_une_ppv
+from app.modules.payroll.engine.rachat_jours_forfait import (
+    alertes_du_forfait,
+    colonnes_du_rachat,
+    rachat_du_mois,
+)
 from app.modules.payroll.documents.ppv_donnees import CLE_SAISIES as CLE_SAISIES_PPV
 
 
@@ -635,6 +643,8 @@ def run_payslip_generation_forfait(
             prime_calculee.update(saisie.get("base_et_taux") or {})
             # Panier : nombre et montant unitaire en base et taux (L19, 26/11).
             prime_calculee.update(colonnes_panier)
+            # Jours de repos rachetés : nombre de jours et valeur d'un jour (09/12).
+            prime_calculee.update(colonnes_du_rachat(saisie))
             if not soumise_cotis and est_une_ppv(prime_id, libelle):
                 # PPV, du catalogue ou saisie par son nom : effectif des seuils,
                 # 3 Smic, plafond annuel et nombre de primes (`engine.ppv`).
@@ -739,8 +749,25 @@ def run_payslip_generation_forfait(
     )
     salaire_brut_calcule = resultat_brut["salaire_brut_total"]
     details_brut = resultat_brut["lignes_composants_brut"]
-    remuneration_hs = resultat_brut["remuneration_brute_heures_supp"]
+    # Pas d'heures sup au forfait, mais les jours de repos rachetés au-delà de 218 jours
+    # ont leur régime : réduction salariale, déduction patronale (sept heures par jour),
+    # exonération d'impôt (BOSS, § 160 et 580).
+    jours_du_forfait = jours_du_forfait_pour_reduction(contexte, company_id)
+    rachat = rachat_du_mois(
+        primes_soumises, contexte, jours_du_forfait=jours_du_forfait, annee=year, mois=month
+    )
+    remuneration_hs = resultat_brut["remuneration_brute_heures_supp"] + rachat.montant_exonere
     total_heures_supp = resultat_brut["total_heures_supp"]
+    contexte.alertes_baremes.extend(
+        alertes_du_forfait(
+            contexte,
+            rachat,
+            jours_du_forfait=jours_du_forfait,
+            jours_travailles_du_mois=resultat_brut.get("nombre_jours_travailles", 0),
+            valeur_jour=float(contexte.salaire_base_mensuel or 0.0) / _diviseur_jour_absence(contexte),
+            mois=month,
+        )
+    )
     # La prime d'ancienneté du mois, maintenant connue, entre dans l'assiette des
     # indemnités d'activité partielle calculées au calendrier (R5122-18) ; le
     # SMIC des barèmes du mois fait leur plafond et le SMIC du temps partiel.
@@ -859,7 +886,10 @@ def run_payslip_generation_forfait(
         jours_prevus=jours_prevus_autour_du_mois(employee_path, year, month),
     )
     lignes_cotisations, total_salarial = calculer_cotisations(
-        contexte, salaire_brut_calcule, remuneration_hs, total_heures_supp
+        contexte,
+        salaire_brut_calcule,
+        remuneration_hs,
+        total_heures_supp + rachat.heures_de_deduction,
     )
     # Retenues du seul salaire : l'écrêtement de la CSG de l'activité partielle
     # compare le salaire net au Smic, sans la CSG des IJSS (hors du brut).
@@ -954,7 +984,6 @@ def run_payslip_generation_forfait(
     # jours travaillés (7 h × 21 jours = 147 h, quand Quadra et la loi comptent
     # 150,28 h pour 216 jours). Aussi le « Cumul heures » des cumuls, que relit
     # la régularisation du mois suivant.
-    jours_du_forfait = jours_du_forfait_pour_reduction(contexte, company_id)
     heures_reduction = heures_reduction_du_mois(
         resultat_brut, resultats_maintien, jours_du_forfait, effet_du_report.maintien_verse
     )
@@ -1099,6 +1128,7 @@ def run_payslip_generation_forfait(
         heures_remunerees_mois=heures_reduction,
         regularisation_reduction_generale=effet_regul.reduction_generale,
         jours_travailles_forfait_mois=nombre_jours_travailles,
+        jours_rachetes_forfait_mois=rachat.jours,
     )
 
     chemin_cumuls_mis_a_jour = employee_path / "cumuls" / f"{month:02d}.json"

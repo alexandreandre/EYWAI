@@ -575,7 +575,8 @@ def alerte_prime_soumise_imposee(libelle: str) -> Dict[str, Any]:
 
 
 def controle_rachat_de_jours(details_brut: Any) -> List[Dict[str, Any]]:
-    """Rachat de jours de repos saisi en prime : Martine le paie, sans son régime.
+    """Rachat de jours de repos tapé comme une prime libre, ou hors du forfait jours :
+    Martine le paie, sans son régime (celui du forfait jours : `rachat_jours_forfait`).
 
     L'avenant écrit et la majoration d'au moins 10 % viennent de C. trav. L3121-59
     (ouvert le 09/11/2026). Le régime social et fiscal (réduction salariale,
@@ -586,6 +587,9 @@ def controle_rachat_de_jours(details_brut: Any) -> List[Dict[str, Any]]:
     libelles = []
     for ligne in details_brut or []:
         if not isinstance(ligne, dict) or float(ligne.get("gain") or 0.0) <= 0:
+            continue
+        # La prime du catalogue, au forfait jours : son régime est appliqué.
+        if ligne.get("is_rachat_jours"):
             continue
         libelle = str(ligne.get("libelle") or "")
         texte = _sans_accents(libelle)
@@ -599,11 +603,12 @@ def controle_rachat_de_jours(details_brut: Any) -> List[Dict[str, Any]]:
             "critique": False,
             "severity": "warning",
             "message": (
-                f"« {', '.join(sorted(set(libelles)))} » : Martine ne sait pas traiter un rachat de "
+                f"« {', '.join(sorted(set(libelles)))} » : Martine ne sait pas traiter ce rachat de "
                 "jours de repos. Il est payé comme une prime, avec toutes ses cotisations, "
                 "sans réduction salariale, déduction patronale ni exonération d'impôt : "
-                "à vérifier et à corriger à la main. Il faut aussi un avenant écrit et une "
-                "majoration d'au moins 10 % (C. trav. L3121-59)."
+                "à vérifier et à corriger à la main. Au forfait jours, choisissez plutôt la prime "
+                "« Rachat de jours de repos (forfait jours) » de la liste. Il faut aussi un avenant "
+                "écrit et une majoration d'au moins 10 % (C. trav. L3121-59)."
             ),
         }
     ]

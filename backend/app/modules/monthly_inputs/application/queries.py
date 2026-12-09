@@ -8,7 +8,10 @@ Comportement identique à api/routers/monthly_inputs.py.
 from __future__ import annotations
 
 from app.modules.monthly_inputs.application.dto import ListMonthlyInputsResultDto
-from app.modules.monthly_inputs.infrastructure.queries import primes_catalogue_provider
+from app.modules.monthly_inputs.infrastructure.queries import (
+    fiche_pour_le_rachat,
+    primes_catalogue_provider,
+)
 from app.modules.monthly_inputs.infrastructure.repository import (
     monthly_inputs_repository,
 )
@@ -38,8 +41,39 @@ def list_monthly_inputs_by_employee_period(
 
 
 def get_primes_catalogue() -> list:
-    """Retourne le catalogue de primes (payroll_config, config_key=primes). Délégation au provider."""
-    return primes_catalogue_provider.get_primes_catalogue()
+    """Le catalogue de primes (payroll_config, config_key=primes), et le rachat de jours de
+    repos du forfait jours, que le moteur connaît sans passer par la base."""
+    from app.modules.payroll.engine.rachat_jours_forfait import PRIME_DU_CATALOGUE
+
+    primes = list(primes_catalogue_provider.get_primes_catalogue() or [])
+    if not any(isinstance(p, dict) and p.get("id") == PRIME_DU_CATALOGUE["id"] for p in primes):
+        primes.append(dict(PRIME_DU_CATALOGUE))
+    return primes
+
+
+def valeur_du_jour_rachete(employee_id: str, company_id: str) -> dict | None:
+    """Le prix d'un jour avant majoration, proposé à l'écran : le salaire du mois divisé par
+    les jours ouvrés du mois (réglage de la société, comme une absence au bulletin)."""
+    from app.modules.payroll.engine.calcul_brut_forfait import JOURS_OUVRES_MOYENS_MOIS
+    from app.modules.payroll.engine.rachat_jours_forfait import MAJORATION_MINIMALE
+    from app.shared.domain.employment_rules import est_au_forfait_jours
+
+    fiche = fiche_pour_le_rachat(employee_id, company_id)
+    if fiche is None:
+        return None
+    try:
+        salaire = float((fiche.get("salaire_de_base") or {}).get("valeur") or 0.0)
+        diviseur = float(fiche.get("forfait_jours_ouvres_mois") or 0.0)
+    except (AttributeError, TypeError, ValueError):
+        salaire = diviseur = 0.0
+    if diviseur <= 0:
+        diviseur = JOURS_OUVRES_MOYENS_MOIS
+    au_forfait = est_au_forfait_jours(fiche)
+    return {
+        "au_forfait_jours": au_forfait,
+        "valeur_jour": round(salaire / diviseur, 2) if au_forfait and salaire > 0 else None,
+        "majoration_minimale": round(MAJORATION_MINIMALE * 100, 2),
+    }
 
 
 def bulletins_a_recalculer(

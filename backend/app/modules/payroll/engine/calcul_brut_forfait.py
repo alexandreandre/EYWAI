@@ -981,6 +981,8 @@ def calculer_salaire_brut_forfait(
                         "taux": prime.get("taux"),
                         "gain": prime.get("montant", 0.0),
                         "perte": None,
+                        # Jours de repos rachetés : régime propre (`rachat_jours_forfait`).
+                        **({"is_rachat_jours": True} if prime.get("is_rachat_jours") else {}),
                     },
                     prime,
                 )

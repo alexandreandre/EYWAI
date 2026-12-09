@@ -319,6 +319,8 @@ export interface PrimeAjoutee {
   /** Retenue ou versement sur le net à payer, sans toucher au brut. */
   sur_le_net?: boolean;
   catalog_prime_id: string | null;
+  /** Nombre de jours d'un rachat de jours de repos (forfait jours). */
+  payroll_quantity?: number;
 }
 
 /** Ce qui se corrige depuis le bulletin : ses variables du mois. */

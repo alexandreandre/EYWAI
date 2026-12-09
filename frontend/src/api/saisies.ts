@@ -4,6 +4,7 @@
  */
 import apiClient from './apiClient';
 import { enTeteSociete } from './payslips';
+import type { ValeurDuJourRachete } from '@/components/saisies/rachatDeJours';
 
 
 // --- INTERFACES ---
@@ -44,6 +45,11 @@ export type MonthlyInputCreate = Omit<MonthlyInput, 'id' | 'created_at' | 'updat
 
 export const getPrimesCatalogue = () => {
   return apiClient.get<PrimeFromCatalogue[]>('/api/primes-catalogue');
+};
+
+/** Prix d'un jour de repos racheté, avant majoration (forfait jours). */
+export const getValeurDuJourRachete = (employeeId: string) => {
+  return apiClient.get<ValeurDuJourRachete>(`/api/employees/${employeeId}/rachat-jours`);
 };
 
 /**

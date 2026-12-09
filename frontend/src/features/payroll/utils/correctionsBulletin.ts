@@ -26,6 +26,7 @@ import { lireNombre } from '@/lib/nombreSaisi';
 import { deDevant } from './elision';
 import { monthLabel } from './payrollMonth';
 import { estLigneHeuresSupConjoncturelle } from './payslipDerivedLines';
+import { libelleJoursRachetes } from '@/components/saisies/rachatDeJours';
 
 const TOLERANCE = 0.005;
 const SECTIONS_PRIMES = ['calcul_du_brut', 'primes_non_soumises'] as const;
@@ -320,6 +321,7 @@ export function primeDepuisSaisie(saisie: MonthlyInputCreate): PrimeAjoutee {
     is_taxable: saisie.is_taxable ?? true,
     sur_le_net: saisie.sur_le_net ?? false,
     catalog_prime_id: saisie.catalog_prime_id ?? null,
+    ...(libelleJoursRachetes(saisie) ? { payroll_quantity: saisie.payroll_quantity ?? undefined } : {}),
   };
 }
 

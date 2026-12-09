@@ -201,6 +201,20 @@ def delete_employee_monthly_input(
         raise HTTPException(status_code=500, detail=MESSAGE_ERREUR_INTERNE)
 
 
+@router.get("/api/employees/{employee_id}/rachat-jours")
+def get_valeur_du_jour_rachete(employee_id: str, current_user: User = Depends(get_current_user)):
+    """Prix d'un jour de repos racheté, avant majoration (forfait jours, réservé RH)."""
+    company_id = require_rh_access(current_user.active_company_id, current_user)
+    try:
+        valeur = queries.valeur_du_jour_rachete(employee_id, company_id)
+    except Exception as e:
+        logger.exception("get_valeur_du_jour_rachete")
+        raise HTTPException(status_code=500, detail=MESSAGE_ERREUR_INTERNE)
+    if valeur is None:
+        raise HTTPException(status_code=404, detail="Salarié introuvable dans cette entreprise.")
+    return valeur
+
+
 @router.get("/api/primes-catalogue")
 def get_primes_catalogue(current_user: User = Depends(get_current_user)):
     """Catalogue de primes (payroll_config, config_key='primes')."""

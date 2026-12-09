@@ -327,6 +327,11 @@ FORFAIT_SEULEMENT: dict[str, dict[str, str]] = {
         "analyser_jours_forfait_du_mois": "les jours du forfait",
         "calculer_salaire_brut_forfait": "le brut du forfait",
         "bornes_de_la_sortie": "prorata de sortie au forfait",
+        # Jours de repos rachetés, dépassement du forfait (L3121-59) : forfait jours seulement.
+        "colonnes_du_rachat": "jours de repos rachetés : forfait jours seulement",
+        "rachat_du_mois": "jours de repos rachetés : forfait jours seulement",
+        "alertes_du_forfait": "dépassement du forfait annuel en jours",
+        "_diviseur_jour_absence": "la valeur d'un jour de forfait",
         "get_forfait_annual_days_adjusted": "forfait réduit des congés d'ancienneté",
         "jours_du_forfait_pour_reduction": "jours du forfait pour la réduction générale",
         "heures_reduction_du_mois": "SMIC de référence du forfait",

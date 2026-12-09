@@ -101,6 +101,12 @@ def test_sans_marques_retire_nouvelle_saisie_sans_toucher_au_reste():
 
 # --- Une prime ajoutée ne porte que ses propres champs (audit du 28/09, K1) ---
 
+def test_un_rachat_de_jours_ajoute_garde_son_nombre_de_jours():
+    rachat = {**NOUVELLE["nouvelle_saisie"], "catalog_prime_id": "rachat_jours_repos", "payroll_quantity": 3}
+    (ajoutee,) = diff_primes(_bulletin(), _bulletin({**NOUVELLE, "nouvelle_saisie": rachat})).ajoutees
+    assert ajoutee["payroll_quantity"] == 3
+
+
 def test_une_prime_ajoutee_ne_garde_que_ses_champs():
     forgee = {
         **NOUVELLE["nouvelle_saisie"],

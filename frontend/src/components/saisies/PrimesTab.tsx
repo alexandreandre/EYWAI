@@ -42,6 +42,7 @@ import {
   type EtatDesJours,
 } from './joursSansArrivee';
 import { libelleNombreDePaniers, lireNombreDePaniers, nombreDePaniersModifiable } from './panierSaisie';
+import { libelleJoursRachetes } from './rachatDeJours';
 import { FiltresPrimes } from './FiltresPrimes';
 import {
   filtrerSaisies,
@@ -590,6 +591,9 @@ export function PrimesTab({
                                 {libelleNombreDePaniers(input.payroll_quantity)}
                               </button>
                             )
+                          )}
+                          {libelleJoursRachetes(input) && (
+                            <span className="mt-1 block text-xs text-muted-foreground">{libelleJoursRachetes(input)}</span>
                           )}
                           {editingId !== input.id && libelleMontantSaisie(input.amount, !!input.sur_le_net) && (
                             <Badge variant="outline" className="ml-2">
