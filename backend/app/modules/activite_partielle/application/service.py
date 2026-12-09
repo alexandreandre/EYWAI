@@ -15,6 +15,8 @@ from typing import Any
 
 from app.core.database import get_supabase_admin_client
 from app.modules.activite_partielle.domain.calendrier import (
+    CLE_JOURS_DU_BULLETIN,
+    ramener_au_total,
     TYPE_JOUR,
     _nombre,
     dans_la_periode,
@@ -585,6 +587,10 @@ def lister_mois(company_id: str, year: int, month: int) -> dict[str, Any]:
     }
 
 
+#: Clé de la ligne de retenue calculée au calendrier : ses jours, [date ISO, heures].
+CLE_JOURS_CHOMES = "jours_chomes"
+
+
 def _deux_lignes(c: Any) -> list[dict[str, Any]]:
     """Les deux variables du mois que le moteur paie (forme de la saisie)."""
     return [
@@ -775,6 +781,18 @@ def lignes_du_calendrier(
         "source": "calendrier_activite_partielle",
     }
     lignes = [{**commun, **ligne} for ligne in _deux_lignes(c)]
+    # Les dates des jours payés, imprimées sous la ligne (retour d'Elsa du 08/12) :
+    # leurs heures ramenées à celles de la ligne, comme pour la DSN.
+    lignes[0][CLE_JOURS_CHOMES] = [
+        [quand.isoformat(), heures]
+        for quand, heures in ramener_au_total(
+            [
+                (date(int(j.annee or year), int(j.mois or month), int(j.jour)), j.heures)
+                for j in sorted(jours, key=lambda j: (j.annee or year, j.mois or month, j.jour))
+            ],
+            c.heures_chomees,
+        )
+    ]
     # Ce qu'il faut au bulletin pour porter la prime d'ancienneté dans
     # l'assiette de l'indemnité (R5122-18), une fois la prime connue
     # (`payroll.engine.activite_partielle.indemnite_avec_la_prime`).
@@ -965,25 +983,28 @@ def jours_chomes_des_bulletins(
 def _ramener_aux_heures_du_bulletin(
     jours: list[tuple[date, float]], bornes: dict[str, Any]
 ) -> list[tuple[date, float]]:
-    """Les jours, leurs heures ramenées au total du bulletin (`heures_retenues`) :
-    réduites sur les derniers jours au plafond, la différence portée sur le
-    dernier jour quand un mois entier chômé vaut sa durée mensuelle."""
+    """Les jours, leurs heures ramenées au total du bulletin (`heures_retenues`)."""
     if not jours or not bornes:
         return jours
-    total = round(sum(h for _, h in jours), 2)
-    cible = heures_retenues(total, **bornes)
-    if cible == total:
-        return jours
-    if cible > total:
-        dernier, heures = jours[-1]
-        return [*jours[:-1], (dernier, round(heures + cible - total, 2))]
-    reste = cible
-    ramenes = []
-    for quand, heures in jours:
-        pris = round(min(heures, reste), 2)
-        reste = round(reste - pris, 2)
-        ramenes.append((quand, pris))
-    return ramenes
+    return ramener_au_total(jours, heures_retenues(round(sum(h for _, h in jours), 2), **bornes))
+
+
+def avec_les_jours_d_activite_partielle(bulletin: Any, saisies: list[dict[str, Any]] | None) -> Any:
+    """Le bulletin, avec les jours chômés que sa ligne paie (`CLE_JOURS_DU_BULLETIN`),
+    aux deux générateurs ; inchangé sans activité partielle au calendrier."""
+    jours = jours_chomes_des_saisies(saisies)
+    if not jours or not isinstance(bulletin, dict):
+        return bulletin
+    return {**bulletin, CLE_JOURS_DU_BULLETIN: jours}
+
+
+def jours_chomes_des_saisies(saisies: list[dict[str, Any]] | None) -> list[list[Any]] | None:
+    """Les jours que porte la ligne d'activité partielle calculée au calendrier
+    (`lignes_du_calendrier`), pour le bulletin ; None sans elle."""
+    for ligne in saisies or []:
+        if isinstance(ligne, dict) and ligne.get("name") == LIBELLE_RETENUE and ligne.get(CLE_JOURS_CHOMES):
+            return list(ligne[CLE_JOURS_CHOMES])
+    return None
 
 
 def _jours_et_plafonds(

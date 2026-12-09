@@ -10,7 +10,7 @@ du ministère du Travail) ; une demi-journée faite en retire la moitié.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Iterable
 
 TYPE_JOUR = "activite_partielle"
@@ -85,3 +85,60 @@ def dans_la_periode(
 
 def heures_chomees(jours: Iterable[JourChome]) -> float:
     return round(sum(j.heures for j in jours), 2)
+
+
+#: Clé du bulletin : les jours chômés que la ligne « Heures chômées (act. part.) »
+#: paie, [date ISO, heures], leurs heures ramenées au total de la ligne.
+CLE_JOURS_DU_BULLETIN = "jours_activite_partielle"
+
+
+def ramener_au_total(jours: list[tuple[date, float]], cible: float) -> list[tuple[date, float]]:
+    """Les jours, leurs heures ramenées à `cible` : réduites sur les derniers
+    jours au plafond, la différence portée sur le dernier jour quand un mois
+    entier chômé vaut sa durée mensuelle."""
+    if not jours:
+        return jours
+    total = round(sum(h for _, h in jours), 2)
+    if cible == total:
+        return jours
+    if cible > total:
+        dernier, heures = jours[-1]
+        return [*jours[:-1], (dernier, round(heures + cible - total, 2))]
+    reste = cible
+    ramenes = []
+    for quand, heures in jours:
+        pris = round(min(heures, reste), 2)
+        reste = round(reste - pris, 2)
+        ramenes.append((quand, pris))
+    return ramenes
+
+
+def _heures_fr(heures: float) -> str:
+    return f"{round(float(heures), 2):g}".replace(".", ",") + " h"
+
+
+def plages_des_jours_chomes(jours: Iterable[Any]) -> list[str]:
+    """Une ligne par suite de jours qui se suivent au calendrier, comme Quadra
+    (« Act. partiel. 01/10-02/10 14 h ») : « du 01/10/26 au 02/10/26 : 14 h »,
+    « le 05/10/26 : 7 h ». Un week-end coupe la suite. Un jour sans heure
+    restante (plafond) n'est pas imprimé ; une entrée illisible est ignorée."""
+    lus: list[tuple[date, float]] = []
+    for entree in jours or []:
+        try:
+            quand, heures = entree
+            lus.append((date.fromisoformat(str(quand)[:10]), float(heures)))
+        except (TypeError, ValueError):
+            continue
+    morceaux: list[list[tuple[date, float]]] = []
+    for quand, heures in sorted(lus):
+        if heures <= 0:
+            continue
+        if morceaux and morceaux[-1][-1][0] + timedelta(days=1) == quand:
+            morceaux[-1].append((quand, heures))
+        else:
+            morceaux.append([(quand, heures)])
+    textes = []
+    for m in morceaux:
+        dates = f"le {m[0][0]:%d/%m/%y}" if len(m) == 1 else f"du {m[0][0]:%d/%m/%y} au {m[-1][0]:%d/%m/%y}"
+        textes.append(f"Activité partielle {dates} : {_heures_fr(sum(h for _, h in m))}")
+    return textes

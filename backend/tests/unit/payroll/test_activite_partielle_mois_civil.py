@@ -293,3 +293,61 @@ def test_premier_mois_apres_la_reprise(lewis, profil, monkeypatch):
     # jusqu'au 02/12, sous la durée mensuelle).
     assert _heures_chomees(avec_octobre) == pytest.approx(7.0, abs=0.001)
     assert lewis.bornes == [OCTOBRE, OCTOBRE]
+
+
+# ------------------------------------------------- jours chômés au bulletin
+# Retour d'Elsa du 08/12 : une seule ligne « Heures chômées (act. part.) 56,00 » ;
+# Quadra imprimait une ligne par suite de jours. Sous la ligne du total, une
+# note par suite de jours qui se suivent, ses dates et ses heures ; aucun
+# montant ne change.
+
+
+def _notes_sous_la_ligne(donnees: dict) -> list[str]:
+    from app.modules.payroll.documents.bulletin_view import construire_lignes
+
+    lignes = construire_lignes(donnees)
+    rang = next(i for i, l in enumerate(lignes) if l.get("libelle") == LIBELLE_RETENUE)
+    notes = []
+    for ligne in lignes[rang + 1 :]:
+        if ligne.get("type") != "note":
+            break
+        notes.append(ligne["libelle"])
+    return notes
+
+
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_le_bulletin_imprime_les_jours_chomes_par_suite(lewis, profil):
+    # Jeudi 1er et vendredi 2, lundi 5 (le week-end coupe), vendredi 30.
+    donnees = lewis.generer(profil, jours={1: AP, 2: AP, 5: AP, 30: AP})
+
+    assert _heures_chomees(donnees) == 28.0
+    assert _notes_sous_la_ligne(donnees) == [
+        "Activité partielle du 01/10/26 au 02/10/26 : 14 h",
+        "Activité partielle le 05/10/26 : 7 h",
+        "Activité partielle le 30/10/26 : 7 h",
+    ]
+
+
+@pytest.mark.parametrize("profil", ["heures"])
+def test_au_plafond_les_heures_des_suites_font_le_total(lewis, profil):
+    """Mois entier chômé : 151,67 h, pas 22 × 7 ; les heures imprimées aussi."""
+    donnees = lewis.generer(profil, jours={j: AP for j in OUVRES_D_OCTOBRE})
+
+    notes = _notes_sous_la_ligne(donnees)
+    assert notes[0] == "Activité partielle du 01/10/26 au 02/10/26 : 14 h"
+    total = sum(
+        float(n.rsplit(": ", 1)[1].removesuffix(" h").replace(",", ".")) for n in notes
+    )
+    assert round(total, 2) == _heures_chomees(donnees) == 151.67
+
+
+def test_les_suites_de_jours_chomes():
+    from app.modules.activite_partielle.domain.calendrier import plages_des_jours_chomes
+
+    assert plages_des_jours_chomes(
+        [["2026-10-05", 3.5], ["2026-10-01", 7], ["2026-10-02", 7], ["2026-10-06", 0], ["illisible", 1]]
+    ) == [
+        "Activité partielle du 01/10/26 au 02/10/26 : 14 h",
+        "Activité partielle le 05/10/26 : 3,5 h",
+    ]
+    assert plages_des_jours_chomes(None) == []

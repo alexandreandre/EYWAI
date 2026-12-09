@@ -957,6 +957,21 @@ def _mention_sous_la_ligne(bulletin: Dict[str, Any], detail: Dict[str, Any]) -> 
     return mention_ijss_deduites(bloc.get("maintien") if isinstance(bloc, dict) else None)
 
 
+def _plages_d_activite_partielle(bulletin: Dict[str, Any], detail: Dict[str, Any]) -> List[str]:
+    """Sous « Heures chômées (act. part.) » : une ligne par suite de jours, ses
+    dates et ses heures (retour d'Elsa du 08/12, comme Quadra). Un bulletin
+    calculé avant n'a pas les jours : rien n'est inventé pour lui."""
+    from app.modules.activite_partielle.domain.calcul import LIBELLE_RETENUE
+    from app.modules.activite_partielle.domain.calendrier import (
+        CLE_JOURS_DU_BULLETIN,
+        plages_des_jours_chomes,
+    )
+
+    if str(detail.get("libelle") or "") != LIBELLE_RETENUE:
+        return []
+    return plages_des_jours_chomes(bulletin.get(CLE_JOURS_DU_BULLETIN) or [])
+
+
 _ABSENCE_D_UN_JOUR = re.compile(r"^(Absence maladie) du (\d{2}/\d{2}/\d{2})$")
 
 
@@ -1098,6 +1113,8 @@ def construire_lignes(bulletin: Dict[str, Any]) -> List[Dict[str, Any]]:
                     lignes.append(_ligne("note", str(detail["_periodes"])))
                     continue
                 lignes.append(_ligne_brut(detail))
+                for plage in _plages_d_activite_partielle(bulletin, detail):
+                    lignes.append(_ligne("note", plage))
                 mention = _mention_sous_la_ligne(bulletin, detail)
                 if mention:
                     lignes.append(_ligne("note", mention))

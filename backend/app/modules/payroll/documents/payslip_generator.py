@@ -2062,6 +2062,11 @@ def process_payslip_generation(
                 *(payslip_json_data.get("alertes_baremes") or []),
                 alerte_activite_partielle,
             ]
+        from app.modules.activite_partielle.application.service import (
+            avec_les_jours_d_activite_partielle,
+        )
+
+        payslip_json_data = avec_les_jours_d_activite_partielle(payslip_json_data, saisies_res.data)
         if alerte_effectif_annee and isinstance(payslip_json_data, dict):
             payslip_json_data = dict(payslip_json_data)
             payslip_json_data["alertes_baremes"] = [

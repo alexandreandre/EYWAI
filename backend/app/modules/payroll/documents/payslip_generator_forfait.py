@@ -829,6 +829,11 @@ def process_payslip_generation_forfait(
                     *(payslip_json_data.get("alertes_baremes") or []),
                     alerte_du_calendrier,
                 ]
+        from app.modules.activite_partielle.application.service import (
+            avec_les_jours_d_activite_partielle,
+        )
+
+        payslip_json_data = avec_les_jours_d_activite_partielle(payslip_json_data, saisies_res.data)
         alertes_doublons = alertes_de_doublon_de_prime(saisies_res.data or [])
         # Paniers : jours sans heure d'arrivée relus au calendrier, montant changé
         # sans le nombre (L19, 27/11). Non bloquant.
