@@ -76,9 +76,8 @@ def test_arret_at_mp_du_1er_novembre_2026_plafonne_a_0_226_pct_du_pass(arret_typ
     ijss = _calcul(_arret(arret_type, "2026-11-01", "2026-11-30"), 5000.0)["ijss"]
     assert ijss["salaire_journalier_base"] == pytest.approx(5000.0 / 30.42, abs=0.0001)
     assert ijss["base_plafonnee"] == pytest.approx(NOUVEAU_PLAFOND, abs=0.0001)
-    # Le 01/11, jour de l'accident, est payé par l'employeur (L433-1) : IJ du
-    # 02 au 28 à 60 %, puis 80 % (29 et 30 novembre).
-    attendu = 27 * 0.6 * NOUVEAU_PLAFOND + 2 * 0.8 * NOUVEAU_PLAFOND
+    # 60 % jusqu'au 28e jour, 80 % ensuite (29 et 30 novembre).
+    attendu = 28 * 0.6 * NOUVEAU_PLAFOND + 2 * 0.8 * NOUVEAU_PLAFOND
     assert ijss["ijss_theorique"] == pytest.approx(round(attendu, 2), abs=0.01)
 
 
@@ -133,9 +132,8 @@ def test_la_maladie_n_est_pas_touchee():
 def test_le_complement_employeur_suit_les_ij_plafonnees():
     res = _calcul(_arret("accident_travail", "2026-11-02", "2026-11-30", subrogation=True), 5000.0)
     ijss, maintien = res["ijss"], res["maintien"]
-    # Le 02/11, jour de l'accident, est payé par l'employeur : IJ du 03 au 29/11
-    # à 60 % du nouveau plafond, le 30/11 (29e jour) à 80 %.
-    attendu = 27 * 0.6 * NOUVEAU_PLAFOND + 0.8 * NOUVEAU_PLAFOND
+    # 29 jours : 28 à 60 % du nouveau plafond, le 29e (30/11) à 80 %.
+    attendu = 28 * 0.6 * NOUVEAU_PLAFOND + 0.8 * NOUVEAU_PLAFOND
     assert ijss["ijss_theorique"] == pytest.approx(round(attendu, 2), abs=0.01)
     assert maintien["maintien_verse"] == pytest.approx(
         round(maintien["maintien_cible"] - ijss["ijss_theorique"], 2), abs=0.01

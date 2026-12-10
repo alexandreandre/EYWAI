@@ -1025,8 +1025,7 @@ def test_origine_regeneree_l_arret_s_arrete_au_dernier_jour_garde(sans_base):
 
 
 def test_les_week_ends_d_un_arret_reporte_ont_leurs_ij(sans_base):
-    # AT du lundi 14 au dimanche 27/09 reporté en entier : IJ du 15 au 27, week-ends
-    # compris (13 jours, pas 11) ; le 14, jour de l'accident, est payé par l'employeur.
+    # AT du lundi 14 au dimanche 27/09 reporté en entier : 14 jours d'IJ, pas 12.
     analyse = [_jour_d_arret(date(2026, 9, d), "2026-09-14", "2026-09-27")
                for d in range(14, 28) if date(2026, 9, d).weekday() < 5]
     jours = [JourReporte(date(2026, 9, d), ARRET_ID) for d in range(14, 28)]
@@ -1035,7 +1034,7 @@ def test_les_week_ends_d_un_arret_reporte_ont_leurs_ij(sans_base):
     assert {e["type"] for e in evs if date.fromisoformat(e["date_complete"]).weekday() >= 5} == {"repos"}
     blocs = maintien_des_arrets_reportes(evs, _contexte(False), company_id="societe", employee_id="A",
                                          year=2026, month=10, saisie_du_mois={}, avec_arret_du_mois=False)
-    assert blocs[0].resultat["ijss"]["nb_jours_indemnises"] == 13
+    assert blocs[0].resultat["ijss"]["nb_jours_indemnises"] == 14
     # Le week-end ne se retient pas : 10 journées.
     ctx = build_test_contexte(salaire_base=2275.0, duree_hebdo=35.0)
     res = calculer_salaire_brut(ctx, _octobre_travaille(7.0) + evs, date(2026, 10, 1), date(2026, 10, 31))

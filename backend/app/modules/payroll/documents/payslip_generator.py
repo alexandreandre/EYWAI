@@ -628,6 +628,7 @@ def _stamp_source_absence_conges(planned_entries: list, employee_id: str) -> lis
         if src:
             e["source_absence"] = src
     _stamp_nature_des_arrets(planned_entries, toutes)
+    _stamp_date_de_l_accident(planned_entries, toutes, employee_id)
     _stamp_feries_des_absences_retenues(planned_entries, toutes)
     _stamp_periodes_du_conge_parental(planned_entries, toutes)
     return toutes
@@ -1006,6 +1007,53 @@ def _stamp_nature_des_arrets(planned_entries: list, demandes: list) -> None:
         nature = nature_par_date.get(iso)
         if nature:
             e["source_absence"] = nature
+
+
+def _stamp_date_de_l_accident(planned_entries: list, demandes: list, employee_id: str) -> None:
+    """Pose la date de l'accident (rangée dans la demande, voir
+    `absences.domain.date_accident`) sur les jours de l'arrêt : elle dit si le
+    premier jour est celui de l'accident, payé par l'employeur et sans IJ, et
+    choisit le plafond des IJ (décret n° 2026-909).
+
+    Lue à part, seulement s'il y a un arrêt d'accident : la liste des demandes
+    rendue au générateur nourrit l'empreinte d'entrée, qui ne doit pas changer.
+    """
+    from app.modules.absences.domain.date_accident import (
+        TYPES_ARRET_ACCIDENT,
+        date_accident_de,
+    )
+
+    if not employee_id or not any(
+        str(r.get("type") or "") in TYPES_ARRET_ACCIDENT for r in demandes or []
+    ):
+        return
+    lignes = (
+        supabase.table("absence_requests")
+        .select("type, selected_days, demi_journees")
+        .eq("employee_id", employee_id)
+        .eq("status", "validated")
+        .execute()
+    ).data or []
+    date_par_jour: dict = {}
+    for row in lignes:
+        if str(row.get("type") or "") not in TYPES_ARRET_ACCIDENT:
+            continue
+        accident = date_accident_de(row)
+        if accident is None:
+            continue
+        for d in row.get("selected_days") or []:
+            date_par_jour[str(d)[:10]] = accident.isoformat()
+    if not date_par_jour:
+        return
+    for e in planned_entries:
+        if not est_un_arret(e.get("type")):
+            continue
+        try:
+            iso = date(int(e["annee"]), int(e["mois"]), int(e["jour"])).isoformat()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if iso in date_par_jour:
+            e["date_accident"] = date_par_jour[iso]
 
 
 def heures_sup_saisies_du_mois(saisies: list | None) -> dict[str, Any]:

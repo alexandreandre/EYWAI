@@ -53,7 +53,8 @@ def detail_du_bareme(bareme: Bareme, est_cadre: bool, arret: Any) -> str:
     if tranche is not None:
         libelle = libelle_tranche(categorie, tranche)
         mois = int(getattr(arret, "mois_anciennete", 0) or 0)
-        if mois < tranche.des_mois:
+        accident = getattr(arret, "famille", None) == FAMILLE_ACCIDENT_TRAVAIL
+        if accident and mois < tranche.des_mois:
             # Accident du travail ouvert avant l'ancienneté de la première
             # tranche (métallurgie : dès 3 mois) : il en prend les droits.
             texte += f", {mois} mois d'ancienneté : droits de la tranche {libelle}"

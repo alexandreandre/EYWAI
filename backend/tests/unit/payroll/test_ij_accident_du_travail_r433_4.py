@@ -38,6 +38,7 @@ def _ctx(salaire_base: float) -> SimpleNamespace:
                             "at_mp": 240.49, "at_mp_majoree": 320.66},
         },
         contrat={"contrat": {"date_entree": "2020-01-06", "statut": "Non-Cadre"}},
+        duree_hebdo_contrat=35.0,
     )
 
 
@@ -53,11 +54,19 @@ def _arret(debut: str, fin: str, **extra) -> dict:
     }
 
 
-def _ij(arret: dict, salaire_base: float = 1867.06, periode=OCTOBRE) -> dict:
-    return calculer_maintien(
-        arret, _ctx(salaire_base), {"apply_legal_maintenance": True, "min_seniority_months": 12},
-        *periode,
-    )["ijss"]
+#: Métallurgie : maintien à 100 % dès le premier jour d'un accident du travail
+#: (art. 91.1) ; le jour de l'accident est donc payé en entier par le maintien.
+METALLURGIE = {"apply_legal_maintenance": True, "bareme_convention": "metallurgie_3248"}
+#: Sans convention : maintien légal à 90 %, après un an d'ancienneté.
+LEGAL = {"apply_legal_maintenance": True, "min_seniority_months": 12}
+
+
+def _maintien(arret: dict, salaire_base: float = 1867.06, periode=OCTOBRE, reglages=None) -> dict:
+    return calculer_maintien(arret, _ctx(salaire_base), reglages or METALLURGIE, *periode)
+
+
+def _ij(arret: dict, salaire_base: float = 1867.06, periode=OCTOBRE, reglages=None) -> dict:
+    return _maintien(arret, salaire_base, periode, reglages)["ijss"]
 
 
 def test_le_salaire_de_reference_est_le_brut_du_mois_d_avant():
@@ -94,6 +103,25 @@ def test_une_prolongation_est_indemnisee_des_son_premier_jour():
     assert ij["nb_jours_indemnises"] == 8
 
 
+def test_sans_maintien_a_100_pct_ce_jour_le_calcul_d_avant_et_une_alerte():
+    """Maintien légal à 90 % (ou aucun maintien) : retirer l'IJ du jour de l'accident
+    le laisserait payé à 90 % (ou pas du tout), alors que l'employeur le doit en entier
+    (L433-1). Martine garde l'IJ estimée ce jour-là, comme avant, et le bulletin dit
+    d'ajouter le complément à la main."""
+    res = _maintien(_arret("2026-10-14", "2026-10-23"), reglages=LEGAL)
+    assert res["ijss"]["nb_jours_indemnises"] == 10
+    assert any(
+        a.startswith("Accident du travail : le 14/10, jour de l'accident, est dû en entier")
+        for a in res["alertes"]
+    )
+
+
+def test_au_maintien_a_100_pct_pas_d_alerte():
+    res = _maintien(_arret("2026-10-14", "2026-10-23"))
+    assert res["ijss"]["nb_jours_indemnises"] == 9
+    assert not any("jour de l'accident" in a for a in res["alertes"])
+
+
 def test_au_29e_jour_l_ij_ne_depasse_pas_le_gain_journalier_net():
     # Accident le 01/09 : au 29e jour, 80 % du salaire journalier dépasse le gain
     # journalier net (79 %) ; octobre entier au-delà.
@@ -109,16 +137,47 @@ def test_la_maladie_n_est_pas_touchee():
 
 
 def test_la_tranche_affichee_dit_l_anciennete_quand_l_accident_ouvre_la_premiere():
-    from app.modules.payroll.domain.baremes_maintien import METALLURGIE
+    from app.modules.payroll.domain.baremes_maintien import (
+        FAMILLE_ACCIDENT_TRAVAIL,
+        FAMILLE_MALADIE,
+        METALLURGIE,
+    )
     from app.modules.payroll.domain.paliers_affiches import detail_du_bareme
 
     premiere = METALLURGIE.non_cadres.tranches[0]
-    sept_mois = SimpleNamespace(tranche=premiere, mois_anciennete=7)
+    sept_mois = SimpleNamespace(tranche=premiere, mois_anciennete=7, famille=FAMILLE_ACCIDENT_TRAVAIL)
     assert detail_du_bareme(METALLURGIE, False, sept_mois) == (
         "Métallurgie (IDCC 3248), non-cadres, 7 mois d'ancienneté : "
         "droits de la tranche 1 an à moins de 5 ans"
     )
-    deux_ans = SimpleNamespace(tranche=premiere, mois_anciennete=24)
+    deux_ans = SimpleNamespace(tranche=premiere, mois_anciennete=24, famille=FAMILLE_ACCIDENT_TRAVAIL)
     assert detail_du_bareme(METALLURGIE, False, deux_ans) == (
         "Métallurgie (IDCC 3248), non-cadres, 1 an à moins de 5 ans"
     )
+    # Maladie commencée à 11 mois, tranche atteinte en cours d'arrêt : pas de droit
+    # avant l'anniversaire, le libellé ne dit que la tranche.
+    maladie = SimpleNamespace(tranche=premiere, mois_anciennete=11, famille=FAMILLE_MALADIE)
+    assert detail_du_bareme(METALLURGIE, False, maladie) == (
+        "Métallurgie (IDCC 3248), non-cadres, 1 an à moins de 5 ans"
+    )
+
+
+def test_un_salarie_entre_pendant_le_mois_d_avant_garde_le_salaire_de_base():
+    """Embauche le 15/09, accident le 05/10 : le brut de septembre ne couvre qu'un
+    demi-mois ; la caisse compte le mois comme entier (R433-6). Martine estime alors
+    sur le salaire de base, et le dit."""
+    ctx = _ctx(1867.06)
+    ctx.contrat = {"contrat": {"date_entree": "2026-09-15", "statut": "Non-Cadre"}}
+    res = calculer_maintien(
+        _arret("2026-10-05", "2026-10-09", salaires_bruts_reference=[None, None, 950.0]),
+        ctx, LEGAL, *OCTOBRE,
+    )
+    assert res["ijss"]["salaire_journalier_base"] == pytest.approx(1867.06 / 30.42, abs=0.0001)
+    assert any(a.startswith("IJ d'accident du travail estimées sur le salaire de la fiche") for a in res["alertes"])
+
+
+def test_en_accident_du_travail_seul_le_mois_d_avant_compte_pour_l_alerte():
+    res = _maintien(_arret("2026-11-05", "2026-11-09", salaires_bruts_reference=[None, None, 2000.0]),
+                    periode=(date(2026, 11, 1), date(2026, 11, 30)))
+    assert not any("mois de référence sans bulletin" in a for a in res["alertes"])
+    assert not any("estimées sur le salaire de la fiche" in a for a in res["alertes"])

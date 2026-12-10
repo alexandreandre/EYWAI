@@ -479,13 +479,27 @@ def _perte_de_gain_journaliere_mi_temps(
 DEBUT_PLAFOND_SJB_SMIC = date(2025, 4, 1)
 
 
-def alerte_ij_mois_sans_bulletin(arret: Dict[str, Any], ij_du_mois: float) -> Optional[str]:
+def alerte_ij_mois_sans_bulletin(
+    arret: Dict[str, Any],
+    ij_du_mois: float,
+    *,
+    accident_du_travail: bool = False,
+    salaire_du_mois_d_avant_retenu: bool = True,
+) -> Optional[str]:
     """Le salaire journalier de base compte le salaire de la fiche pour un mois sans
     bulletin : une estimation qui finit sur le bulletin. Rien sans bruts fournis
-    (aperçu) ni sans IJ."""
+    (aperçu) ni sans IJ. En accident du travail, seul le mois d'avant sert."""
     bruts = arret.get("salaires_bruts_reference")
     if not isinstance(bruts, list) or ij_du_mois <= 0:
         return None
+    if accident_du_travail:
+        if salaire_du_mois_d_avant_retenu:
+            return None
+        return (
+            "IJ d'accident du travail estimées sur le salaire de la fiche : le brut du "
+            "mois d'avant manque ou ne couvre pas un mois entier. Saisissez les IJ "
+            "reçues dans Arrêts & IJ."
+        )
     presents = sum(1 for brut in bruts[:3] if brut is not None)
     if presents >= 3:
         return None
@@ -528,8 +542,38 @@ def _salaire_journalier_de_base_maladie(
     return total / lc.DIVISEUR_SJB_TROIS_MOIS if total > 0 else 0.0
 
 
+def _entree_au_contrat(contexte: Any) -> Optional[date]:
+    contrat = getattr(contexte, "contrat", None) or {}
+    bloc = contrat.get("contrat") if isinstance(contrat, dict) else None
+    return _parse_date(bloc.get("date_entree")) if isinstance(bloc, dict) else None
+
+
+def brut_du_mois_d_avant_retenu(
+    arret: Dict[str, Any], *, entree: Optional[date], debut_reference: date
+) -> Optional[float]:
+    """Le brut du mois qui précède le début de l'arrêt, s'il couvre un mois
+    entier ; None sinon (pas de bulletin, ou salarié entré pendant ce mois :
+    la caisse le compte alors comme un mois entier, R433-6, et le salaire de
+    base du contrat s'en approche mieux qu'un demi-mois)."""
+    bruts = list(arret.get("salaires_bruts_reference") or [])
+    try:
+        dernier = float(bruts[-1]) if bruts and bruts[-1] is not None else None
+    except (TypeError, ValueError):
+        dernier = None
+    if dernier is None or dernier <= 0:
+        return None
+    premier_du_mois_d_avant = (debut_reference.replace(day=1) - timedelta(days=1)).replace(day=1)
+    if entree is not None and entree > premier_du_mois_d_avant:
+        return None
+    return dernier
+
+
 def _salaire_journalier_de_base_at_mp(
-    arret: Dict[str, Any], salaire_mensuel: float
+    arret: Dict[str, Any],
+    salaire_mensuel: float,
+    *,
+    entree: Optional[date] = None,
+    debut_reference: Optional[date] = None,
 ) -> float:
     """Salaire journalier de base des IJ AT/MP : le brut du mois qui précède le
     début de l'arrêt ÷ 30,42 (CSS R433-4 ; fiche F175 : « salaire brut perçu le
@@ -537,16 +581,45 @@ def _salaire_journalier_de_base_at_mp(
 
     Ce brut est le dernier des bruts de référence (`salaires_bruts_reference`,
     lus par le générateur, du plus ancien au plus récent). Sans bulletin ce
-    mois-là (aperçu, simulation, salarié entré dans le mois) : le salaire de
-    base du contrat, une estimation que le relevé de la caisse remplace.
+    mois-là, ou pour un salarié entré pendant ce mois (aperçu, simulation,
+    embauche récente) : le salaire de base du contrat, une estimation que le
+    relevé de la caisse remplace.
     """
-    bruts = list(arret.get("salaires_bruts_reference") or [])
-    try:
-        dernier = float(bruts[-1]) if bruts and bruts[-1] is not None else None
-    except (TypeError, ValueError):
-        dernier = None
-    paie = dernier if dernier is not None and dernier > 0 else salaire_mensuel
+    dernier = (
+        brut_du_mois_d_avant_retenu(arret, entree=entree, debut_reference=debut_reference)
+        if debut_reference is not None
+        else None
+    )
+    paie = dernier if dernier is not None else salaire_mensuel
     return paie / lc.DIVISEUR_JOURS_CALENDAIRES if paie else 0.0
+
+
+def _jour_de_l_accident_sans_ij(
+    arret: Dict[str, Any],
+    qualification: Dict[str, Any],
+    date_debut_arret: date,
+    jours_deja: int,
+) -> Optional[date]:
+    """Le jour de l'accident, payé par l'employeur et sans IJ (L433-1), quand
+    l'arrêt commence ce jour-là ; None sinon (autre arrêt, prolongation, arrêt
+    commencé le lendemain de l'accident)."""
+    if (
+        qualification.get("est_at_mp")
+        and jours_deja == 0
+        and _arret_commence_le_jour_de_l_accident(arret, date_debut_arret)
+    ):
+        return date_debut_arret
+    return None
+
+
+def alerte_jour_de_l_accident(jour: date) -> str:
+    """L'alerte quand Martine ne paie pas le jour de l'accident en entier."""
+    return (
+        f"Accident du travail : le {jour:%d/%m}, jour de l'accident, est dû en entier "
+        "par l'employeur (CSS L433-1) et la CPAM ne verse pas d'IJ ce jour-là. Sans "
+        "maintien à 100 % ce jour, Martine ne le paie pas en entier : ajoutez le "
+        "complément à la main sur le bulletin."
+    )
 
 
 def _arret_commence_le_jour_de_l_accident(
@@ -698,8 +771,14 @@ def _calculer_ijss(
     date_debut_periode: date,
     date_fin_periode: date,
     par_jour: Optional[Dict[date, float]] = None,
+    *,
+    ij_le_jour_de_l_accident: bool = False,
 ) -> Dict[str, Any]:
     """IJSS estimées de l'arrêt dans la période.
+
+    `ij_le_jour_de_l_accident` : estimer aussi une IJ le jour de l'accident
+    (le calcul d'avant), quand l'employeur ne le paie pas à 100 % par le
+    maintien (voir `_calculer_maintien`).
 
     `par_jour`, s'il est fourni, reçoit l'IJSS de chaque jour indemnisé : la
     déduction sans subrogation n'en retient que les jours maintenus.
@@ -749,7 +828,12 @@ def _calculer_ijss(
             arret, salaire_mensuel
         )
     else:
-        salaire_journalier_base = _salaire_journalier_de_base_at_mp(arret, salaire_mensuel)
+        salaire_journalier_base = _salaire_journalier_de_base_at_mp(
+            arret,
+            salaire_mensuel,
+            entree=_entree_au_contrat(contexte),
+            debut_reference=debut_reference,
+        )
 
     plafond_mensuel_smic = (
         _plafond_mensuel_sjb_maladie(contexte, debut_reference) if est_maladie else None
@@ -810,11 +894,9 @@ def _calculer_ijss(
     # Accident du travail : le jour de l'accident est payé par l'employeur, les
     # IJ partent du lendemain (CSS L433-1 ; fiche F175).
     jour_paye_par_l_employeur = (
-        date_debut_arret
-        if qualification.get("est_at_mp")
-        and jours_deja == 0
-        and _arret_commence_le_jour_de_l_accident(arret, date_debut_arret)
-        else None
+        None
+        if ij_le_jour_de_l_accident
+        else _jour_de_l_accident_sans_ij(arret, qualification, date_debut_arret, jours_deja)
     )
     # IJ AT/MP : jamais plus que le gain journalier net, salaire journalier moins
     # 21 % (fiche F175) ; il ne joue qu'à 80 %, à partir du 29e jour.
@@ -2989,27 +3071,31 @@ def _calculer_maintien(
     if jours_deja:
         carence = _carence_d_une_prolongation(carence, jours_deja, debut_chaine)
 
-    ijss_par_jour: Dict[date, float] = {}
-    ijss = _calculer_ijss(
-        arret,
-        qualification,
-        carence,
-        contexte,
-        date_debut_periode,
-        date_fin_periode,
-        par_jour=ijss_par_jour,
-    )
+    def _ij_du_mois(ij_le_jour_de_l_accident: bool) -> Tuple[Dict[str, Any], Dict[date, float]]:
+        par_jour: Dict[date, float] = {}
+        ij = _calculer_ijss(
+            arret,
+            qualification,
+            carence,
+            contexte,
+            date_debut_periode,
+            date_fin_periode,
+            par_jour=par_jour,
+            ij_le_jour_de_l_accident=ij_le_jour_de_l_accident,
+        )
+        ijss_override = arret.get("ijss_brut_override")
+        if ijss_override is not None:
+            try:
+                override_val = float(ijss_override)
+            except (TypeError, ValueError):
+                override_val = None
+            if override_val is not None and override_val >= 0:
+                ij = dict(ij)
+                ij["ijss_theorique"] = round(override_val, 2)
+                ij["ijss_brut_override"] = True
+        return ij, par_jour
 
-    ijss_override = arret.get("ijss_brut_override")
-    if ijss_override is not None:
-        try:
-            override_val = float(ijss_override)
-        except (TypeError, ValueError):
-            override_val = None
-        if override_val is not None and override_val >= 0:
-            ijss = dict(ijss)
-            ijss["ijss_theorique"] = round(override_val, 2)
-            ijss["ijss_brut_override"] = True
+    ijss, ijss_par_jour = _ij_du_mois(False)
 
     date_anciennete = _date_anciennete(contexte)
     anciennete_mois = _mois_anciennete(date_anciennete or debut_chaine, debut_chaine)
@@ -3108,6 +3194,21 @@ def _calculer_maintien(
 
     maintien = _maintien_de(arret)
 
+    # Le jour de l'accident est dû en entier par l'employeur et la CPAM n'y
+    # verse pas d'IJ (L433-1). Martine ne retire cette IJ que si le maintien
+    # paie ce jour à 100 % (métallurgie, art. 91.1) ; sinon elle garde le calcul
+    # d'avant et le bulletin le dit (le jour n'est pas payé en entier).
+    jour_accident = _jour_de_l_accident_sans_ij(arret, qualification, date_debut_arret, jours_deja)
+    alerte_accident: Optional[str] = None
+    if (
+        jour_accident is not None
+        and date_debut_periode <= jour_accident <= date_fin_periode
+        and float(taux_retenus.get(jour_accident, 0.0)) < 1.0 - 1e-9
+    ):
+        ijss, ijss_par_jour = _ij_du_mois(True)
+        maintien = _maintien_de(arret)
+        alerte_accident = alerte_jour_de_l_accident(jour_accident)
+
     # Sans maintien de salaire sur la période, l'employeur n'a rien à avancer
     # pour la caisse : pas de subrogation, les IJSS sont versées directement au
     # salarié et restent hors du bulletin. Colorplast, août 2026 : subrogation
@@ -3178,6 +3279,8 @@ def _calculer_maintien(
     )
 
     alertes: List[str] = []
+    if alerte_accident:
+        alertes.append(alerte_accident)
     if plan_conv is not None and bareme is not None:
         alertes.extend(
             alertes_du_bareme(
@@ -3246,7 +3349,15 @@ def _calculer_maintien(
     alerte_ij = (
         None
         if ijss.get("ijss_brut_override")
-        else alerte_ij_mois_sans_bulletin(arret, float(ijss.get("ijss_theorique") or 0.0))
+        else alerte_ij_mois_sans_bulletin(
+            arret,
+            float(ijss.get("ijss_theorique") or 0.0),
+            accident_du_travail=bool(qualification.get("est_at_mp")),
+            salaire_du_mois_d_avant_retenu=brut_du_mois_d_avant_retenu(
+                arret, entree=_entree_au_contrat(contexte), debut_reference=debut_chaine
+            )
+            is not None,
+        )
     )
     if alerte_ij:
         alertes.append(alerte_ij)

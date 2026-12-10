@@ -1404,8 +1404,11 @@ def get_absence_maintenance_preview(
         "date_dernier_arret": absence.get("date_dernier_arret"),
         "salaire_periode_reelle": float(absence.get("salaire_periode_reelle") or 0.0),
     }
-    if absence.get("date_accident"):
-        arret_data["date_accident"] = absence.get("date_accident")
+    from app.modules.absences.domain.date_accident import date_accident_de
+
+    accident = date_accident_de(absence) or absence.get("date_accident")
+    if accident:
+        arret_data["date_accident"] = str(accident)[:10]
     # Mêmes arrêts connus que le bulletin : une prolongation n'y a pas de
     # nouvelle carence, et la carence payée de l'année s'y lit aussi.
     arrets_connus = arrets_connus_du_salarie(
