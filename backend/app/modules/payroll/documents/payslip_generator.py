@@ -10,6 +10,7 @@ from app.modules.payroll.engine.valorisation_conges import parametres_de_valoris
 from app.modules.payroll.documents.alertes_d_entree import alertes_d_entree_courantes
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import HTTPException
@@ -1007,6 +1008,145 @@ def _stamp_nature_des_arrets(planned_entries: list, demandes: list) -> None:
             e["source_absence"] = nature
 
 
+def heures_sup_saisies_du_mois(saisies: list | None) -> dict[str, Any]:
+    """Les heures sup saisies à la main pour le mois, sous les clés que lit le
+    moteur. Déclarées depuis le bulletin, elles font foi : elles seules
+    comptent, une autre saisie d'heures du mois ne s'y ajoute pas. Lu aussi
+    par la prévision du compteur de modulation de l'écran d'avant paie."""
+    declarations_bulletin = [r for r in saisies or [] if est_declaration_bulletin(r)]
+    hs_conj_25, hs_conj_50 = _heures_sup_conjoncturelles_from_monthly_inputs(
+        declarations_bulletin or saisies or []
+    )
+    cles: dict[str, Any] = {}
+    if hs_conj_25 is not None:
+        cles["heures_supplementaires_conjoncturelles"] = hs_conj_25
+    if hs_conj_50 is not None:
+        cles["heures_supplementaires_conjoncturelles_50"] = hs_conj_50
+    if declarations_bulletin:
+        cles["heures_sup_declarees_au_bulletin"] = True
+    return cles
+
+
+def mois_lus_par_le_bulletin(year: int, month: int) -> list[dict[str, int]]:
+    """Le mois d'avant, le mois du bulletin et le mois d'après : ceux dont le
+    bulletin lit le calendrier (fenêtre des variables à cheval comprise)."""
+    mois: list[dict[str, int]] = []
+    for i in (-1, 0, 1):
+        m_offset, y_offset = (month + i, year)
+        if m_offset == 0:
+            m_offset, y_offset = (12, y_offset - 1)
+        elif m_offset == 13:
+            m_offset, y_offset = (1, y_offset + 1)
+        mois.append({"year": y_offset, "month": m_offset})
+    return mois
+
+
+@dataclass
+class JoursDuBulletin:
+    """Le calendrier des trois mois, prêt pour l'analyse du bulletin."""
+
+    prevus: list
+    reels: list
+    sortie_du_contrat: Any
+    jours_apres_sortie: Any
+    absences_rows: list
+    heures_sur_arret: Any
+
+
+def jours_du_bulletin(
+    employee_id: str,
+    employee_data: dict,
+    db_data_map: dict,
+    dates_to_process: list[dict[str, int]],
+) -> JoursDuBulletin:
+    """Le calendrier prévu et réel des trois mois, tel que le bulletin le lit :
+    jours après la sortie écartés, congés étiquetés par leur demande, heures
+    d'un jour d'arrêt écartées, repli sur le planning d'un mois sans pointage.
+
+    Une seule fonction pour le bulletin et pour la prévision du compteur de
+    modulation de l'écran d'avant paie : les deux lisent les mêmes jours."""
+    planned_data_all_months, actual_data_all_months = [], []
+    for date_info in dates_to_process:
+        y, m = date_info["year"], date_info["month"]
+        db_row = db_data_map.get((y, m))
+        planned_list = (
+            (db_row.get("planned_calendar") or {}).get("calendrier_prevu", [])
+            if db_row
+            else []
+        )
+        actual_list = (
+            (db_row.get("actual_hours") or {}).get("calendrier_reel", [])
+            if db_row
+            else []
+        )
+        for entry in planned_list:
+            new_entry = entry.copy()
+            new_entry.update({"annee": y, "mois": m})
+            planned_data_all_months.append(new_entry)
+        for entry in actual_list:
+            new_entry = entry.copy()
+            new_entry.update({"annee": y, "mois": m})
+            actual_data_all_months.append(new_entry)
+
+    # Rien après la sortie : le planning pré-rempli au-delà du dernier jour
+    # du contrat n'est ni payé, ni retenu, ni compté (réunion du 10/11/2026).
+    # Retiré ici, avant l'analyse des horaires et la compensation entre
+    # semaines ; le bulletin dit ce qu'il a écarté de sa période.
+    from app.modules.payroll.application import planning_apres_sortie
+
+    sortie_du_contrat = planning_apres_sortie.date_de_sortie(
+        employee_data.get("exit_last_working_day")
+    )
+    (
+        planned_data_all_months,
+        actual_data_all_months,
+        jours_apres_sortie,
+    ) = planning_apres_sortie.ecarter_apres_la_sortie(
+        planned_data_all_months, actual_data_all_months, sortie_du_contrat
+    )
+
+    absences_rows = _stamp_source_absence_conges(planned_data_all_months, employee_id)
+
+    # Filet : une heure saisie un jour d'arrêt ou d'absence non travaillée
+    # ne compte ni comme heure travaillée ni comme heure sup. Elle est écartée
+    # ici, une fois, pour les deux chemins qui la liraient (analyse des
+    # horaires, compensation entre semaines), et avant le repli planning :
+    # comme si elle avait été effacée du calendrier. Même règle que la garde
+    # de génération, que le bac à sable et le suivi IJSS ne traversent pas.
+    dernier_mois = dates_to_process[-1]
+    heures_sur_arret = ecarter_heures_sur_arret(
+        employee_id,
+        planned_data_all_months,
+        actual_data_all_months,
+        date(dates_to_process[0]["year"], dates_to_process[0]["month"], 1),
+        date(
+            dernier_mois["year"],
+            dernier_mois["month"],
+            calendar.monthrange(dernier_mois["year"], dernier_mois["month"])[1],
+        ),
+        mi_temps_valides=[
+            a for a in absences_rows if a.get("arret_type") == "mi_temps_therapeutique"
+        ],
+    )
+    actual_data_all_months = heures_sur_arret.reel
+
+    year_months = [(d["year"], d["month"]) for d in dates_to_process]
+    actual_data_all_months = appliquer_repli_sans_pointage_par_mois(
+        planned_data_all_months,
+        actual_data_all_months,
+        year_months,
+        is_forfait_jour=is_forfait_jour(employee_data.get("statut")),
+    )
+    return JoursDuBulletin(
+        prevus=planned_data_all_months,
+        reels=actual_data_all_months,
+        sortie_du_contrat=sortie_du_contrat,
+        jours_apres_sortie=jours_apres_sortie,
+        absences_rows=absences_rows,
+        heures_sur_arret=heures_sur_arret,
+    )
+
+
 def _report_des_arrets(*args: Any, **kwargs: Any) -> arrets_reportes.Report:
     """`preparer_le_report`, ou un refus clair si le bulletin suivant est illisible."""
     try:
@@ -1125,15 +1265,7 @@ def process_payslip_generation(
                 detail="La durée hebdomadaire n'est pas renseignée sur la fiche du collaborateur.",
             )
 
-        dates_to_process = []
-        for i in [-1, 0, 1]:
-            d = date(year, month, 15)
-            m_offset, y_offset = (d.month + i, d.year)
-            if m_offset == 0:
-                m_offset, y_offset = (12, y_offset - 1)
-            elif m_offset == 13:
-                m_offset, y_offset = (1, y_offset + 1)
-            dates_to_process.append({"year": y_offset, "month": m_offset})
+        dates_to_process = mois_lus_par_le_bulletin(year, month)
 
         schedule_res = (
             supabase.table("employee_schedules")
@@ -1162,78 +1294,18 @@ def process_payslip_generation(
         # --- ÉTAPE 2 : PRÉPARATION ET CALCUL EN MÉMOIRE ---
 
         db_data_map = {(row["year"], row["month"]): row for row in schedule_res.data}
-        planned_data_all_months, actual_data_all_months = [], []
-        for date_info in dates_to_process:
-            y, m = date_info["year"], date_info["month"]
-            db_row = db_data_map.get((y, m))
-            planned_list = (
-                (db_row.get("planned_calendar") or {}).get("calendrier_prevu", [])
-                if db_row
-                else []
-            )
-            actual_list = (
-                (db_row.get("actual_hours") or {}).get("calendrier_reel", [])
-                if db_row
-                else []
-            )
-            for entry in planned_list:
-                new_entry = entry.copy()
-                new_entry.update({"annee": y, "mois": m})
-                planned_data_all_months.append(new_entry)
-            for entry in actual_list:
-                new_entry = entry.copy()
-                new_entry.update({"annee": y, "mois": m})
-                actual_data_all_months.append(new_entry)
-
-        # Rien après la sortie : le planning pré-rempli au-delà du dernier jour
-        # du contrat n'est ni payé, ni retenu, ni compté (réunion du 10/11/2026).
-        # Retiré ici, avant l'analyse des horaires et la compensation entre
-        # semaines ; le bulletin dit ce qu'il a écarté de sa période.
+        # Le calendrier des trois mois, tel que le bulletin le lit : une seule
+        # fonction, que la prévision du compteur de modulation lit aussi.
         from app.modules.payroll.application import planning_apres_sortie
 
-        sortie_du_contrat = planning_apres_sortie.date_de_sortie(
-            employee_data.get("exit_last_working_day")
-        )
-        (
-            planned_data_all_months,
-            actual_data_all_months,
-            jours_apres_sortie,
-        ) = planning_apres_sortie.ecarter_apres_la_sortie(
-            planned_data_all_months, actual_data_all_months, sortie_du_contrat
-        )
+        jours = jours_du_bulletin(employee_id, employee_data, db_data_map, dates_to_process)
+        planned_data_all_months = jours.prevus
+        actual_data_all_months = jours.reels
+        sortie_du_contrat = jours.sortie_du_contrat
+        jours_apres_sortie = jours.jours_apres_sortie
+        absences_rows = jours.absences_rows
+        heures_sur_arret = jours.heures_sur_arret
 
-        absences_rows = _stamp_source_absence_conges(planned_data_all_months, employee_id)
-
-        # Filet : une heure saisie un jour d'arrêt ou d'absence non travaillée
-        # ne compte ni comme heure travaillée ni comme heure sup. Elle est écartée
-        # ici, une fois, pour les deux chemins qui la liraient (analyse des
-        # horaires, compensation entre semaines), et avant le repli planning :
-        # comme si elle avait été effacée du calendrier. Même règle que la garde
-        # de génération, que le bac à sable et le suivi IJSS ne traversent pas.
-        dernier_mois = dates_to_process[-1]
-        heures_sur_arret = ecarter_heures_sur_arret(
-            employee_id,
-            planned_data_all_months,
-            actual_data_all_months,
-            date(dates_to_process[0]["year"], dates_to_process[0]["month"], 1),
-            date(
-                dernier_mois["year"],
-                dernier_mois["month"],
-                calendar.monthrange(dernier_mois["year"], dernier_mois["month"])[1],
-            ),
-            mi_temps_valides=[
-                a for a in absences_rows if a.get("arret_type") == "mi_temps_therapeutique"
-            ],
-        )
-        actual_data_all_months = heures_sur_arret.reel
-
-        year_months = [(d["year"], d["month"]) for d in dates_to_process]
-        actual_data_all_months = appliquer_repli_sans_pointage_par_mois(
-            planned_data_all_months,
-            actual_data_all_months,
-            year_months,
-            is_forfait_jour=is_forfait_jour(employee_data.get("statut")),
-        )
         alerte_sans_pointage = (
             None
             if is_forfait_jour(employee_data.get("statut"))
@@ -1575,18 +1647,7 @@ def process_payslip_generation(
 
         # Déclarées depuis le bulletin, les heures sup font foi : elles seules
         # comptent, une autre saisie d'heures du mois ne s'y ajoute pas.
-        declarations_bulletin = [
-            r for r in saisies_res.data or [] if est_declaration_bulletin(r)
-        ]
-        hs_conj_25, hs_conj_50 = _heures_sup_conjoncturelles_from_monthly_inputs(
-            declarations_bulletin or saisies_res.data or []
-        )
-        if hs_conj_25 is not None:
-            saisies_data["heures_supplementaires_conjoncturelles"] = hs_conj_25
-        if hs_conj_50 is not None:
-            saisies_data["heures_supplementaires_conjoncturelles_50"] = hs_conj_50
-        if declarations_bulletin:
-            saisies_data["heures_sup_declarees_au_bulletin"] = True
+        saisies_data.update(heures_sup_saisies_du_mois(saisies_res.data))
 
         if expense_reports_res.data:
             log_payroll_debug(logger, f'DEBUG [Generator] - Ajout de {len(expense_reports_res.data)} note(s) de frais aux saisies.')

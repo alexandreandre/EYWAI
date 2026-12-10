@@ -246,6 +246,53 @@ def _dans_les_bornes(ev: dict[str, Any], bornes: tuple[date, date] | None) -> bo
     return d is not None and bornes[0] <= d <= bornes[1]
 
 
+def compteur_reporte_du_mois(
+    employee_id: str,
+    year: int,
+    month: int,
+    settings: ModulationSettings,
+    bilan: dict[str, Any],
+    *,
+    heures_declarees: tuple[float, float] | None,
+) -> tuple[Any, float | None]:
+    """Le compteur de modulation reporté du mois et son plafond : solde d'avant
+    (mouvements hors paie du mois), heures du bilan des semaines, plafond du
+    salarié. Lecture seule : le bulletin l'écrit ensuite, l'écran d'avant paie
+    s'en sert pour dire ce qui sera payé (une seule fonction pour les deux)."""
+    from app.modules.modulation.domain.compteur_reporte import (
+        compteur_du_mois,
+        mouvements_du_compteur,
+    )
+    from app.modules.modulation.domain.hour_account_rules import (
+        mouvements_hors_paie_du_mois,
+        solde_au,
+    )
+
+    mouvements = mouvements_du_compteur(
+        mouvements_hors_paie_du_mois(repo.list_movements_for_employee(employee_id), year, month)
+    )
+    solde_avant = solde_au(mouvements, year, month)
+    # Au départ du salarié, plus rien à garder : tout le solde positif est payé.
+    # Salarié réglé « toujours au compteur » : tout y reste, sans plafond (la
+    # « récup » de Quadra, sans paiement au-delà de 14 h).
+    plafond: float | None
+    if bilan.get("sortie"):
+        plafond = 0.0
+    elif repo.get_hs_routing_override(employee_id) == "account_all":
+        plafond = None
+    else:
+        plafond = float(settings.max_account_balance_hours or 0.0)
+    compteur = compteur_du_mois(
+        solde_avant,
+        float(bilan.get("heures_25") or 0.0),
+        float(bilan.get("heures_50") or 0.0),
+        plafond,
+        paye_impose=heures_declarees,
+        semaines=list(bilan.get("semaines") or []),
+    )
+    return compteur, plafond
+
+
 def _appliquer_le_compteur_reporte(
     company_id: str,
     employee_id: str,
@@ -268,15 +315,6 @@ def _appliquer_le_compteur_reporte(
     mouvement de paie par mois : la variation du compteur (crédit, ou
     ajustement s'il baisse). Les repos de modulation pris ne se débitent pas :
     ils sont déjà un écart négatif de leur semaine."""
-    from app.modules.modulation.domain.compteur_reporte import (
-        compteur_du_mois,
-        mouvements_du_compteur,
-    )
-    from app.modules.modulation.domain.hour_account_rules import (
-        mouvements_hors_paie_du_mois,
-        solde_au,
-    )
-
     if bilan is None:
         # Pas de bilan (hors de ce mode) : rien au compteur, rien ne change.
         return calendrier_etendu, [], ModulationPayrollResult(regle=REGLE_COMPTEUR_REPORTE)
@@ -287,29 +325,10 @@ def _appliquer_le_compteur_reporte(
             "Le compteur de modulation n'a pas pu être lu : réessayez dans un instant."
         )
 
-    mouvements = mouvements_du_compteur(
-        mouvements_hors_paie_du_mois(repo.list_movements_for_employee(employee_id), year, month)
+    compteur, plafond = compteur_reporte_du_mois(
+        employee_id, year, month, settings, bilan, heures_declarees=heures_declarees
     )
-    solde_avant = solde_au(mouvements, year, month)
     semaines = list(bilan.get("semaines") or [])
-    # Au départ du salarié, plus rien à garder : tout le solde positif est payé.
-    # Salarié réglé « toujours au compteur » : tout y reste, sans plafond (la
-    # « récup » de Quadra, sans paiement au-delà de 14 h).
-    plafond: float | None
-    if bilan.get("sortie"):
-        plafond = 0.0
-    elif repo.get_hs_routing_override(employee_id) == "account_all":
-        plafond = None
-    else:
-        plafond = float(settings.max_account_balance_hours or 0.0)
-    compteur = compteur_du_mois(
-        solde_avant,
-        float(bilan.get("heures_25") or 0.0),
-        float(bilan.get("heures_50") or 0.0),
-        plafond,
-        paye_impose=heures_declarees,
-        semaines=semaines,
-    )
     calendrier = [
         ev
         for ev in calendrier_etendu

@@ -43,6 +43,17 @@ from app.modules.payroll.documents import (
 pytestmark = pytest.mark.unit
 
 
+#: Fonctions du module qui regroupent des étapes d'un générateur, pour qu'un
+#: autre écran lise les mêmes (10/12/2026 : l'écran d'avant paie prévoit le
+#: compteur de modulation sur les jours du bulletin). Le test les lit comme
+#: leurs étapes : une étape déplacée dans un regroupement reste gardée.
+REGROUPEMENTS = {
+    "jours_du_bulletin": "le calendrier des trois mois, tel que le bulletin le lit",
+    "heures_sup_saisies_du_mois": "les heures sup saisies au mois, sous les clés du moteur",
+    "mois_lus_par_le_bulletin": "les trois mois lus autour du bulletin",
+}
+
+
 def _appels_metier(module: ModuleType, fonction: str) -> set[str]:
     """Noms des fonctions de l'application appelées par `fonction`.
 
@@ -58,19 +69,29 @@ def _appels_metier(module: ModuleType, fonction: str) -> set[str]:
         if isinstance(noeud, ast.ImportFrom) and noeud.level and noeud.module:
             importees.update(alias.asname or alias.name for alias in noeud.names)
     du_module = {n.name for n in arbre.body if isinstance(n, ast.FunctionDef)}
+    definitions = {n.name: n for n in arbre.body if isinstance(n, ast.FunctionDef)}
+
+    def appels_de(cible: ast.FunctionDef, deja: set[str]) -> set[str]:
+        trouves: set[str] = set()
+        for noeud in ast.walk(cible):
+            if not isinstance(noeud, ast.Call):
+                continue
+            f = noeud.func
+            if isinstance(f, ast.Name) and f.id in REGROUPEMENTS and f.id in definitions:
+                # Un regroupement d'étapes se lit comme ses étapes.
+                if f.id not in deja:
+                    trouves |= appels_de(definitions[f.id], deja | {f.id})
+            elif isinstance(f, ast.Name) and (f.id in importees or f.id in du_module):
+                trouves.add(f.id)
+            elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in importees:
+                # `planning_apres_sortie.ecarter_apres_la_sortie(...)`
+                trouves.add(f.attr)
+        return trouves
+
     cible = next(
         n for n in ast.walk(arbre) if isinstance(n, ast.FunctionDef) and n.name == fonction
     )
-    appels: set[str] = set()
-    for noeud in ast.walk(cible):
-        if not isinstance(noeud, ast.Call):
-            continue
-        f = noeud.func
-        if isinstance(f, ast.Name) and (f.id in importees or f.id in du_module):
-            appels.add(f.id)
-        elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in importees:
-            # `planning_apres_sortie.ecarter_apres_la_sortie(...)`
-            appels.add(f.attr)
+    appels = appels_de(cible, set())
     # Les classes (BacASable, FenetreVariables…) sont des données, pas des étapes.
     return {a for a in appels if not a[:1].isupper()} - {fonction}
 

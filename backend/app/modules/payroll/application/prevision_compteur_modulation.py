@@ -1,0 +1,221 @@
+"""Ce que le bulletin paiera en heures sup, au compteur de modulation reporté.
+
+L'écran d'avant paie comptait les heures faites au-delà du planning, jour par
+jour, sans retirer les jours en dessous ni ce qui part au compteur : chez
+Cartol, « 28,4 h » pour 18,97 h payées (retour d'Elsa du 09/12/2026). La
+prévision lit les mêmes jours que le bulletin (`jours_du_bulletin`), fait le
+même bilan des semaines (`bilan_du_compteur_reporte`) et le même compteur
+(`compteur_reporte_du_mois`) : le chiffre annoncé est celui que le bulletin
+paiera tant que rien ne change au calendrier.
+
+Lecture seule : aucun mouvement n'est écrit.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import logging
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+
+from app.core.database import supabase
+
+logger = logging.getLogger(__name__)
+
+#: Lectures en parallèle (quelques requêtes par salarié).
+_FILS = 8
+
+
+@dataclass(frozen=True)
+class PrevisionCompteur:
+    """Le compteur du mois tel que le bulletin le tiendra."""
+
+    solde_avant: float
+    heures_du_mois: float
+    paye_25: float
+    paye_50: float
+    solde_apres: float
+    #: None : salarié « toujours au compteur », rien n'est payé.
+    plafond: float | None
+    #: Dernier bulletin du contrat : tout le solde positif est payé.
+    sortie: bool
+    #: Heures sup saisies à la main : elles seules sont payées.
+    heures_saisies: bool
+
+    @property
+    def paye(self) -> float:
+        return round(self.paye_25 + self.paye_50, 2)
+
+
+def societe_au_compteur_reporte(company_id: str) -> bool:
+    """La société peut-elle avoir des salariés au compteur reporté ? Le compteur
+    d'heures et le crédit « au-delà du modulé » ; la règle de chaque salarié
+    tranche ensuite (`est_au_compteur_reporte`)."""
+    from app.modules.modulation.infrastructure import repository as mod_repo
+
+    reglages = mod_repo.get_modulation_settings(company_id)
+    return bool(reglages.hour_account_enabled) and (
+        reglages.account_credit_source == "surplus_over_modulated"
+    )
+
+
+def prevoir_le_compteur(
+    company_id: str, employee_id: str, year: int, month: int
+) -> PrevisionCompteur | None:
+    """Le compteur du mois du salarié, calculé comme au bulletin ; None s'il
+    n'est pas au compteur reporté (autre règle, forfait jours, contrat sans
+    durée)."""
+    from app.modules.employees.application.contrat_du_mois import fiche_du_mois
+    from app.modules.modulation.application.payroll_hook import (
+        bilan_du_compteur_reporte,
+        compteur_reporte_du_mois,
+        est_au_compteur_reporte,
+        reglages_du_salarie,
+    )
+    from app.modules.payroll.application.compensation_semaines import (
+        bornes_du_contrat,
+        debut_du_contrat_en_cours,
+    )
+    from app.modules.payroll.application.periode_variables_service import (
+        resoudre_fenetre_variables,
+    )
+    from app.modules.payroll.documents.bulletin_par_contrat import variables_du_bulletin
+    from app.modules.payroll.documents.payslip_generator import (
+        heures_sup_saisies_du_mois,
+        jours_du_bulletin,
+        mois_lus_par_le_bulletin,
+        resolve_date_sortie,
+    )
+    from app.modules.payroll.documents.payslip_run_heures import heures_sup_saisies
+    from app.shared.domain.periode_variables import fin_au_depart
+
+    fiche = (
+        supabase.table("employees")
+        .select("*")
+        .eq("id", employee_id)
+        .single()
+        .execute()
+        .data
+    )
+    if not fiche:
+        return None
+    from app.shared.domain.employment_rules import is_forfait_jour
+
+    if is_forfait_jour(fiche.get("statut"), fiche.get("is_forfait_jour")):
+        # Le forfait jours n'a pas de compteur d'heures (son générateur n'en tient pas).
+        return None
+    # La fiche du mois et la date de sortie, comme au bulletin.
+    fiche = fiche_du_mois(fiche, year, month, None)
+    fiche = {**fiche, "exit_last_working_day": resolve_date_sortie(fiche)}
+    duree_hebdo = float(fiche.get("duree_hebdomadaire") or 0.0)
+    if duree_hebdo <= 0 or not est_au_compteur_reporte(
+        company_id, employee_id, duree_hebdo
+    ):
+        return None
+
+    mois = mois_lus_par_le_bulletin(year, month)
+    lignes = (
+        supabase.table("employee_schedules")
+        .select("year, month, planned_calendar, actual_hours, payroll_events")
+        .eq("employee_id", employee_id)
+        .in_("year", [m["year"] for m in mois])
+        .in_("month", [m["month"] for m in mois])
+        .execute()
+    )
+    par_mois = {(r["year"], r["month"]): r for r in (lignes.data or [])}
+    jours = jours_du_bulletin(employee_id, fiche, par_mois, mois)
+
+    fenetre = resoudre_fenetre_variables(str(company_id), year, month)
+    fin = fin_au_depart(fenetre.fin, year, month, resolve_date_sortie(fiche))
+    bilan = bilan_du_compteur_reporte(
+        company_id,
+        employee_id,
+        jours.prevus,
+        jours.reels,
+        (fenetre.debut, fin),
+        duree_hebdo,
+        contrat=bornes_du_contrat(
+            debut_du_contrat_en_cours(fiche), resolve_date_sortie(fiche)
+        ),
+    )
+    if bilan is None:
+        return None
+
+    saisies = variables_du_bulletin(supabase, employee_id, year, month, None).data
+    heures_declarees = heures_sup_saisies(heures_sup_saisies_du_mois(saisies))
+    compteur, plafond = compteur_reporte_du_mois(
+        employee_id,
+        year,
+        month,
+        reglages_du_salarie(str(company_id), employee_id),
+        bilan,
+        heures_declarees=heures_declarees,
+    )
+    return PrevisionCompteur(
+        solde_avant=compteur.solde_avant,
+        heures_du_mois=compteur.heures_du_mois,
+        paye_25=compteur.paye_25,
+        paye_50=compteur.paye_50,
+        solde_apres=compteur.solde_apres,
+        plafond=plafond,
+        sortie=bool(bilan.get("sortie")),
+        heures_saisies=heures_declarees is not None,
+    )
+
+
+def prevoir_les_compteurs(
+    company_id: str, employee_ids: Iterable[str], year: int, month: int
+) -> dict[str, PrevisionCompteur]:
+    """Les prévisions de plusieurs salariés, lues en parallèle. Un salarié dont
+    la prévision échoue n'en a pas : l'écran garde alors son message d'écart."""
+    ids = list(dict.fromkeys(str(e) for e in employee_ids))
+    if not ids:
+        return {}
+
+    def une(eid: str) -> tuple[str, PrevisionCompteur | None]:
+        try:
+            return eid, prevoir_le_compteur(company_id, eid, year, month)
+        except Exception:
+            logger.warning(
+                "Prévision du compteur de modulation impossible (%s)",
+                eid,
+                exc_info=True,
+            )
+            return eid, None
+
+    # Une copie du contexte de l'appelant par salarié, faite dans le fil
+    # appelant (comme l'aperçu du fractionnement) : lecture seule.
+    with ThreadPoolExecutor(max_workers=min(_FILS, len(ids))) as fils:
+        futurs = [fils.submit(contextvars.copy_context().run, une, eid) for eid in ids]
+        resultats = [f.result() for f in futurs]
+    return {eid: p for eid, p in resultats if p is not None}
+
+
+def _h(valeur: float) -> str:
+    """12,5 h ; 14 h ; −3,25 h."""
+    texte = f"{abs(valeur):.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    return f"{'−' if valeur < 0 else ''}{texte} h"
+
+
+def phrase_du_compteur(prevision: PrevisionCompteur) -> str:
+    """Ce que le bulletin fera des heures du mois, en clair."""
+    mois = prevision.heures_du_mois
+    variation = f"{'+' if mois >= 0 else '−'}{_h(abs(mois))}"
+    debut = (
+        f"Compteur de modulation : {_h(prevision.solde_avant)} au début, "
+        f"{variation} sur la période, {_h(prevision.solde_apres)} ensuite"
+    )
+    if prevision.heures_saisies:
+        paye = f"{_h(prevision.paye)} saisies à la main, payées en heures sup"
+    elif prevision.paye > 0:
+        paye = f"{_h(prevision.paye)} à payer en heures sup"
+        if prevision.paye_50 > 0:
+            paye += f" (dont {_h(prevision.paye_50)} à 50 %)"
+        if prevision.sortie:
+            paye += ", tout le compteur étant payé au départ"
+    elif prevision.plafond is None:
+        paye = "rien à payer, le salarié est réglé « toujours au compteur »"
+    else:
+        paye = "rien à payer"
+    return f"{debut} : {paye}."

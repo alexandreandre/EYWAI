@@ -616,6 +616,66 @@ def _anomalies_smh_metallurgie(
     return anomalies
 
 
+def _heures(valeur: float) -> str:
+    """20,4 h"""
+    return f"{abs(valeur):.1f}".replace(".", ",") + " h"
+
+
+def _heures_signees(valeur: float) -> str:
+    """+22,1 h ; −3,5 h"""
+    return f"{'+' if valeur >= 0 else '−'}{_heures(valeur)}"
+
+
+def _avec_le_compteur_de_modulation(
+    company_id: str, year: int, month: int, anomalies: List[PreflightAnomaly]
+) -> List[PreflightAnomaly]:
+    """Au compteur de modulation reporté (Cartol), l'écart d'heures dit ce que
+    le bulletin fera : compteur au début, heures de la période, compteur
+    ensuite, heures sup à payer. Calculé par les fonctions du bulletin
+    (`prevision_compteur_modulation`). Sans prévision, le message reste."""
+    from app.modules.payroll.application.prevision_compteur_modulation import (
+        phrase_du_compteur,
+        prevoir_les_compteurs,
+        societe_au_compteur_reporte,
+    )
+
+    ecarts = [
+        a for a in anomalies if a.type == "ecart_heures" and not a.is_forfait_jour
+    ]
+    if not ecarts:
+        return anomalies
+    try:
+        if not societe_au_compteur_reporte(company_id):
+            return anomalies
+    except Exception:
+        logger.warning("Réglage du compteur de modulation illisible", exc_info=True)
+        return anomalies
+    try:
+        previsions = prevoir_les_compteurs(
+            company_id, [a.employee_id for a in ecarts], year, month
+        )
+    except Exception:
+        # Jamais l'écran entier en panne pour une prévision : les messages d'écart restent.
+        logger.warning("Prévision du compteur de modulation impossible", exc_info=True)
+        return anomalies
+    if not previsions:
+        return anomalies
+    a_completer = {id(a) for a in ecarts}
+    resultat: List[PreflightAnomaly] = []
+    for a in anomalies:
+        prevision = previsions.get(a.employee_id) if id(a) in a_completer else None
+        if prevision is None:
+            resultat.append(a)
+            continue
+        message = (
+            f"Écart avec le planning : {_heures_signees(a.ecart or 0.0)}. "
+            f"Au bulletin, les semaines se comptent sur l'horaire du contrat. "
+            f"{phrase_du_compteur(prevision)}"
+        )
+        resultat.append(a.model_copy(update={"message": message}))
+    return resultat
+
+
 def build_preflight_anomalies(
     company_id: str, year: int, month: int
 ) -> PreflightAnomaliesResponse:
@@ -819,11 +879,12 @@ def build_preflight_anomalies(
                     f"Écart entre jours prévus et jours travaillés ({ecart_jours:+.0f} j)."
                 )
             else:
-                message = (
-                    f"Écart significatif entre planifié et réel ({ecart:+.1f}h)."
-                )
+                message = f"Écart significatif entre planifié et réel ({_heures_signees(ecart)})."
             if heures_sup > 0:
-                message += f" Heures sup. détectées : {heures_sup:.1f}h."
+                # Jour par jour, sans retirer les jours en dessous du planning :
+                # ce n'est pas ce que le bulletin paiera (retour d'Elsa du 09/12).
+                # Au compteur de modulation, la phrase du compteur le remplace.
+                message += f" Heures faites au-delà du planning, jour par jour : {_heures(heures_sup)}."
 
             anomaly = PreflightAnomaly(
                 id=_anomaly_id(eid, "ecart_heures"),
@@ -928,6 +989,8 @@ def build_preflight_anomalies(
                     ),
                 )
             )
+
+    anomalies = _avec_le_compteur_de_modulation(company_id, year, month, anomalies)
 
     from app.modules.modulation.application import overtime_routing_queries as otr_q
     from app.modules.modulation.infrastructure import repository as mod_repo

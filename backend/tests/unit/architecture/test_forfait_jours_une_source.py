@@ -44,6 +44,10 @@ LIBELLE_SEUL_PERMIS: dict[tuple[str, str], str] = {
     ("modules/payroll/documents/payslip_generator.py", "process_payslip_generation"): (
         "générateur des heures : un salarié au forfait n'y passe jamais (aiguillage sur la case)"
     ),
+    ("modules/payroll/documents/payslip_generator.py", "jours_du_bulletin"): (
+        "calendrier du générateur des heures, sorti du générateur le 10/12 (même lecture) ; "
+        "la prévision du compteur, qui le lit aussi, écarte le forfait sur la case avant"
+    ),
 }
 
 
