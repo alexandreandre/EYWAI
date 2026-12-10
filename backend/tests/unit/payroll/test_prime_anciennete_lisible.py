@@ -169,3 +169,19 @@ def test_heures_sup_et_activite_partielle_le_libelle_dit_les_deux():
         "au prorata du temps payé, heures sup majorées comprises)"
     )
     assert _imprime(ligne) == ligne["gain"]
+
+
+@pytest.mark.parametrize("heures", [0.1, 4.0, 7.3, 22.74, 39.9])
+def test_un_mois_plein_avec_des_heures_sup_n_est_jamais_dit_au_prorata(heures):
+    """L'arrondi du ratio à six décimales ne doit pas faire revenir « au prorata »
+    sur un mois plein (relecture du 10/12 : 197 cas sur 399 de 0,1 à 39,9 h)."""
+    ctx = _avec_prorata(_contexte(forfait=False, classe=4, date_entree="2021-06-14"))
+    temps = TempsDuMois(unite="heures", reference=151.67, heures_sup_majorees=heures * 1.25)
+
+    ligne = calcul_brut._calculer_prime_anciennete(
+        ctx, date_debut_periode=DEBUT, date_fin_periode=FIN, temps_du_mois=temps
+    )
+
+    assert ligne["libelle"] == (
+        "Prime d'ancienneté (5 ans, classe 4 au taux de 1,95 %, heures sup majorées comprises)"
+    )
