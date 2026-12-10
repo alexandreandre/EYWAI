@@ -108,6 +108,77 @@ def _zones_a_la_date(zones: list[Any], a_la_date: date | None) -> list[Any]:
     return datees + sans_date
 
 
+def _zone_du_departement(zones: list[Any], dept: str) -> dict[str, Any] | None:
+    """La première zone (dans l'ordre de lecture) qui nomme ce département."""
+    for zone in zones:
+        if not isinstance(zone, dict):
+            continue
+        deps = zone.get("departements") or []
+        if deps and _dept_matches(deps, dept) and _valeur_float(zone) is not None:
+            return zone
+    return None
+
+
+def _valeur_float(zone: dict[str, Any]) -> float | None:
+    val = zone.get("valeur")
+    if val is None:
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_zone_from_zones(
+    zones: list[Any],
+    *,
+    code_postal: str | None = None,
+    departement: str | None = None,
+    a_la_date: date | None = None,
+    territorial_seulement: bool = False,
+) -> dict[str, Any] | None:
+    """La zone qui donne la valeur (VP, etc.), ou None.
+
+    `territorial_seulement` : seule une zone qui nomme le département compte
+    (métallurgie : la valeur du point n'existe que par territoire, art. 142).
+    Sinon, replis : libellé qui contient le département, zone nationale, zone unique.
+    """
+    if not zones:
+        return None
+    zones = _zones_a_la_date(zones, a_la_date)
+
+    dept = departement or departement_from_code_postal(code_postal)
+    if dept:
+        zone = _zone_du_departement(zones, dept)
+        if zone is not None:
+            return zone
+        if territorial_seulement:
+            return None
+
+        dept_norm = _normalize_dept(dept)
+        for zone in zones:
+            if not isinstance(zone, dict):
+                continue
+            libelle = str(zone.get("zone_libelle") or "").lower()
+            if (dept_norm in libelle or dept in libelle) and _valeur_float(zone) is not None:
+                return zone
+    if territorial_seulement:
+        return None
+
+    for zone in zones:
+        if (
+            isinstance(zone, dict)
+            and zone.get("zone_type") == "national"
+            and _valeur_float(zone) is not None
+        ):
+            return zone
+
+    if len(zones) == 1 and isinstance(zones[0], dict) and _valeur_float(zones[0]) is not None:
+        return zones[0]
+
+    return None
+
+
 def _resolve_valeur_from_zones(
     zones: list[Any],
     *,
@@ -116,55 +187,62 @@ def _resolve_valeur_from_zones(
     a_la_date: date | None = None,
 ) -> float | None:
     """Résout une valeur numérique depuis une liste de zones (VP, etc.)."""
-    if not zones:
-        return None
-    zones = _zones_a_la_date(zones, a_la_date)
+    zone = _resolve_zone_from_zones(
+        zones, code_postal=code_postal, departement=departement, a_la_date=a_la_date
+    )
+    return _valeur_float(zone) if zone is not None else None
 
-    dept = departement or departement_from_code_postal(code_postal)
-    if dept:
-        for zone in zones:
-            if not isinstance(zone, dict):
-                continue
-            deps = zone.get("departements") or []
-            if deps and _dept_matches(deps, dept):
-                val = zone.get("valeur")
-                if val is not None:
-                    try:
-                        return float(val)
-                    except (TypeError, ValueError):
-                        continue
 
-        dept_norm = _normalize_dept(dept)
-        for zone in zones:
-            if not isinstance(zone, dict):
-                continue
-            libelle = str(zone.get("zone_libelle") or "").lower()
-            if dept_norm in libelle or dept in libelle:
-                val = zone.get("valeur")
-                if val is not None:
-                    try:
-                        return float(val)
-                    except (TypeError, ValueError):
-                        continue
+def resolve_valeur_point_detail(
+    regles_prime: dict[str, Any],
+    *,
+    code_postal: str | None = None,
+    departement: str | None = None,
+    override: float | None = None,
+    a_la_date: date | None = None,
+    territorial_seulement: bool = False,
+) -> dict[str, Any]:
+    """La valeur du point et d'où elle vient.
 
-    for zone in zones:
-        if isinstance(zone, dict) and zone.get("zone_type") == "national":
-            val = zone.get("valeur")
-            if val is not None:
-                try:
-                    return float(val)
-                except (TypeError, ValueError):
-                    continue
+    Retourne {"valeur", "source", "zone_libelle", "precision"} ; `source` vaut
+    "societe" (saisie dans les réglages), "zone", "base" ou None (introuvable).
+    Priorité : saisie de la société → zone → base_de_calcul.valeur (sauf
+    `territorial_seulement`, où rien ne remplace la zone du territoire).
+    """
+    vide = {"valeur": None, "source": None, "zone_libelle": None, "precision": None}
+    if override is not None:
+        try:
+            return {**vide, "valeur": float(override), "source": "societe"}
+        except (TypeError, ValueError):
+            pass
 
-    if len(zones) == 1 and isinstance(zones[0], dict):
-        val = zones[0].get("valeur")
-        if val is not None:
-            try:
-                return float(val)
-            except (TypeError, ValueError):
-                return None
+    zones = regles_prime.get("valeurs_point") or []
+    if isinstance(zones, list) and zones:
+        zone = _resolve_zone_from_zones(
+            zones,
+            code_postal=code_postal,
+            departement=departement,
+            a_la_date=a_la_date,
+            territorial_seulement=territorial_seulement,
+        )
+        if zone is not None:
+            return {
+                "valeur": _valeur_float(zone),
+                "source": "zone",
+                "zone_libelle": zone.get("zone_libelle") or None,
+                "precision": zone.get("precision") or None,
+            }
 
-    return None
+    if territorial_seulement:
+        return vide
+    base = regles_prime.get("base_de_calcul") or {}
+    legacy = base.get("valeur")
+    if legacy is not None:
+        try:
+            return {**vide, "valeur": float(legacy), "source": "base"}
+        except (TypeError, ValueError):
+            return vide
+    return vide
 
 
 def resolve_valeur_point(
@@ -174,36 +252,23 @@ def resolve_valeur_point(
     departement: str | None = None,
     override: float | None = None,
     a_la_date: date | None = None,
+    territorial_seulement: bool = False,
 ) -> float | None:
     """
     Retourne la valeur du point applicable pour la prime d'ancienneté.
 
     Priorité : override entreprise → zone département → national → base_de_calcul.valeur.
     `a_la_date` : le mois du bulletin ; une zone datée (`date_effet`) n'y vaut
-    qu'à partir de sa date.
+    qu'à partir de sa date. `territorial_seulement` : ni national, ni base.
     """
-    if override is not None:
-        try:
-            return float(override)
-        except (TypeError, ValueError):
-            pass
-
-    zones = regles_prime.get("valeurs_point") or []
-    if isinstance(zones, list) and zones:
-        resolved = _resolve_valeur_from_zones(
-            zones, code_postal=code_postal, departement=departement, a_la_date=a_la_date
-        )
-        if resolved is not None:
-            return resolved
-
-    base = regles_prime.get("base_de_calcul") or {}
-    legacy = base.get("valeur")
-    if legacy is not None:
-        try:
-            return float(legacy)
-        except (TypeError, ValueError):
-            return None
-    return None
+    return resolve_valeur_point_detail(
+        regles_prime,
+        code_postal=code_postal,
+        departement=departement,
+        override=override,
+        a_la_date=a_la_date,
+        territorial_seulement=territorial_seulement,
+    )["valeur"]
 
 
 def code_postal_from_entreprise(entreprise: dict[str, Any]) -> Optional[str]:

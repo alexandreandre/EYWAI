@@ -8,6 +8,7 @@ Les montants annuels sont convertis en mensuels (÷ 12) pour le moteur de paie.
 from __future__ import annotations
 
 from app.modules.collective_agreements.rules.seeds import CCRulesSeed
+from app.modules.collective_agreements.rules.seeds.valeurs_point_3248 import TERRITOIRES_3248
 from app.modules.collective_agreements.rules.schema import (
     BaseCalculPrime,
     CpAnciennete,
@@ -147,12 +148,8 @@ def _build_prime() -> PrimeAnciennete:
             sans_pointage_policy="plein_mois",
         ),
         valeurs_point=[
-            ValeurPointZone(
-                zone_type="national",
-                zone_libelle="National — valeur du point",
-                departements=[],
-                valeur=5.83,
-            ),
+            # Pas de zone nationale : la valeur du point n'existe que par
+            # territoire (art. 142 ; la valeur 5,83 € d'ici était inventée).
             ValeurPointZone(
                 zone_type="departemental",
                 zone_libelle="Deux-Sèvres — valeur du point",
@@ -184,8 +181,33 @@ def _build_prime() -> PrimeAnciennete:
                 valeur=5.29,
                 date_effet="2026-05-08",
             ),
+            *_zones_territoriales(),
         ],
     )
+
+
+def _zones_territoriales() -> list[ValeurPointZone]:
+    """Une zone par territoire et par année du tableau (valeurs_point_3248).
+
+    La Seine-et-Marne et les Deux-Sèvres n'y sont pas : leurs entrées, plus
+    haut, sont datées à l'extension de l'accord.
+    """
+    zones: list[ValeurPointZone] = []
+    for territoire in TERRITOIRES_3248:
+        for annee, valeur in sorted(territoire.valeurs.items()):
+            zones.append(
+                ValeurPointZone(
+                    zone_type=(
+                        "departemental" if len(territoire.departements) == 1 else "regional"
+                    ),
+                    zone_libelle=f"{territoire.libelle} — valeur du point {annee}",
+                    departements=list(territoire.departements),
+                    valeur=valeur,
+                    date_effet=f"{annee}-01-01",
+                    precision=territoire.precision,
+                )
+            )
+    return zones
 
 
 def _build_cp_anciennete() -> CpAnciennete:

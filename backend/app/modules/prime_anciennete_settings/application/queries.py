@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from app.modules.collective_agreements.rules.prime_calcul import resolve_prime_anciennete_config
 from app.modules.collective_agreements.rules.repository import CCRulesRepository
 from app.modules.collective_agreements.rules.resolver import code_postal_from_entreprise
 from app.modules.companies.infrastructure.repository import company_repository
+from app.modules.payroll.engine.baremes_loader import _enrich_cc_rules_with_seed
 from app.modules.prime_anciennete_settings.schemas.responses import (
     PrimeAncienneteCcResolved,
     PrimeAncienneteOverrides,
@@ -33,28 +35,25 @@ def _resolve_cc_block(
         return PrimeAncienneteCcResolved()
 
     row = CCRulesRepository().get_rules_by_idcc(str(idcc))
-    rules = (row or {}).get("rules") or {}
+    # Les règles telles que le bulletin les lit (base complétée par le seed :
+    # les points des territoires).
+    rules = _enrich_cc_rules_with_seed((row or {}).get("rules") or {}, str(idcc))
     regles_prime = rules.get("prime_anciennete") or {}
     if not regles_prime:
         return PrimeAncienneteCcResolved(idcc=str(idcc))
 
-    resolved = resolve_prime_anciennete_config(regles_prime, entreprise)
+    # Le point d'aujourd'hui : les points des territoires sont datés.
+    resolved = resolve_prime_anciennete_config(
+        regles_prime, entreprise, a_la_date=date.today()
+    )
     elig = regles_prime.get("eligibilite") or {}
     prorata = resolved.get("prorata") or regles_prime.get("prorata") or {}
 
     resolved.get("code_postal") or code_postal_from_entreprise(entreprise)
     vp = resolved.get("valeur_point")
-    zone_libelle = None
-    if vp is not None:
-        for zone in regles_prime.get("valeurs_point") or []:
-            if not isinstance(zone, dict):
-                continue
-            try:
-                if float(zone.get("valeur")) == float(vp):
-                    zone_libelle = zone.get("zone_libelle")
-                    break
-            except (TypeError, ValueError):
-                continue
+    zone_libelle = resolved.get("zone_libelle")
+    if resolved.get("valeur_point_source") == "societe":
+        zone_libelle = "saisie de la société"
 
     enabled = prorata.get("enabled")
     if enabled is None:
@@ -74,6 +73,7 @@ def _resolve_cc_block(
         formule=base,
         valeur_point_zone=float(vp) if vp is not None else None,
         zone_libelle=zone_libelle,
+        zone_precision=resolved.get("zone_precision"),
         min_annees=float(min_annees),
         statuts_exclus=list((elig or {}).get("statuts_exclus") or []),
         prorata_enabled=bool(enabled),

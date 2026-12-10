@@ -132,6 +132,8 @@ class ValeurPointZone(BaseModel):
     #: employeurs (publication de l'arrêté d'extension). Sans date : la valeur
     #: vaut tant qu'aucune zone datée plus récente ne la remplace.
     date_effet: str | None = None
+    #: Exception du territoire, lue à l'écran (ex. un canton qui relève d'un autre).
+    precision: str | None = None
 
     @field_validator("zone_type")
     @classmethod
@@ -463,6 +465,7 @@ def document_to_engine_rules(doc: CCRulesDocument) -> dict[str, Any]:
                     "departements": v.departements,
                     "valeur": v.valeur,
                     **({"date_effet": v.date_effet} if v.date_effet else {}),
+                    **({"precision": v.precision} if v.precision else {}),
                 }
                 for v in doc.prime_anciennete.valeurs_point
             ]

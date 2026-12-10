@@ -17,6 +17,8 @@ export interface PrimeAncienneteCcResolved {
   formule?: string | null;
   valeur_point_zone?: number | null;
   zone_libelle?: string | null;
+  /** Exception du territoire (un canton qui relève d'un autre territoire). */
+  zone_precision?: string | null;
   min_annees: number;
   statuts_exclus: string[];
   prorata_enabled: boolean;

@@ -20,6 +20,8 @@ class PrimeAncienneteCcResolved(BaseModel):
     formule: Optional[str] = None
     valeur_point_zone: Optional[float] = None
     zone_libelle: Optional[str] = None
+    #: Exception du territoire (ex. un canton qui relève d'un autre territoire).
+    zone_precision: Optional[str] = None
     min_annees: float = 0.0
     statuts_exclus: list[str] = Field(default_factory=list)
     prorata_enabled: bool = False

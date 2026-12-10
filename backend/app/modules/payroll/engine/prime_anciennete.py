@@ -12,7 +12,9 @@ from app.modules.collective_agreements.rules.prime_calcul import (
     cap_anciennete_annees,
     check_eligibilite_prime_anciennete,
     compute_anciennete_annees,
+    est_prime_metallurgie,
     libelle_prime_metallurgie,
+    message_point_introuvable,
     resolve_prime_anciennete_config,
 )
 from app.modules.collective_agreements.rules.resolver import (
@@ -25,8 +27,10 @@ from app.modules.payroll.engine.contexte import ContextePaie
 MAJORATION_FORFAIT_JOURS_METALLURGIE = 0.30
 from app.modules.payroll.engine.salaire_contractuel import salaire_du_mois_complet
 from app.modules.payroll.engine.temps_travail_mois import (
+    HEURES_MOIS_DUREE_LEGALE,
     TempsDuMois,
     dates_maintenues,
+    part_du_mois_plein,
     ratio_du_temps_paye,
 )
 from app.shared.seniority_reference import resolve_date_anciennete_from_contrat
@@ -159,6 +163,99 @@ def _signaler_prime_sur_un_mois_sans_salaire(
             ),
         }
     )
+
+
+def _nombre_fr(valeur: float, decimales: int = 2) -> str:
+    texte = f"{valeur:,.{decimales}f}".replace(",", " ").replace(".", ",")
+    return texte
+
+
+def _nombre_court_fr(valeur: float) -> str:
+    """Jusqu'à quatre décimales, sans zéros inutiles (16,269 ; 5,61)."""
+    texte = f"{valeur:.4f}".rstrip("0").rstrip(".")
+    if "." in texte and len(texte.split(".")[1]) < 2:
+        texte = f"{valeur:.2f}"
+    return texte.replace(".", ",")
+
+
+def _origine_du_point(resolved: dict[str, Any]) -> str:
+    if resolved.get("valeur_point_source") == "societe":
+        return "Point saisi dans les réglages de la société"
+    zone = str(resolved.get("zone_libelle") or "").split(" — ")[0].strip()
+    return f"Point du territoire {zone}" if zone else "Point du territoire"
+
+
+def _explication_metallurgie(
+    plein_mois: Any,
+    resolved: dict[str, Any],
+    temps_detail: dict[str, Any],
+    *,
+    ratio: float,
+    montant_final: float,
+) -> str | None:
+    """Le calcul de la prime en clair, sous la ligne (métallurgie, art. 142).
+
+    Comme le détail de Silae que l'expert-comptable a montré le 10/12/2026 :
+    point × taux de la classe × 100 × années, puis les heures du mois rapportées
+    à 151,67 h (heures sup majorées comprises).
+    """
+    meta = plein_mois.meta or {}
+    try:
+        point = float(meta["valeur_point"])
+        taux_classe = float(meta["taux_classe"])
+        annees = float(meta["annees"])
+        classe = int(meta["classe"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    par_annee = point * taux_classe * 100
+    phrases = [
+        f"{_origine_du_point(resolved)} : {_nombre_fr(point)} € × {_nombre_court_fr(taux_classe * 100)} %"
+        f" (classe {classe}) × 100 = {_nombre_court_fr(par_annee)} € par année"
+        f" × {_nombre_court_fr(annees)} ans"
+    ]
+    majoration_fj = meta.get("majoration_forfait_jours")
+    if majoration_fj:
+        phrases[0] += (
+            f" × {_nombre_court_fr(1 + float(majoration_fj))} (forfait en jours, art. 139)"
+        )
+    phrases[0] += f" = {_nombre_fr(plein_mois.montant_plein_mois)} € pour un mois plein."
+    if abs(ratio - 1.0) <= 1e-6:
+        return " ".join(phrases)
+
+    if temps_detail.get("mode") == "heures":
+        reference_legale = HEURES_MOIS_DUREE_LEGALE
+        reference = float(temps_detail.get("reference") or 0.0)
+        heures_sup = float(temps_detail.get("heures_sup_majorees") or 0.0)
+        present = float(temps_detail.get("temps_retenu") or 0.0) - heures_sup
+        quotite = float(temps_detail.get("quotite") or 1.0)
+        majoration = float(temps_detail.get("majoration_contrat") or 1.0)
+        part_payee = present / reference if reference > 0 else 0.0
+        contrat = quotite * part_payee * reference_legale
+        en_plus = quotite * (majoration - 1.0) * part_payee * reference_legale
+        total = ratio * reference_legale
+        morceaux = [f"{_nombre_fr(contrat)} h de base"]
+        if en_plus > 0.005:
+            morceaux.append(f"{_nombre_fr(en_plus)} h (heures sup du contrat majorées)")
+        if heures_sup > 0.005:
+            morceaux.append(f"{_nombre_fr(heures_sup)} h (heures sup du mois majorées)")
+        if abs(contrat + en_plus + heures_sup - total) <= 0.01 and len(morceaux) > 1:
+            detail = " + ".join(morceaux) + f" = {_nombre_fr(total)} h"
+        else:
+            detail = f"{_nombre_fr(total)} h"
+        if part_payee < 1.0 - 1e-6:
+            detail += f" (temps non payé du mois déduit : {_nombre_fr(reference - present)} h)"
+        phrases.append(
+            f"Ce mois : {detail}, rapportées à {_nombre_fr(reference_legale)} h :"
+            f" {_nombre_fr(plein_mois.montant_plein_mois)} € × {_nombre_fr(total)}"
+            f" ÷ {_nombre_fr(reference_legale)} = {_nombre_fr(montant_final)} €."
+        )
+    else:
+        phrases.append(
+            f"Ce mois : {_nombre_fr(ratio * 100)} % du temps payé :"
+            f" {_nombre_fr(plein_mois.montant_plein_mois)} € × {_nombre_court_fr(ratio)}"
+            f" = {_nombre_fr(montant_final)} €."
+        )
+    return " ".join(phrases)
 
 
 def _presentation(
@@ -310,14 +407,7 @@ def calculer_ligne_prime_anciennete(
     if seuils and anciennete_annees < min(seuils):
         return None
 
-    regle_base = regles_prime.get("base_de_calcul") or {}
-    methode = regle_base.get("methode")
-    taux_par_classe = regles_prime.get("taux_par_classe") or {}
-    needs_vp = methode in ("metallurgie_prime_anciennete",) or (
-        methode == "valeur_du_point" and taux_par_classe
-    )
-
-    if needs_vp and resolved.get("valeur_point") is None:
+    if est_prime_metallurgie(regles_prime) and resolved.get("valeur_point") is None:
         cp = resolved.get("code_postal") or code_postal_from_entreprise(
             contexte.entreprise
         )
@@ -325,10 +415,7 @@ def calculer_ligne_prime_anciennete(
             contexte.alertes_baremes.append(
                 {
                     "code": "prime_anciennete_vp_zone_introuvable",
-                    "message": (
-                        f"Valeur du point prime d'ancienneté introuvable "
-                        f"pour le code postal {cp or 'inconnu'}."
-                    ),
+                    "message": message_point_introuvable(cp),
                     "critique": False,
                     "severity": "warning",
                 }
@@ -394,14 +481,18 @@ def calculer_ligne_prime_anciennete(
         # par le générateur dans son unité (heures, ou jours au forfait).
         if temps_du_mois is None:
             temps_du_mois = TempsDuMois(unite="heures", reference=1.0)
-        # La prime d'un mois travaillé (plein mois × quotité du temps partiel ou
-        # du forfait réduit) entre dans l'assiette de l'indemnité d'activité
+        # La prime d'un mois travaillé (plein mois × quotité du temps partiel ou du
+        # forfait réduit, × majoration du contrat au-delà de 35 h) entre dans l'assiette de l'indemnité d'activité
         # partielle (R5122-18 ; `activite_partielle.indemnite_avec_la_prime`),
         # même quand un mois chômé en entier ramène la prime à zéro. Seulement
         # quand la prime baisse avec les heures chômées : une prime versée en
         # entier (sans prorata) les paie déjà, la compter deux fois serait trop.
         contexte.prime_anciennete_plein_mois = round(
-            plein_mois.montant_plein_mois * min(max(float(temps_du_mois.quotite), 0.0), 1.0), 2
+            plein_mois.montant_plein_mois
+            * part_du_mois_plein(
+                temps_du_mois, inclure_heures_sup=prorata_cfg["inclure_heures_sup"]
+            ),
+            2,
         )
         temps = ratio_du_temps_paye(
             temps_du_mois,
@@ -458,12 +549,20 @@ def calculer_ligne_prime_anciennete(
         heures_sup=ratio > max(ratio_du_temps_seul, 0.0) + 1e-6,
     )
 
-    return {
+    ligne: dict[str, Any] = {
         "libelle": libelle,
         "quantite": quantite,
         "taux": round(taux_affichage, 6),
         "gain": montant_final,
         "perte": None,
+    }
+    explication = _explication_metallurgie(
+        plein_mois, resolved, temps_detail, ratio=ratio, montant_final=montant_final
+    )
+    if explication:
+        ligne["explication"] = explication
+    return {
+        **ligne,
         "meta": {
             "plein_mois": plein_mois.montant_plein_mois,
             "ratio_prorata": ratio,

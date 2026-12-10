@@ -334,6 +334,8 @@ def controle_prime_anciennete(contexte) -> List[Dict[str, Any]]:
     from app.modules.collective_agreements.rules.prime_calcul import (
         check_eligibilite_prime_anciennete,
         compute_anciennete_annees,
+        est_prime_metallurgie,
+        message_point_introuvable,
         resolve_prime_anciennete_config,
     )
 
@@ -404,24 +406,14 @@ def controle_prime_anciennete(contexte) -> List[Dict[str, Any]]:
                 break
         return alertes
 
-    regle_base = regles_prime.get("base_de_calcul") or {}
-    methode = regle_base.get("methode")
-    taux_par_classe = regles_prime.get("taux_par_classe") or {}
-    needs_vp = methode in ("metallurgie_prime_anciennete",) or (
-        methode == "valeur_du_point" and taux_par_classe
-    )
-
-    if needs_vp and resolved.get("valeur_point") is None:
+    if est_prime_metallurgie(regles_prime) and resolved.get("valeur_point") is None:
         cp = resolved.get("code_postal") or code_postal_from_entreprise(
             contexte.entreprise
         )
         alertes.append(
             _alert(
                 code="prime_anciennete_vp_zone_introuvable",
-                message=(
-                    f"Valeur du point prime d'ancienneté introuvable pour le "
-                    f"code postal {cp or 'inconnu'}."
-                ),
+                message=message_point_introuvable(cp),
             )
         )
 

@@ -33,6 +33,7 @@ from app.modules.payroll.engine.activite_partielle import heures_chomees_des_sai
 from app.modules.payroll.engine.temps_travail_mois import (
     HEURES_MOIS_DUREE_LEGALE,
     TempsDuMois,
+    majoration_du_contrat,
     quotite_heures,
     reference_heures_du_contrat,
 )
@@ -2832,6 +2833,11 @@ def calculer_salaire_brut(
             ),
             quotite=quotite_heures(duree_contrat_hebdo),
             reference_heures_sup=HEURES_MOIS_DUREE_LEGALE,
+            # Au-delà de 35 h, les heures sup structurelles portent la prime avec
+            # la majoration que le bulletin leur paie (art. 142).
+            majoration_contrat=majoration_du_contrat(
+                compute_hs_structurelles_mensuelles(duree_contrat_hebdo), majoration_hs25
+            ),
             mois_entierement_absent=salaire_retenu_en_entier,
         ),
     )

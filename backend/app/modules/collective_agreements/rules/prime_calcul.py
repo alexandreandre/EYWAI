@@ -7,6 +7,40 @@ from datetime import date, datetime
 from typing import Any, Optional
 
 
+def est_prime_metallurgie(regles_prime: dict[str, Any]) -> bool:
+    """Formule de la métallurgie (3248, art. 142) : point × taux de la classe × 100."""
+    methode = (regles_prime.get("base_de_calcul") or {}).get("methode")
+    taux_par_classe = regles_prime.get("taux_par_classe") or {}
+    return methode == "metallurgie_prime_anciennete" or bool(
+        methode == "valeur_du_point" and taux_par_classe
+    )
+
+
+def message_point_introuvable(code_postal: str | None) -> str:
+    """L'alerte quand la valeur du point du territoire manque (métallurgie)."""
+    from app.modules.collective_agreements.rules.resolver import (
+        departement_from_code_postal,
+    )
+    from app.modules.collective_agreements.rules.seeds.valeurs_point_3248 import (
+        DEPARTEMENTS_PARTAGES_3248,
+    )
+
+    ou = (
+        "Saisissez-la dans la fiche de la société, onglet « Paramètres paie », "
+        "carte « Prime d'ancienneté » : sans elle, la prime n'est pas calculée."
+    )
+    dept = departement_from_code_postal(code_postal)
+    partage = DEPARTEMENTS_PARTAGES_3248.get(dept or "")
+    if partage:
+        return (
+            f"Prime d'ancienneté : valeur du point à choisir. {partage} ; "
+            f"Martine ne sait pas lequel vaut pour le code postal {code_postal}. {ou}"
+        )
+    return (
+        "Prime d'ancienneté : aucune valeur du point connue pour le code postal "
+        f"{code_postal or 'inconnu'} (la valeur dépend de l'accord du territoire). {ou}"
+    )
+
 
 @dataclass(frozen=True)
 class PrimeAncienneteResult:
@@ -145,11 +179,7 @@ def check_eligibilite_prime_anciennete(
     if _statut_exclu(statut_effectif, elig["statuts_exclus"]):
         return False, "Statut non éligible à la prime d'ancienneté", MOTIF_STATUT_EXCLU
 
-    methode = (regles_prime.get("base_de_calcul") or {}).get("methode")
-    taux_par_classe = regles_prime.get("taux_par_classe") or {}
-    if methode in ("metallurgie_prime_anciennete",) or (
-        methode == "valeur_du_point" and taux_par_classe
-    ):
+    if est_prime_metallurgie(regles_prime):
         if _classification_classe_emploi(contrat) is None:
             return (
                 False,
@@ -249,10 +279,10 @@ def calculer_prime_anciennete_plein_mois(
     classe_max = elig["classe_max_taux"]
     anciennete_annees = cap_anciennete_annees(anciennete_annees, regles_prime)
 
-    if methode == "metallurgie_prime_anciennete" or (
-        methode == "valeur_du_point" and taux_par_classe
-    ):
+    if est_prime_metallurgie(regles_prime):
         classe = _classification_classe_emploi(contrat)
+        # Le bulletin passe toujours le point du territoire (`resolve_prime_anciennete_config`,
+        # sans repli en métallurgie) et s'arrête avant d'ici s'il manque.
         vp = valeur_point if valeur_point is not None else regle_base.get("valeur")
         if classe is None or vp is None:
             return None
@@ -351,7 +381,7 @@ def resolve_prime_anciennete_config(
     """
     from app.modules.collective_agreements.rules.resolver import (
         code_postal_from_entreprise,
-        resolve_valeur_point,
+        resolve_valeur_point_detail,
     )
 
     entreprise = entreprise or {}
@@ -368,12 +398,14 @@ def resolve_prime_anciennete_config(
     except (TypeError, ValueError):
         vp_override_f = None
 
-    vp = resolve_valeur_point(
+    vp_detail = resolve_valeur_point_detail(
         regles_prime,
         code_postal=cp,
         override=vp_override_f,
         a_la_date=a_la_date,
+        territorial_seulement=est_prime_metallurgie(regles_prime),
     )
+    vp = vp_detail["valeur"]
 
     prorata_raw = dict(regles_prime.get("prorata") or {})
     if not isinstance(prorata_raw, dict):
@@ -390,6 +422,10 @@ def resolve_prime_anciennete_config(
 
     return {
         "valeur_point": vp,
+        #: "societe" (réglages), "zone", "base" ou None (introuvable).
+        "valeur_point_source": vp_detail["source"],
+        "zone_libelle": vp_detail["zone_libelle"],
+        "zone_precision": vp_detail["precision"],
         "min_annees_override": min_override_f,
         "prorata": prorata_raw,
         "code_postal": cp,

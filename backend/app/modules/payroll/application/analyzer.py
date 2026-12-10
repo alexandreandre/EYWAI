@@ -137,6 +137,7 @@ def _absences_injustifiees_de_la_semaine(
     reel_data: List[Dict[str, Any]],
     annee: int,
     duree_hebdo_semaine: float,
+    heures_assimilees: float = 0.0,
 ) -> List[Dict[str, Any]]:
     """Événements d'absence injustifiée d'une semaine, après bilan.
 
@@ -153,6 +154,13 @@ def _absences_injustifiees_de_la_semaine(
     Le typage base / hs25 par position dans la semaine est conservé : il n'a
     plus d'effet sur un contrat de plus de 35 h (répartition 35/39 dans
     calcul_brut), mais reste lu pour un contrat à 35 h.
+
+    Seul le temps qui manque sous la durée du contrat est une absence : la
+    retenue ne dépasse jamais contrat − heures de la semaine (jours prévus,
+    jours non prévus travaillés, congés et fériés comptés comme pour les
+    heures sup). Retour de l'expert-comptable du 10/12/2026 (semaine du
+    16/11, 39 h : 41,5 h prévues, 41 h faites, 2 h sup payées) : la demi-heure
+    manquée le jeudi est une heure sup de moins, pas une absence.
     """
     duree_contrat_centiemes = int(duree_hebdo_semaine * 100)
     jours_prevus = sorted(data["prevu"], key=lambda x: (x["mois"], x["jour"]))
@@ -194,6 +202,17 @@ def _absences_injustifiees_de_la_semaine(
         surplus_semaine -= compensation
 
     # 3. Ce qui reste est typé par sa position dans la semaine.
+    jours_prevus_cles = {(j["mois"], j["jour"]) for j in jours_prevus}
+    heures_semaine = (
+        int(round(float(heures_assimilees or 0.0) * 100))
+        + sum(heures_faites.values())
+        + sum(
+            int((j.get("heures_faites") or 0.0) * 100)
+            for j in data["reel"]
+            if (j["mois"], j["jour"]) not in jours_prevus_cles
+        )
+    )
+    reste_sous_le_contrat = max(duree_contrat_centiemes - heures_semaine, 0)
     evenements: List[Dict[str, Any]] = []
     compteur_semaine = 0
     for jour_prevu in jours_prevus:
@@ -219,6 +238,18 @@ def _absences_injustifiees_de_la_semaine(
             curseur += tranche
             manque -= tranche
         compteur_semaine += faites
+
+    # 4. Jamais plus que ce qui manque sous le contrat : l'excédent s'efface
+    # sur les premiers jours, ce qui reste est retenu sur les derniers.
+    excedent = sum(int(round(ev["heures"] * 100)) for ev in evenements) - reste_sous_le_contrat
+    while excedent > 0 and evenements:
+        tranche = int(round(evenements[0]["heures"] * 100))
+        if tranche <= excedent:
+            evenements.pop(0)
+            excedent -= tranche
+        else:
+            evenements[0] = {**evenements[0], "heures": (tranche - excedent) / 100.0}
+            excedent = 0
     return evenements
 
 
@@ -522,7 +553,11 @@ def analyser_horaires_du_mois(
         # contrat). Retour Gaëlle du 14/09/2026.
         evenements_finaux.extend(
             _absences_injustifiees_de_la_semaine(
-                data, reel_data, annee, duree_hebdo_semaine
+                data,
+                reel_data,
+                annee,
+                duree_hebdo_semaine,
+                heures_assimilees=heures_assimilees,
             )
         )
         if rattraper_les_sans_solde:

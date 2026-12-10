@@ -298,19 +298,26 @@ def test_heures_temps_partiel_avec_une_absence():
     assert _heures(cal, ctx=ctx) == attendu
 
 
-def test_heures_au_dela_de_35_h_prime_pleine_sans_majorer_les_heures_structurelles():
-    """37,5 h, classe 6, 3 ans, février 2026 : le cabinet verse 5,70 × 2,45 % × 100 × 3 = 41,90 €.
-    Question ouverte : l'art. 142 dit que la prime « supporte » les majorations d'heures sup."""
-    # Martine : 41,89 (5,70 × 2,45 × 3 = 41,895, arrondi du plein mois en flottant) ; un centime
-    # d'écart avec le cabinet, connu, hors de ce lot. La prime n'est pas majorée par les 2,5 h.
+#: 37,5 h : 10,83 h sup structurelles par mois, majorées à 25 %.
+MAJORATION_37_5 = (151.67 + 10.83 * 1.25) / 151.67
+
+
+def test_heures_au_dela_de_35_h_les_heures_sup_du_contrat_portent_la_prime():
+    """37,5 h, classe 6, 3 ans, février 2026 : 5,70 × 2,45 % × 100 × 3 = 41,895 €, majorés des
+    heures sup structurelles (art. 142 : la prime « supporte » les majorations d'heures sup).
+    L'ancien cabinet de Cartol versait 41,90 € sans la majoration ; Silae la compte (retour de
+    l'expert-comptable du 10/12/2026)."""
     ctx = _contexte(duree=37.5, classe=6, date_entree="2022-06-13")
-    assert _heures(_calendrier_heures(*FEVRIER), periode=FEVRIER, ctx=ctx) == 41.89
+    attendu = round(41.89 * round(MAJORATION_37_5, 6), 2)
+    assert attendu == 45.63
+    assert _heures(_calendrier_heures(*FEVRIER), periode=FEVRIER, ctx=ctx) == attendu
 
 
 def test_heures_au_dela_de_35_h_les_heures_sup_du_mois_se_rapportent_a_151_67():
     ctx = _contexte(duree=37.5, classe=6, date_entree="2022-06-13")
     cal = _calendrier_heures(*FEVRIER, {6: {"type": "travail_hs25", "heures": 6.93}})
-    assert _heures(cal, periode=FEVRIER, ctx=ctx) == round(41.89 * round(1 + 6.93 * 1.25 / 151.67, 6), 2)
+    attendu = round(41.89 * round(MAJORATION_37_5 + 6.93 * 1.25 / 151.67, 6), 2)
+    assert _heures(cal, periode=FEVRIER, ctx=ctx) == attendu
 
 
 def test_forfait_reduit_au_prorata_de_ses_jours():

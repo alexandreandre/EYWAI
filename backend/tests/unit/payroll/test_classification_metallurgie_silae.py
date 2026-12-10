@@ -174,11 +174,12 @@ def _prime(niveau):
 
 
 def test_prime_d_anciennete_d8_au_format_de_silae():
-    """10 ans, classe 8 : 5,83 € × 2,90 % × 100 × 10 = 169,07 € (valeur du point nationale)."""
+    """10 ans, classe 8, société du Jura : 5,22 € × 2,90 % × 100 × 10 = 151,38 € (point du Jura
+    en 2026 ; il n'existe pas de point national, les 5,83 € d'avant étaient inventés)."""
     ligne = _prime("Groupe,D,Classe,8,")
     assert ligne is not None
     assert "classe 8" in ligne["libelle"]
-    assert ligne["gain"] == pytest.approx(169.07, abs=0.01)
+    assert ligne["gain"] == pytest.approx(151.38, abs=0.01)
     assert ligne == _prime("8 D")
 
 

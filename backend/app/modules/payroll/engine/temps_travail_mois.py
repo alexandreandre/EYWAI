@@ -25,11 +25,14 @@ Le temps payé se mesure sur la durée du contrat : la durée mensuelle du contr
 période (lundi à vendredi hors fériés) au forfait jours. Il est ensuite ramené à
 la durée pleine (`quotite`) : 151,67 h, ou 218 jours au forfait. Un temps partiel
 de 28 h touche 80 % de la prime, comme le cabinet la verse (prime × 0,8, vérifié
-sur deux bulletins). Au-delà de 35 h, la quotité reste 1 : le cabinet verse la
-prime pleine sans majorer les heures sup structurelles (37,5 h : prime pleine,
-vérifié au centime) ; question ouverte au regard de l'art. 142 (« supporte […]
-les majorations pour heures supplémentaires »). Les heures sup du mois se
-rapportent à la durée légale (151,67 h).
+sur deux bulletins). Au-delà de 35 h, les heures sup structurelles du contrat
+portent la prime avec leur majoration (`majoration_contrat`, art. 142 : « supporte
+[…] les majorations pour heures supplémentaires ») : 39 h, c'est 151,67 h +
+17,33 h × 1,25 = 173,33 h ÷ 151,67 h. Retour de l'expert-comptable du 10/12/2026
+(Silae, 39 h : 5,61 × 2,9 % × 100 × 7 ans × 179,58 ÷ 151,67 = 134,84 €, heures sup
+du mois comprises). L'ancien cabinet de Cartol versait la prime pleine à 37,5 h,
+sans la majoration : Martine suit le texte. Les heures sup du mois se rapportent
+à la durée légale (151,67 h).
 
 Chaque temps non payé se rapporte à la période qui le paie (retour du 04/12/2026, LEWIS,
 octobre) : l'activité partielle au mois civil (R5122-14), les absences et les arrêts à la
@@ -73,6 +76,9 @@ class TempsDuMois:
     quotite: float = 1.0
     #: Durée à laquelle se rapportent les heures sup (151,67 h) ; la référence à défaut.
     reference_heures_sup: float | None = None
+    #: Contrat au-delà de 35 h : (151,67 h + heures sup structurelles × (1 + majoration))
+    #: ÷ 151,67 h ; 1 sinon. Multiplie le temps payé quand les heures sup comptent.
+    majoration_contrat: float = 1.0
     #: Le salaire du mois est retenu en entier (aucun jour prévu travaillé ; « Complément
     #: retenue absence intégrale du mois », ou au forfait « Absence sur tout le mois ») :
     #: le temps non payé couvre alors tout le temps sous contrat, au prorata des absences
@@ -112,6 +118,22 @@ def quotite_heures(duree_hebdo: float) -> float:
     if not duree_hebdo or duree_hebdo <= 0:
         return 1.0
     return min(float(duree_hebdo) / 35.0, 1.0)
+
+
+def majoration_du_contrat(heures_sup_structurelles: float, majoration: float) -> float:
+    """Part de la prime d'un contrat au-delà de 35 h : 39 h à 25 %, (151,67 + 17,33 × 1,25) ÷ 151,67."""
+    if not heures_sup_structurelles or heures_sup_structurelles <= 0:
+        return 1.0
+    return (
+        HEURES_MOIS_DUREE_LEGALE + float(heures_sup_structurelles) * (1 + float(majoration or 0.0))
+    ) / HEURES_MOIS_DUREE_LEGALE
+
+
+def part_du_mois_plein(temps: "TempsDuMois", *, inclure_heures_sup: bool = True) -> float:
+    """Le mois travaillé en entier, en part de la prime pleine : quotité du temps
+    partiel, majoration du contrat au-delà de 35 h quand les heures sup comptent."""
+    quotite = min(max(float(temps.quotite), 0.0), 1.0)
+    return quotite * (float(temps.majoration_contrat) if inclure_heures_sup else 1.0)
 
 
 def quotite_forfait(jours_du_forfait: float | None) -> float:
@@ -206,10 +228,11 @@ def ratio_du_temps_paye(
             detail={"reason": "reference_nulle"},
         )
     quotite = min(max(float(temps.quotite), 0.0), 1.0)
+    part_pleine = part_du_mois_plein(temps, inclure_heures_sup=inclure_heures_sup)
     present = min(max(reference - non_paye, 0.0), reference)
     heures_sup = float(temps.heures_sup_majorees) if inclure_heures_sup else 0.0
     reference_hs = float(temps.reference_heures_sup or reference)
-    ratio = quotite * present / reference + (heures_sup / reference_hs if reference_hs > 0 else 0.0)
+    ratio = part_pleine * present / reference + (heures_sup / reference_hs if reference_hs > 0 else 0.0)
     if ratio_plafond is not None:
         ratio = min(ratio, ratio_plafond)
     return TempsRetenuResult(
@@ -225,6 +248,7 @@ def ratio_du_temps_paye(
             "arret_non_maintenu": round(arret_non_maintenu, 2),
             "heures_sup_majorees": round(heures_sup, 2),
             "quotite": round(quotite, 6),
+            "majoration_contrat": round(part_pleine / quotite, 6) if quotite > 0 else 1.0,
             "mois_entierement_absent": bool(temps.mois_entierement_absent),
         },
     )

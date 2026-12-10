@@ -145,13 +145,16 @@ export default function PrimeAncienneteSettingsCard() {
             {cc.formule ?? '—'}
           </p>
           <p>
-            <span className="font-medium text-muted-foreground">VP zone détectée : </span>
+            <span className="font-medium text-muted-foreground">Valeur du point : </span>
             {cc.valeur_point_zone != null
               ? `${cc.valeur_point_zone.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`
-              : '—'}
+              : 'aucune connue pour ce code postal : saisissez-la ci-dessous'}
             {cc.zone_libelle ? ` (${cc.zone_libelle})` : ''}
             {data.code_postal ? ` — CP ${data.code_postal}` : ''}
           </p>
+          {cc.zone_precision ? (
+            <p className="text-amber-700 dark:text-amber-400">{cc.zone_precision}</p>
+          ) : null}
           <p>
             <span className="font-medium text-muted-foreground">Seuil CCN : </span>
             {cc.min_annees} an{cc.min_annees > 1 ? 's' : ''}
