@@ -177,6 +177,7 @@ def est_au_compteur_reporte(
     duree_hebdo: float,
     *,
     contract_period_id: str | None = None,
+    settings: ModulationSettings | None = None,
 ) -> bool:
     """Ce bulletin a-t-il un bilan du compteur de modulation reporté ? Les mêmes
     conditions que le bilan et le crochet : réglage de la société, règle propre
@@ -192,7 +193,9 @@ def est_au_compteur_reporte(
 
     if not s_applique_au_compteur_reporte(duree_hebdo):
         return False
-    return est_compteur_reporte(reglages_du_salarie(str(company_id), str(employee_id)))
+    if settings is None:
+        settings = reglages_du_salarie(str(company_id), str(employee_id))
+    return est_compteur_reporte(settings)
 
 
 def bilan_du_compteur_reporte(
@@ -204,6 +207,7 @@ def bilan_du_compteur_reporte(
     duree_hebdo: float,
     *,
     contrat: tuple[date | None, date | None] = (None, None),
+    settings: ModulationSettings | None = None,
 ) -> dict[str, Any] | None:
     """Le bilan des semaines de la fenêtre pour le compteur de modulation
     reporté, sous la forme des saisies du mois ; None hors de ce mode (rien ne
@@ -219,7 +223,10 @@ def bilan_du_compteur_reporte(
         s_applique_au_compteur_reporte,
     )
 
-    settings = reglages_du_salarie(str(company_id), str(employee_id))
+    # `settings` : les réglages du salarié déjà lus (la prévision de l'écran
+    # d'avant paie les lit une fois) ; sinon lus ici.
+    if settings is None:
+        settings = reglages_du_salarie(str(company_id), str(employee_id))
     if not est_compteur_reporte(settings) or not s_applique_au_compteur_reporte(duree_hebdo):
         return None
     ecarts = ecarts_des_semaines(

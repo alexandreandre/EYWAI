@@ -24,7 +24,7 @@ from app.core.database import supabase
 logger = logging.getLogger(__name__)
 
 #: Lectures en parallèle (quelques requêtes par salarié).
-_FILS = 8
+_FILS = 16
 
 
 @dataclass(frozen=True)
@@ -61,11 +61,17 @@ def societe_au_compteur_reporte(company_id: str) -> bool:
 
 
 def prevoir_le_compteur(
-    company_id: str, employee_id: str, year: int, month: int
+    company_id: str,
+    employee_id: str,
+    year: int,
+    month: int,
+    *,
+    fenetre: object | None = None,
 ) -> PrevisionCompteur | None:
     """Le compteur du mois du salarié, calculé comme au bulletin ; None s'il
     n'est pas au compteur reporté (autre règle, forfait jours, contrat sans
-    durée)."""
+    durée). `fenetre` : la période des variables de la société, si elle est
+    déjà lue (une fois pour tous les salariés)."""
     from app.modules.employees.application.contrat_du_mois import fiche_du_mois
     from app.modules.modulation.application.payroll_hook import (
         bilan_du_compteur_reporte,
@@ -109,9 +115,11 @@ def prevoir_le_compteur(
     fiche = fiche_du_mois(fiche, year, month, None)
     fiche = {**fiche, "exit_last_working_day": resolve_date_sortie(fiche)}
     duree_hebdo = float(fiche.get("duree_hebdomadaire") or 0.0)
-    if duree_hebdo <= 0 or not est_au_compteur_reporte(
-        company_id, employee_id, duree_hebdo
-    ):
+    if duree_hebdo <= 0:
+        return None
+    # Les réglages du salarié, lus une fois pour les trois étapes.
+    reglages = reglages_du_salarie(str(company_id), employee_id)
+    if not est_au_compteur_reporte(company_id, employee_id, duree_hebdo, settings=reglages):
         return None
 
     mois = mois_lus_par_le_bulletin(year, month)
@@ -126,7 +134,8 @@ def prevoir_le_compteur(
     par_mois = {(r["year"], r["month"]): r for r in (lignes.data or [])}
     jours = jours_du_bulletin(employee_id, fiche, par_mois, mois)
 
-    fenetre = resoudre_fenetre_variables(str(company_id), year, month)
+    if fenetre is None:
+        fenetre = resoudre_fenetre_variables(str(company_id), year, month)
     fin = fin_au_depart(fenetre.fin, year, month, resolve_date_sortie(fiche))
     bilan = bilan_du_compteur_reporte(
         company_id,
@@ -138,6 +147,7 @@ def prevoir_le_compteur(
         contrat=bornes_du_contrat(
             debut_du_contrat_en_cours(fiche), resolve_date_sortie(fiche)
         ),
+        settings=reglages,
     )
     if bilan is None:
         return None
@@ -148,7 +158,7 @@ def prevoir_le_compteur(
         employee_id,
         year,
         month,
-        reglages_du_salarie(str(company_id), employee_id),
+        reglages,
         bilan,
         heures_declarees=heures_declarees,
     )
@@ -172,10 +182,21 @@ def prevoir_les_compteurs(
     ids = list(dict.fromkeys(str(e) for e in employee_ids))
     if not ids:
         return {}
+    from app.modules.payroll.application.periode_variables_service import (
+        resoudre_fenetre_variables,
+    )
+
+    # La période de la société, lue une fois pour tous ; si la lecture échoue,
+    # chaque prévision la relit (et échoue seule).
+    try:
+        fenetre = resoudre_fenetre_variables(str(company_id), year, month)
+    except Exception:
+        logger.warning("Période des variables non lue pour la prévision", exc_info=True)
+        fenetre = None
 
     def une(eid: str) -> tuple[str, PrevisionCompteur | None]:
         try:
-            return eid, prevoir_le_compteur(company_id, eid, year, month)
+            return eid, prevoir_le_compteur(company_id, eid, year, month, fenetre=fenetre)
         except Exception:
             logger.warning(
                 "Prévision du compteur de modulation impossible (%s)",

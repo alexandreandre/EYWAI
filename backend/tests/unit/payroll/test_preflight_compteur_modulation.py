@@ -152,14 +152,40 @@ class TestBranchement:
         assert resultat == anomalies
 
     def test_un_salarie_en_echec_n_empeche_pas_les_autres(self):
-        def prevoir(company_id, eid, year, month):
+        vues = []
+
+        def prevoir(company_id, eid, year, month, *, fenetre=None):
+            vues.append(fenetre)
             if eid == "b":
                 raise RuntimeError("lecture impossible")
             return _prevision()
 
-        with patch(f"{_PREVISION}.prevoir_le_compteur", side_effect=prevoir):
+        with (
+            patch(f"{_PREVISION}.prevoir_le_compteur", side_effect=prevoir),
+            patch(
+                "app.modules.payroll.application.periode_variables_service.resoudre_fenetre_variables",
+                return_value="la période",
+            ) as periode,
+        ):
             resultat = prevoir_les_compteurs("c", ["a", "b", "a"], 2026, 10)
         assert set(resultat) == {"a"}
+        # La période de la société est lue une fois, pour tous les salariés.
+        assert periode.call_count == 1
+        assert vues == ["la période", "la période"]
+
+    def test_une_periode_illisible_laisse_chaque_salarie_la_relire(self):
+        def prevoir(company_id, eid, year, month, *, fenetre=None):
+            assert fenetre is None
+            return _prevision()
+
+        with (
+            patch(f"{_PREVISION}.prevoir_le_compteur", side_effect=prevoir),
+            patch(
+                "app.modules.payroll.application.periode_variables_service.resoudre_fenetre_variables",
+                side_effect=RuntimeError("base injoignable"),
+            ),
+        ):
+            assert set(prevoir_les_compteurs("c", ["a"], 2026, 10)) == {"a"}
 
 
 class TestPiecesDuBulletin:
