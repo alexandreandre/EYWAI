@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextvars
 import logging
 from collections.abc import Iterable
+from typing import Any
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -66,7 +67,7 @@ def prevoir_le_compteur(
     year: int,
     month: int,
     *,
-    fenetre: object | None = None,
+    fenetre: Any = None,
 ) -> PrevisionCompteur | None:
     """Le compteur du mois du salarié, calculé comme au bulletin ; None s'il
     n'est pas au compteur reporté (autre règle, forfait jours, contrat sans
