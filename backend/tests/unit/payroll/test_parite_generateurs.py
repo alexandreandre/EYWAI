@@ -285,6 +285,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
             "compteur de modulation reporté : heures seulement, le forfait jours "
             "n'a pas de compteur d'heures"
         ),
+        "repos_de_modulation_non_comptes": (
+            "repos de modulation non comptés (10/12) : heures seulement, le forfait "
+            "jours n'a pas de compteur d'heures"
+        ),
         "recalculer_credits_repos_employe": "repos compensateur des heures sup",
         "avec_repli": "repli du repos compensateur",
         "_build_temps_travail_payload": "temps de travail en heures (le forfait a le sien)",
@@ -323,6 +327,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
         ),
         "alerte_periode_en_semaines": (
             "période du compteur de modulation reporté : heures seulement, le forfait "
+            "jours n'a pas de compteur d'heures"
+        ),
+        "alerte_repos_non_comptes": (
+            "repos de modulation non comptés (10/12) : heures seulement, le forfait "
             "jours n'a pas de compteur d'heures"
         ),
         "heures_en_texte": (
