@@ -282,6 +282,70 @@ def alerte_periode_en_semaines(
     }
 
 
+CODE_ALERTE_REPOS_NON_COMPTE = "modulation_repos_non_compte"
+
+
+def repos_de_modulation_non_comptes(
+    planned_all: list[dict[str, Any]],
+    demandes: list[Mapping[str, Any]],
+    fenetre: tuple[date, date],
+    *,
+    contrat: tuple[date | None, date | None] = (None, None),
+) -> list[date]:
+    """Les jours d'une récupération de modulation validée que le compteur ne
+    compte pas : son débit est écarté (`mouvements_du_compteur`), et le
+    planning de ce jour ne porte pas de repos de modulation (repos sans
+    horaire, autre congé). Le repos disparaît alors du compteur (C.R., Cartol,
+    02/10/2026 : congé payé posé le même jour, −3,67 h). Une récupération
+    prise en heures laisse le jour en « travail » : elle n'est pas visée."""
+    debut, fin = fenetre
+    jours: set[date] = set()
+    for demande in demandes:
+        if str(demande.get("type") or "") != "recuperation_modulation":
+            continue
+        for brut in demande.get("selected_days") or []:
+            try:
+                jours.add(date.fromisoformat(str(brut)[:10]))
+            except ValueError:
+                continue
+    perdus = []
+    for p in planned_all:
+        d = _date(p)
+        if d is None or d not in jours or not (debut <= _lundi(d) <= fin) or not _dans(d, contrat):
+            continue
+        type_prevu = str(p.get("type") or "")
+        compte = type_prevu == "travail" or _repos_pose_sur_un_jour_de_travail(p) or (
+            type_prevu == "conges_payes"
+            and str(p.get("source_absence") or "") == SOURCE_REPOS_DE_MODULATION
+        )
+        if not compte:
+            perdus.append(d)
+    return sorted(set(perdus))
+
+
+def alerte_repos_non_comptes(jours: list[str] | list[date]) -> dict[str, Any] | None:
+    """L'alerte du bulletin pour les repos de modulation que le compteur ne compte pas."""
+    dates = sorted({date.fromisoformat(str(j)[:10]) for j in jours or []})
+    if not dates:
+        return None
+    liste = ", ".join(f"{d:%d/%m}" for d in dates)
+    if len(dates) > 1:
+        sujet = f"les repos de modulation du {liste} ne sont pas comptés"
+    else:
+        sujet = f"le repos de modulation du {liste} n'est pas compté"
+    return {
+        "code": CODE_ALERTE_REPOS_NON_COMPTE,
+        "critique": False,
+        "severity": "warning",
+        "message": (
+            f"Compteur de modulation : {sujet}. Ce jour-là, le planning porte "
+            "un autre congé ou un repos sans horaire. Retirez l'absence en trop ou remettez "
+            "l'horaire du jour au planning, puis recalculez le bulletin."
+        ),
+        "donnee_non_officielle": False,
+    }
+
+
 def repartir_la_semaine(total: float, duree_hebdo: float) -> tuple[float, float]:
     """(25 %, 50 %) d'une semaine : 25 % = min(total, 43 − contrat), négatif
     compris ; 50 % = ce qui dépasse."""

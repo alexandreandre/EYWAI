@@ -1368,6 +1368,17 @@ def run_payslip_generation_heures(
         )
         if alerte_periode is not None and isinstance(contexte.alertes_baremes, list):
             contexte.alertes_baremes.append(alerte_periode)
+        from app.modules.modulation.domain.compteur_reporte import (
+            CLE_BILAN_DES_SEMAINES,
+            alerte_repos_non_comptes,
+        )
+
+        bilan_du_mois = saisie_du_mois.get(CLE_BILAN_DES_SEMAINES) or {}
+        alerte_repos = alerte_repos_non_comptes(
+            bilan_du_mois.get("repos_non_comptes") if isinstance(bilan_du_mois, dict) else None
+        )
+        if alerte_repos is not None and isinstance(contexte.alertes_baremes, list):
+            contexte.alertes_baremes.append(alerte_repos)
         details_brut.append(
             {
                 "libelle": (

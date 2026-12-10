@@ -1583,6 +1583,21 @@ def process_payslip_generation(
             logger.warning("Bilan du compteur de modulation non calculé", exc_info=True)
             bilan_modulation = {"non_lu": True}
         if bilan_modulation is not None:
+            if not bilan_modulation.get("non_lu"):
+                from app.modules.modulation.domain.compteur_reporte import (
+                    repos_de_modulation_non_comptes,
+                )
+
+                perdus = repos_de_modulation_non_comptes(
+                    planned_data_all_months,
+                    absences_rows or [],
+                    (fenetre_variables.debut, fenetre_variables.fin),
+                    contrat=bornes_du_contrat(
+                        debut_du_contrat_en_cours(employee_data), resolve_date_sortie(employee_data)
+                    ),
+                )
+                if perdus:
+                    bilan_modulation["repos_non_comptes"] = [d.isoformat() for d in perdus]
             saisies_data[CLE_BILAN_DES_SEMAINES] = bilan_modulation
 
         # Arrêt arrivé après la validation du bulletin précédent : il passe sur
