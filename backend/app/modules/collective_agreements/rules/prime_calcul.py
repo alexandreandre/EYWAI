@@ -211,6 +211,7 @@ def libelle_prime_metallurgie(
     *,
     majoration_forfait_jours: float | None = None,
     au_prorata: bool = False,
+    heures_sup: bool = False,
 ) -> str:
     """Le libellé de la prime de la métallurgie, lisible (E1, retour d'Elsa du 03/12).
 
@@ -226,6 +227,8 @@ def libelle_prime_metallurgie(
         morceaux.append(f"majorée de {_pourcentage_fr(majoration_forfait_jours)} % au forfait jours")
     if au_prorata:
         morceaux.append("au prorata du temps payé")
+    if heures_sup:
+        morceaux.append("heures sup majorées comprises")
     return f"Prime d'ancienneté ({', '.join(morceaux)})"
 
 

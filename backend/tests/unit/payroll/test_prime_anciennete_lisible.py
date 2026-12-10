@@ -95,7 +95,9 @@ def test_heures_avec_heures_sup_le_taux_porte_le_prorata_et_le_produit_tombe_jus
 
     assert ligne is not None
     assert ligne["gain"] == round(51.58 * (151.67 + 12.5) / 151.67, 2)
-    assert ligne["libelle"] == "Prime d'ancienneté (5 ans, classe 4 au taux de 1,95 %, au prorata du temps payé)"
+    # Des heures sup seules font monter la prime : le libellé le dit, sans « au prorata »
+    # (retour d'Elsa du 09/12/2026).
+    assert ligne["libelle"] == "Prime d'ancienneté (5 ans, classe 4 au taux de 1,95 %, heures sup majorées comprises)"
     assert ligne["quantite"] == 5.0
     assert _imprime(ligne) == ligne["gain"]
 
@@ -147,3 +149,23 @@ def test_hors_metallurgie_la_presentation_ne_bouge_pas():
     assert resultat is not None
     assert resultat.libelle == "Prime d'ancienneté (4 ans, 2,4 %)"
     assert resultat.base_plein_mois == 2000.0
+
+
+def test_heures_sup_et_activite_partielle_le_libelle_dit_les_deux():
+    """42 h d'activité partielle et 10 h sup à 25 % : la prime baisse avec le temps payé et monte
+    avec les heures sup majorées (art. 142) ; le libellé dit les deux."""
+    ctx = _avec_prorata(_contexte(forfait=False, classe=4, date_entree="2021-06-14"))
+    temps = TempsDuMois(
+        unite="heures", reference=151.67, activite_partielle=42.0, heures_sup_majorees=10.0 * 1.25
+    )
+
+    ligne = calcul_brut._calculer_prime_anciennete(
+        ctx, date_debut_periode=DEBUT, date_fin_periode=FIN, temps_du_mois=temps
+    )
+
+    assert ligne is not None
+    assert ligne["libelle"] == (
+        "Prime d'ancienneté (5 ans, classe 4 au taux de 1,95 %, "
+        "au prorata du temps payé, heures sup majorées comprises)"
+    )
+    assert _imprime(ligne) == ligne["gain"]

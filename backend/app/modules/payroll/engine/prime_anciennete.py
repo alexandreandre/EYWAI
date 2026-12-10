@@ -161,7 +161,9 @@ def _signaler_prime_sur_un_mois_sans_salaire(
     )
 
 
-def _presentation(plein_mois: Any, montant_final: float, ratio: float) -> tuple[str, float, float]:
+def _presentation(
+    plein_mois: Any, montant_final: float, ratio: float, *, part_heures_sup: float = 0.0
+) -> tuple[str, float, float]:
     """Libellé, base et taux imprimés ; le montant ne change jamais.
 
     Métallurgie (taux par classe, E1 du 03/12) : en base le nombre d'années, en taux
@@ -170,6 +172,12 @@ def _presentation(plein_mois: Any, montant_final: float, ratio: float) -> tuple[
     même lu à quatre décimales (écart au plus 15 × 0,00005 €). Le taux de la classe
     passe dans le libellé, en mots. Les autres conventions gardent leur présentation
     (salaire × taux du barème).
+
+    Le libellé dit ce qui fait bouger la prime : « au prorata du temps payé » quand
+    le temps payé baisse (absences non payées, activité partielle, temps partiel),
+    « heures sup majorées comprises » quand elles la font monter (retour d'Elsa du
+    09/12/2026 : « au prorata » seul sur une prime plus haute se lisait comme une
+    prime réduite pendant l'arrêt maladie).
     """
     meta = plein_mois.meta or {}
     annees = meta.get("annees")
@@ -182,7 +190,8 @@ def _presentation(plein_mois: Any, montant_final: float, ratio: float) -> tuple[
             int(classe),
             float(taux_classe),
             majoration_forfait_jours=meta.get("majoration_forfait_jours"),
-            au_prorata=abs(ratio - 1.0) > 1e-9,
+            au_prorata=ratio - part_heures_sup < 1.0 - 1e-9,
+            heures_sup=part_heures_sup > 1e-9,
         )
         return libelle, round(annees_f, 2), montant_final / annees_f
     taux = montant_final / plein_mois.base_plein_mois if plein_mois.base_plein_mois else ratio
@@ -363,6 +372,8 @@ def calculer_ligne_prime_anciennete(
 
     prorata_cfg = _prorata_config(regles_prime, resolved)
     ratio = 1.0
+    #: Part des heures sup majorées dans le ratio (art. 142 : la prime les supporte).
+    part_heures_sup = 0.0
     temps_detail: dict[str, Any] = {}
 
     if prorata_cfg["enabled"] and prorata_cfg["mode"] != "none":
@@ -394,6 +405,10 @@ def calculer_ligne_prime_anciennete(
             ratio_plafond=plafond_f,
         )
         ratio = temps.ratio
+        if prorata_cfg["inclure_heures_sup"]:
+            reference_hs = float(temps_du_mois.reference_heures_sup or temps_du_mois.reference or 0.0)
+            if reference_hs > 0:
+                part_heures_sup = float(temps_du_mois.heures_sup_majorees or 0.0) / reference_hs
         temps_detail = {
             "temps_retenu": temps.temps_retenu,
             "reference": temps.reference,
@@ -426,7 +441,9 @@ def calculer_ligne_prime_anciennete(
         maladie_si_maintien=prorata_cfg["maladie_si_maintien"],
     )
 
-    libelle, quantite, taux_affichage = _presentation(plein_mois, montant_final, ratio)
+    libelle, quantite, taux_affichage = _presentation(
+        plein_mois, montant_final, ratio, part_heures_sup=part_heures_sup
+    )
 
     return {
         "libelle": libelle,
