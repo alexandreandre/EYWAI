@@ -528,6 +528,38 @@ def _salaire_journalier_de_base_maladie(
     return total / lc.DIVISEUR_SJB_TROIS_MOIS if total > 0 else 0.0
 
 
+def _salaire_journalier_de_base_at_mp(
+    arret: Dict[str, Any], salaire_mensuel: float
+) -> float:
+    """Salaire journalier de base des IJ AT/MP : le brut du mois qui précède le
+    début de l'arrêt ÷ 30,42 (CSS R433-4 ; fiche F175 : « salaire brut perçu le
+    mois précédant le début de l'arrêt »).
+
+    Ce brut est le dernier des bruts de référence (`salaires_bruts_reference`,
+    lus par le générateur, du plus ancien au plus récent). Sans bulletin ce
+    mois-là (aperçu, simulation, salarié entré dans le mois) : le salaire de
+    base du contrat, une estimation que le relevé de la caisse remplace.
+    """
+    bruts = list(arret.get("salaires_bruts_reference") or [])
+    try:
+        dernier = float(bruts[-1]) if bruts and bruts[-1] is not None else None
+    except (TypeError, ValueError):
+        dernier = None
+    paie = dernier if dernier is not None and dernier > 0 else salaire_mensuel
+    return paie / lc.DIVISEUR_JOURS_CALENDAIRES if paie else 0.0
+
+
+def _arret_commence_le_jour_de_l_accident(
+    arret: Dict[str, Any], date_debut_arret: date
+) -> bool:
+    """L'arrêt commence-t-il le jour de l'accident ? Oui quand la date de
+    l'accident est celle du début, ou qu'elle n'est pas saisie (l'arrêt part
+    du jour où le salarié a cessé le travail) ; non quand l'arrêt commence
+    après l'accident (journée travaillée)."""
+    accident = _parse_date(arret.get("date_accident"))
+    return accident is None or accident >= date_debut_arret
+
+
 def _smic_horaire_au(contexte: ContextePaie, jour: date) -> Optional[float]:
     """Smic horaire en vigueur le `jour` (barème `smic` et son historique).
 
@@ -717,9 +749,7 @@ def _calculer_ijss(
             arret, salaire_mensuel
         )
     else:
-        salaire_journalier_base = (
-            salaire_mensuel / lc.DIVISEUR_JOURS_CALENDAIRES if salaire_mensuel else 0.0
-        )
+        salaire_journalier_base = _salaire_journalier_de_base_at_mp(arret, salaire_mensuel)
 
     plafond_mensuel_smic = (
         _plafond_mensuel_sjb_maladie(contexte, debut_reference) if est_maladie else None
@@ -777,6 +807,22 @@ def _calculer_ijss(
     )
 
     carence_ss = int(carence.get("carence_ss_jours") or 0)
+    # Accident du travail : le jour de l'accident est payé par l'employeur, les
+    # IJ partent du lendemain (CSS L433-1 ; fiche F175).
+    jour_paye_par_l_employeur = (
+        date_debut_arret
+        if qualification.get("est_at_mp")
+        and jours_deja == 0
+        and _arret_commence_le_jour_de_l_accident(arret, date_debut_arret)
+        else None
+    )
+    # IJ AT/MP : jamais plus que le gain journalier net, salaire journalier moins
+    # 21 % (fiche F175) ; il ne joue qu'à 80 %, à partir du 29e jour.
+    gain_journalier_net = (
+        salaire_journalier_base * (1.0 - lc.TAUX_FORFAITAIRE_GAIN_JOURNALIER_NET)
+        if qualification.get("est_at_mp")
+        else None
+    )
     # Minimum de l'IJ de repos (R331-5), à l'année du début du congé.
     minimum_ij = (
         lc.IJ_MATERNITE_MINIMUM_PAR_ANNEE.get(debut_reference.year)
@@ -815,7 +861,7 @@ def _calculer_ijss(
     while d <= date_fin_arret:
         offset = (d - date_debut_arret).days
         if inter_d <= d <= inter_f:
-            if offset >= carence_ss:
+            if offset >= carence_ss and d != jour_paye_par_l_employeur:
                 # Jour calendaire de l'arrêt (1 = 1er jour) : sert aux seuils
                 # AT/MP (J29) et majoration maladie 3 enfants (J31).
                 jour_arret_calendaire = jours_deja + offset + 1
@@ -828,6 +874,8 @@ def _calculer_ijss(
                 )
                 if plafond_j is not None:
                     ijss_j = min(ijss_j, plafond_j)
+                if gain_journalier_net is not None:
+                    ijss_j = min(ijss_j, gain_journalier_net)
                 if arret_type == "mi_temps_therapeutique" and perte_de_gain is not None:
                     # CSS R323-3 (décret 2019-856) : même calcul que l'arrêt
                     # (L323-4), sans proratisation, dans la limite de la perte

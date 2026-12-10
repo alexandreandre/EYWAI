@@ -759,7 +759,13 @@ def test_le_montant_saisi_pour_le_mois_couvre_les_jours_du_mois_et_le_report_gar
     versées et déduites du maintien, ou déduites une seule fois sans subrogation (F.M., octobre
     2026 : saisies en octobre, les IJ des jours de septembre étaient déduites deux fois ; avec
     subrogation, l'estimation restait déduite du maintien sans être versée)."""
-    ev = {**_evenement_reporte(7.0, arret_type="accident_travail"), "subrogation_active": subrogation}
+    # Accident la veille : le 29/09 est indemnisé (le jour de l'accident, payé par
+    # l'employeur, n'a pas d'IJ).
+    ev = {
+        **_evenement_reporte(7.0, arret_type="accident_travail"),
+        "subrogation_active": subrogation,
+        "date_accident": "2026-09-28",
+    }
     avec, sans = _report_avec_et_sans_saisie(ev, avec_arret_du_mois=True)
     estimees = sans[0].resultat["ijss"]["ijss_theorique"]
     assert estimees > 0
@@ -1019,7 +1025,8 @@ def test_origine_regeneree_l_arret_s_arrete_au_dernier_jour_garde(sans_base):
 
 
 def test_les_week_ends_d_un_arret_reporte_ont_leurs_ij(sans_base):
-    # AT du lundi 14 au dimanche 27/09 reporté en entier : 14 jours d'IJ, pas 12.
+    # AT du lundi 14 au dimanche 27/09 reporté en entier : IJ du 15 au 27, week-ends
+    # compris (13 jours, pas 11) ; le 14, jour de l'accident, est payé par l'employeur.
     analyse = [_jour_d_arret(date(2026, 9, d), "2026-09-14", "2026-09-27")
                for d in range(14, 28) if date(2026, 9, d).weekday() < 5]
     jours = [JourReporte(date(2026, 9, d), ARRET_ID) for d in range(14, 28)]
@@ -1028,7 +1035,7 @@ def test_les_week_ends_d_un_arret_reporte_ont_leurs_ij(sans_base):
     assert {e["type"] for e in evs if date.fromisoformat(e["date_complete"]).weekday() >= 5} == {"repos"}
     blocs = maintien_des_arrets_reportes(evs, _contexte(False), company_id="societe", employee_id="A",
                                          year=2026, month=10, saisie_du_mois={}, avec_arret_du_mois=False)
-    assert blocs[0].resultat["ijss"]["nb_jours_indemnises"] == 14
+    assert blocs[0].resultat["ijss"]["nb_jours_indemnises"] == 13
     # Le week-end ne se retient pas : 10 journées.
     ctx = build_test_contexte(salaire_base=2275.0, duree_hebdo=35.0)
     res = calculer_salaire_brut(ctx, _octobre_travaille(7.0) + evs, date(2026, 10, 1), date(2026, 10, 31))

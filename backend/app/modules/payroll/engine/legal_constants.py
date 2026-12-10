@@ -99,6 +99,9 @@ TAUX_IJSS_MALADIE = 0.50
 TAUX_IJSS_MALADIE_3_ENFANTS = 0.66
 TAUX_IJSS_AT_MP_J1_28 = 0.60
 TAUX_IJSS_AT_MP_J29 = 0.80
+#: IJ AT/MP : jamais plus que le gain journalier net, salaire journalier moins
+#: 21 % (fiche service-public F175, vérifiée au 01/11/2026).
+TAUX_FORFAITAIRE_GAIN_JOURNALIER_NET = 0.21
 TAUX_IJSS_MI_TEMPS = 0.50
 
 # Maintien employeur (tranches courantes)

@@ -95,8 +95,9 @@ def test_plancher_a_zero_quand_les_ijss_des_jours_maintenus_depassent_le_garanti
 @pytest.mark.parametrize(
     "arret, reglages, cible, ijss, verse",
     [
-        # Accident du travail : ni carence de la caisse, ni carence employeur.
-        (_subroge(arret_type="accident_travail"), {}, 1183.43, 788.95, 394.48),
+        # Accident du travail : ni carence de la caisse, ni carence employeur ; le
+        # 05/06, jour de l'accident, est payé par l'employeur, sans IJ (L433-1).
+        (_subroge(arret_type="accident_travail"), {}, 1183.43, 739.64, 443.79),
         # Maintien conventionnel à 100 % dès le premier jour.
         (
             _subroge(),
