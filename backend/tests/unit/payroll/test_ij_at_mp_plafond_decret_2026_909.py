@@ -76,8 +76,10 @@ def test_arret_at_mp_du_1er_novembre_2026_plafonne_a_0_226_pct_du_pass(arret_typ
     ijss = _calcul(_arret(arret_type, "2026-11-01", "2026-11-30"), 5000.0)["ijss"]
     assert ijss["salaire_journalier_base"] == pytest.approx(5000.0 / 30.42, abs=0.0001)
     assert ijss["base_plafonnee"] == pytest.approx(NOUVEAU_PLAFOND, abs=0.0001)
-    # 60 % jusqu'au 28e jour, 80 % ensuite (29 et 30 novembre).
-    attendu = 28 * 0.6 * NOUVEAU_PLAFOND + 2 * 0.8 * NOUVEAU_PLAFOND
+    # 80 % « à partir du vingt-neuvième jour après celui de l'arrêt » (R433-3) :
+    # le 30/11. Maintien légal à 90 % : l'IJ du jour de l'accident est gardée
+    # (estimation, avec alerte), à 60 %.
+    attendu = 29 * 0.6 * NOUVEAU_PLAFOND + 1 * 0.8 * NOUVEAU_PLAFOND
     assert ijss["ijss_theorique"] == pytest.approx(round(attendu, 2), abs=0.01)
 
 
@@ -98,10 +100,10 @@ def test_arret_commence_en_octobre_garde_l_ancien_plafond_en_novembre():
     ijss = _calcul(_arret("accident_travail", "2026-10-20", "2026-11-30"), 5000.0)["ijss"]
     sjb = 5000.0 / 30.42
     assert ijss["base_plafonnee"] == pytest.approx(sjb, abs=0.0001)
-    # Novembre : 1er au 16 = 13e au 28e jour (60 %), 17 au 30 à 80 %, dans la
-    # limite du gain journalier net (salaire journalier − 21 %, fiche F175) :
-    # 79 %.
-    attendu = 16 * 0.6 * sjb + 14 * 0.79 * sjb
+    # Novembre : 1er au 17 = 12e au 28e jour après celui de l'arrêt (60 %),
+    # 18 au 30 à 80 % (R433-3), dans la limite du gain journalier net
+    # (salaire journalier − 21 %, fiche F175) : 79 %.
+    attendu = 17 * 0.6 * sjb + 13 * 0.79 * sjb
     assert ijss["ijss_theorique"] == pytest.approx(round(attendu, 2), abs=0.01)
 
 
@@ -132,8 +134,9 @@ def test_la_maladie_n_est_pas_touchee():
 def test_le_complement_employeur_suit_les_ij_plafonnees():
     res = _calcul(_arret("accident_travail", "2026-11-02", "2026-11-30", subrogation=True), 5000.0)
     ijss, maintien = res["ijss"], res["maintien"]
-    # 29 jours : 28 à 60 % du nouveau plafond, le 29e (30/11) à 80 %.
-    attendu = 28 * 0.6 * NOUVEAU_PLAFOND + 0.8 * NOUVEAU_PLAFOND
+    # 29 jours à 60 % du nouveau plafond : le 30/11 n'est que le 28e jour après
+    # celui de l'arrêt (02/11), le 80 % commencerait le 01/12 (R433-3).
+    attendu = 29 * 0.6 * NOUVEAU_PLAFOND
     assert ijss["ijss_theorique"] == pytest.approx(round(attendu, 2), abs=0.01)
     assert maintien["maintien_verse"] == pytest.approx(
         round(maintien["maintien_cible"] - ijss["ijss_theorique"], 2), abs=0.01

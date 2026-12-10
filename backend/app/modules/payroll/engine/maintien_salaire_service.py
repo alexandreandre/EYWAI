@@ -497,8 +497,8 @@ def alerte_ij_mois_sans_bulletin(
             return None
         return (
             "IJ d'accident du travail estimées sur le salaire de la fiche : le brut du "
-            "mois d'avant manque ou ne couvre pas un mois entier. Saisissez les IJ "
-            "reçues dans Arrêts & IJ."
+            "mois d'avant manque, ne couvre pas un mois entier ou est réduit (absence, "
+            "arrêt). Saisissez les IJ reçues dans Arrêts & IJ."
         )
     presents = sum(1 for brut in bruts[:3] if brut is not None)
     if presents >= 3:
@@ -549,12 +549,18 @@ def _entree_au_contrat(contexte: Any) -> Optional[date]:
 
 
 def brut_du_mois_d_avant_retenu(
-    arret: Dict[str, Any], *, entree: Optional[date], debut_reference: date
+    arret: Dict[str, Any],
+    *,
+    entree: Optional[date],
+    debut_reference: date,
+    salaire_mensuel: Optional[float] = None,
 ) -> Optional[float]:
-    """Le brut du mois qui précède le début de l'arrêt, s'il couvre un mois
-    entier ; None sinon (pas de bulletin, ou salarié entré pendant ce mois :
-    la caisse le compte alors comme un mois entier, R433-6, et le salaire de
-    base du contrat s'en approche mieux qu'un demi-mois)."""
+    """Le brut du mois qui précède le début de l'arrêt, s'il vaut un mois
+    entier de travail ; None sinon : pas de bulletin, salarié entré pendant ce
+    mois, ou brut sous le salaire de la fiche (mois réduit par une maladie, un
+    accident, un congé non payé, du chômage partiel). La caisse compte alors le
+    mois « comme si la victime avait travaillé » (CSS R433-6, 1° et 2°) : le
+    salaire de base du contrat s'en approche mieux que le brut réduit."""
     bruts = list(arret.get("salaires_bruts_reference") or [])
     try:
         dernier = float(bruts[-1]) if bruts and bruts[-1] is not None else None
@@ -564,6 +570,8 @@ def brut_du_mois_d_avant_retenu(
         return None
     premier_du_mois_d_avant = (debut_reference.replace(day=1) - timedelta(days=1)).replace(day=1)
     if entree is not None and entree > premier_du_mois_d_avant:
+        return None
+    if salaire_mensuel and dernier < float(salaire_mensuel) - 0.005:
         return None
     return dernier
 
@@ -586,7 +594,9 @@ def _salaire_journalier_de_base_at_mp(
     relevé de la caisse remplace.
     """
     dernier = (
-        brut_du_mois_d_avant_retenu(arret, entree=entree, debut_reference=debut_reference)
+        brut_du_mois_d_avant_retenu(
+            arret, entree=entree, debut_reference=debut_reference, salaire_mensuel=salaire_mensuel
+        )
         if debut_reference is not None
         else None
     )
@@ -898,6 +908,15 @@ def _calculer_ijss(
         if ij_le_jour_de_l_accident
         else _jour_de_l_accident_sans_ij(arret, qualification, date_debut_arret, jours_deja)
     )
+    # Le 80 % part « du vingt-neuvième jour après celui de l'arrêt de travail
+    # consécutif à l'accident » (CSS R433-3) : quand l'arrêt commence le jour de
+    # l'accident, ce jour ne compte pas, le seuil recule d'un jour.
+    recul_du_seuil_at_mp = (
+        1
+        if qualification.get("est_at_mp")
+        and _arret_commence_le_jour_de_l_accident(arret, debut_reference)
+        else 0
+    )
     # IJ AT/MP : jamais plus que le gain journalier net, salaire journalier moins
     # 21 % (fiche F175) ; il ne joue qu'à 80 %, à partir du 29e jour.
     gain_journalier_net = (
@@ -945,14 +964,16 @@ def _calculer_ijss(
         if inter_d <= d <= inter_f:
             if offset >= carence_ss and d != jour_paye_par_l_employeur:
                 # Jour calendaire de l'arrêt (1 = 1er jour) : sert aux seuils
-                # AT/MP (J29) et majoration maladie 3 enfants (J31).
+                # AT/MP (J29, compté après le jour de l'arrêt) et majoration
+                # maladie 3 enfants (J31).
                 jour_arret_calendaire = jours_deja + offset + 1
+                jour_du_seuil = max(1, jour_arret_calendaire - recul_du_seuil_at_mp)
                 taux_j = _taux_ijss_pour_jour_arret(
-                    arret_type, jour_arret_calendaire, nombre_enfants
+                    arret_type, jour_du_seuil, nombre_enfants
                 )
                 ijss_j = base_plafonnee * taux_j
                 plafond_j = plafond_ij_pour(
-                    arret_type, jour_arret_calendaire, ij_plafonds
+                    arret_type, jour_du_seuil, ij_plafonds
                 )
                 if plafond_j is not None:
                     ijss_j = min(ijss_j, plafond_j)
@@ -3354,7 +3375,10 @@ def _calculer_maintien(
             float(ijss.get("ijss_theorique") or 0.0),
             accident_du_travail=bool(qualification.get("est_at_mp")),
             salaire_du_mois_d_avant_retenu=brut_du_mois_d_avant_retenu(
-                arret, entree=_entree_au_contrat(contexte), debut_reference=debut_chaine
+                arret,
+                entree=_entree_au_contrat(contexte),
+                debut_reference=debut_chaine,
+                salaire_mensuel=float(contexte.salaire_base_mensuel or 0.0),
             )
             is not None,
         )

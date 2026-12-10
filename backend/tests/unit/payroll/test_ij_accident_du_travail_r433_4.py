@@ -181,3 +181,55 @@ def test_en_accident_du_travail_seul_le_mois_d_avant_compte_pour_l_alerte():
                     periode=(date(2026, 11, 1), date(2026, 11, 30)))
     assert not any("mois de référence sans bulletin" in a for a in res["alertes"])
     assert not any("estimées sur le salaire de la fiche" in a for a in res["alertes"])
+
+
+def test_la_date_de_l_accident_survit_au_regroupement_des_jours():
+    """Relecture du 10/12 : la date posée sur les jours d'arrêt se perdait au
+    regroupement des heures (clés gardées), le bulletin prenait alors le premier
+    jour pour le jour de l'accident."""
+    from app.modules.payroll.application.analyzer import _metadata_for_aggregated_event
+
+    meta = _metadata_for_aggregated_event(
+        [{"mois": 10, "jour": 14, "type": "arret_at", "arret_type": "accident_travail",
+          "date_accident": "2026-10-13"}],
+        10, 14, "arret_at",
+    )
+    assert meta["date_accident"] == "2026-10-13"
+
+
+def test_un_mois_d_avant_reduit_compte_comme_un_mois_entier():
+    """R433-6 2° : un mois réduit par une maladie, un accident ou un congé non payé
+    se compte « comme si la victime avait travaillé ». Brut de septembre à 1 000 €
+    (demi-mois d'arrêt) pour un salaire de 2 000 € : Martine estime sur la fiche,
+    et le dit."""
+    res = _maintien(_arret("2026-10-14", "2026-10-23", salaires_bruts_reference=[2000.0, 2000.0, 1000.0]),
+                    salaire_base=2000.0, reglages=LEGAL)
+    assert res["ijss"]["salaire_journalier_base"] == pytest.approx(2000.0 / 30.42, abs=0.0001)
+    assert any(a.startswith("IJ d'accident du travail estimées sur le salaire de la fiche") for a in res["alertes"])
+    # Un brut au-dessus de la fiche (heures sup, primes) reste la base.
+    ij = _ij(_arret("2026-10-14", "2026-10-23", salaires_bruts_reference=[2000.0, 2000.0, 2300.0]), salaire_base=2000.0)
+    assert ij["salaire_journalier_base"] == pytest.approx(2300.0 / 30.42, abs=0.0001)
+
+
+SEPTEMBRE = (date(2026, 9, 1), date(2026, 9, 30))
+
+
+@pytest.mark.parametrize(
+    ("debut", "accident", "jours_a_60", "jours_a_80"),
+    [
+        # Arrêt dès le jour de l'accident (01/09) : IJ du 02 au 30/09, 80 % à partir
+        # du 30/09, vingt-neuvième jour après celui de l'arrêt (R433-3).
+        ("2026-09-01", None, 28, 1),
+        ("2026-09-01", "2026-09-01", 28, 1),
+        # Accident le 31/08, arrêt le lendemain : IJ dès le 01/09, 80 % dès le 29/09.
+        ("2026-09-01", "2026-08-31", 28, 2),
+    ],
+)
+def test_le_80_pct_part_du_29e_jour_apres_celui_de_l_arret(debut, accident, jours_a_60, jours_a_80):
+    extra = {"date_accident": accident} if accident else {}
+    ij = _ij(_arret(debut, "2026-09-30", salaires_bruts_reference=[2000.0, 2000.0, 2000.0], **extra),
+             salaire_base=2000.0, periode=SEPTEMBRE)
+    sjb = 2000.0 / 30.42
+    attendu = (jours_a_60 * 0.60 + jours_a_80 * 0.79) * sjb
+    assert ij["nb_jours_indemnises"] == jours_a_60 + jours_a_80
+    assert ij["ijss_theorique"] == pytest.approx(attendu, abs=0.02)
