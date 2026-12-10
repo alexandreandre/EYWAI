@@ -352,6 +352,9 @@ FORFAIT_SEULEMENT: dict[str, dict[str, str]] = {
         "colonnes_du_rachat": "jours de repos rachetés : forfait jours seulement",
         "rachat_du_mois": "jours de repos rachetés : forfait jours seulement",
         "alertes_du_forfait": "dépassement du forfait annuel en jours",
+        "_forfait_de_la_fiche_pour_l_alerte": (
+            "forfait réduit au planning plein : le forfait jours seulement (10/12)"
+        ),
         "_diviseur_jour_absence": "la valeur d'un jour de forfait",
         "get_forfait_annual_days_adjusted": "forfait réduit des congés d'ancienneté",
         "jours_du_forfait_pour_reduction": "jours du forfait pour la réduction générale",

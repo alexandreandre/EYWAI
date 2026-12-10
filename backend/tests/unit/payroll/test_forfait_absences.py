@@ -91,7 +91,7 @@ def test_mois_entier_absent_vaut_zero_meme_a_vingt_jours_ouvres():
 
 
 def test_entree_au_premier_jour_ouvre_apres_un_ferie_vaut_un_mois_complet():
-    # SMITH MAJI, entré le lundi 04/05/2026 (1er mai férié, puis week-end) : salaire plein.
+    # J.S., MAJI, entré le lundi 04/05/2026 (1er mai férié, puis week-end) : salaire plein.
     ctx = _ctx(salaire=1396.18, date_entree="2026-05-04", prior_service_months=0)
     cal = [_ev("2026-05-01", "ferie", 0.0)]
     res = _brut(ctx, cal, date(2026, 5, 1), date(2026, 5, 31))

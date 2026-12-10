@@ -31,6 +31,9 @@ LIBELLE_RACHAT = "Rachat de jours de repos (forfait jours)"
 CLE_CUMUL_JOURS_RACHETES = "jours_rachetes_forfait"
 
 MAJORATION_MINIMALE = 0.10
+#: Le plafond d'un forfait annuel en jours sur une année complète : un temps
+#: plein (C. trav. L3121-64, I, 3°, rappelé par la CCN 3248, art. 103.3).
+JOURS_DU_FORFAIT_PLEIN = 218.0
 JOURS_MAXIMUM_AVEC_RACHAT = 235
 #: Une journée rachetée vaut sept heures pour la déduction patronale.
 HEURES_PAR_JOUR_RACHETE = 7.0
@@ -155,6 +158,40 @@ def _alerte(code: str, message: str) -> Dict[str, Any]:
     return {"code": code, "severity": "warning", "critique": False, "message": message}
 
 
+def alerte_forfait_reduit_planning_plein(
+    forfait_de_la_fiche: float | None, jours_travailles: float, jours_ouvres: float
+) -> Dict[str, Any] | None:
+    """Un forfait réduit (43 ou 171 jours sur la fiche) avec un planning à temps
+    plein : chaque jour ouvré du mois est compté travaillé, et le décompte des
+    jours du forfait part faux, sans rien changer au salaire, qui est fixe
+    (J.S. et D.G., retour d'Elsa du 09/12/2026).
+
+    Un mois au forfait réduit compte à peu près les jours ouvrés × forfait / 218 ;
+    l'alerte vient au-delà d'un jour de plus, quand ce forfait prévoit au moins
+    deux jours de repos de plus qu'un temps plein dans le mois. Un forfait de la
+    société (sans forfait sur la fiche) ou un forfait plein n'est jamais signalé."""
+    if forfait_de_la_fiche is None or jours_ouvres <= 0:
+        return None
+    forfait = float(forfait_de_la_fiche)
+    if forfait <= 0 or forfait >= JOURS_DU_FORFAIT_PLEIN:
+        return None
+    attendus = jours_ouvres * forfait / JOURS_DU_FORFAIT_PLEIN
+    if attendus > jours_ouvres - 2:
+        # Moins de deux jours de repos de plus qu'un temps plein dans le mois
+        # (forfait de 200 jours et plus) : des repos pris en bloc un autre mois
+        # ne se voient pas sur un mois, rien à signaler.
+        return None
+    if jours_travailles <= attendus + 1:
+        return None
+    return _alerte(
+        "forfait_reduit_planning_plein",
+        f"Forfait réduit à {_jours(forfait)} par an : {_jours(jours_travailles)} travaillés ce mois "
+        f"sur {_jours(jours_ouvres)} ouvrés, alors qu'à ce forfait un mois en compte environ "
+        f"{_jours(round(attendus))}. Vérifiez son planning : les jours non travaillés doivent y "
+        "être en repos, sinon le décompte des jours du forfait est faux (le salaire, fixe, ne change pas).",
+    )
+
+
 def alertes_du_forfait(
     contexte: Any,
     rachat: RachatDuMois,
@@ -163,8 +200,11 @@ def alertes_du_forfait(
     jours_travailles_du_mois: float,
     valeur_jour: float,
     mois: int,
+    forfait_de_la_fiche: float | None = None,
+    jours_ouvres_du_mois: float = 0.0,
 ) -> List[Dict[str, Any]]:
-    """Forfait dépassé, plafond de 235 jours, rachat incomplet ou sous le minimum.
+    """Forfait dépassé, plafond de 235 jours, rachat incomplet ou sous le minimum,
+    forfait réduit au planning à temps plein.
 
     Le décompte des jours part de janvier, ou du premier bulletin de Martine après
     une reprise : il peut en manquer, jamais en inventer.
@@ -204,6 +244,11 @@ def alertes_du_forfait(
                 "cotisations et d'impôt. Supprimez la prime et ressaisissez-la avec le nombre de jours.",
             )
         )
+    planning_plein = alerte_forfait_reduit_planning_plein(
+        forfait_de_la_fiche, _nombre(jours_travailles_du_mois), _nombre(jours_ouvres_du_mois)
+    )
+    if planning_plein:
+        alertes.append(planning_plein)
     if rachat.jours > 0 and valeur_jour > 0:
         minimum = round(rachat.jours * valeur_jour * (1 + MAJORATION_MINIMALE), 2)
         if rachat.montant < minimum - 0.05:

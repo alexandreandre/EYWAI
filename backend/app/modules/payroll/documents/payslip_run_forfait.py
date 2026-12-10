@@ -202,6 +202,16 @@ def message_pas_forfait_jour() -> str:
     )
 
 
+def _forfait_de_la_fiche_pour_l_alerte(contexte: ContextePaie) -> float | None:
+    """Le forfait de la fiche pour l'alerte du planning plein ; illisible, pas
+    d'alerte : l'alerte ne doit pas arrêter un bulletin que le forfait de la
+    société (ou le forfait ajusté) calcule déjà."""
+    try:
+        return jours_du_forfait_de_la_fiche((contexte.contrat or {}).get("specificites_paie"))
+    except ValueError:
+        return None
+
+
 def jours_du_forfait_pour_reduction(contexte: ContextePaie, company_id: str | None) -> float:
     """Jours « prévus au forfait du salarié » (BOSS, allègements généraux, § 860).
 
@@ -766,6 +776,8 @@ def run_payslip_generation_forfait(
             jours_travailles_du_mois=resultat_brut.get("nombre_jours_travailles", 0),
             valeur_jour=float(contexte.salaire_base_mensuel or 0.0) / _diviseur_jour_absence(contexte),
             mois=month,
+            forfait_de_la_fiche=_forfait_de_la_fiche_pour_l_alerte(contexte),
+            jours_ouvres_du_mois=resultat_brut.get("jours_ouvres_de_la_periode", 0),
         )
     )
     # La prime d'ancienneté du mois, maintenant connue, entre dans l'assiette des

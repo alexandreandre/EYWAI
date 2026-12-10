@@ -447,6 +447,30 @@ def _toute_la_periode_d_origine(contexte: ContextePaie, jours: set[date], fin_de
     return bool(ouvres) and ouvres <= jours
 
 
+def jours_ouvres_de_la_periode(
+    debut: date,
+    fin: date,
+    feries: set[date],
+    entree: date | None,
+    sortie: date | None,
+) -> int:
+    """Jours du lundi au vendredi de la période, sous contrat, hors fériés : les
+    mêmes bornes que les jours travaillés du forfait (`jours_dans_periode`),
+    jamais le mois civil d'un mois de sortie."""
+    nombre = 0
+    jour = debut
+    while jour <= fin:
+        if (
+            jour.weekday() < 5
+            and jour not in feries
+            and not (entree and jour < entree)
+            and not (sortie and jour > sortie)
+        ):
+            nombre += 1
+        jour += timedelta(days=1)
+    return nombre
+
+
 def calculer_salaire_brut_forfait(
     contexte: ContextePaie,
     calendrier_saisie: List[Dict[str, Any]],
@@ -529,7 +553,7 @@ def calculer_salaire_brut_forfait(
     ]
     # Entré dès le premier jour ouvré (hors férié) du mois = présent tout le
     # mois : aucun prorata d'entrée. Un férié chômé avant l'embauche n'est pas
-    # un jour perdu (SMITH MAJI, entré le lundi 04/05/2026 après le 1er mai :
+    # un jour perdu (J.S., MAJI, entré le lundi 04/05/2026 après le 1er mai :
     # salaire plein chez le cabinet).
     feries_periode = {
         date.fromisoformat(j["date_complete"])
@@ -1078,6 +1102,12 @@ def calculer_salaire_brut_forfait(
         "remuneration_brute_heures_supp": round(remuneration_hs_totale, 2),
         "total_heures_supp": round(total_heures_supp, 2),
         "nombre_jours_travailles": round(nombre_jours_travailles, 2),
+        # Jours ouvrés de la période dans le contrat, fériés exclus, sur les
+        # mêmes bornes que les jours travaillés : l'alerte d'un forfait réduit
+        # au planning plein (`alertes_du_forfait`).
+        "jours_ouvres_de_la_periode": jours_ouvres_de_la_periode(
+            date_debut_periode, date_fin_periode, feries_periode, date_entree_effective, date_sortie
+        ),
         "nombre_jours_absence": round(nombre_jours_absence_injustifiee, 2),
         # Rapport des salaires de la réduction générale (forfait jours).
         "salaire_forfait_mois": round(salaire_forfait_mois, 2),

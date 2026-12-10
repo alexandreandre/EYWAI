@@ -304,3 +304,93 @@ def test_un_rachat_qui_ne_passe_pas_218_jours_reste_une_prime(tmp_path):
 def test_un_rachat_tape_a_la_main_reste_signale():
     assert controle_rachat_de_jours([{"libelle": "Rachat de 2 jours", "gain": 500.0}])
     assert not controle_rachat_de_jours([{"libelle": LIBELLE_RACHAT, "gain": 500.0, "is_rachat_jours": True}])
+
+
+# --- Forfait réduit au planning plein (retour d'Elsa du 09/12/2026) ----------
+# J.S. (MAJI, 43 jours par an) et D.G. (Cartol, 171 jours)
+# avaient un planning à temps plein : salaire juste (fixe), décompte des jours faux.
+
+from app.modules.payroll.engine.rachat_jours_forfait import (  # noqa: E402
+    alerte_forfait_reduit_planning_plein,
+)
+
+
+@pytest.mark.parametrize(
+    ("forfait", "travailles", "ouvres", "alerte"),
+    [
+        (43.0, 20.0, 20.0, True),  # un jour par semaine, planning plein
+        (171.0, 22.0, 22.0, True),
+        (171.0, 19.0, 22.0, True),  # trois jours de congés, le reste plein
+        (171.0, 18.0, 22.0, False),  # quatre jours par semaine : 17,3 attendus
+        (216.0, 22.0, 22.0, False),  # forfait plein ou presque
+        (200.0, 22.0, 22.0, False),  # moins de deux repos de plus par mois : repos pris en bloc
+        (218.0, 23.0, 23.0, False),
+        (None, 22.0, 22.0, False),  # forfait de la société : jamais signalé
+        (43.0, 0.0, 0.0, False),  # mois sans jour ouvré dans le contrat
+    ],
+)
+def test_forfait_reduit_au_planning_plein(forfait, travailles, ouvres, alerte):
+    resultat = alerte_forfait_reduit_planning_plein(forfait, travailles, ouvres)
+    assert (resultat is not None) is alerte
+
+
+def test_le_message_du_planning_plein():
+    alerte = alerte_forfait_reduit_planning_plein(43.0, 20.0, 20.0)
+    assert alerte["code"] == "forfait_reduit_planning_plein"
+    assert alerte["message"] == (
+        "Forfait réduit à 43 jours par an : 20 jours travaillés ce mois sur 20 jours ouvrés, "
+        "alors qu'à ce forfait un mois en compte environ 4 jours. Vérifiez son planning : les "
+        "jours non travaillés doivent y être en repos, sinon le décompte des jours du forfait "
+        "est faux (le salaire, fixe, ne change pas)."
+    )
+
+
+def _janvier_travaille_en_entier(dossier: Path) -> None:
+    """Le calendrier de janvier 2026 au planning plein : chaque jour ouvré travaillé,
+    le 1er janvier férié."""
+    from datetime import date as _date
+
+    jours = []
+    for jour in range(1, 32):
+        if _date(2026, 1, jour).weekday() >= 5:
+            continue
+        jours.append(
+            {"jour": jour, "type": "ferie", "heures": 0.0}
+            if jour == 1
+            else {"jour": jour, "type": "travail_base", "heures": 1.0}
+        )
+    (dossier / "evenements_paie").mkdir(exist_ok=True)
+    (dossier / "evenements_paie" / "01.json").write_text(
+        json.dumps({"calendrier_analyse": jours}), encoding="utf-8"
+    )
+
+
+def test_le_bulletin_signale_le_planning_plein(tmp_path, monkeypatch):
+    origine = _dossier_calculable
+
+    def avec_le_planning_plein(chemin, *, forfait):
+        dossier = origine(chemin, forfait=forfait)
+        _janvier_travaille_en_entier(dossier)
+        return dossier
+
+    monkeypatch.setattr(f"{__name__}._dossier_calculable", avec_le_planning_plein)
+    reduit = _bulletin(tmp_path / "r", [], 43)
+    plein = _bulletin(tmp_path / "p", [], None)
+    codes_reduit = {a.get("code") for a in reduit.get("alertes_baremes") or []}
+    codes_plein = {a.get("code") for a in plein.get("alertes_baremes") or []}
+    assert "forfait_reduit_planning_plein" in codes_reduit
+    assert "forfait_reduit_planning_plein" not in codes_plein
+
+
+def test_jours_ouvres_sur_les_bornes_des_jours_travailles():
+    from datetime import date
+
+    from app.modules.payroll.engine.calcul_brut_forfait import jours_ouvres_de_la_periode
+
+    feries = {date(2026, 11, 11), date(2026, 12, 25)}
+    # Période de société à cheval : 26/11 au 25/12, Noël férié.
+    assert jours_ouvres_de_la_periode(date(2026, 11, 26), date(2026, 12, 25), feries, None, None) == 21
+    # Sortie le 18/12 : rien après.
+    assert jours_ouvres_de_la_periode(date(2026, 11, 26), date(2026, 12, 25), feries, None, date(2026, 12, 18)) == 17
+    # Entrée le 16/11 dans un mois civil, le 11/11 férié avant l'entrée.
+    assert jours_ouvres_de_la_periode(date(2026, 11, 1), date(2026, 11, 30), feries, date(2026, 11, 16), None) == 11
