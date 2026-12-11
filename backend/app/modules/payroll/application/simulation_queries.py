@@ -270,6 +270,12 @@ def company_to_payroll_payload(
                 "taux_vm": company.get("taux_vm"),
                 "taux_fnal": company.get("taux_fnal"),
             },
+            # Les réglages de la prime d'ancienneté, comme au bulletin : la valeur du point
+            # saisie par la société (Nord, Seine-Maritime, territoire inconnu).
+            "prime_anciennete": (
+                ((company.get("settings") or {}).get("parametres_paie") or {}).get("prime_anciennete")
+                or None
+            ),
         },
     }
 

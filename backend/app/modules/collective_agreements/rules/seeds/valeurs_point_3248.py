@@ -65,8 +65,9 @@ TERRITOIRES_3248: tuple[Territoire, ...] = (
         "Doubs",
         ("25",),
         {2024: 5.07, 2025: 5.17, 2026: 5.22},
-        "Les cantons d'Audincourt, Bavans, Bethoncourt, Montbéliard et Valentigney"
-        " relèvent du territoire de Belfort-Montbéliard.",
+        "Les cantons d'Audincourt, Bavans (sauf Lanans, Servin et Vaudrivillers), Bethoncourt,"
+        " Montbéliard et Valentigney, une partie des communes du canton de Maîche, Péseux et"
+        " Rosières-sur-Barbèche relèvent du territoire de Belfort-Montbéliard (annexe 8.1).",
     ),
     Territoire("Drôme et Ardèche", ("26", "07"), {2024: 5.27, 2025: 5.37, 2026: 5.42}),
     Territoire("Eure", ("27",), {2024: 5.86, 2025: 5.90, 2026: 5.95}),

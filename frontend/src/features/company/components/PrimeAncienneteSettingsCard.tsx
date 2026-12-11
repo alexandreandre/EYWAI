@@ -148,7 +148,9 @@ export default function PrimeAncienneteSettingsCard() {
             <span className="font-medium text-muted-foreground">Valeur du point : </span>
             {cc.valeur_point_zone != null
               ? `${cc.valeur_point_zone.toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`
-              : 'aucune connue pour ce code postal : saisissez-la ci-dessous'}
+              : cc.formule === 'metallurgie_prime_anciennete' || cc.formule === 'valeur_du_point'
+                ? 'aucune connue pour ce code postal : saisissez-la ci-dessous'
+                : '—'}
             {cc.zone_libelle ? ` (${cc.zone_libelle})` : ''}
             {data.code_postal ? ` — CP ${data.code_postal}` : ''}
           </p>

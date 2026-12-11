@@ -172,6 +172,22 @@ def _build_prime() -> PrimeAnciennete:
                 departements=["77"],
                 valeur=5.24,
             ),
+            # Tableau du Code du travail numérique : 5,20 € en 2024, 5,24 € en 2025 (une zone
+            # datée passe avant la zone sans date ci-dessus).
+            ValeurPointZone(
+                zone_type="departemental",
+                zone_libelle="Seine-et-Marne — valeur du point 2024",
+                departements=["77"],
+                valeur=5.20,
+                date_effet="2024-01-01",
+            ),
+            ValeurPointZone(
+                zone_type="departemental",
+                zone_libelle="Seine-et-Marne — valeur du point 2025",
+                departements=["77"],
+                valeur=5.24,
+                date_effet="2025-01-01",
+            ),
             # Avenant de Seine-et-Marne du 23/01/2026 (5,29 € au 01/01/2026),
             # étendu par arrêté du 04/05/2026, JORF du 08/05/2026.
             ValeurPointZone(

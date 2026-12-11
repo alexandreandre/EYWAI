@@ -444,6 +444,12 @@ def analyser_horaires_du_mois(
 
         # Heures assimilées
         heures_assimilees = 0.0
+        #: Les mêmes, sans les jours aussi pointés travaillés (leurs heures faites comptent
+        #: déjà) : ce que retient le plafond des absences (relecture du 11/12/2026).
+        heures_assimilees_non_pointees = 0.0
+        jours_pointes = {
+            (j["mois"], j["jour"]) for j in data["reel"] if (j.get("heures_faites") or 0) > 0
+        }
         for jour_non_travaille in data["jours_non_travailles"]:
             if jour_non_travaille.get("type") in ["conges_payes", "ferie"]:
                 heures_du_jour = jour_non_travaille.get("heures_prevues") or 0.0  # Robuste à None
@@ -458,6 +464,8 @@ def analyser_horaires_du_mois(
                         quotite = 1.0
                     heures_du_jour = duree_hebdo_semaine / 5.0 * quotite
                 heures_assimilees += heures_du_jour
+                if (jour_non_travaille["mois"], jour_non_travaille["jour"]) not in jours_pointes:
+                    heures_assimilees_non_pointees += heures_du_jour
 
         compteur_heures_semaine_centiemes = int(heures_assimilees * 100)
 
@@ -557,7 +565,7 @@ def analyser_horaires_du_mois(
                 reel_data,
                 annee,
                 duree_hebdo_semaine,
-                heures_assimilees=heures_assimilees,
+                heures_assimilees=heures_assimilees_non_pointees,
             )
         )
         if rattraper_les_sans_solde:

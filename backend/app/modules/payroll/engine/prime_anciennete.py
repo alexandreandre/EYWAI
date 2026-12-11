@@ -230,20 +230,23 @@ def _explication_metallurgie(
         quotite = float(temps_detail.get("quotite") or 1.0)
         majoration = float(temps_detail.get("majoration_contrat") or 1.0)
         part_payee = present / reference if reference > 0 else 0.0
-        contrat = quotite * part_payee * reference_legale
-        en_plus = quotite * (majoration - 1.0) * part_payee * reference_legale
+        base = quotite * reference_legale
+        en_plus = quotite * (majoration - 1.0) * reference_legale
+        non_paye = (1.0 - part_payee) * quotite * majoration * reference_legale
         total = ratio * reference_legale
-        morceaux = [f"{_nombre_fr(contrat)} h de base"]
+        morceaux = [f"{_nombre_fr(base)} h de base"]
         if en_plus > 0.005:
-            morceaux.append(f"{_nombre_fr(en_plus)} h (heures sup du contrat majorées)")
+            morceaux.append(f"+ {_nombre_fr(en_plus)} h (heures sup du contrat majorées)")
+        if non_paye > 0.005:
+            morceaux.append(
+                f"− {_nombre_fr(non_paye)} h (temps non payé : {_nombre_fr(reference - present)} h du contrat)"
+            )
         if heures_sup > 0.005:
-            morceaux.append(f"{_nombre_fr(heures_sup)} h (heures sup du mois majorées)")
-        if abs(contrat + en_plus + heures_sup - total) <= 0.01 and len(morceaux) > 1:
-            detail = " + ".join(morceaux) + f" = {_nombre_fr(total)} h"
+            morceaux.append(f"+ {_nombre_fr(heures_sup)} h (heures sup du mois majorées)")
+        if abs(base + en_plus - non_paye + heures_sup - total) <= 0.01 and len(morceaux) > 1:
+            detail = " ".join(morceaux) + f" = {_nombre_fr(total)} h"
         else:
             detail = f"{_nombre_fr(total)} h"
-        if part_payee < 1.0 - 1e-6:
-            detail += f" (temps non payé du mois déduit : {_nombre_fr(reference - present)} h)"
         phrases.append(
             f"Ce mois : {detail}, rapportées à {_nombre_fr(reference_legale)} h :"
             f" {_nombre_fr(plein_mois.montant_plein_mois)} € × {_nombre_fr(total)}"
@@ -481,6 +484,11 @@ def calculer_ligne_prime_anciennete(
         # par le générateur dans son unité (heures, ou jours au forfait).
         if temps_du_mois is None:
             temps_du_mois = TempsDuMois(unite="heures", reference=1.0)
+        if not est_prime_metallurgie(regles_prime) and temps_du_mois.majoration_contrat != 1.0:
+            # La majoration des heures sup du contrat vient de l'art. 142 de la métallurgie. Ailleurs
+            # (plasturgie : pourcentage d'un salaire de base qui porte déjà les heures sup
+            # structurelles), elle les compterait deux fois (relecture du 11/12/2026).
+            temps_du_mois = replace(temps_du_mois, majoration_contrat=1.0)
         # La prime d'un mois travaillé (plein mois × quotité du temps partiel ou du
         # forfait réduit, × majoration du contrat au-delà de 35 h) entre dans l'assiette de l'indemnité d'activité
         # partielle (R5122-18 ; `activite_partielle.indemnite_avec_la_prime`),

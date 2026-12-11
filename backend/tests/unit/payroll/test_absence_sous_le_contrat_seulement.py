@@ -62,3 +62,12 @@ def test_un_samedi_travaille_couvre_le_manque_de_la_semaine():
     reel.append({"annee": 2026, "mois": 11, "jour": 21, "type": "travail", "heures_faites": 3.0})
     ev = analyser_horaires_du_mois(prevu, reel, 35.0, 2026, 11, "A.B.")
     assert _total(ev, "absence_injustifiee") == 0.0
+
+
+def test_un_conge_pointe_travaille_ne_compte_qu_une_fois():
+    """Relecture du 11/12 : congé du lundi (0 h au planning) aussi pointé 7 h, 4 h manquées le mardi.
+    Les 7 h du lundi comptent une fois : la semaine fait 7 + 3 + 21 = 31 h pour 35 h, 4 h retenues."""
+    prevu, reel = _semaine((7, 7, 7, 7, 7), (7, 3, 7, 7, 7))
+    prevu[0] = {"annee": 2026, "mois": 11, "jour": 16, "type": "conges_payes", "heures_prevues": 0}
+    ev = analyser_horaires_du_mois(prevu, reel, 35.0, 2026, 11, "A.B.")
+    assert _total(ev, "absence_injustifiee") == 4.0

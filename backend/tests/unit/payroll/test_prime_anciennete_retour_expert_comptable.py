@@ -188,3 +188,81 @@ def test_sans_heures_sup_du_mois_le_contrat_de_39_h_seul():
         _contexte_39_h(), _calendrier_39_h({}), *NOVEMBRE, [], jours_maintien=set()
     )
     assert _ligne_prime(resultat)["gain"] == round(113.88 * round((151.67 + 17.33 * 1.25) / 151.67, 6), 2)
+
+
+# --- Relecture du 11/12/2026 ----------------------------------------------------------------------
+
+
+def _ligne_plasturgie_39_h(prorata_aux_heures: bool):
+    """Plasturgie, 39 h, 7 ans : 4,8 % du salaire de base (qui porte déjà ses heures sup structurelles)."""
+    from copy import deepcopy
+
+    from tests.unit.payroll.test_prime_anciennete_metallurgie import baremes_snapshot
+
+    baremes = deepcopy(baremes_snapshot())
+    baremes.setdefault("conventions_collectives", {})["idcc_0292"] = _enrich_cc_rules_with_seed(
+        {"prime_anciennete": {"base_de_calcul": {"valeur": 1, "methode": "pourcentage_salaire_de_base"},
+                              "bareme": [{"taux": 0.024, "annees_min": 3}, {"taux": 0.048, "annees_min": 6}]}},
+        "0292",
+    )
+    parametres = {"effectif": 30}
+    if prorata_aux_heures:
+        parametres["prime_anciennete"] = {"prorata_mode_override": "heures_contrat"}
+    ctx = ChargerContexte(
+        {"date_entree": "2019-09-02", "statut": "Non-cadre", "duree_hebdomadaire": 39, "salaire_base": 2400.0,
+         "type_contrat": "CDI", "convention_collective": {"idcc": "0292", "libelle": "Plasturgie"},
+         "classification_conventionnelle": {"coefficient": 700}},
+        {"adresse_code_postal": "01300", "parametres_paie": parametres},
+        baremes,
+    )
+    ctx.year = 2026
+    cal = [
+        {"date_complete": j.isoformat(), "type": "travail_base", "heures": 7.8}
+        for j in (NOVEMBRE[0] + timedelta(days=k) for k in range(30))
+        if j.weekday() < 5
+    ]
+    return _ligne_prime(calculer_salaire_brut(ctx, cal, *NOVEMBRE, [], jours_maintien=set()))
+
+
+def test_la_majoration_du_contrat_reste_a_la_metallurgie():
+    """D1 : en plasturgie, la base porte déjà les heures sup structurelles ; un prorata aux heures
+    choisi dans les réglages ne doit pas les compter une seconde fois."""
+    assert _ligne_plasturgie_39_h(True)["gain"] == _ligne_plasturgie_39_h(False)["gain"]
+
+
+def test_le_calcul_detaille_avec_du_temps_non_paye_s_additionne():
+    """D3 : 39 h, une journée d'absence injustifiée (7,8 h) : chaque morceau est en heures rapportées à
+    151,67 h, et leur somme donne le total imprimé."""
+    import re
+
+    cal = _calendrier_39_h({26: 3.0})
+    cal = [c for c in cal if c["date_complete"] != "2026-11-17"]
+    cal.append({"date_complete": "2026-11-17", "type": "absence_injustifiee_base", "heures": 7.8})
+    ligne = _ligne_prime(calculer_salaire_brut(_contexte_39_h(), cal, *NOVEMBRE, [], jours_maintien=set()))
+    explication = ligne["explication"]
+    assert "temps non payé : 7,80 h du contrat" in explication
+    morceau = re.search(r"Ce mois : (.*?) = ([\d ,]+) h", explication)
+    assert morceau is not None
+    signes = re.findall(r"([+−]) ([\d ]+,\d\d) h", morceau.group(1))
+    base = float(re.match(r"([\d ]+,\d\d) h de base", morceau.group(1)).group(1).replace(" ", "").replace(",", "."))
+    somme = base + sum((1 if s == "+" else -1) * float(v.replace(" ", "").replace(",", ".")) for s, v in signes)
+    assert abs(somme - float(morceau.group(2).replace(" ", "").replace(",", "."))) <= 0.02
+
+
+def test_la_seine_et_marne_en_2024_et_2025():
+    assert _point("77140", date(2024, 6, 30))["valeur_point"] == 5.20
+    assert _point("77140", date(2025, 6, 30))["valeur_point"] == 5.24
+    assert _point("77140", date(2026, 3, 31))["valeur_point"] == 5.24
+    assert _point("77140", date(2026, 6, 30))["valeur_point"] == 5.29
+
+
+def test_la_simulation_lit_la_valeur_du_point_saisie():
+    """D5 : la simulation de bulletin passe les réglages de la prime, comme le bulletin."""
+    from app.modules.payroll.application.simulation_queries import (
+        company_to_payroll_payload,
+    )
+
+    company = {"adresse_code_postal": "59000", "effectif": 20,
+               "settings": {"parametres_paie": {"prime_anciennete": {"valeur_point_override": 4.8}}}}
+    payload = company_to_payroll_payload(company, 2026)
+    assert payload["parametres_paie"]["prime_anciennete"] == {"valeur_point_override": 4.8}
