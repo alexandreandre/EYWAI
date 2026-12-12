@@ -13,6 +13,7 @@ from app.modules.payslips.schemas.requests import (
     PayslipRequest,
     PayslipRestoreRequest,
     ReportNetNegatifActionRequest,
+    DebloquerBulletinRequest,
     ValidationGroupeeRequest,
 )
 from app.modules.payslips.schemas.responses import (
@@ -51,6 +52,7 @@ __all__ = [
     "ComparisonResultResponse",
     "TrendMonthResponse",
     "TrendResponse",
+    "DebloquerBulletinRequest",
     "ValidationGroupeeRequest",
     "ValidationGroupeeResponse",
 ]

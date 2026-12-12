@@ -14,6 +14,7 @@ vi.mock('./apiClient', () => ({
 }));
 
 import {
+  debloquerBulletin,
   deletePayslip,
   editPayslip,
   estDejaSupprime,
@@ -108,6 +109,13 @@ describe('écran de correction : la société du bulletin, pas celle d’un autr
   it('valider', async () => {
     await validatePayslip('ps-1', 'co-bulletin');
     expect(post).toHaveBeenCalledWith('/api/payslips/ps-1/validate', undefined, SOCIETE);
+  });
+
+  it('débloquer un bulletin validé', async () => {
+    await debloquerBulletin('ps-1', '  prime à corriger ', 'co-bulletin');
+    expect(post).toHaveBeenCalledWith('/api/payslips/ps-1/debloquer', { motif: 'prime à corriger' }, SOCIETE);
+    await debloquerBulletin('ps-1', '  ', 'co-bulletin');
+    expect(post).toHaveBeenLastCalledWith('/api/payslips/ps-1/debloquer', { motif: null }, SOCIETE);
   });
 
   it('restaurer une version', async () => {

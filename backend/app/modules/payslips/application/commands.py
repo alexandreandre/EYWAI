@@ -421,7 +421,7 @@ def _archive_before_regeneration(
         derniere = history[-1]
         if (
             isinstance(derniere, dict)
-            and derniere.get("action") in ("regeneration", "correction")
+            and derniere.get("action") in ("regeneration", "correction", "deblocage")
             and derniere.get("previous_payslip_data") == existing.get("payslip_data")
             and derniere.get("previous_pdf_url") == existing.get("url")
         ):

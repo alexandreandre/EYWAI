@@ -10,6 +10,7 @@ ACTIONS_LABELS = {
     "employee.update": "Modification salarié",
     "employee.delete": "Suppression salarié",
     "payslip.validate": "Validation bulletin",
+    "payslip.unlock": "Déblocage d'un bulletin validé",
     "payslip.alert_acquit": "Acquittement d'une alerte de bulletin",
     "payslip.alert_ignore": "Alerte de bulletin ignorée",
     "payslip.generate": "Génération bulletin",

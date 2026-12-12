@@ -1,6 +1,6 @@
 /**
  * Remise du bulletin au salarié (D4, D5) : la société règle le jour où il voit
- * son bulletin validé ; dès ce jour, le bulletin ne se modifie plus. Une fois
+ * son bulletin validé ; dès ce jour, il ne se modifie plus sans être débloqué. Une fois
  * remis, le verrou de correction le dit (`manual_edit_lock_reason`).
  */
 
@@ -17,6 +17,6 @@ export function phraseRemise(bulletin: RemiseDuBulletin): string | null {
   if (bulletin.status !== 'valide' || !bulletin.remis_le || bulletin.bulletin_remis) return null;
   return (
     `Visible par le salarié le ${dateEnClair(bulletin.remis_le)}. Jusque-là, il se corrige ` +
-    'encore ; ensuite, une erreur se corrige sur le bulletin du mois suivant.'
+    'encore ; ensuite, il faudra d’abord le débloquer.'
   );
 }

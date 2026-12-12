@@ -74,7 +74,9 @@ def enrich_payslip_detail_with_edit_lock(
     out = dict(detail)
     out["remis_le"] = None
     out["bulletin_remis"] = False
-    if str(detail.get("origine") or "") == "importe":
+    importe = str(detail.get("origine") or "") == "importe"
+    out["peut_etre_debloque"] = str(detail.get("status") or "") == "valide" and not importe
+    if importe:
         # Bulletin repris à la bascule : intouchable, sans contournement admin —
         # il ne pourrait pas être recalculé (cf. commands.MESSAGE_BULLETIN_IMPORTE).
         from app.modules.payslips.application.commands import MESSAGE_BULLETIN_IMPORTE

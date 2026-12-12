@@ -4,7 +4,8 @@
 sous forme électronique, l'employeur indique quand elle est disponible
 (service-public.fr, F559). La société règle ce jour : le 1er du mois suivant
 par défaut (Vanessa et Gaëlle, 29/10), ou dès la validation. Un bulletin remis
-ne se reprend plus : une erreur se corrige le mois suivant (Elsa, 29/10).
+ne se modifie plus (Elsa, 29/10) : la RH le débloque d'abord, exprès
+(`application/deblocage.py`, Elsa, 11/12), ou l'erreur se corrige le mois suivant.
 """
 
 from __future__ import annotations
@@ -147,6 +148,6 @@ def message_bulletin_remis(year: int, month: int, remis: date) -> str:
     annee, mois = _mois_suivant(year, month)
     return (
         f"Ce bulletin a été remis au salarié le {remis:%d/%m/%Y} : il ne se modifie plus. "
-        f"Une erreur se corrige sur le bulletin de {_MOIS[mois]} {annee}, "
-        "par une régularisation."
+        "Pour le corriger, débloquez-le sur sa page ; sinon, l'erreur se corrige sur le "
+        f"bulletin de {_MOIS[mois]} {annee}, par une régularisation."
     )

@@ -11,34 +11,39 @@
       "46-ecritures-reelles-avances.spec.ts",
       "48-retours-04-12-societe-de-test.spec.ts",
       "49-solde-initial-remplace.spec.ts",
-      "50-contrat-en-cours.spec.ts"
+      "50-contrat-en-cours.spec.ts",
+      "51-debloquer-bulletin.spec.ts"
     ],
     "POST /api/employees": [
       "46-ecritures-reelles-avances.spec.ts",
       "48-retours-04-12-societe-de-test.spec.ts",
       "49-solde-initial-remplace.spec.ts",
-      "50-contrat-en-cours.spec.ts"
+      "50-contrat-en-cours.spec.ts",
+      "51-debloquer-bulletin.spec.ts"
     ],
     "POST /api/saisies-avances/salary-advances": "46-ecritures-reelles-avances.spec.ts",
     "POST /api/saisies-avances/advance-payments": "46-ecritures-reelles-avances.spec.ts",
     "PATCH /api/saisies-avances/salary-advances/{id}": "46-ecritures-reelles-avances.spec.ts",
     "PATCH /api/saisies-avances/salary-advances/{id}/cancel": "46-ecritures-reelles-avances.spec.ts",
     "POST /api/actions/generate-payslip": [
-      "46-ecritures-reelles-avances.spec.ts"
+      "46-ecritures-reelles-avances.spec.ts",
+      "51-debloquer-bulletin.spec.ts"
     ],
     "POST /api/dsn-import/societes/{id}/reinitialiser": [
       "44-bandeau-depot-dsn.spec.ts",
       "46-ecritures-reelles-avances.spec.ts",
       "48-retours-04-12-societe-de-test.spec.ts",
       "49-solde-initial-remplace.spec.ts",
-      "50-contrat-en-cours.spec.ts"
+      "50-contrat-en-cours.spec.ts",
+      "51-debloquer-bulletin.spec.ts"
     ],
     "DELETE /api/company/societes-de-test/{id}": [
       "44-bandeau-depot-dsn.spec.ts",
       "46-ecritures-reelles-avances.spec.ts",
       "48-retours-04-12-societe-de-test.spec.ts",
       "49-solde-initial-remplace.spec.ts",
-      "50-contrat-en-cours.spec.ts"
+      "50-contrat-en-cours.spec.ts",
+      "51-debloquer-bulletin.spec.ts"
     ],
     "POST /api/prevoyance-formules": [
       "48-retours-04-12-societe-de-test.spec.ts"
@@ -59,7 +64,9 @@
       "49-solde-initial-remplace.spec.ts"
     ],
     "POST /api/employees/{id}/contract/renewal": "50-contrat-en-cours.spec.ts",
-    "POST /api/employees/{id}/contract/cdi": "50-contrat-en-cours.spec.ts"
+    "POST /api/employees/{id}/contract/cdi": "50-contrat-en-cours.spec.ts",
+    "POST /api/payslips/{id}/validate": "51-debloquer-bulletin.spec.ts",
+    "POST /api/payslips/{id}/debloquer": "51-debloquer-bulletin.spec.ts"
   },
   "simulees_sans_jumelle_connues": {
     "06-edition-bulletin.spec.ts": [

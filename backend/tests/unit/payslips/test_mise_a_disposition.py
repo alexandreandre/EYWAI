@@ -71,7 +71,8 @@ def test_un_reglage_illisible_retombe_dans_les_bornes(valeur, attendu):
 def test_le_message_dit_la_date_et_le_mois_de_la_correction():
     assert message_bulletin_remis(2026, 10, date(2026, 11, 1)) == (
         "Ce bulletin a été remis au salarié le 01/11/2026 : il ne se modifie plus. "
-        "Une erreur se corrige sur le bulletin de novembre 2026, par une régularisation."
+        "Pour le corriger, débloquez-le sur sa page ; sinon, l'erreur se corrige sur le "
+        "bulletin de novembre 2026, par une régularisation."
     )
     assert "janvier 2027" in message_bulletin_remis(2026, 12, date(2027, 1, 1))
 

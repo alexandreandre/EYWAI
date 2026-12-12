@@ -61,6 +61,7 @@ from app.modules.payslips.application import (
 from app.modules.payslips.application.comparison_service import (
     valider_plusieurs_bulletins,
 )
+from app.modules.payslips.application.deblocage import debloquer_bulletin_for_user
 from app.modules.payslips.application.dto import PayslipConflictError
 from app.modules.payslips.domain.anomalies_bulletin import regles_acquittables
 from app.modules.payslips.application.report_nap_negatif import (
@@ -80,6 +81,7 @@ from app.modules.payslips.schemas.responses import (
 from app.modules.payslips.schemas import (
     AcquitAlertRequest,
     ComparisonResultResponse,
+    DebloquerBulletinRequest,
     ReportNetNegatifActionRequest,
     HistoryEntry,
     PayslipDetail,
@@ -724,6 +726,42 @@ def validate_payslip_route(
         raise
     except Exception as e:
         logger.exception("Échec de validate_payslip_route")
+        raise HTTPException(status_code=500, detail=MESSAGE_ERREUR_INTERNE)
+
+
+@router.post("/api/payslips/{payslip_id}/debloquer", response_model=PayslipDetail)
+def debloquer_payslip_route(
+    payslip_id: str,
+    request: Request,
+    body: DebloquerBulletinRequest = DebloquerBulletinRequest(),
+    current_user: User = Depends(get_current_user),
+):
+    """Repasse un bulletin validé (remis ou non) en brouillon ; la version validée est archivée."""
+    try:
+        # Qui peut valider peut débloquer.
+        meta = _require_payslip_scope(current_user, payslip_id, "payslips.validate")
+        ctx = _to_user_context(current_user)
+        debloquer_bulletin_for_user(payslip_id, ctx, motif=body.motif)
+        log_audit_event(
+            company_id=str(meta["company_id"]),
+            user_id=str(current_user.id),
+            user_email=current_user.email,
+            action="payslip.unlock",
+            resource_type="payslip",
+            resource_id=payslip_id,
+            details={
+                "employee_id": str(meta.get("employee_id") or ""),
+                "motif": (body.motif or "").strip() or None,
+            },
+            ip_address=request.client.host if request.client else None,
+        )
+        return get_payslip_details_for_user(payslip_id, ctx)
+    except _PAYSLIP_APP_ERRORS as e:
+        _handle_application_errors(e)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Échec de debloquer_payslip_route")
         raise HTTPException(status_code=500, detail=MESSAGE_ERREUR_INTERNE)
 
 

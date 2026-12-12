@@ -276,8 +276,10 @@ export interface PayslipDetail {
   manual_edit_lock_until?: string | null;
   /** Jour où le salarié reçoit ce bulletin validé (AAAA-MM-JJ) ; null pour un brouillon. */
   remis_le?: string | null;
-  /** Remis : le salarié le voit, il ne se modifie plus. */
+  /** Remis : le salarié le voit, il ne se modifie plus sans être débloqué. */
   bulletin_remis?: boolean;
+  /** Validé et calculé par Martine : « Débloquer » est proposé à la RH. */
+  peut_etre_debloque?: boolean;
   /** Dernière mise à jour, renvoyée avec une correction (refusée si elle a changé). */
   updated_at?: string | null;
   /** Date du dernier calcul : les saisies d'après ne sont pas encore sur le bulletin. */
@@ -818,6 +820,20 @@ export const validatePayslip = async (
   const response = await apiClient.post<PayslipDetail>(
     `/api/payslips/${payslipId}/validate`,
     undefined,
+    enTeteSociete(companyId)
+  );
+  return response.data;
+};
+
+/** Repasse un bulletin validé, remis ou non, en brouillon ; la version validée est archivée. */
+export const debloquerBulletin = async (
+  payslipId: string,
+  motif?: string | null,
+  companyId?: string | null
+): Promise<PayslipDetail> => {
+  const response = await apiClient.post<PayslipDetail>(
+    `/api/payslips/${payslipId}/debloquer`,
+    { motif: motif?.trim() || null },
     enTeteSociete(companyId)
   );
   return response.data;

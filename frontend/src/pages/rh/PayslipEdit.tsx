@@ -89,6 +89,7 @@ import PayslipPreviewFrame from '@/components/payslip-edit/PayslipPreviewFrame';
 import { DetailDuBulletin } from '@/components/payslip-edit/DetailDuBulletin';
 import { CongesDuBulletinCard } from '@/components/payslip-edit/CongesDuBulletinCard';
 import { ongletDemande } from '@/features/payroll/utils/detailDuBulletin';
+import DebloquerBulletinButton from '@/components/payslip-edit/DebloquerBulletinButton';
 import RegeneratePayslipButton from '@/components/payslip-edit/RegeneratePayslipButton';
 import { MaintenanceDetailModal } from '@/components/payslip/MaintenanceDetailModal';
 import { PayslipAlertsBanner } from '@/components/payslip/PayslipAlertsBanner';
@@ -701,6 +702,26 @@ export default function PayslipEdit() {
               {validateBusy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
               Valider le bulletin
             </Button>
+          ) : null}
+          {isRH && payslip.peut_etre_debloque ? (
+            <DebloquerBulletinButton
+              payslip={payslip}
+              onDebloque={(bulletin) => {
+                appliquer(bulletin);
+                invaliderListes();
+              }}
+              onEchec={(error) => {
+                if (estBulletinIntrouvable(error)) void bulletinRemplace(payslip);
+                else {
+                  toast({
+                    title: 'Déblocage impossible',
+                    description: messageDErreur(error, 'Le bulletin n’a pas pu être débloqué'),
+                    variant: 'destructive',
+                  });
+                  void recharger();
+                }
+              }}
+            />
           ) : null}
           <RegeneratePayslipButton
             employeeId={payslip.employee_id}

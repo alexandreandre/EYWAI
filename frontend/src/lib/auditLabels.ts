@@ -4,6 +4,7 @@ export const ACTIONS_LABELS: Record<string, string> = {
   "employee.update": "Modification salarié",
   "employee.delete": "Suppression salarié",
   "payslip.validate": "Validation bulletin",
+  "payslip.unlock": "Déblocage d'un bulletin validé",
   "payslip.generate": "Génération bulletin",
   "absence.validate": "Validation absence",
   "absence.reject": "Refus absence",

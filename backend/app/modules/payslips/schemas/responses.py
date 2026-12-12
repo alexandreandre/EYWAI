@@ -153,8 +153,10 @@ class PayslipDetail(BaseModel):
     #: Mois à deux contrats (D3) : le contrat rangé de ce bulletin, nul pour le
     #: contrat de la fiche. La régénération le renvoie.
     contract_period_id: str | None = None
-    #: Remis : le salarié le voit, il ne se modifie plus (D4).
+    #: Remis : le salarié le voit, il ne se modifie plus (D4) sans être débloqué.
     bulletin_remis: bool = False
+    #: Validé et calculé par Martine : « Débloquer le bulletin » est proposé à la RH.
+    peut_etre_debloque: bool = False
     #: Phrase à afficher quand le mois précédent a changé depuis le calcul de
     #: ce bulletin (cumuls qui ne se suivent plus) ; None sinon.
     a_regenerer: str | None = None

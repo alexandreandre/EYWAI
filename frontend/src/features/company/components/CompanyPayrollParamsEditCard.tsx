@@ -347,8 +347,8 @@ export function CompanyPayrollParamsEditCard({
           </Select>
           <Aide>
             Le salarié voit son bulletin validé à cette date, et en est prévenu ; celui de son départ,
-            dès la validation. Dès qu&apos;il est visible, le bulletin ne se modifie plus : une erreur
-            se corrige le mois suivant.
+            dès la validation. Dès qu&apos;il est visible, le bulletin ne se modifie plus : pour le
+            corriger, ouvrez-le et cliquez sur « Débloquer », ou régularisez le mois suivant.
           </Aide>
         </div>
 
