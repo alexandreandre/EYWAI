@@ -5,7 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import type { EmployeeProfileEditFormValues } from '@/features/employee-detail/components/employeeProfileEditSchema';
-import { joursAttendus, RETRAITE_PROGRESSIVE_VIDE } from '@/features/employee-detail/components/retraiteProgressive';
+import { forfaitAReprendre, joursAttendus, RETRAITE_PROGRESSIVE_VIDE } from '@/features/employee-detail/components/retraiteProgressive';
 
 type Cle = 'vieillesse_temps_plein' | 'complementaire_temps_plein' | 'prise_en_charge_part_salariale';
 
@@ -57,7 +57,7 @@ export function RetraiteProgressiveFields({
   const reglage = useWatch({ control, name: 'specificites_paie.retraite_progressive' }) ?? RETRAITE_PROGRESSIVE_VIDE;
   const jours = joursAttendus(reglage);
   const forfaitSaisi = Number(String(joursForfait ?? '').replace(',', '.')) || 218;
-  const forfaitAReprendre = isForfaitJour && reglage.actif && jours !== null && Math.abs(forfaitSaisi - jours) > 1;
+  const aReprendre = isForfaitJour && reglage.actif && forfaitAReprendre(reglage, forfaitSaisi);
 
   return (
     <div className="space-y-3 rounded-md border p-4">
@@ -123,9 +123,9 @@ export function RetraiteProgressiveFields({
             />
           </div>
 
-          {forfaitAReprendre ? (
+          {aReprendre ? (
             <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-              À {reglage.quotite} %, le forfait est de {jours} jours par an ; la fiche en compte {forfaitSaisi}. Le
+              À {reglage.quotite} %, le forfait est d’environ {jours} jours par an ; la fiche en compte {forfaitSaisi}. Le
               salaire et les jours du bulletin suivent la fiche : modifiez les jours du forfait et le salaire si le
               temps de travail a changé.
             </p>

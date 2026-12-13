@@ -291,7 +291,7 @@ class AcquitAlertRequest(BaseModel):
 class DebloquerBulletinRequest(BaseModel):
     """Pourquoi un bulletin validé repasse en brouillon (facultatif, gardé à l'historique)."""
 
-    motif: str | None = Field(None, max_length=300)
+    motif: str | None = Field(default=None, max_length=300)
 
 
 class ValidationGroupeeRequest(BaseModel):

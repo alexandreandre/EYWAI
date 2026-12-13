@@ -13,7 +13,7 @@ import { useToast } from '@/hooks/use-toast';
 import { getUserErrorMessage } from '@/lib/errorMessages';
 import { queryKeys } from '@/lib/queryKeys';
 import { phraseSalariesReglePropre } from '@/features/employee-detail/components/regleHeuresSup';
-import { etatInterrupteurCompteur, reglageCompteur } from '../lib/compteurRecuperation';
+import { compteurUneHeurePourUne, etatInterrupteurCompteur, reglageCompteur } from '../lib/compteurRecuperation';
 
 type Choix = 'payees' | 'premieres' | 'compteur';
 
@@ -180,7 +180,10 @@ export default function HeuresSupRecuperationCard() {
               </div>
             ) : null}
             <p>
-              Une heure sup à 25 % donne 1 h 15 de repos, à 50 % 1 h 30. Le bulletin affiche les
+              {choix === 'compteur' && compteurUneHeurePourUne(data)
+                ? 'Une heure en plus donne une heure au compteur, jusqu’au plafond ; au-delà, les heures sont payées majorées.'
+                : 'Une heure sup à 25 % donne 1 h 15 de repos, à 50 % 1 h 30.'}{' '}
+              Le bulletin affiche les
               heures acquises, les heures prises et le solde. Pour un salarié et un mois, vous
               pourrez toujours payer au lieu de mettre au compteur, depuis son bulletin.
             </p>

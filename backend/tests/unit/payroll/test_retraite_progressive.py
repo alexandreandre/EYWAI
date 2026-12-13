@@ -14,6 +14,7 @@ import pytest
 from app.modules.payroll.engine.retraite_progressive import (
     COTI_IDS_SURCOTISATION,
     ReglageRetraiteProgressive,
+    SalairesTempsPlein,
     assiettes_dsn,
     lignes_de_surcotisation,
     lire_reglage,
@@ -139,7 +140,7 @@ BAREME = [
 def _lignes(reglage, salaires, brut=2000.0, plafond=4005.0):
     return lignes_de_surcotisation(
         reglage, salaires, cotisations_du_bareme=BAREME, brut=brut, plafond=plafond,
-        assiette_plafonnee=min(brut, plafond), assiette_tranche_2=0.0, assiette_cet=0.0,
+        assiette_plafonnee=min(brut, plafond), assiette_tranche_2=0.0,
         calculer_ligne=_calculer_une_ligne,
     )
 
@@ -312,13 +313,14 @@ def test_complementaire_au_dela_du_plafond_tranche_2_et_cet():
         l["coti_id"]: l
         for l in lignes_de_surcotisation(
             reglage, s, cotisations_du_bareme=bareme, brut=2068.12, plafond=4005.0,
-            assiette_plafonnee=2068.12, assiette_tranche_2=0.0, assiette_cet=0.0,
+            assiette_plafonnee=2068.12, assiette_tranche_2=0.0,
             calculer_ligne=_calculer_une_ligne,
         )
     }
     assert lignes["surcotisation_retraite_comp_t1"]["base"] == 1936.88
     assert lignes["surcotisation_retraite_comp_t2"]["base"] == 131.24
-    assert lignes["surcotisation_cet"]["base"] == 4136.24
+    # CET : le seul supplément (FAQ Agirc-Arrco), pas tout le salaire temps plein.
+    assert lignes["surcotisation_cet"]["base"] == 2068.12
     # Base DSN : 24 = plafond − base 02 ; 22 = temps plein − réel.
     assert lignes["surcotisation_retraite_comp_t1"]["assiette_base_dsn"] == 1936.88
     assert lignes["surcotisation_retraite_comp_t2"]["assiette_base_dsn"] == 2068.12
@@ -486,3 +488,89 @@ def test_complementaire_seule_au_forfait_sous_1_7_smic_alerte_au_bulletin(banc_a
     donnees = banc.generer("forfait_jours", fiche_en_plus=_fiche("forfait_jours", reglage))
     assert "retraite_progressive_complementaire_seule_sous_1_7_smic" in alertes(donnees)
     assert {l["coti_id"] for l in _surcotisations(donnees)} >= {"surcotisation_retraite_comp_t1"}
+
+
+# --- Circulaire 2025-6 et FAQ Agirc-Arrco (12/12/2026) --------------------
+
+#: Taux de la FAQ (2019), part salariale et patronale réunies.
+BAREME_FAQ = [
+    {"id": "retraite_comp_t1", "libelle": "Retraite complémentaire T1", "salarial": 0.0787, "patronal": 0.0},
+    {"id": "ceg_t1", "libelle": "CEG T1", "salarial": 0.0215, "patronal": 0.0},
+    {"id": "retraite_comp_t2", "libelle": "Retraite complémentaire T2", "salarial": 0.2159, "patronal": 0.0},
+    {"id": "ceg_t2", "libelle": "CEG T2", "salarial": 0.027, "patronal": 0.0},
+    {"id": "cet", "libelle": "CET", "salarial": 0.0035, "patronal": 0.0},
+    {"id": "apec", "libelle": "Apec", "salarial": 0.0006, "patronal": 0.0},
+]
+
+
+def test_faq_agirc_arrco_exemple_2_au_centime():
+    """Cadre au forfait, 2 720 € pour 3 400 €, plafond de 3 377 € : 74,21 € sur le supplément."""
+    reglage = _reglage(quotite=0.8, vieillesse_temps_plein=False, complementaire_temps_plein=True)
+    lignes = lignes_de_surcotisation(
+        reglage, SalairesTempsPlein(None, 3400.0, 0.8), cotisations_du_bareme=BAREME_FAQ,
+        brut=2720.0, plafond=3377.0, assiette_plafonnee=2720.0, assiette_tranche_2=0.0,
+        calculer_ligne=_calculer_une_ligne,
+    )
+    bases = {l["coti_id"]: l["base"] for l in lignes}
+    assert bases == {
+        "surcotisation_retraite_comp_t1": 657.0, "surcotisation_ceg_t1": 657.0,
+        "surcotisation_retraite_comp_t2": 23.0, "surcotisation_ceg_t2": 23.0,
+        "surcotisation_cet": 680.0, "surcotisation_apec": 680.0,
+    }
+    assert sum(l["montant_salarial"] for l in lignes) == pytest.approx(74.21, abs=0.015)
+
+
+def test_temps_plein_sous_le_plafond_apec_sans_cet():
+    reglage = _reglage(quotite=0.8, vieillesse_temps_plein=False, complementaire_temps_plein=True)
+    lignes = lignes_de_surcotisation(
+        reglage, SalairesTempsPlein(None, 3000.0, 0.8), cotisations_du_bareme=BAREME_FAQ,
+        brut=2400.0, plafond=3377.0, assiette_plafonnee=2400.0, assiette_tranche_2=0.0,
+        calculer_ligne=_calculer_une_ligne,
+    )
+    bases = {l["coti_id"]: l["base"] for l in lignes}
+    assert bases == {
+        "surcotisation_retraite_comp_t1": 600.0, "surcotisation_ceg_t1": 600.0, "surcotisation_apec": 600.0,
+    }
+
+
+def test_forfait_de_la_societe_sous_218_jours():
+    """214 jours dans l'entreprise, 171 au contrat à 80 % : × 214 / 171, sans fausse alerte."""
+    s = salaires_temps_plein(
+        _reglage(quotite=0.8, vieillesse_temps_plein=False, complementaire_temps_plein=True),
+        brut=3244.48, au_forfait_jours=True, jours_forfait=171, heures_contrat_mois=151.67,
+        heures_complementaires_mois=0.0, smic_horaire=SMIC_HORAIRE, jours_forfait_societe=214,
+    )
+    assert s.complementaire == round(3244.48 * 214 / 171, 2) == 4060.34
+    assert s.alertes == ()
+    # Un forfait de société au-delà de 218 jours ne relève pas le plafond de la circulaire.
+    s = salaires_temps_plein(
+        _reglage(quotite=0.5, vieillesse_temps_plein=False, complementaire_temps_plein=True),
+        brut=3244.48, au_forfait_jours=True, jours_forfait=109, heures_contrat_mois=151.67,
+        heures_complementaires_mois=0.0, smic_horaire=SMIC_HORAIRE, jours_forfait_societe=230,
+    )
+    assert s.complementaire == round(3244.48 * 2, 2)
+
+
+def test_salaire_temps_plein_saisi_ne_leve_pas_la_limite_de_1_7_smic():
+    """La limite porte sur le salaire réel : la base reste fermée, la complémentaire suit l'accord."""
+    s = salaires_temps_plein(
+        _reglage(quotite=0.8, complementaire_temps_plein=True, salaire_temps_plein=4055.6),
+        brut=3244.48, au_forfait_jours=True, jours_forfait=171, heures_contrat_mois=151.67,
+        heures_complementaires_mois=0.0, smic_horaire=SMIC_HORAIRE, jours_forfait_societe=214,
+    )
+    assert s.base is None and s.complementaire == 4055.6
+    assert [a["code"] for a in s.alertes] == ["retraite_progressive_forfait_au_dela_1_7_smic"]
+
+
+def test_bulletin_forfait_lit_le_forfait_de_la_societe_et_l_apec_des_cadres(banc_agirc_arrco, monkeypatch):
+    import app.modules.payroll.documents.payslip_run_forfait as run
+
+    monkeypatch.setattr(run, "jours_du_forfait_de_la_societe", lambda _company_id: 214.0)
+    reglage = {"actif": True, "quotite": 0.8, "date_debut": "2026-10-01", "complementaire_temps_plein": True}
+    fiche = _fiche("forfait_jours", reglage)
+    fiche["salaire_de_base"] = {"valeur": 3244.48}
+    fiche["specificites_paie"]["forfait_annual_days"] = 171
+    donnees = banc_agirc_arrco.generer("forfait_jours", fiche_en_plus=fiche)
+    bases = {l["coti_id"]: l["base"] for l in _cotisations(donnees) if l.get("coti_id", "").startswith("surcotisation_")}
+    assert bases["surcotisation_retraite_comp_t1"] == round(min(4060.34, 4005.0) - 3244.48, 2)
+    assert "surcotisation_vieillesse_plafonnee" not in bases

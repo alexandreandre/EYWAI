@@ -366,6 +366,10 @@ FORFAIT_SEULEMENT: dict[str, dict[str, str]] = {
         "_diviseur_jour_absence": "la valeur d'un jour de forfait",
         "get_forfait_annual_days_adjusted": "forfait réduit des congés d'ancienneté",
         "jours_du_forfait_pour_reduction": "jours du forfait pour la réduction générale",
+        "jours_du_forfait_de_la_societe": "forfait à temps plein de la société, pour la retraite progressive ; "
+        "aux heures, le temps plein vient du rapport des heures",
+        "lire_reglage": "retraite progressive : ne sert ici qu'à lire le forfait de la société ; la surcotisation "
+        "elle-même est dans calculer_cotisations, commune aux deux",
         "heures_reduction_du_mois": "SMIC de référence du forfait",
         "heures_reduction_forfait_jours": "idem",
         "poser_le_depart_du_forfait": "le départ au mois civil",

@@ -196,6 +196,8 @@ REGLES: Dict[str, Regle] = {
     "surcotisation_retraite_comp_t2": Regle(CODE_AGIRC_ARRCO, BASE_BRUTE_SPECIFIQUE),
     "surcotisation_ceg_t2": Regle(CODE_AGIRC_ARRCO, BASE_BRUTE_SPECIFIQUE),
     "surcotisation_cet": Regle(CODE_AGIRC_ARRCO, BASE_BRUTE_SPECIFIQUE),
+    # « Montant de cotisation Agirc-Arrco, y compris Apec » (FAQ Agirc-Arrco).
+    "surcotisation_apec": Regle(CODE_AGIRC_ARRCO, BASE_BRUTE_SPECIFIQUE),
 }
 
 #: Lignes de surcotisation de la retraite progressive (engine/retraite_progressive).

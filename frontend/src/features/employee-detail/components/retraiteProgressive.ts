@@ -146,3 +146,17 @@ export function joursAttendus(saisie: Partial<RetraiteProgressiveForm> | undefin
   const quotite = quotiteSaisie(complet(saisie).quotite);
   return quotite === null || Number.isNaN(quotite) ? null : Math.round(quotite * 218);
 }
+
+/**
+ * Le forfait de la fiche ne suit pas la quotité. Le temps plein d'une société va
+ * de 205 à 218 jours (214 à Cartol) : 171 jours à 80 % ne se signalent pas.
+ */
+export function forfaitAReprendre(
+  saisie: Partial<RetraiteProgressiveForm> | undefined,
+  joursDeLaFiche: number,
+): boolean {
+  const quotite = quotiteSaisie(complet(saisie).quotite);
+  if (quotite === null || Number.isNaN(quotite)) return false;
+  const tempsPlein = joursDeLaFiche / quotite;
+  return tempsPlein > 219.5 || tempsPlein < 205;
+}

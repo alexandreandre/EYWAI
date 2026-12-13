@@ -100,6 +100,7 @@ COTI_TO_ORGANISME: Dict[str, str] = {
     "surcotisation_ceg_t1": ORGANISME_RETRAITE,
     "surcotisation_ceg_t2": ORGANISME_RETRAITE,
     "surcotisation_cet": ORGANISME_RETRAITE,
+    "surcotisation_apec": ORGANISME_RETRAITE,
     # --- Retraite supplémentaire ---
     "retraite_sup": ORGANISME_RETRAITE_SUP,
     "retraite_supplementaire": ORGANISME_RETRAITE_SUP,

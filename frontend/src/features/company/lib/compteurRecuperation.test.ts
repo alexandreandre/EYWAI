@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  compteurUneHeurePourUne,
   etatInterrupteurCompteur,
   phraseCompteurCoupe,
   reglageCompteur,
@@ -102,5 +103,26 @@ describe('phraseCompteurCoupe', () => {
       }),
     ).toBeNull();
     expect(phraseCompteurCoupe(undefined)).toBeNull();
+  });
+});
+
+describe('compteurUneHeurePourUne', () => {
+  const REPORTE = {
+    hour_account_enabled: true,
+    hs_routing_policy: 'account_all',
+    account_credit_source: 'surplus_over_modulated',
+    max_account_balance_hours: 14,
+  } as const;
+
+  it('le compteur de modulation reporté vaut une heure pour une', () => {
+    expect(compteurUneHeurePourUne(REPORTE)).toBe(true);
+  });
+
+  it('les autres compteurs portent la majoration', () => {
+    expect(compteurUneHeurePourUne({ ...REPORTE, account_credit_source: 'overtime_only' })).toBe(false);
+    expect(compteurUneHeurePourUne({ ...REPORTE, hs_routing_policy: 'franchise' })).toBe(false);
+    expect(compteurUneHeurePourUne({ ...REPORTE, max_account_balance_hours: null })).toBe(false);
+    expect(compteurUneHeurePourUne({ ...REPORTE, hour_account_enabled: false })).toBe(false);
+    expect(compteurUneHeurePourUne(undefined)).toBe(false);
   });
 });

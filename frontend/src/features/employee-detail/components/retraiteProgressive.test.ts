@@ -4,6 +4,7 @@ import {
   MESSAGE_AUCUNE_COTISATION,
   RETRAITE_PROGRESSIVE_VIDE,
   erreursRetraiteProgressive,
+  forfaitAReprendre,
   joursAttendus,
   quotiteSaisie,
   retraiteProgressiveDuFormulaire,
@@ -81,5 +82,15 @@ describe('retraite progressive : réglage de la fiche', () => {
 
   it('donne les jours du forfait attendus (218 à temps plein)', () => {
     expect(joursAttendus(COCHE)).toBe(109);
+  });
+
+  it('le forfait de la fiche suit la quotité, pour un temps plein de 214 ou de 218 jours', () => {
+    const a80 = { ...COCHE, quotite: '80' };
+    expect(forfaitAReprendre(a80, 171)).toBe(false);
+    expect(forfaitAReprendre(a80, 174)).toBe(false);
+    expect(forfaitAReprendre(a80, 214)).toBe(true);
+    expect(forfaitAReprendre(a80, 109)).toBe(true);
+    expect(forfaitAReprendre(COCHE, 109)).toBe(false);
+    expect(forfaitAReprendre({ ...COCHE, quotite: '' }, 214)).toBe(false);
   });
 });

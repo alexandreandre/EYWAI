@@ -91,3 +91,26 @@ export function phraseCompteurCoupe(
   if (etatInterrupteurCompteur(reglage).allume) return null;
   return 'Pas de ligne Récupération : la société ne tient pas de compteur de récupération. Il s’allume dans Société › Paie › Temps de travail, carte Heures supplémentaires (« Tenir un compteur de récupération »).';
 }
+
+/**
+ * Compteur de modulation reporté (Cartol) : une heure en plus vaut une heure au
+ * compteur, sans majoration. Même règle que `est_compteur_reporte` du moteur.
+ */
+export function compteurUneHeurePourUne(
+  reglages:
+    | Partial<
+        Pick<
+          ModulationSettings,
+          'hour_account_enabled' | 'hs_routing_policy' | 'account_credit_source' | 'max_account_balance_hours'
+        >
+      >
+    | null
+    | undefined,
+): boolean {
+  return (
+    reglages?.hour_account_enabled === true &&
+    reglages.hs_routing_policy === 'account_all' &&
+    reglages.account_credit_source === 'surplus_over_modulated' &&
+    typeof reglages.max_account_balance_hours === 'number'
+  );
+}

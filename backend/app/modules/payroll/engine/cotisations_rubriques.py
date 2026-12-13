@@ -53,6 +53,7 @@ COTI_ID_TO_RUBRIQUE: Dict[str, str] = {
     "surcotisation_ceg_t1": "retraite",
     "surcotisation_ceg_t2": "retraite",
     "surcotisation_cet": "retraite",
+    "surcotisation_apec": "retraite",
     "allocations_familiales": "famille",
     "assurance_chomage": "chomage",
     "chomage": "chomage",

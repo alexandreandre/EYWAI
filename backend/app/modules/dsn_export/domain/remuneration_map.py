@@ -142,7 +142,10 @@ def analyser_absences(payslip_data: Dict[str, Any]) -> Absences:
         heures = _f(ligne.get("quantite"))
         if perte <= 0:
             explication = str(ligne.get("explication") or "").lower()
-            if gain > 0 and ("maintien" in libelle or explication.startswith("absence")):
+            # « Maintien employeur activité partielle » complète l'indemnité : il ne
+            # rend rien de la retenue d'une absence.
+            maintien = "maintien" in libelle and "partielle" not in libelle
+            if gain > 0 and (maintien or explication.startswith("absence")):
                 # Maintien de salaire, ou retenue plafonnée au salaire du mois :
                 # rend une partie de ce que l'absence avait retiré.
                 resultat.compensations += gain

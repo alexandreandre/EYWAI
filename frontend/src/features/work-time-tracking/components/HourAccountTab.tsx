@@ -7,7 +7,9 @@ import {
   getEmployeeModulationMovements,
   getModulationOverview,
   getOpeningBalances,
+  getModulationSettings,
 } from '@/api/modulation';
+import { compteurUneHeurePourUne } from '@/features/company/lib/compteurRecuperation';
 import { useCompany } from '@/contexts/CompanyContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -99,6 +101,12 @@ export function HourAccountTab({
   } = useQuery({
     queryKey: queryKeys.modulationOverview(companyId, year),
     queryFn: () => getModulationOverview(year),
+    enabled: Boolean(companyId),
+  });
+
+  const { data: reglages } = useQuery({
+    queryKey: queryKeys.modulationSettings(companyId),
+    queryFn: getModulationSettings,
     enabled: Boolean(companyId),
   });
 
@@ -234,10 +242,10 @@ export function HourAccountTab({
         dans l&apos;onglet « Plafond annuel ».
       </p>
       <p className="text-sm text-muted-foreground">
-        Une heure sup à 25 % donne 1 h 15 au compteur, à 50 % 1 h 30 : quand le salarié récupère,
-        son salaire est maintenu sur ces heures. Il reçoit donc exactement ce que l&apos;heure sup
-        payée lui aurait rapporté (1 h à 25 % payée = 1 h 15 de salaire). Pour poser une
-        récupération : calendrier du salarié, « Poser une récupération ».
+        {compteurUneHeurePourUne(reglages)
+          ? 'Une heure en plus donne une heure au compteur, jusqu’au plafond ; au-delà, les heures sont payées majorées. Quand le salarié récupère, son salaire est maintenu sur ces heures.'
+          : 'Une heure sup à 25 % donne 1 h 15 au compteur, à 50 % 1 h 30 : quand le salarié récupère, son salaire est maintenu sur ces heures. Il reçoit donc exactement ce que l’heure sup payée lui aurait rapporté (1 h à 25 % payée = 1 h 15 de salaire).'}{' '}
+        Pour poser une récupération : calendrier du salarié, « Poser une récupération ».
       </p>
       <p className="text-sm text-muted-foreground" data-testid="compteur-quand">
         Le compteur se remplit au calcul du bulletin : les heures sup de la période de paie y

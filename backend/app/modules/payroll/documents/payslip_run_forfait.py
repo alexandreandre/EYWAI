@@ -57,6 +57,7 @@ from app.modules.payroll.engine.calcul_reduction_generale import (
     rapport_salaires_forfait_jours,
 )
 from app.modules.payroll.engine.forfait_individuel import jours_du_forfait_de_la_fiche
+from app.modules.payroll.engine.retraite_progressive import lire_reglage
 from app.modules.payroll.engine.lectures import lire_ou_arreter
 from app.modules.payroll.engine.ijss_bulletin import build_rappel_ijss_net_prime
 from app.modules.activite_partielle.domain.calcul import CLE_CALCUL_INDEMNITE
@@ -231,6 +232,11 @@ def jours_du_forfait_pour_reduction(contexte: ContextePaie, company_id: str | No
     de_la_fiche = jours_du_forfait_de_la_fiche((contexte.contrat or {}).get("specificites_paie"))
     if de_la_fiche is not None:
         return de_la_fiche
+    return jours_du_forfait_de_la_societe(company_id)
+
+
+def jours_du_forfait_de_la_societe(company_id: str | None) -> float:
+    """Forfait à temps plein de la société (`company_leave_settings`)."""
     from app.modules.absences.domain.leave_policy import DEFAULT_LEAVE_POLICY
 
     if not company_id:
@@ -763,6 +769,10 @@ def run_payslip_generation_forfait(
     # ont leur régime : réduction salariale, déduction patronale (sept heures par jour),
     # exonération d'impôt (BOSS, § 160 et 580).
     jours_du_forfait = jours_du_forfait_pour_reduction(contexte, company_id)
+    if lire_reglage((contexte.contrat or {}).get("specificites_paie")) is not None:
+        # Retraite progressive : le temps plein est celui de la société (214 jours
+        # par exemple), pas 218 (circulaire Agirc-Arrco 2025-6).
+        contexte.jours_forfait_societe = jours_du_forfait_de_la_societe(company_id)
     rachat = rachat_du_mois(
         primes_soumises, contexte, jours_du_forfait=jours_du_forfait, annee=year, mois=month
     )

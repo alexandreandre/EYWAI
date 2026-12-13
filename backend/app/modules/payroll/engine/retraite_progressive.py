@@ -37,8 +37,13 @@ Textes ouverts le 26/11/2026 :
   limite l'accès au dispositif du régime de base à ceux dont la rémunération
   n'excède pas 1,7 SMIC »). Le salaire temps plein vaut alors 1,7 SMIC mensuel.
 - Agirc-Arrco, avenant 23 (circulaire 2025-6) : au forfait jours réduit, assiette
-  = rémunération × 218 / jours du forfait, dans la limite de huit plafonds, même
-  au-delà de 1,7 SMIC.
+  = rémunération × « (218 (ou le nombre de jours correspondant à un temps plein dans
+  l'entreprise si inférieur à 218) / nombre de jours de forfait », dans la limite de
+  huit plafonds, même au-delà de 1,7 SMIC.
+- FAQ Agirc-Arrco « Salarié à temps partiel cotisant à temps plein » (ouverte le
+  12/12/2026), exemples 1 et 2 : CET et Apec portent sur le seul supplément (680 €
+  pour 3 400 − 2 720), même quand le salaire réel reste sous le plafond. Les
+  montants officiels, 71,49 € et 74,21 €, ne tombent justes qu'ainsi.
 - DSN (fiche net-entreprises v2.1) : base 22 = différentiel déplafonné, base 24 =
   différentiel plafonné (plafond entier − base 02), CTP 288 ; S21.G00.40.044.
 - CSS R161-19-6, I (édition codes.droit.org du 20/11/2026) : « La quotité de temps
@@ -86,6 +91,8 @@ QUOTITE_MIN_POURCENT, QUOTITE_MAX_POURCENT = 40, 80
 COEFFICIENT_SMIC_FORFAIT = 1.7
 #: Limite de l'assiette Agirc-Arrco (ANI du 17/11/2017, art. 32 : huit plafonds).
 FACTEUR_PLAFOND_COMPLEMENTAIRE = 8
+#: Limite de l'assiette de l'Apec : quatre plafonds, comme sur le salaire réel.
+FACTEUR_PLAFOND_APEC = 4
 
 #: Cotisations du barème suivies, et la ligne de surcotisation qu'elles donnent.
 #: (identifiant du barème, identifiant de la surcotisation, assiette « p » ou « d »).
@@ -101,6 +108,8 @@ COMPLEMENTAIRE: Tuple[Tuple[str, str, str], ...] = (
     ("retraite_comp_t2", "surcotisation_retraite_comp_t2", "t2"),
     ("ceg_t2", "surcotisation_ceg_t2", "t2"),
     ("cet", "surcotisation_cet", "cet"),
+    # Cadres seulement : l'appelant retire l'Apec du barème des autres.
+    ("apec", "surcotisation_apec", "apec"),
 )
 #: Toutes les lignes que ce module peut poser (rubrique « Retraite », DSN).
 COTI_IDS_SURCOTISATION = frozenset(s for _, s, _ in VIEILLESSE_DE_BASE + COMPLEMENTAIRE)
@@ -216,12 +225,18 @@ def salaires_temps_plein(
     heures_contrat_mois: float,
     heures_complementaires_mois: float,
     smic_horaire: float,
+    jours_forfait_societe: Optional[float] = None,
 ) -> SalairesTempsPlein:
-    """Salaire temps plein de la vieillesse de base et de la complémentaire."""
+    """Salaire temps plein de la vieillesse de base et de la complémentaire.
+
+    ``jours_forfait_societe`` : le forfait à temps plein de l'entreprise (214 jours
+    par exemple) ; il remplace 218 quand il est plus bas (circulaire 2025-6).
+    """
     alertes: List[Dict[str, Any]] = []
     heures_temps_plein = lc.DUREE_LEGALE_HEBDO * 52 / 12
+    jours_temps_plein = float(min(jours_forfait_societe or lc.JOURS_FORFAIT_LEGAL, lc.JOURS_FORFAIT_LEGAL))
     if au_forfait_jours:
-        quotite_fiche = (jours_forfait / lc.JOURS_FORFAIT_LEGAL) if jours_forfait else None
+        quotite_fiche = (jours_forfait / jours_temps_plein) if jours_forfait else None
     else:
         quotite_fiche = (heures_contrat_mois / heures_temps_plein) if heures_contrat_mois else None
         if quotite_fiche is not None and quotite_fiche >= 0.9999:
@@ -237,9 +252,12 @@ def salaires_temps_plein(
         quotite_fiche is None or abs(quotite_fiche - reglage.quotite) > 0.01
     ):
         if au_forfait_jours:
-            jours = jours_forfait or lc.JOURS_FORFAIT_LEGAL
-            detail = f"le forfait de la fiche est de {jours:g} jours ({jours / lc.JOURS_FORFAIT_LEGAL * 100:.0f} % de 218)"
-            attendu = f"{round(reglage.quotite * lc.JOURS_FORFAIT_LEGAL):d} jours"
+            jours = jours_forfait or jours_temps_plein
+            detail = (
+                f"le forfait de la fiche est de {jours:g} jours "
+                f"({jours / jours_temps_plein * 100:.0f} % de {jours_temps_plein:g})"
+            )
+            attendu = f"{round(reglage.quotite * jours_temps_plein):d} jours"
         else:
             detail = f"le contrat de la fiche est de {heures_contrat_mois:.2f} h par mois"
             attendu = f"{reglage.quotite * heures_temps_plein:.2f} h par mois"
@@ -273,15 +291,12 @@ def salaires_temps_plein(
             "la vieillesse de base, ou vérifiez l'accord (Agirc-Arrco, avenant 23).",
         ))
 
-    if reglage.salaire_temps_plein is not None:
-        if reglage.vieillesse_temps_plein:
-            base = reglage.salaire_temps_plein
-        if reglage.complementaire_temps_plein:
-            complementaire = reglage.salaire_temps_plein
-    elif au_forfait_jours:
+    if au_forfait_jours:
         if reglage.vieillesse_temps_plein:
             seuil = COEFFICIENT_SMIC_FORFAIT * smic_horaire
             heures_considerees = brut / seuil if seuil > 0 else 0.0
+            # Le salaire temps plein saisi ne lève pas la limite : elle porte sur le
+            # salaire réel (L241-3-1, D241-1-1).
             if seuil <= 0 or heures_considerees >= heures_temps_plein:
                 alertes.append(_alerte(
                     "retraite_progressive_forfait_au_dela_1_7_smic",
@@ -290,12 +305,21 @@ def salaires_temps_plein(
                     f"{_euros(brut)}. Aucune surcotisation de base n'est posée. La retraite "
                     "complémentaire reste possible (Agirc-Arrco, avenant 23).",
                 ))
+            elif reglage.salaire_temps_plein is not None:
+                base = reglage.salaire_temps_plein
             else:
                 base = brut * heures_temps_plein / heures_considerees
         if reglage.complementaire_temps_plein:
-            jours = jours_forfait or (quotite * lc.JOURS_FORFAIT_LEGAL if quotite else None)
-            if jours:
-                complementaire = brut * lc.JOURS_FORFAIT_LEGAL / jours
+            jours = jours_forfait or (quotite * jours_temps_plein if quotite else None)
+            if reglage.salaire_temps_plein is not None:
+                complementaire = reglage.salaire_temps_plein
+            elif jours:
+                complementaire = brut * jours_temps_plein / jours
+    elif reglage.salaire_temps_plein is not None:
+        if reglage.vieillesse_temps_plein:
+            base = reglage.salaire_temps_plein
+        if reglage.complementaire_temps_plein:
+            complementaire = reglage.salaire_temps_plein
     else:
         heures_remunerees = heures_contrat_mois + max(0.0, heures_complementaires_mois)
         if 0 < heures_remunerees < heures_temps_plein:
@@ -371,7 +395,6 @@ def lignes_de_surcotisation(
     plafond: float,
     assiette_plafonnee: float,
     assiette_tranche_2: float,
-    assiette_cet: float,
     calculer_ligne: Callable[..., Optional[Dict[str, Any]]],
 ) -> List[Dict[str, Any]]:
     """Les lignes « Surcotisation retraite progressive » du bulletin.
@@ -392,11 +415,14 @@ def lignes_de_surcotisation(
         tp = min(salaires.complementaire, FACTEUR_PLAFOND_COMPLEMENTAIRE * plafond)
         differentiels["t1"] = max(0.0, min(tp, plafond) - assiette_plafonnee)
         differentiels["t2"] = max(0.0, max(0.0, tp - plafond) - max(0.0, assiette_tranche_2))
-        # CET : due sur toute la rémunération quand elle dépasse le plafond ;
-        # la part réelle n'en payait pas si le brut restait dessous.
-        differentiels["cet"] = max(0.0, tp - assiette_cet) if tp > plafond else 0.0
+        # CET et Apec : sur le supplément seul (FAQ Agirc-Arrco, exemples 1 et 2).
+        # La CET ne se doit que si le temps plein dépasse le plafond.
+        supplement = max(0.0, tp - brut)
+        differentiels["cet"] = supplement if tp > plafond else 0.0
+        plafond_apec = FACTEUR_PLAFOND_APEC * plafond
+        differentiels["apec"] = max(0.0, min(tp, plafond_apec) - min(brut, plafond_apec))
         bases_dsn["t1"] = differentiels["t1"]
-        bases_dsn["t2"] = bases_dsn["cet"] = max(0.0, tp - brut)
+        bases_dsn["t2"] = bases_dsn["cet"] = bases_dsn["apec"] = supplement
 
     lignes: List[Dict[str, Any]] = []
     suivies = (VIEILLESSE_DE_BASE if salaires.base is not None else ()) + (

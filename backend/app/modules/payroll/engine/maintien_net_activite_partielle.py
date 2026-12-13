@@ -23,7 +23,8 @@ from typing import Any, Callable
 
 from app.modules.payroll.engine.activite_partielle import est_l_indemnite
 
-LIBELLE_COMPLEMENT = "Complément employeur activité partielle"
+#: « Maintien employeur » : le mot de la RH (Elsa, 03/12).
+LIBELLE_COMPLEMENT = "Maintien employeur activité partielle"
 IDCC_METALLURGIE = "3248"
 
 #: Première estimation des retenues salariales sur le complément (cadre, sous

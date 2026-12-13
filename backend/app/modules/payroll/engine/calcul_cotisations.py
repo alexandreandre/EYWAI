@@ -959,6 +959,17 @@ def _dernier_jour_du_mois_de_paie(contexte: ContextePaie) -> Optional[date]:
     return fin if isinstance(fin, date) else None
 
 
+def _apec_due(contexte: ContextePaie) -> bool:
+    """APEC réservée aux cadres au sens AGIRC (statut catégoriel DSN).
+
+    Un salarié « Cadre » en paie mais déclaré « Non-Cadre » en DSN (forfait jours
+    non cadre de la plasturgie, Mont Blanc, mai 2026) n'y est pas assujetti, même
+    si son statut de paie sert de base au calcul du brut forfait.
+    """
+    cat_dsn = (contexte.statut_categoriel_dsn or "").strip().lower()
+    return is_cadre(contexte.statut_salarie) and not ("non" in cat_dsn and "cadre" in cat_dsn)
+
+
 def _surcotisation_retraite_progressive(
     contexte: ContextePaie,
     brut_cotisable: float,
@@ -998,6 +1009,8 @@ def _surcotisation_retraite_progressive(
         heures_contrat_mois=(float(contexte.duree_hebdo_contrat or 0.0) * 52) / 12,
         heures_complementaires_mois=float(getattr(contexte, "heures_complementaires_mois", 0.0) or 0.0),
         smic_horaire=float(contexte.smic_horaire or 0.0),
+        # Posé par le générateur forfait ; absent, 218 jours.
+        jours_forfait_societe=getattr(contexte, "jours_forfait_societe", None) if au_forfait else None,
     )
     signaler(list(salaires.alertes) + alertes)
 
@@ -1013,14 +1026,13 @@ def _surcotisation_retraite_progressive(
     return lignes_de_surcotisation(
         reglage,
         salaires,
-        cotisations_du_bareme=cotisations_du_bareme,
+        cotisations_du_bareme=[
+            c for c in cotisations_du_bareme if c.get("id") != "apec" or _apec_due(contexte)
+        ],
         brut=float(brut_cotisable or 0.0),
         plafond=plafond,
         assiette_plafonnee=float(assiettes.get("brut_plafonne") or 0.0),
         assiette_tranche_2=float(assiettes.get("tranche_2") or 0.0),
-        assiette_cet=float(
-            assiettes.get("assiette_cet_du_mois", assiettes.get("assiette_cet")) or 0.0
-        ),
         calculer_ligne=_calculer_une_ligne,
     )
 
@@ -1133,15 +1145,7 @@ def calculer_cotisations(
 
         # Filtres d'application
         if coti_id == "apec":
-            # APEC réservée aux cadres au sens AGIRC (statut catégoriel DSN) : un
-            # salarié « Cadre » en paie mais déclaré « Non-Cadre » en DSN (forfait-
-            # jour non-cadre CCN plasturgie, cf. salarié 132/salarié 024/salarié 145/salarié 095 MBC
-            # mai 2026) n'y est pas assujetti, même si son statut de paie sert de
-            # base au calcul du brut forfait.
-            cat_dsn = (contexte.statut_categoriel_dsn or "").strip().lower()
-            if ("non" in cat_dsn and "cadre" in cat_dsn) or not is_cadre(
-                contexte.statut_salarie
-            ):
+            if not _apec_due(contexte):
                 continue
         elif coti_id == "prevoyance_cadre" and not is_cadre(contexte.statut_salarie):
             continue

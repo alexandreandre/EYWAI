@@ -16,6 +16,9 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - « Débloquer » sur la page d'un bulletin validé : il repasse en brouillon, se corrige, se régénère, puis se valide de nouveau. La version validée et le motif restent dans l'historique. Le salarié ne voit plus le bulletin jusqu'à la nouvelle validation.
 
 ### Corrigé
+- Retraite progressive, cotisations sur un temps plein : le forfait à temps plein est celui de la société (214 jours par exemple) quand il est sous 218, la CET et l'Apec portent sur le seul supplément, et la limite de 1,7 SMIC de la retraite de base vaut aussi quand le salaire temps plein est saisi à la main.
+- Activité partielle : la ligne du complément s'appelle « Maintien employeur activité partielle ».
+- Compteur de récupération : les écrans disent la règle de la société, une heure pour une quand le compteur de modulation est reporté.
 - Arrêts & IJ : un arrêt importé (DSN, ancien logiciel) affiche la subrogation qui s'applique, celle de la règle de la société, et non « non » d'office.
 - Un arrêt posé avec « Subrogation : non » garde ce choix, même quand il est validé par un autre chemin que la fenêtre de saisie.
 - Congé supplémentaire de naissance : il n'acquiert plus de congés payés (la loi ne le compte comme du travail que pour l'ancienneté), et le dixième ne reconstitue aucun salaire pour lui. L'avis « à vérifier » du bulletin devient une phrase sûre.
