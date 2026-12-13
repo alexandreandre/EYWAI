@@ -199,9 +199,11 @@ export interface ModelePermanentResult {
   employee_count: number;
   start_date: string;
   end_date: string;
+  /** Plans datés qui gardent leur période (horaire d'été déjà prévu). */
+  plans_dates_gardes?: string[];
 }
 
-/** Assigne un modèle de semaine à des salariés, à partir d'une date et sans fin. */
+/** Assigne un modèle à des salariés sans fin ; `depuis` : le 1er du mois affiché. */
 export async function poserModelePermanent(payload: {
   employee_ids: string[];
   template_id: string;

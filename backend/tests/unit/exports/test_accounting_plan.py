@@ -283,6 +283,14 @@ class TestFamillesDesBulletinsRecents:
         # Libellé de l'ancien logiciel (bulletins repris, juillet 2026).
         assert resolve_element_family("PRIME PARTAGE DE LA VALEUR") == FAMILLE_PPV
 
+    def test_remboursement_frais_de_transport_est_du_transport(self):
+        from app.modules.exports.domain.accounting_plan import (
+            FAMILLE_TRANSPORT,
+            resolve_element_family,
+        )
+
+        assert resolve_element_family("Remboursement frais de transport") == FAMILLE_TRANSPORT
+
     def test_prime_de_transport_est_du_transport(self):
         from app.modules.exports.domain.accounting_plan import (
             FAMILLE_TRANSPORT,

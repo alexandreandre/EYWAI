@@ -14,6 +14,7 @@ Un bulletin repris de l'ancien logiciel ne se débloque pas : il ne se recalcule
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from app.core.database import supabase
@@ -26,7 +27,10 @@ from app.modules.payslips.application.dto import (
     PayslipNotFoundError,
     UserContext,
 )
+from app.modules.payslips.domain.mise_a_disposition import remis_le_du_bulletin
+from app.modules.payslips.infrastructure.mise_a_disposition_queries import jour_de_la_societe
 from app.modules.payslips.infrastructure.readers import payslip_meta_reader
+from app.shared.domain.temps_local import aujourd_hui_local
 
 logger = get_logger(__name__)
 
@@ -42,12 +46,18 @@ def _resume(motif: str | None) -> str:
     return f"Bulletin validé débloqué : {motif}" if motif else "Bulletin validé débloqué pour correction"
 
 
+def _remise_passee(bulletin: dict[str, Any]) -> date | None:
+    """Le jour où le salarié a reçu cette version, s'il est passé."""
+    remis = remis_le_du_bulletin(bulletin, jour=jour_de_la_societe(bulletin.get("company_id")))
+    return remis if remis and remis <= aujourd_hui_local() else None
+
+
 def _lire(payslip_id: str) -> dict[str, Any] | None:
     r = (
         supabase.table("payslips")
         .select(
             "id, company_id, employee_id, year, month, status, payslip_data, url, "
-            "edit_history, pdf_storage_path"
+            "edit_history, pdf_storage_path, validated_at"
         )
         .eq("id", payslip_id)
         .maybe_single()
@@ -81,6 +91,7 @@ def debloquer_bulletin_for_user(
             edited_by_name=ctx.display_name(),
             changes_summary=_resume(motif),
             action=ACTION_DEBLOCAGE,
+            remis_le=_remise_passee(bulletin),
         )
         supabase.table("payslips").update({"status": "brouillon"}).eq(
             "id", payslip_id

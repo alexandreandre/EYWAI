@@ -139,13 +139,17 @@ def resolve_scope_employees(
     scope_ref: Optional[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
     """Retourne les salariés actifs d'une portée :
-    {id, statut, is_forfait_jour, first_name, last_name, team_id, service_id}.
+    {id, statut, is_forfait_jour, first_name, last_name, team_id, service_id,
+    hire_date, contract_end_date}.
 
     `is_forfait_jour` est la case qui dit le forfait jours : le statut ne vaut que
     « Cadre » ou « Non-Cadre » en base.
     """
     scope_ref = scope_ref or {}
-    select = "id, statut, is_forfait_jour, first_name, last_name, team_id, service_id"
+    select = (
+        "id, statut, is_forfait_jour, first_name, last_name, team_id, service_id, "
+        "hire_date, contract_end_date"
+    )
 
     if scope_type == "employees":
         ids = [str(x) for x in (scope_ref.get("employee_ids") or [])]
@@ -176,6 +180,23 @@ def resolve_scope_employees(
         q = q.eq("service_id", str(scope_ref["service_id"]))
     resp = q.execute()
     return resp.data or []
+
+
+def mois_des_bulletins_figes(employee_ids: List[str], depuis_annee: int) -> set[tuple[str, int, int]]:
+    """(salarié, année, mois) des bulletins validés ou repris, depuis une année."""
+    figes: set[tuple[str, int, int]] = set()
+    for i in range(0, len(employee_ids), 40):
+        resp = (
+            supabase.table("payslips")
+            .select("employee_id, year, month, status, origine")
+            .in_("employee_id", employee_ids[i : i + 40])
+            .gte("year", depuis_annee)
+            .execute()
+        )
+        for b in resp.data or []:
+            if str(b.get("status") or "") == "valide" or str(b.get("origine") or "") == "importe":
+                figes.add((str(b["employee_id"]), int(b["year"]), int(b["month"])))
+    return figes
 
 
 def find_employees_by_name(company_id: str, full_names: List[str]) -> Dict[str, str]:

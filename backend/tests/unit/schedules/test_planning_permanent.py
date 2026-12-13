@@ -55,6 +55,11 @@ class Base:
             return [self.salaries[i] for i in (ref or {}).get("employee_ids") or [] if i in self.salaries]
         return list(self.salaries.values())
 
+    figes: set[tuple[str, int, int]] = set()
+
+    def mois_des_bulletins_figes(self, _ids, _annee):
+        return self.figes
+
     # schedule_repository
     def get_schedules_for_months(self, employee_id, mois):
         return [
@@ -120,49 +125,131 @@ def test_l_alternance_ne_s_inverse_pas_quand_on_reprend_en_cours_de_plan(base):
     assert base.heures("e1", 2027, 1, 4) != base.heures("e1", 2027, 1, 11)
 
 
-def test_la_paie_prolonge_les_mois_sans_planning_seulement(base):
+DECEMBRE = {"mois_du_bulletin": (2026, 12), "aujourd_hui": date(2026, 12, 13)}
+
+
+def _complet(b: Base, qui: str, a: int, m: int, heures: float) -> None:
+    from calendar import monthrange
+
+    b.calendriers[(qui, a, m)] = [
+        {"jour": j, "type": "travail" if date(a, m, j).weekday() < 5 else "repos",
+         "heures_prevues": heures if date(a, m, j).weekday() < 5 else 0}
+        for j in range(1, monthrange(a, m)[1] + 1)
+    ]
+
+
+def test_la_paie_prolonge_sans_toucher_un_jour_deja_pose(base):
+    """Relecture du 13/12 : janvier vide, février saisi à 5 h. Février passait à 7 h."""
     _plan(base)
-    base.calendriers[("e1", 2027, 1)] = [{"jour": 4, "type": "travail", "heures_prevues": 5}]
-    fait = cg.prolonger_le_planning_permanent("c", "e1", aujourd_hui=date(2026, 12, 13))
-    assert fait["mois"][0] == "2027-02" and fait["mois"][-1] == "2027-12"
-    assert base.heures("e1", 2027, 1, 4) == 5
+    _complet(base, "e1", 2026, 12, 7)
+    _complet(base, "e1", 2027, 2, 5)
+    fait = cg.prolonger_le_planning_permanent("c", "e1", **DECEMBRE)
+    assert fait["mois"][0] == "2027-01" and fait["mois"][-1] == "2027-12" and "2027-02" not in fait["mois"]
+    assert base.heures("e1", 2027, 2, 1) == 5 and base.heures("e1", 2027, 1, 4) == 7.0
     assert not any(e == "e2" for e, _, _ in base.calendriers)
     # Rien de plus au bulletin suivant.
-    assert cg.prolonger_le_planning_permanent("c", "e1", aujourd_hui=date(2026, 12, 13))["mois"] == []
+    assert cg.prolonger_le_planning_permanent("c", "e1", **DECEMBRE)["mois"] == []
 
 
-def test_un_plan_date_ou_un_contrat_fini_ne_se_prolonge_pas(base):
-    plan = _plan(base, end_date="2026-12-31")
-    assert cg.prolonger_le_planning_permanent("c", "e1", aujourd_hui=date(2026, 12, 13))["mois"] == []
-    plan["end_date"] = None
-    fait = cg.prolonger_le_planning_permanent(
-        "c", "e1", fin_de_contrat="2026-12-23", aujourd_hui=date(2026, 12, 13)
-    )
-    assert fait["mois"] == [] and base.calendriers == {}
+def test_un_mois_cree_par_un_conge_est_complete(base):
+    """Le congé de début janvier a créé le mois, le reste « à saisir »."""
+    _plan(base)
+    _complet(base, "e1", 2027, 1, 0)
+    for e in base.calendriers[("e1", 2027, 1)]:
+        if e["type"] == "travail":
+            e["heures_prevues"] = None
+    base.calendriers[("e1", 2027, 1)][3] = {"jour": 4, "type": "conges_payes", "heures_prevues": 0, "origine": "absence"}
+    cg.prolonger_le_planning_permanent("c", "e1", **DECEMBRE)
+    assert base.heures("e1", 2027, 1, 4) == 0 and base.heures("e1", 2027, 1, 5) == 7.0
+
+
+def test_la_paie_de_decembre_faite_en_janvier_pose_janvier(base):
+    _plan(base)
+    fait = cg.prolonger_le_planning_permanent("c", "e1", mois_du_bulletin=(2026, 12), aujourd_hui=date(2027, 1, 4))
+    assert fait["mois"][:2] == ["2026-12", "2027-01"]
+    base.calendriers.clear()
+    # Le bulletin de janvier, fait en février : janvier n'a aucun planning, il est posé.
+    fait = cg.prolonger_le_planning_permanent("c", "e1", mois_du_bulletin=(2027, 1), aujourd_hui=date(2027, 2, 3))
+    assert fait["mois"][0] == "2027-01"
+
+
+def test_l_exception_du_salarie_prime_aussi_en_remplissant_les_vides(base):
+    _plan(base)
+    _plan(base, scope_type="employees", scope_ref={"employee_ids": ["e1"]}, template_cycle=["a"])
+    cg.prolonger_le_planning_permanent("c", "e1", **DECEMBRE)
+    assert base.heures("e1", 2027, 1, 4) == 8.0
+
+
+def test_un_plan_date_ne_se_prolonge_pas(base):
+    _plan(base, end_date="2026-12-31")
+    assert cg.prolonger_le_planning_permanent("c", "e1", **DECEMBRE)["mois"] == []
+    assert base.calendriers == {}
+
+
+def test_le_planning_s_arrete_avec_le_contrat_et_reprend_s_il_est_prolonge(base):
+    _plan(base)
+    _complet(base, "e1", 2026, 12, 7)
+    base.salaries["e1"]["contract_end_date"] = "2027-02-15"
+    fait = cg.prolonger_le_planning_permanent("c", "e1", **DECEMBRE)
+    assert fait["mois"] == ["2027-01", "2027-02"]
+    assert max(e["jour"] for e in base.calendriers[("e1", 2027, 2)]) == 15
+    base.salaries["e1"]["contract_end_date"] = "2027-04-30"
+    fait = cg.prolonger_le_planning_permanent("c", "e1", **DECEMBRE)
+    assert fait["mois"] == ["2027-02", "2027-03", "2027-04"]
+    assert base.heures("e1", 2027, 2, 16) == 7.0
 
 
 def test_assigner_un_modele_permanent_a_des_salaries(base):
     base.calendriers[("e1", 2027, 1)] = [
-        {"jour": 4, "type": "travail", "heures_prevues": 9, "manuel": True},
+        {"jour": 4, "type": "travail", "heures_prevues": 9},
         {"jour": 5, "type": "conges_payes", "heures_prevues": 0, "origine": "absence"},
+        {"jour": 6, "type": "activite_partielle", "heures_prevues": 0},
+        {"jour": 7, "type": "ecole", "heures_prevues": 7},
+        {"jour": 9, "type": "repos", "heures_prevues": 0, "arret_type": "maladie_simple"},
     ]
-    resultat = cg.poser_un_modele_permanent("c", ["e1"], "m7", date(2027, 1, 1))
+    resultat = cg.poser_un_modele_permanent("c", ["e1"], "m7", date(2026, 12, 1), aujourd_hui=date(2026, 12, 13))
     assert resultat["employee_count"] == 1 and resultat["end_date"] == "2027-12-31"
+    # Décembre, le mois affiché, est enregistré par l'écran ; le serveur écrit la suite.
+    assert ("e1", 2026, 12) not in base.calendriers
     assert base.heures("e1", 2027, 1, 4) == 7.0  # le modèle choisi remplace la saisie
-    assert base.heures("e1", 2027, 1, 5) == 0  # l'absence posée reste
+    janvier = {e["jour"]: e for e in base.calendriers[("e1", 2027, 1)]}
+    assert [janvier[j]["type"] for j in (5, 6, 7)] == ["conges_payes", "activite_partielle", "ecole"]
+    assert janvier[9]["arret_type"] == "maladie_simple"
     plan = base.plans[resultat["plan_id"]]
-    assert plan["end_date"] is None and plan["scope_ref"] == {"employee_ids": ["e1"]}
+    assert plan["end_date"] is None and plan["start_date"] == "2026-12-01"
+    assert plan["scope_ref"] == {"employee_ids": ["e1"]}
     # Un second salarié, même modèle, même date : le même plan se complète.
-    encore = cg.poser_un_modele_permanent("c", ["e2"], "m7", date(2027, 1, 1))
+    encore = cg.poser_un_modele_permanent("c", ["e2"], "m7", date(2026, 12, 1), aujourd_hui=date(2026, 12, 13))
     assert encore["plan_id"] == resultat["plan_id"]
     assert plan["scope_ref"] == {"employee_ids": ["e1", "e2"]}
+
+
+def test_generer_la_societe_garde_le_modele_du_salarie_des_le_mois_affiche(base):
+    _plan(base)
+    cg.poser_un_modele_permanent("c", ["e1"], "a", date(2026, 12, 1), aujourd_hui=date(2026, 12, 13))
+    cg.generate_all_active_plans("c", depuis=date(2026, 12, 1))
+    assert base.heures("e1", 2026, 12, 7) == 8.0 and base.heures("e1", 2027, 1, 4) == 8.0
+
+
+def test_ni_un_mois_passe_ni_un_bulletin_valide_ne_change(base):
+    base.figes = {("e1", 2026, 12)}
+    cg.poser_un_modele_permanent("c", ["e1"], "m7", date(2026, 9, 1), aujourd_hui=date(2026, 12, 13))
+    assert min(base.calendriers) == ("e1", 2027, 1)
+
+
+def test_un_horaire_d_ete_deja_prevu_garde_sa_periode(base):
+    _plan(base, scope_type="employees", scope_ref={"employee_ids": ["e1"]}, template_cycle=["b"],
+          start_date="2027-07-01", end_date="2027-08-31", name="Été")
+    resultat = cg.poser_un_modele_permanent("c", ["e1"], "m7", date(2026, 12, 1), aujourd_hui=date(2026, 12, 13))
+    assert resultat["plans_dates_gardes"] == ["Été"]
+    assert [base.heures("e1", 2027, m, j) for m, j in ((6, 7), (7, 5), (9, 6))] == [7.0, 6.0, 7.0]
 
 
 def test_le_dernier_modele_assigne_remplace_le_precedent(base):
     premier = cg.poser_un_modele_permanent("c", ["e1", "e2"], "m7", date(2027, 1, 1))
     cg.poser_un_modele_permanent("c", ["e1"], "a", date(2027, 1, 1))
     assert base.plans[premier["plan_id"]]["scope_ref"] == {"employee_ids": ["e2"]}
-    assert base.heures("e1", 2027, 1, 4) == 8.0 and base.heures("e2", 2027, 1, 4) == 1.0
+    assert base.heures("e1", 2027, 2, 1) == 8.0 and base.heures("e2", 2027, 2, 1) == 1.0
 
 
 def test_modele_ou_salarie_inconnu_rien_n_est_ecrit(base):

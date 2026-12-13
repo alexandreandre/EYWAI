@@ -1,5 +1,7 @@
 """Le planning ne doit jamais amputer ni écraser les métadonnées d'absence."""
 
+import pytest
+
 
 def test_entree_calendrier_refuse_les_cles_serveur_du_payload():
     """Les métadonnées d'absence n'entrent jamais par le schéma d'API.
@@ -887,11 +889,13 @@ def test_regeneration_ne_gele_pas_un_jour_travaille_mal_marque():
     assert jour3["heures_prevues"] == 7.0
 
 
-def test_regeneration_ne_gele_pas_un_type_d_absence_sans_marqueur():
-    """Symétrique : un type d'absence sans `origine` reste régénérable."""
+@pytest.mark.parametrize("type_jour", ["conge", "activite_partielle", "ecole", "absence_injustifiee"])
+def test_regeneration_garde_un_jour_qu_aucun_modele_ne_pose(type_jour):
+    """Relecture du 13/12/2026 : avant, seul un jour marqué `origine` restait. Une
+    génération effaçait en silence l'activité partielle, l'école et les congés repris."""
     from app.modules.schedules.domain import calendar_generation_rules as gen
 
-    existant = [{"jour": 3, "type": "conge", "heures_prevues": 0}]
+    existant = [{"jour": 3, "type": type_jour, "heures_prevues": 0}]
     resultat = gen.build_month_calendrier_prevu(
         2026,
         7,
@@ -899,7 +903,7 @@ def test_regeneration_ne_gele_pas_un_type_d_absence_sans_marqueur():
         existing_entries=existant,
         overwrite_mode=gen.OVERWRITE_ALL,
     )
-    assert next(e for e in resultat if e["jour"] == 3)["type"] == "travail"
+    assert next(e for e in resultat if e["jour"] == 3)["type"] == type_jour
 
 
 def test_regeneration_ecrase_bien_un_jour_ordinaire():

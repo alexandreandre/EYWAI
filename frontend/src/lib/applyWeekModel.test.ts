@@ -161,3 +161,19 @@ describe('modèle appliqué à un salarié entré en cours de mois (relecture L1
     expect(reel.find((d) => d.jour === 6)?.heures_faites).toBe(7);
   });
 });
+
+describe('modèle permanent (relecture du 13/12)', () => {
+  it('garde l’activité partielle et l’école, que « Mois entier » remplace', () => {
+    const existing = [
+      { jour: 7, type: 'activite_partielle', heures_prevues: 0 },
+      { jour: 8, type: 'ecole', heures_prevues: 7 },
+      { jour: 9, type: 'repos', heures_prevues: 0 },
+    ];
+    const types = (garderLesJoursPoses: boolean) =>
+      buildPlannedEntriesFromWeekConfig(2026, 12, week, false, { existing, garderLesJoursPoses })
+        .filter((e) => [7, 8, 9].includes(e.jour))
+        .map((e) => e.type);
+    expect(types(true)).toEqual(['activite_partielle', 'ecole', 'travail']);
+    expect(types(false)).toEqual(['travail', 'travail', 'travail']);
+  });
+});

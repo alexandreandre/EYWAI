@@ -343,7 +343,7 @@ export function SchedulePlanDialog({ open, onOpenChange, companyId, plan, duplic
           </div>
           <p className="text-xs text-muted-foreground" data-testid="plan-permanent">
             {form.end_date
-              ? 'Après cette date, le planning n’est plus posé.'
+              ? 'Après cette date, ce plan ne pose plus rien. Les jours déjà écrits au planning restent.'
               : 'Sans date de fin, le plan est permanent : le planning se prolonge tout seul, avec un an d’avance.'}
           </p>
 
@@ -357,11 +357,16 @@ export function SchedulePlanDialog({ open, onOpenChange, companyId, plan, duplic
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="preserve_manual">Conserver les jours modifiés à la main</SelectItem>
+                <SelectItem value="preserve_manual">Remplacer le planning</SelectItem>
                 <SelectItem value="fill_empty">Ne remplir que les jours vides</SelectItem>
-                <SelectItem value="overwrite_all">Écraser tout</SelectItem>
+                {form.overwrite_mode === 'overwrite_all' && (
+                  <SelectItem value="overwrite_all">Remplacer le planning</SelectItem>
+                )}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              Dans tous les cas, les absences, l’activité partielle et l’école déjà posées restent.
+            </p>
           </div>
 
           <div className="space-y-1">

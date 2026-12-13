@@ -481,7 +481,9 @@ def generate_planned_calendars(
 def poser_un_modele_permanent(
     payload: ModelePermanentRequest, current_user: User = Depends(get_current_user)
 ):
-    """Assigne un modèle de semaine à des salariés, à partir d'une date et sans fin."""
+    """Assigne un modèle de semaine à des salariés, à partir d'un mois et sans fin."""
+    for employee_id in dict.fromkeys(payload.employee_ids):
+        _require_employee_schedule_access(current_user, employee_id, "schedules.update")
     try:
         return plan_commands.poser_un_modele_permanent(payload, current_user)
     except ScheduleAppError as e:

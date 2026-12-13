@@ -13,10 +13,13 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Passage en CDI : ancienneté gardée, pas de prime de précarité, et la DSN déclare l'ancienne nature du contrat (bloc « Changements contrat »).
 - Un CDD déjà renouvelé avant Martine (fin plus tardive que celle de l'ancienne DSN) compte ce renouvellement : le suivant est le 2e, l'historique dit « fait avant Martine ».
 - Arrêts & IJ, détail d'un arrêt : « Modifier la nature ou la subrogation ». La nature (maladie, accident du travail…), le type d'arrêt et la subrogation se changent sans annuler l'arrêt : jours, pièces et IJ saisies restent, le bulletin du mois passe « À recalculer ».
-- Plannings permanents : « Appliquer modèle », « Ce mois et tous les suivants » assigne un modèle à des salariés sans le refaire chaque mois. Un plan sans date de fin se prolonge tout seul, un an d'avance ; « Générer » vaut pour toutes les années, et plus seulement 2026.
-- « Débloquer » sur la page d'un bulletin validé : il repasse en brouillon, se corrige, se régénère, puis se valide de nouveau. La version validée et le motif restent dans l'historique. Le salarié ne voit plus le bulletin jusqu'à la nouvelle validation.
+- Plannings permanents : « Appliquer modèle », « Ce mois et tous les suivants » assigne un modèle à des salariés sans le refaire chaque mois. Un plan sans date de fin se prolonge tout seul, un an d'avance ; « Générer » vaut pour toutes les années, et plus seulement 2026. Le planning s'arrête avec le contrat et reprend si le contrat est prolongé.
+- « Débloquer » sur la page d'un bulletin validé : il repasse en brouillon, se corrige, se régénère, puis se valide de nouveau. La version validée et le motif restent dans l'historique. Le salarié ne voit plus le bulletin jusqu'à la nouvelle validation. Une version déjà reçue par le salarié ne sort jamais de l'historique, et son bulletin ne se supprime plus.
 
 ### Corrigé
+- Générer un planning n'efface plus l'activité partielle, l'école ni les congés repris de l'ancien logiciel : seuls les jours de travail, de repos et fériés se remplacent.
+- Mise à jour automatique des taux : une année à trois smic se lit juste (la hausse du 1er décembre 2026 avait été manquée).
+- Export comptable : « Remboursement frais de transport » va au compte des frais de transport.
 - Retraite progressive, cotisations sur un temps plein : le forfait à temps plein est celui de la société (214 jours par exemple) quand il est sous 218, la CET et l'Apec portent sur le seul supplément, et la limite de 1,7 SMIC de la retraite de base vaut aussi quand le salaire temps plein est saisi à la main.
 - Activité partielle : la ligne du complément s'appelle « Maintien employeur activité partielle ».
 - Compteur de récupération : les écrans disent la règle de la société, une heure pour une quand le compteur de modulation est reporté.

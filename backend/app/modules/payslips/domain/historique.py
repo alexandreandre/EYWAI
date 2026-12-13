@@ -30,8 +30,15 @@ def prochaine_version(historique: list[Any]) -> int:
     return max((_numero(e) for e in historique), default=0) + 1
 
 
+def version_remise(entree: Any) -> bool:
+    """La version que le salarié a reçue, gardée au déblocage (`remis_le`)."""
+    return isinstance(entree, dict) and bool(entree.get("remis_le"))
+
+
 def plafonner(historique: list[Any]) -> list[Any]:
-    return list(historique)[-VERSIONS_CONSERVEES:]
+    """Les dix dernières versions, plus toute version remise au salarié."""
+    recentes = len(historique) - VERSIONS_CONSERVEES
+    return [e for i, e in enumerate(historique) if i >= recentes or version_remise(e)]
 
 
 def entree_de_version(historique: list[Any], version: int) -> dict[str, Any] | None:

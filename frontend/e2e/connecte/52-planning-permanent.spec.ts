@@ -56,6 +56,15 @@ test('société de test : assigner un modèle de semaine sans date de fin', asyn
     },
   });
 
+  // Un jour d'activité partielle déjà posé dans la suite : il doit y rester.
+  await ecrireDans(page, societe, 'POST', `/api/employees/${salarie.id}/planned-calendar`, {
+    json: {
+      year: annee + 1,
+      month: 2,
+      calendrier_prevu: [{ jour: 10, type: 'activite_partielle', heures_prevues: 0 }],
+    },
+  });
+
   const s = surveiller(page);
   await page.goto('/schedules');
   await page.getByRole('checkbox', { name: /Sélectionner PERMANENT/ }).first().click({ timeout: 60_000 });
@@ -86,6 +95,8 @@ test('société de test : assigner un modèle de semaine sans date de fin', asyn
     expect(travailles.length, `jours travaillés de ${m}/${a}`).toBeGreaterThan(15);
     expect(new Set(travailles.map((j) => j.heures_prevues)), `heures de ${m}/${a}`).toEqual(new Set([7]));
   }
+  const fevrier = await prevu(annee + 1, 2);
+  expect(fevrier.find((j) => j.jour === 10)?.type).toBe('activite_partielle');
   const plans = await lireDans<Plan[]>(page, societe, '/api/schedules/plans');
   expect(plans.map((p) => [p.end_date, p.scope_ref.employee_ids])).toEqual([[null, [salarie.id]]]);
 

@@ -210,6 +210,7 @@ _FAMILLE_PREFIXES = (
     ("remboursement pret", FAMILLE_PRET),
     ("indemnite de transport", FAMILLE_TRANSPORT),
     ("remboursement transport", FAMILLE_TRANSPORT),
+    ("remboursement frais de transport", FAMILLE_TRANSPORT),
     ("prime de transport", FAMILLE_TRANSPORT),
     ("indemnite de panier", FAMILLE_PANIER),
     ("paniers jours", FAMILLE_PANIER),

@@ -37,6 +37,7 @@ from app.modules.payslips.domain.historique import (
     pdfs_sortis,
     plafonner,
     prochaine_version,
+    version_remise,
 )
 from app.modules.payslips.application import effets_du_bulletin as effets
 from app.modules.payslips.application.suite_du_bulletin import (
@@ -363,8 +364,12 @@ def archiver_version(
     edited_by_name: str | None,
     changes_summary: str,
     action: str,
+    remis_le: date | None = None,
 ) -> None:
     """Garde la version courante du bulletin (données et PDF) dans l'historique.
+
+    `remis_le` : le salarié a reçu cette version. Elle ne sort jamais de
+    l'historique, et son bulletin ne se supprime plus.
 
     Le PDF est copié sous le numéro de la version : le lien signé seul
     expirait au bout d'une heure. Au-delà du plafond, les versions les plus
@@ -394,6 +399,7 @@ def archiver_version(
         "previous_payslip_data": existing.get("payslip_data") or {},
         "previous_pdf_url": existing.get("url"),
         "pdf_storage_path": chemin_pdf,
+        **({"remis_le": remis_le.isoformat()} if remis_le else {}),
     }]
     # Une campagne de backtest régénère le même bulletin des dizaines de fois :
     # sans plafond, `edit_history` enflerait indéfiniment. On garde les versions
@@ -795,6 +801,7 @@ def generate_payslip(cmd: GeneratePayslipInput) -> GeneratePayslipResult:
         employee = salarie_generable(
             cmd.employee_id, cmd.year, cmd.month, cmd.contract_period_id
         )
+        _prolonger_le_planning(employee, cmd.year, cmd.month)
 
         # Une seule génération à la fois pour ce salarié et ce mois : tout ce qui
         # écrit (archive, calcul, bulletin, cumuls) se fait sous le verrou.
@@ -803,15 +810,15 @@ def generate_payslip(cmd: GeneratePayslipInput) -> GeneratePayslipResult:
         with verrou_de_generation(
             cmd.employee_id, cmd.year, cmd.month, attente_secondes=ATTENTE_GENERATION_SECONDES
         ):
-            resultat = _generer_sous_verrou(cmd, employee)
-        _prolonger_le_planning(employee)
-        return resultat
+            return _generer_sous_verrou(cmd, employee)
 
 
-def _prolonger_le_planning(employee: dict[str, Any]) -> None:
+def _prolonger_le_planning(employee: dict[str, Any], year: int, month: int) -> None:
     """La suite d'un planning permanent s'écrit à la paie : un an d'avance, toujours.
 
-    Hors du verrou du bulletin, et jamais bloquant : le bulletin est déjà fait.
+    Avant le calcul : le bulletin lit aussi le mois suivant, et l'écrire après le
+    ferait passer aussitôt « à recalculer ». Hors du verrou, et jamais bloquant :
+    sans la suite, le bulletin se calcule comme avant.
     """
     if str(employee.get("employment_status") or "actif") != "actif" or not employee.get("company_id"):
         return
@@ -821,11 +828,11 @@ def _prolonger_le_planning(employee: dict[str, Any]) -> None:
 
     try:
         fait = prolonger_le_planning_permanent(
-            str(employee["company_id"]), str(employee["id"]), fin_de_contrat=employee.get("contract_end_date")
+            str(employee["company_id"]), str(employee["id"]), mois_du_bulletin=(year, month)
         )
         if fait["mois"]:
             logger.info("[planning] %s : planning permanent prolongé de %s à %s", employee["id"], fait["mois"][0], fait["mois"][-1])
-    except Exception:  # noqa: BLE001 — le bulletin est enregistré, la suite se fera au prochain
+    except Exception:  # noqa: BLE001 — la suite se fera au prochain bulletin
         logger.exception("[planning] Planning permanent non prolongé pour %s", employee.get("id"))
 
 
@@ -1004,7 +1011,9 @@ def _alertes_de_coherence(payslip_id: str) -> list[dict[str, Any]]:
         return []
 
 
-def _fetch_payslip_status(payslip_id: str) -> dict[str, Any] | None:
+def _fetch_payslip_status(
+    payslip_id: str, *, avec_historique: bool = False
+) -> dict[str, Any] | None:
     """Statut et origine du bulletin, pour les gardes qui n'ont que son id.
 
     `origine` vient de la migration de reprise (20260917090000). Tant qu'elle
@@ -1013,7 +1022,11 @@ def _fetch_payslip_status(payslip_id: str) -> dict[str, Any] | None:
     statut seul, et la garde des bulletins importés ne s'applique simplement
     pas — la bascule de la société, elle, refuse déjà de les recalculer.
     """
-    for colonnes in ("id, status, origine, contract_period_id", "id, status"):
+    historique = ", edit_history" if avec_historique else ""
+    for colonnes in (
+        f"id, status, origine, contract_period_id{historique}",
+        f"id, status{historique}",
+    ):
         try:
             r = (
                 supabase.table("payslips")
@@ -1049,6 +1062,12 @@ def _refuser_si_importe(payslip_id: str) -> None:
         raise PayslipBadRequestError(MESSAGE_BULLETIN_IMPORTE)
 
 
+MESSAGE_BULLETIN_DEJA_REMIS = (
+    "Le salarié a déjà reçu ce bulletin : il ne se supprime pas, la version remise doit rester. "
+    "Corrigez-le, puis validez-le de nouveau."
+)
+
+
 def delete_payslip(payslip_id: str) -> bool:
     """
     Supprime un bulletin (BDD + storage) et déclenche recalc COR.
@@ -1060,15 +1079,17 @@ def delete_payslip(payslip_id: str) -> bool:
     Faux si le bulletin n'existait déjà plus (supprimé depuis un autre écran).
     """
     _refuser_si_importe(payslip_id)
-    existing = _fetch_payslip_status(payslip_id)
+    existing = _fetch_payslip_status(payslip_id, avec_historique=True)
     if existing is None:
         return False
     if existing.get("status") == "valide":
         raise PayslipValidatedError(
             "Ce bulletin est validé : il ne peut pas être supprimé directement. "
-            "Ouvrez le bulletin et cliquez sur « Régénérer » (l'ancienne version "
-            "est archivée) : il repasse en brouillon, que vous pouvez alors supprimer."
+            "Ouvrez-le et cliquez sur « Débloquer » : il repasse en brouillon, que vous "
+            "pouvez alors supprimer si le salarié ne l'a pas encore reçu."
         )
+    if any(version_remise(e) for e in existing.get("edit_history") or []):
+        raise PayslipBadRequestError(MESSAGE_BULLETIN_DEJA_REMIS)
     if existing.get("contract_period_id"):
         # Supprimé, l'écran ne saurait pas le régénérer : il n'a pas de ligne à
         # lui dans la paie du mois, seulement sous le salarié [D3].

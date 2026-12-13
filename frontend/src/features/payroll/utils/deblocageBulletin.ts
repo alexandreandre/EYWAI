@@ -16,6 +16,10 @@ interface BulletinADebloquer {
 export const PHRASE_VERSION_GARDEE =
   'La version validée reste dans l’onglet « Historique », avec son PDF.';
 
+/** Un bulletin validé ignore les changements de fiche ; un brouillon, non. */
+export const PHRASE_DONNEES_DU_JOUR =
+  'Si la fiche ou un réglage a changé depuis la validation (salaire, taux, planning), Martine demandera de le régénérer avant de le valider : il prendra alors les données du jour.';
+
 /** Les conséquences du déblocage, une phrase par point, sans jamais bloquer. */
 export function consequencesDuDeblocage(bulletin: BulletinADebloquer): string[] {
   const phrases = ['Le bulletin repasse en brouillon : vous pouvez le corriger, le régénérer, puis le valider de nouveau.'];
@@ -24,6 +28,7 @@ export function consequencesDuDeblocage(bulletin: BulletinADebloquer): string[] 
       ? `Le salarié l’a reçu le ${dateEnClair(bulletin.remis_le)} : il ne le verra plus jusqu’à la nouvelle validation. S’il a déjà été payé, l’écart de net est à régler avec lui.`
       : 'Le salarié ne l’a pas encore reçu : il verra la version que vous validerez.'
   );
+  phrases.push(PHRASE_DONNEES_DU_JOUR);
   phrases.push(PHRASE_VERSION_GARDEE);
   const exportes = (bulletin.exports_du_mois ?? []).map((e) => e.libelle);
   if (exportes.length > 0) {

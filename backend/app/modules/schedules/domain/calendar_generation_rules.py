@@ -24,6 +24,10 @@ from app.shared.domain.absence_calendar import is_absence_day
 # Types de jour considérés comme travaillés (les autres → 0 h).
 WORK_TYPES = {"work", "travail"}
 
+# Types qu'un modèle de semaine pose lui-même. Tout autre type (activité partielle,
+# école, congé, arrêt, absence à typer…) a été posé par quelqu'un.
+TYPES_DU_MODELE = WORK_TYPES | {"repos", "weekend", "ferie"}
+
 # Modes de génération face à un calendrier déjà présent.
 OVERWRITE_ALL = "overwrite_all"          # écrase tout
 PRESERVE_MANUAL = "preserve_manual"      # conserve les jours modifiés à la main
@@ -144,10 +148,33 @@ def resolve_cycle_week_index(
 
 
 def is_empty_entry(entry: Optional[Dict[str, Any]]) -> bool:
-    """Un jour est « vide » s'il n'existe pas ou n'a aucune heure prévue définie."""
+    """Un jour est « vide » s'il n'existe pas, ou s'il est travaillé sans heure prévue.
+
+    Un repos, une absence ou un férié sans heure n'est pas vide : le remplir en
+    ferait un jour de travail.
+    """
     if not entry:
         return True
+    if entry.get("type") and entry.get("type") not in WORK_TYPES:
+        return False
     return entry.get("heures_prevues") in (None, "")
+
+
+def pose_par_quelqu_un(entry: Optional[Dict[str, Any]]) -> bool:
+    """Vrai si une génération ne doit jamais effacer ce jour.
+
+    Une absence validée, et tout jour dont aucun modèle n'est l'auteur : activité
+    partielle (elle ne vit qu'au calendrier), école d'un apprenti, congé repris,
+    week-end d'un arrêt (il porte la nature et les dates de l'arrêt).
+    """
+    if not entry:
+        return False
+    if is_absence_day(entry):
+        return True
+    type_jour = entry.get("type")
+    if type_jour and type_jour not in TYPES_DU_MODELE:
+        return True
+    return type_jour not in WORK_TYPES and bool(entry.get("arret_type"))
 
 
 def build_month_calendrier_prevu(
@@ -191,15 +218,17 @@ def build_month_calendrier_prevu(
         if day_in_range is not None and not day_in_range(current):
             if existing:
                 out.append(dict(existing))
-            else:
+            elif overwrite_mode != FILL_EMPTY:
+                # En remplissage des vides, le jour reste vide : un autre plan,
+                # ou un contrat prolongé, le posera.
                 out.append(_make_entry(day, "repos", 0.0, None, is_forfait=False))
             continue
 
-        # Un jour issu d'une absence validée n'est jamais balayé par une
-        # régénération : l'écraser annulerait un arrêt ou un congé en silence.
-        # La garde exige les deux conditions (marqueur ET type d'absence) pour
-        # qu'un `origine` mal posé ne puisse jamais geler un jour travaillé.
-        if is_absence_day(existing):
+        # Un jour posé par quelqu'un (absence, activité partielle, école) n'est
+        # jamais balayé par une régénération : l'écraser l'annulerait en silence.
+        # Un `origine` mal posé ne peut pas geler un jour travaillé : seul le
+        # type du jour compte alors.
+        if pose_par_quelqu_un(existing):
             out.append(dict(existing))
             continue
 
@@ -290,6 +319,7 @@ def weekly_totals_from_entries(
 
 __all__ = [
     "WORK_TYPES",
+    "pose_par_quelqu_un",
     "OVERWRITE_ALL",
     "PRESERVE_MANUAL",
     "FILL_EMPTY",

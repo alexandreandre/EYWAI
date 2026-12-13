@@ -344,9 +344,8 @@ class TestRefusSuppressionBulletinValide:
                 delete_payslip("ps-1")
         message = str(exc.value)
         assert "forçant" not in message
-        assert "Ouvrez le bulletin" in message
-        assert "« Régénérer »" in message
-        assert "archivée" in message
+        assert "Ouvrez-le" in message
+        assert "« Débloquer »" in message
 
 
 class TestBulletinImporteIntouchable:

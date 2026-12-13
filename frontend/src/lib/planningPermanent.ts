@@ -16,6 +16,16 @@ export function premierDuMoisSuivant(annee: number, mois: number): string {
   return mois === 12 ? premierDuMois(annee + 1, 1) : premierDuMois(annee, mois + 1);
 }
 
+/**
+ * Où commence ce que le serveur écrit d'un modèle permanent : le mois qui suit le
+ * mois affiché (l'écran enregistre celui-là), jamais un mois déjà passé.
+ */
+export function debutDeLaSuite(annee: number, mois: number, aujourdHui: Date): string {
+  const suivant = premierDuMoisSuivant(annee, mois);
+  const courant = premierDuMois(aujourdHui.getFullYear(), aujourdHui.getMonth() + 1);
+  return suivant > courant ? suivant : courant;
+}
+
 export function dateFr(iso: string | null | undefined): string {
   const [a, m, j] = (iso ?? '').slice(0, 10).split('-');
   return a && m && j ? `${j}/${m}/${a}` : '';

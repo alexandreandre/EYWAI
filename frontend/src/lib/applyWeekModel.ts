@@ -71,6 +71,13 @@ function shouldPreserveAbsence(planned?: PlannedEventData): boolean {
   return planned?.origine === 'absence';
 }
 
+/** Les types qu'un modèle de semaine pose lui-même ; les autres, quelqu'un les a posés. */
+const TYPES_DU_MODELE = new Set(['travail', 'work', 'repos', 'weekend', 'ferie']);
+
+function poseParQuelquUn(prevu?: PlannedEventData): prevu is PlannedEventData {
+  return Boolean(prevu?.type) && !TYPES_DU_MODELE.has(prevu!.type);
+}
+
 export function sameWeekConfigAllMonth(
   config: ApplyModelWeekConfig,
 ): WeekConfigMap {
@@ -169,6 +176,8 @@ export function buildPlannedEntriesFromWeekConfig(
     dernierJour?: number | null;
     /** Premier jour du contrat (entrée) : avant, le modèle ne pose rien. */
     premierJour?: number | null;
+    /** Modèle permanent : garder aussi activité partielle, école, congé repris. */
+    garderLesJoursPoses?: boolean;
   },
 ): PlannedEventData[] {
   const existingByDay = new Map(
@@ -192,7 +201,7 @@ export function buildPlannedEntriesFromWeekConfig(
       continue;
     }
 
-    if (shouldPreserveAbsence(existing)) {
+    if (shouldPreserveAbsence(existing) || (options?.garderLesJoursPoses && poseParQuelquUn(existing))) {
       entries.push(existing);
       continue;
     }

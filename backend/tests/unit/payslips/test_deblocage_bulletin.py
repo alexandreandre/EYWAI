@@ -49,7 +49,7 @@ def _rh(acces: bool = True) -> UserContext:
     )
 
 
-def _debloquer(bulletin, *, ctx=None, motif=None, origine="calcule"):
+def _debloquer(bulletin, *, ctx=None, motif=None, origine="calcule", aujourd_hui=date(2026, 12, 13)):
     """Joue le déblocage sur une fausse base ; rend les écritures faites, dans l'ordre."""
     ecritures: list[tuple[str, dict]] = []
     base = MagicMock()
@@ -71,6 +71,8 @@ def _debloquer(bulletin, *, ctx=None, motif=None, origine="calcule"):
             cmds, "_fetch_payslip_status", return_value={"id": "p-11", "origine": origine}
         ),
         patch.object(d, "verrou_de_generation", side_effect=verrou),
+        patch.object(d, "jour_de_la_societe", return_value=9),
+        patch.object(d, "aujourd_hui_local", return_value=aujourd_hui),
         patch.object(
             d,
             "archiver_version",
@@ -156,3 +158,32 @@ def test_regenerer_juste_apres_le_deblocage_n_archive_pas_deux_fois_la_meme_vers
     with patch.object(cmds, "archiver_version") as archive:
         cmds._archive_before_regeneration(existant, commande)
     archive.assert_not_called()
+
+
+def test_la_version_recue_par_le_salarie_est_marquee_et_gardee_pour_toujours():
+    from app.modules.payslips.domain.historique import plafonner
+
+    remise = _debloquer(VALIDE)[0][0][1]
+    assert remise["remis_le"] == date(2026, 12, 9)
+    # Validé hier, remis demain : le salarié ne l'a pas encore.
+    assert _debloquer(VALIDE, aujourd_hui=date(2026, 12, 8))[0][0][1]["remis_le"] is None
+    historique = [{"version": 1, "remis_le": "2026-12-09"}, *({"version": v} for v in range(2, 20))]
+    assert [e["version"] for e in plafonner(historique)] == [1, *range(10, 20)]
+
+
+@pytest.mark.parametrize("historique, refus", [([{"version": 1, "remis_le": "2026-12-09"}], True), ([{"version": 1}], False)])
+def test_un_bulletin_deja_recu_ne_se_supprime_plus(historique, refus):
+    with (
+        patch.object(
+            cmds,
+            "_fetch_payslip_status",
+            return_value={"id": "p-11", "status": "brouillon", "edit_history": historique},
+        ),
+        patch.object(cmds.effets, "defaire_avant_suppression"),
+        patch("app.modules.payslips.infrastructure.repository.payslip_repository.delete", return_value=True),
+    ):
+        if refus:
+            with pytest.raises(PayslipBadRequestError, match="déjà reçu"):
+                cmds.delete_payslip("p-11")
+        else:
+            assert cmds.delete_payslip("p-11") is True

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { consequencesDuDeblocage, PHRASE_VERSION_GARDEE } from './deblocageBulletin';
+import { consequencesDuDeblocage, PHRASE_DONNEES_DU_JOUR, PHRASE_VERSION_GARDEE } from './deblocageBulletin';
 
 describe('consequencesDuDeblocage', () => {
   it('remis : dit que le salarié ne le verra plus et que l’écart de net se règle', () => {
@@ -10,10 +10,10 @@ describe('consequencesDuDeblocage', () => {
       bulletin_remis: true,
       exports_du_mois: [],
     });
-    expect(phrases).toHaveLength(3);
+    expect(phrases).toHaveLength(4);
     expect(phrases[1]).toContain('reçu le 9 décembre 2026');
     expect(phrases[1]).toContain('jusqu’à la nouvelle validation');
-    expect(phrases[2]).toBe(PHRASE_VERSION_GARDEE);
+    expect(phrases.slice(2)).toEqual([PHRASE_DONNEES_DU_JOUR, PHRASE_VERSION_GARDEE]);
   });
 
   it('pas encore remis : rien ne change pour le salarié', () => {

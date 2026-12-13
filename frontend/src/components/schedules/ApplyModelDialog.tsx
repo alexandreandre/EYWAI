@@ -23,7 +23,7 @@ import { ToastAction } from '@/components/ui/toast';
 import { Loader2, Undo2 } from 'lucide-react';
 import * as calendarApi from '@/api/calendar';
 import { poserModelePermanent } from '@/api/schedulePlans';
-import { dateFr, premierDuMoisSuivant } from '@/lib/planningPermanent';
+import { dateFr, debutDeLaSuite, premierDuMois } from '@/lib/planningPermanent';
 import { useToast } from '@/components/ui/use-toast';
 import { runCalendarBatch } from '@/lib/calendarBatch';
 import { restoreCalendarSnapshots, type CalendarUndoSnapshot } from '@/lib/calendarBulkUndo';
@@ -194,7 +194,7 @@ export function ApplyModelDialog({
   // plus tard doit changer la suite.
   const modelePermanent = savedTemplates.find((t) => t.id && t.id === modeleChoisi);
   const permanentSansModele = permanent && !modelePermanent;
-  const suite = premierDuMoisSuivant(year, month);
+  const suite = debutDeLaSuite(year, month, new Date());
 
   const restoreModel = async (snapshots: CalendarUndoSnapshot[]) => {
     try {
@@ -220,7 +220,7 @@ export function ApplyModelDialog({
         const line = overviewRows.find((row) => row.employee.id === id);
         const planned = writePlanned ? buildPlannedEntriesFromWeekConfig(year, month, weekConfig, line?.isForfaitJour ?? false, {
           existing: before.calendrier_prevu, onlyDays: scopedDays, dernierJour: line?.dernierJourContrat ?? null,
-          premierJour: line?.premierJourContrat ?? null,
+          premierJour: line?.premierJourContrat ?? null, garderLesJoursPoses: permanent,
         }) : undefined;
         const actual = writeActual ? buildActualEntriesFromWeekConfig(year, month, weekConfig, line?.isForfaitJour ?? false, {
           existing: before.calendrier_reel, planned: planned ?? before.calendrier_prevu,
@@ -241,11 +241,11 @@ export function ApplyModelDialog({
         const pose = await poserModelePermanent({
           employee_ids: selectedEmployeeIds,
           template_id: modelePermanent.id,
-          depuis: suite,
+          depuis: premierDuMois(year, month),
         });
         toast({
           title: 'Modèle assigné, sans fin',
-          description: `« ${modelePermanent.name} » pour ${pourEmployes(count)} : ce mois, puis chaque mois (posé jusqu’au ${dateFr(pose.end_date)}, prolongé tout seul ensuite). Pour l’arrêter : Entreprise, Paramètres paie, « Planning & primes équipe ».`,
+          description: `« ${modelePermanent.name} » pour ${pourEmployes(count)} : ce mois, puis chaque mois (posé jusqu’au ${dateFr(pose.end_date)}, prolongé tout seul ensuite).${pose.plans_dates_gardes?.length ? ` Gardé : ${pose.plans_dates_gardes.join(', ')}.` : ''} Pour en changer, appliquez un autre modèle de la même façon.`,
         });
         onApplied();
         onOpenChange(false);
@@ -383,7 +383,7 @@ export function ApplyModelDialog({
               <p className="text-xs text-muted-foreground" data-testid="modele-permanent">
                 {permanentSansModele
                   ? 'Choisissez un modèle de la bibliothèque ci-dessous (ou mémorisez cette semaine, en bas).'
-                  : `À partir du ${dateFr(suite)}, les heures prévues suivent ce modèle chaque mois, sans le réassigner. Elles remplacent celles déjà posées ; les absences restent.`}
+                  : `À partir du ${dateFr(suite)}, les heures prévues suivent ce modèle chaque mois, sans le réassigner, jusqu’à la fin du contrat. Elles remplacent celles déjà posées. Les absences, l’activité partielle, l’école et les mois au bulletin validé ne changent pas.`}
               </p>
             )}
           </div>
