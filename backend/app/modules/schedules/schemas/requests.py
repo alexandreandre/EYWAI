@@ -285,6 +285,8 @@ class GenerateCalendarRequest(BaseModel):
 
     plan_id: Optional[str] = None
     year: Optional[int] = None
+    # Sans année : toute la période du plan, à partir de cette date si elle est donnée.
+    depuis: Optional[date] = None
     overwrite_mode: Optional[
         Literal["overwrite_all", "preserve_manual", "fill_empty"]
     ] = None
@@ -292,7 +294,16 @@ class GenerateCalendarRequest(BaseModel):
     recalculate_payroll: bool = False
 
 
+class ModelePermanentRequest(BaseModel):
+    """Assigne un modèle de semaine à des salariés, sans date de fin."""
+
+    employee_ids: List[str] = Field(..., min_length=1, max_length=500)
+    template_id: str
+    depuis: date
+
+
 __all__ = [
+    "ModelePermanentRequest",
     "ActualHoursEntry",
     "ActualHoursRequest",
     "ActualHoursResponse",

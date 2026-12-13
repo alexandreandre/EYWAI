@@ -1,9 +1,9 @@
 /**
- * Étape « Calendriers horaires 2026 » du parcours guidé.
+ * Étape « Calendriers horaires » du parcours guidé.
  *
  * Permet aux RH de : consulter la bibliothèque de presets (modèles + plans
  * éditables), appliquer un preset société, puis prévisualiser (dry-run) et
- * générer l'année 2026 dans les calendriers réellement utilisés par la paie
+ * générer les plannings dans les calendriers réellement utilisés par la paie
  * (employee_schedules.planned_calendar.calendrier_prevu).
  */
 import { useMemo, useState } from 'react';
@@ -34,6 +34,11 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
+import {
+  depuisPourLaGeneration,
+  periodeDuPlan,
+  type PorteeDeGeneration,
+} from '@/lib/planningPermanent';
 import { SchedulePlanDialog } from '@/features/admin-import/components/SchedulePlanDialog';
 
 function planToUpsert(plan: SchedulePlan, patch: Partial<SchedulePlanUpsert> = {}): SchedulePlanUpsert {
@@ -52,8 +57,6 @@ function planToUpsert(plan: SchedulePlan, patch: Partial<SchedulePlanUpsert> = {
     ...patch,
   };
 }
-
-const GENERATION_YEAR = 2026;
 
 const SCOPE_LABELS: Record<string, string> = {
   company: 'Toute la société',
@@ -75,6 +78,7 @@ export function CompanySetupCalendarsPanel({ companyId }: Props) {
   const [planDialogOpen, setPlanDialogOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<SchedulePlan | null>(null);
   const [duplicating, setDuplicating] = useState(false);
+  const [portee, setPortee] = useState<PorteeDeGeneration>('suite');
   const [batchResult, setBatchResult] = useState<GenerationBatchResult | null>(null);
 
   const presetsQuery = useQuery({
@@ -114,7 +118,7 @@ export function CompanySetupCalendarsPanel({ companyId }: Props) {
     mutationFn: (opts: { planId: string; dryRun: boolean }) =>
       generateSchedulePlan({
         plan_id: opts.planId,
-        year: GENERATION_YEAR,
+        ...depuisPourLaGeneration(portee, new Date()),
         dry_run: opts.dryRun,
       }),
     onSuccess: (res, vars) => {
@@ -129,7 +133,7 @@ export function CompanySetupCalendarsPanel({ companyId }: Props) {
         });
       } else {
         toast({
-          title: 'Calendriers 2026 générés',
+          title: 'Plannings générés',
           description: `${res.employee_count ?? 0} salarié(s) mis à jour.`,
         });
         queryClient.invalidateQueries({ queryKey: ['schedule-plans', companyId] });
@@ -167,7 +171,7 @@ export function CompanySetupCalendarsPanel({ companyId }: Props) {
 
   const batchMutation = useMutation({
     mutationFn: (dryRun: boolean) =>
-      generateAllSchedulePlans({ year: GENERATION_YEAR, dry_run: dryRun }),
+      generateAllSchedulePlans({ ...depuisPourLaGeneration(portee, new Date()), dry_run: dryRun }),
     onSuccess: (res, dryRun) => {
       setBatchResult(res);
       if (dryRun) {
@@ -220,11 +224,11 @@ export function CompanySetupCalendarsPanel({ companyId }: Props) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <CalendarRange className="h-5 w-5" />
-            Calendriers horaires 2026
+            Calendriers horaires
           </CardTitle>
           <CardDescription>
-            Appliquez un modèle société (presets Elsa / Cartol), ajustez si besoin, puis générez
-            l’année 2026. Tous les modèles restent modifiables par les RH.
+            Appliquez un modèle société, ajustez si besoin, puis générez les plannings. Tous les
+            modèles restent modifiables par les RH.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -281,9 +285,19 @@ export function CompanySetupCalendarsPanel({ companyId }: Props) {
               <CardTitle>Plans configurés</CardTitle>
               <CardDescription>
                 Chaque plan relie un modèle (ou une alternance de semaines) à une portée et une période.
+                Sans date de fin, il est permanent : le planning se prolonge tout seul.
               </CardDescription>
             </div>
             <div className="flex shrink-0 flex-wrap justify-end gap-2">
+              <Select value={portee} onValueChange={(v) => setPortee(v as PorteeDeGeneration)}>
+                <SelectTrigger className="h-9 w-[230px]" aria-label="Période à générer">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="suite">Ce mois et les suivants</SelectItem>
+                  <SelectItem value="tout">Toute la période des plans</SelectItem>
+                </SelectContent>
+              </Select>
               <Button size="sm" variant="secondary" onClick={openCreatePlan}>
                 <Plus className="mr-1 h-4 w-4" />
                 Nouveau plan
@@ -303,7 +317,7 @@ export function CompanySetupCalendarsPanel({ companyId }: Props) {
                 disabled={batchMutation.isPending || plans.length === 0}
               >
                 <Wand2 className="mr-1 h-4 w-4" />
-                Générer toute la société 2026
+                Générer toute la société
               </Button>
             </div>
           </div>
@@ -416,8 +430,7 @@ function PlanRow({
           )}
         </div>
         <div className="text-xs text-muted-foreground">
-          {SCOPE_LABELS[plan.scope_type] ?? plan.scope_type} · {plan.start_date}
-          {plan.end_date ? ` → ${plan.end_date}` : ''}
+          {SCOPE_LABELS[plan.scope_type] ?? plan.scope_type} · {periodeDuPlan(plan.start_date, plan.end_date)}
         </div>
         {plan.notes && (
           <div className="mt-1 text-xs italic text-amber-700">{plan.notes}</div>
@@ -447,7 +460,7 @@ function PlanRow({
         </Button>
         <Button size="sm" onClick={onGenerate} disabled={busy || !canGenerate}>
           <Wand2 className="mr-1 h-4 w-4" />
-          Générer 2026
+          Générer
         </Button>
       </div>
     </li>

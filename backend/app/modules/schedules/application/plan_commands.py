@@ -69,6 +69,7 @@ def generate(payload: Any, current_user: Any) -> Dict[str, Any]:
             return calendar_generation.generate_all_active_plans(
                 company_id,
                 year=payload.year,
+                depuis=payload.depuis,
                 dry_run=payload.dry_run,
                 recalculate_payroll=payload.recalculate_payroll,
             )
@@ -77,6 +78,7 @@ def generate(payload: Any, current_user: Any) -> Dict[str, Any]:
             payload.plan_id,
             year=payload.year,
             overwrite_mode=payload.overwrite_mode,
+            depuis=payload.depuis,
             dry_run=payload.dry_run,
             recalculate_payroll=payload.recalculate_payroll,
         )
@@ -86,7 +88,20 @@ def generate(payload: Any, current_user: Any) -> Dict[str, Any]:
         raise ScheduleAppError("validation", str(e), status_code=400) from e
 
 
+def poser_un_modele_permanent(payload: Any, current_user: Any) -> Dict[str, Any]:
+    company_id = _require_company(current_user)
+    try:
+        return calendar_generation.poser_un_modele_permanent(
+            company_id, list(dict.fromkeys(payload.employee_ids)), payload.template_id, payload.depuis
+        )
+    except CalendrierReserve as e:
+        raise ScheduleAppError("calendar_busy", str(e), status_code=409) from e
+    except ValueError as e:
+        raise ScheduleAppError("validation", str(e), status_code=400) from e
+
+
 __all__ = [
+    "poser_un_modele_permanent",
     "list_plans",
     "create_plan",
     "update_plan",

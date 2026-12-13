@@ -22,6 +22,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ToastAction } from '@/components/ui/toast';
 import { Loader2, Undo2 } from 'lucide-react';
 import * as calendarApi from '@/api/calendar';
+import { poserModelePermanent } from '@/api/schedulePlans';
+import { dateFr, premierDuMoisSuivant } from '@/lib/planningPermanent';
 import { useToast } from '@/components/ui/use-toast';
 import { runCalendarBatch } from '@/lib/calendarBatch';
 import { restoreCalendarSnapshots, type CalendarUndoSnapshot } from '@/lib/calendarBulkUndo';
@@ -57,6 +59,7 @@ const TIER_LABELS: Record<string, string> = {
 const INITIAL_DAY: DayConfig = { type: 'travail', hours: 8 };
 const WEEKEND_DAY: DayConfig = { type: 'weekend', hours: 0 };
 const MONTH_SCOPE = 'month';
+const PERMANENT_SCOPE = 'permanent';
 
 const createInitialWeek = (): WeekConfig => ({
   monday: { ...INITIAL_DAY },
@@ -158,7 +161,8 @@ export function ApplyModelDialog({
     };
   }, [open, companyId, employeeTeamId]);
 
-  const isMonthScope = applyScope === MONTH_SCOPE;
+  const permanent = applyScope === PERMANENT_SCOPE;
+  const isMonthScope = applyScope === MONTH_SCOPE || permanent;
   const scopeWeekIndex = isMonthScope
     ? clampedViewWeek
     : Number(applyScope.replace('week-', ''));
@@ -186,6 +190,11 @@ export function ApplyModelDialog({
     setModeleChoisi(null);
   };
   const semaineVide = totalSemaine(weekConfig) <= 0;
+  // Un planning permanent suit un modèle de la bibliothèque : changer le modèle
+  // plus tard doit changer la suite.
+  const modelePermanent = savedTemplates.find((t) => t.id && t.id === modeleChoisi);
+  const permanentSansModele = permanent && !modelePermanent;
+  const suite = premierDuMoisSuivant(year, month);
 
   const restoreModel = async (snapshots: CalendarUndoSnapshot[]) => {
     try {
@@ -228,6 +237,20 @@ export function ApplyModelDialog({
       });
       await runCalendarBatch(tasks);
       const count = selectedEmployeeIds.length;
+      if (permanent && modelePermanent?.id) {
+        const pose = await poserModelePermanent({
+          employee_ids: selectedEmployeeIds,
+          template_id: modelePermanent.id,
+          depuis: suite,
+        });
+        toast({
+          title: 'Modèle assigné, sans fin',
+          description: `« ${modelePermanent.name} » pour ${pourEmployes(count)} : ce mois, puis chaque mois (posé jusqu’au ${dateFr(pose.end_date)}, prolongé tout seul ensuite). Pour l’arrêter : Entreprise, Paramètres paie, « Planning & primes équipe ».`,
+        });
+        onApplied();
+        onOpenChange(false);
+        return;
+      }
       const toastCopy =
         applyTarget === 'actual'
           ? {
@@ -306,7 +329,12 @@ export function ApplyModelDialog({
             <ToggleGroup
               type="single"
               value={applyTarget}
-              onValueChange={(v) => v && setApplyTarget(v as ApplyModelTarget)}
+              onValueChange={(v) => {
+                if (!v) return;
+                setApplyTarget(v as ApplyModelTarget);
+                // Les heures faites ne se posent pas d'avance.
+                if (v === 'actual' && permanent) setApplyScope(MONTH_SCOPE);
+              }}
               className="grid w-full grid-cols-3 border rounded-md"
             >
               <ToggleGroupItem value="planned" className="h-8 px-2 text-xs">
@@ -323,7 +351,13 @@ export function ApplyModelDialog({
 
           <div className="space-y-2">
             <Label className="text-xs text-muted-foreground">Appliquer à</Label>
-            <Select value={applyScope} onValueChange={setApplyScope}>
+            <Select
+              value={applyScope}
+              onValueChange={(v) => {
+                setApplyScope(v);
+                if (v === PERMANENT_SCOPE && applyTarget === 'actual') setApplyTarget('planned');
+              }}
+            >
               <SelectTrigger className="h-8">
                 <SelectValue />
               </SelectTrigger>
@@ -342,8 +376,16 @@ export function ApplyModelDialog({
                   );
                 })}
                 <SelectItem value={MONTH_SCOPE}>Mois entier</SelectItem>
+                <SelectItem value={PERMANENT_SCOPE}>Ce mois et tous les suivants</SelectItem>
               </SelectContent>
             </Select>
+            {permanent && (
+              <p className="text-xs text-muted-foreground" data-testid="modele-permanent">
+                {permanentSansModele
+                  ? 'Choisissez un modèle de la bibliothèque ci-dessous (ou mémorisez cette semaine, en bas).'
+                  : `À partir du ${dateFr(suite)}, les heures prévues suivent ce modèle chaque mois, sans le réassigner. Elles remplacent celles déjà posées ; les absences restent.`}
+              </p>
+            )}
           </div>
 
           {savedTemplates.length > 0 && (
@@ -460,6 +502,8 @@ export function ApplyModelDialog({
                     weekConfig: weekTemplateToWeekConfig(t.template),
                   })),
                 );
+                const enregistre = next.find((t) => t.name === templateName.trim().slice(0, 40));
+                if (enregistre?.id) setModeleChoisi(enregistre.id);
                 setTemplateName('');
                 toast({ title: 'Modèle enregistré' });
               }}
@@ -473,9 +517,9 @@ export function ApplyModelDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isApplying}>
             Annuler
           </Button>
-          <Button onClick={() => void handleApply()} disabled={isApplying || semaineVide}>
+          <Button onClick={() => void handleApply()} disabled={isApplying || semaineVide || permanentSansModele}>
             {isApplying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {isMonthScope ? 'Appliquer au mois' : 'Appliquer à la semaine'}
+            {permanent ? 'Appliquer chaque mois' : isMonthScope ? 'Appliquer au mois' : 'Appliquer à la semaine'}
           </Button>
         </DialogFooter>
       </DialogContent>

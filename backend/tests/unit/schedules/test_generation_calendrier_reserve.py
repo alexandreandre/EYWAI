@@ -80,7 +80,7 @@ def test_mois_reste_reserve_409_explicite(base, monkeypatch):
     monkeypatch.setattr(ctx.time, "monotonic", lambda: float(next(horloge)))
     monkeypatch.setattr(calendar_generation.plans_repo, "get_plan", lambda c, p: {"id": p})
     monkeypatch.setattr(calendar_generation, "spec_from_plan", lambda plan, **_k: _spec())
-    payload = SimpleNamespace(plan_id="p1", year=2026, overwrite_mode=None, dry_run=False, recalculate_payroll=False)
+    payload = SimpleNamespace(plan_id="p1", year=2026, depuis=None, overwrite_mode=None, dry_run=False, recalculate_payroll=False)
     with pytest.raises(ScheduleAppError) as exc:
         plan_commands.generate(payload, SimpleNamespace(active_company_id="c", has_rh_access_in_company=lambda _c: True))
     assert exc.value.status_code == 409

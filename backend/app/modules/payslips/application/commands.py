@@ -803,7 +803,30 @@ def generate_payslip(cmd: GeneratePayslipInput) -> GeneratePayslipResult:
         with verrou_de_generation(
             cmd.employee_id, cmd.year, cmd.month, attente_secondes=ATTENTE_GENERATION_SECONDES
         ):
-            return _generer_sous_verrou(cmd, employee)
+            resultat = _generer_sous_verrou(cmd, employee)
+        _prolonger_le_planning(employee)
+        return resultat
+
+
+def _prolonger_le_planning(employee: dict[str, Any]) -> None:
+    """La suite d'un planning permanent s'écrit à la paie : un an d'avance, toujours.
+
+    Hors du verrou du bulletin, et jamais bloquant : le bulletin est déjà fait.
+    """
+    if str(employee.get("employment_status") or "actif") != "actif" or not employee.get("company_id"):
+        return
+    from app.modules.schedules.application.calendar_generation import (
+        prolonger_le_planning_permanent,
+    )
+
+    try:
+        fait = prolonger_le_planning_permanent(
+            str(employee["company_id"]), str(employee["id"]), fin_de_contrat=employee.get("contract_end_date")
+        )
+        if fait["mois"]:
+            logger.info("[planning] %s : planning permanent prolongé de %s à %s", employee["id"], fait["mois"][0], fait["mois"][-1])
+    except Exception:  # noqa: BLE001 — le bulletin est enregistré, la suite se fera au prochain
+        logger.exception("[planning] Planning permanent non prolongé pour %s", employee.get("id"))
 
 
 def _defaire_apres_un_echec(cmd: GeneratePayslipInput) -> None:

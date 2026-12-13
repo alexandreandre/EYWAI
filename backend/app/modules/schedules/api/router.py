@@ -29,6 +29,7 @@ from app.modules.schedules.schemas import (
     CumulsResponse,
     EffacerJoursRequest,
     GenerateCalendarRequest,
+    ModelePermanentRequest,
     SchedulePlanUpsert,
     ImportBadgeuseBulkRequest,
     ImportBadgeuseEmployeeRequest,
@@ -472,6 +473,17 @@ def generate_planned_calendars(
     """Génère (ou prévisualise en dry-run) les calendriers d'un plan."""
     try:
         return plan_commands.generate(payload, current_user)
+    except ScheduleAppError as e:
+        _handle_schedule_error(e)
+
+
+@router_rh.post("/modele-permanent", status_code=201)
+def poser_un_modele_permanent(
+    payload: ModelePermanentRequest, current_user: User = Depends(get_current_user)
+):
+    """Assigne un modèle de semaine à des salariés, à partir d'une date et sans fin."""
+    try:
+        return plan_commands.poser_un_modele_permanent(payload, current_user)
     except ScheduleAppError as e:
         _handle_schedule_error(e)
 

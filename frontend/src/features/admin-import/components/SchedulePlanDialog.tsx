@@ -39,6 +39,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { nomAffiche, searchableName } from '@/lib/employeeName';
+import { premierDuMois } from '@/lib/planningPermanent';
 
 type Props = {
   open: boolean;
@@ -72,8 +73,9 @@ function planToForm(plan: SchedulePlan | null): FormState {
     employee_ids: ref.employee_ids ?? [],
     template_cycle: plan?.template_cycle ?? [],
     cycle_anchor: plan?.cycle_anchor ?? '',
-    start_date: plan?.start_date ?? `${new Date().getFullYear()}-01-01`,
-    end_date: plan?.end_date ?? `${new Date().getFullYear()}-12-31`,
+    start_date: plan?.start_date ?? premierDuMois(new Date().getFullYear(), new Date().getMonth() + 1),
+    // Vide = permanent. Une fin au 31/12 posée d'office coupait le planning au 1er janvier.
+    end_date: plan?.end_date ?? '',
     overwrite_mode: plan?.overwrite_mode ?? 'preserve_manual',
     needs_confirmation: plan?.needs_confirmation ?? false,
     notes: plan?.notes ?? '',
@@ -331,7 +333,7 @@ export function SchedulePlanDialog({ open, onOpenChange, companyId, plan, duplic
               />
             </div>
             <div className="space-y-1">
-              <Label>Fin (vide = ouvert)</Label>
+              <Label>Fin (facultatif)</Label>
               <Input
                 type="date"
                 value={form.end_date}
@@ -339,6 +341,11 @@ export function SchedulePlanDialog({ open, onOpenChange, companyId, plan, duplic
               />
             </div>
           </div>
+          <p className="text-xs text-muted-foreground" data-testid="plan-permanent">
+            {form.end_date
+              ? 'Après cette date, le planning n’est plus posé.'
+              : 'Sans date de fin, le plan est permanent : le planning se prolonge tout seul, avec un an d’avance.'}
+          </p>
 
           <div className="space-y-1">
             <Label>Mode de génération</Label>

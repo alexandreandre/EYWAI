@@ -12,14 +12,16 @@
       "48-retours-04-12-societe-de-test.spec.ts",
       "49-solde-initial-remplace.spec.ts",
       "50-contrat-en-cours.spec.ts",
-      "51-debloquer-bulletin.spec.ts"
+      "51-debloquer-bulletin.spec.ts",
+      "52-planning-permanent.spec.ts"
     ],
     "POST /api/employees": [
       "46-ecritures-reelles-avances.spec.ts",
       "48-retours-04-12-societe-de-test.spec.ts",
       "49-solde-initial-remplace.spec.ts",
       "50-contrat-en-cours.spec.ts",
-      "51-debloquer-bulletin.spec.ts"
+      "51-debloquer-bulletin.spec.ts",
+      "52-planning-permanent.spec.ts"
     ],
     "POST /api/saisies-avances/salary-advances": "46-ecritures-reelles-avances.spec.ts",
     "POST /api/saisies-avances/advance-payments": "46-ecritures-reelles-avances.spec.ts",
@@ -35,7 +37,8 @@
       "48-retours-04-12-societe-de-test.spec.ts",
       "49-solde-initial-remplace.spec.ts",
       "50-contrat-en-cours.spec.ts",
-      "51-debloquer-bulletin.spec.ts"
+      "51-debloquer-bulletin.spec.ts",
+      "52-planning-permanent.spec.ts"
     ],
     "DELETE /api/company/societes-de-test/{id}": [
       "44-bandeau-depot-dsn.spec.ts",
@@ -43,13 +46,15 @@
       "48-retours-04-12-societe-de-test.spec.ts",
       "49-solde-initial-remplace.spec.ts",
       "50-contrat-en-cours.spec.ts",
-      "51-debloquer-bulletin.spec.ts"
+      "51-debloquer-bulletin.spec.ts",
+      "52-planning-permanent.spec.ts"
     ],
     "POST /api/prevoyance-formules": [
       "48-retours-04-12-societe-de-test.spec.ts"
     ],
     "POST /api/employees/{id}/calendar-save": [
-      "48-retours-04-12-societe-de-test.spec.ts"
+      "48-retours-04-12-societe-de-test.spec.ts",
+      "52-planning-permanent.spec.ts"
     ],
     "POST /api/absences/requests/bulk": [
       "48-retours-04-12-societe-de-test.spec.ts"
@@ -66,7 +71,9 @@
     "POST /api/employees/{id}/contract/renewal": "50-contrat-en-cours.spec.ts",
     "POST /api/employees/{id}/contract/cdi": "50-contrat-en-cours.spec.ts",
     "POST /api/payslips/{id}/validate": "51-debloquer-bulletin.spec.ts",
-    "POST /api/payslips/{id}/debloquer": "51-debloquer-bulletin.spec.ts"
+    "POST /api/payslips/{id}/debloquer": "51-debloquer-bulletin.spec.ts",
+    "POST /api/modulation/week-templates": "52-planning-permanent.spec.ts",
+    "POST /api/schedules/modele-permanent": "52-planning-permanent.spec.ts"
   },
   "simulees_sans_jumelle_connues": {
     "06-edition-bulletin.spec.ts": [

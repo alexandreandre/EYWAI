@@ -88,6 +88,8 @@ export interface GenerateRequest {
   /** Omis = génère tous les plans actifs de la société (précédence de portée). */
   plan_id?: string;
   year?: number;
+  /** AAAA-MM-JJ : les jours d'avant ne sont pas réécrits. */
+  depuis?: string;
   overwrite_mode?: OverwriteMode;
   dry_run?: boolean;
   recalculate_payroll?: boolean;
@@ -183,9 +185,28 @@ export async function generateSchedulePlan(payload: GenerateRequest): Promise<Ge
 /** Génère (ou prévisualise) tous les plans actifs de la société en une passe. */
 export async function generateAllSchedulePlans(payload: {
   year?: number;
+  depuis?: string;
   dry_run?: boolean;
   recalculate_payroll?: boolean;
 }): Promise<GenerationBatchResult> {
   const { data } = await apiClient.post('/api/schedules/generate', payload);
+  return data;
+}
+
+export interface ModelePermanentResult {
+  plan_id: string;
+  plan_name: string;
+  employee_count: number;
+  start_date: string;
+  end_date: string;
+}
+
+/** Assigne un modèle de semaine à des salariés, à partir d'une date et sans fin. */
+export async function poserModelePermanent(payload: {
+  employee_ids: string[];
+  template_id: string;
+  depuis: string;
+}): Promise<ModelePermanentResult> {
+  const { data } = await apiClient.post<ModelePermanentResult>('/api/schedules/modele-permanent', payload);
   return data;
 }

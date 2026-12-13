@@ -13,6 +13,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Passage en CDI : ancienneté gardée, pas de prime de précarité, et la DSN déclare l'ancienne nature du contrat (bloc « Changements contrat »).
 - Un CDD déjà renouvelé avant Martine (fin plus tardive que celle de l'ancienne DSN) compte ce renouvellement : le suivant est le 2e, l'historique dit « fait avant Martine ».
 - Arrêts & IJ, détail d'un arrêt : « Modifier la nature ou la subrogation ». La nature (maladie, accident du travail…), le type d'arrêt et la subrogation se changent sans annuler l'arrêt : jours, pièces et IJ saisies restent, le bulletin du mois passe « À recalculer ».
+- Plannings permanents : « Appliquer modèle », « Ce mois et tous les suivants » assigne un modèle à des salariés sans le refaire chaque mois. Un plan sans date de fin se prolonge tout seul, un an d'avance ; « Générer » vaut pour toutes les années, et plus seulement 2026.
 - « Débloquer » sur la page d'un bulletin validé : il repasse en brouillon, se corrige, se régénère, puis se valide de nouveau. La version validée et le motif restent dans l'historique. Le salarié ne voit plus le bulletin jusqu'à la nouvelle validation.
 
 ### Corrigé

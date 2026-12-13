@@ -18,6 +18,7 @@ from app.core.logging import get_logger
 from app.modules.schedules.domain.calendar_generation_rules import (
     OVERWRITE_ALL,
     OVERWRITE_MODES,
+    PRESERVE_MANUAL,
     SCOPE_ORDER,
     build_month_calendrier_prevu,
     day_config_map,
@@ -72,19 +73,38 @@ def _months_in_range(start: date, end: date) -> List[tuple[int, int]]:
     return out
 
 
+def est_permanent(plan: Dict[str, Any]) -> bool:
+    """Un plan sans date de fin vaut jusqu'à nouvel ordre."""
+    return not plan.get("end_date")
+
+
+def horizon_permanent(aujourd_hui: Optional[date] = None) -> date:
+    """Jusqu'où un plan permanent est écrit : la fin de l'année suivante.
+
+    La suite s'écrit toute seule (`prolonger_le_planning_permanent`) : un salarié
+    a toujours au moins un an de planning devant lui.
+    """
+    return date((aujourd_hui or date.today()).year + 1, 12, 31)
+
+
 def spec_from_plan(
     plan: Dict[str, Any],
     *,
     year: Optional[int] = None,
     overwrite_mode: Optional[str] = None,
+    depuis: Optional[date] = None,
 ) -> GenerationSpec:
     start = _parse_date(plan.get("start_date"), date(year or date.today().year, 1, 1))
-    end = _parse_date(plan.get("end_date"), date(start.year, 12, 31))
+    end = _parse_date(plan.get("end_date"), max(horizon_permanent(), date(start.year, 12, 31)))
+    # L'alternance se compte depuis le début du plan, jamais depuis la date de
+    # reprise : sinon les semaines A et B s'inversent d'une génération à l'autre.
+    anchor = _parse_date(plan.get("cycle_anchor"), start)
     if year is not None:
         # Restreint la génération à l'année demandée.
         start = max(start, date(year, 1, 1))
         end = min(end, date(year, 12, 31))
-    anchor = _parse_date(plan.get("cycle_anchor"), start)
+    if depuis is not None:
+        start = max(start, depuis)
     mode = overwrite_mode or plan.get("overwrite_mode") or OVERWRITE_ALL
     if mode not in OVERWRITE_MODES:
         mode = OVERWRITE_ALL
@@ -131,6 +151,12 @@ def _generate(
         return {
             "status": "skipped",
             "reason": "Aucun modèle dans le cycle (plan informatif / forfaitaire).",
+            "employees": [],
+        }
+    if spec.end_date < spec.start_date:
+        return {
+            "status": "skipped",
+            "reason": "Le plan ne couvre pas cette période : vérifiez ses dates.",
             "employees": [],
         }
 
@@ -274,13 +300,14 @@ def generate_from_plan(
     *,
     year: Optional[int] = None,
     overwrite_mode: Optional[str] = None,
+    depuis: Optional[date] = None,
     dry_run: bool = False,
     recalculate_payroll: bool = False,
 ) -> Dict[str, Any]:
     plan = plans_repo.get_plan(company_id, plan_id)
     if not plan:
         raise ValueError(f"Plan {plan_id} introuvable")
-    spec = spec_from_plan(plan, year=year, overwrite_mode=overwrite_mode)
+    spec = spec_from_plan(plan, year=year, overwrite_mode=overwrite_mode, depuis=depuis)
     result = generate(spec, dry_run=dry_run, recalculate_payroll=recalculate_payroll)
     if not dry_run and result.get("status") == "applied":
         plans_repo.update_plan(company_id, plan_id, {"status": "applied"})
@@ -295,6 +322,7 @@ def generate_all_active_plans(
     company_id: str,
     *,
     year: Optional[int] = None,
+    depuis: Optional[date] = None,
     dry_run: bool = False,
     recalculate_payroll: bool = False,
     on_plan_done: Optional[Callable[[Dict[str, Any]], None]] = None,
@@ -315,7 +343,7 @@ def generate_all_active_plans(
     plan_results: List[Dict[str, Any]] = []
     total_employees = 0
     for plan in plans_sorted:
-        spec = spec_from_plan(plan, year=year)
+        spec = spec_from_plan(plan, year=year, depuis=depuis)
         result = generate(spec, dry_run=dry_run, recalculate_payroll=recalculate_payroll)
         if not dry_run and result.get("status") == "applied":
             plans_repo.update_plan(company_id, str(plan["id"]), {"status": "applied"})
@@ -355,6 +383,8 @@ __all__ = [
     "generate",
     "generate_from_plan",
     "generate_all_active_plans",
+    "poser_un_modele_permanent",
+    "prolonger_le_planning_permanent",
     "spec_from_plan",
 ]
 
@@ -404,3 +434,124 @@ def appliquer_les_plans_a_un_salarie(
                 mois.add(f"{int(m['year']):04d}-{int(m['month']):02d}")
         noms.append(str(plan.get("name") or "Plan"))
     return {"mois": sorted(mois), "plans": noms}
+
+
+def _premier_mois_sans_planning(employee_id: str, debut: date, fin: date) -> Optional[date]:
+    """Le premier mois de la plage où le salarié n'a aucun jour prévu."""
+    mois = _months_in_range(debut, fin)
+    poses = {
+        (int(r.get("year") or 0), int(r.get("month") or 0))
+        for r in schedule_repository.get_schedules_for_months(employee_id, mois)
+        if extract_calendrier_prevu_from_planned_calendar(r.get("planned_calendar"))
+    }
+    manquant = next((m for m in mois if m not in poses), None)
+    return date(manquant[0], manquant[1], 1) if manquant else None
+
+
+def prolonger_le_planning_permanent(
+    company_id: str,
+    employee_id: str,
+    *,
+    fin_de_contrat: Any = None,
+    aujourd_hui: Optional[date] = None,
+) -> Dict[str, Any]:
+    """Écrit la suite du planning d'un salarié couvert par un plan permanent.
+
+    Elsa, 03/12/2026 : « les modèles de planning dès lors qu'ils sont assignés à
+    une personne, tous les mois pas être obligés de le réassigner ». Seuls les
+    mois sans aucun planning sont écrits ; un mois déjà posé ne bouge pas.
+    Rend `{"mois": [...], "plans": [...]}`, vide s'il n'y a rien à faire.
+    """
+    rien: Dict[str, Any] = {"mois": [], "plans": []}
+    permanents = [
+        p for p in plans_repo.list_plans(company_id, active_only=True) if p.get("template_cycle") and est_permanent(p)
+    ]
+    if not permanents:
+        return rien
+    salaries = plans_repo.resolve_scope_employees(company_id, "employees", {"employee_ids": [employee_id]})
+    if not salaries or not any(_plan_couvre(p, salaries[0]) for p in permanents):
+        return rien
+    jour = aujourd_hui or date.today()
+    fin = horizon_permanent(jour)
+    if fin_de_contrat:
+        fin = min(fin, _parse_date(fin_de_contrat, fin))
+    debut = date(jour.year + jour.month // 12, jour.month % 12 + 1, 1)
+    if fin < debut:
+        return rien
+    manquant = _premier_mois_sans_planning(employee_id, debut, fin)
+    if manquant is None:
+        return rien
+    return appliquer_les_plans_a_un_salarie(company_id, employee_id, manquant)
+
+
+def poser_un_modele_permanent(
+    company_id: str, employee_ids: List[str], template_id: str, depuis: date
+) -> Dict[str, Any]:
+    """Assigne un modèle de semaine à des salariés, à partir d'une date et sans fin.
+
+    Le plan « salariés » est créé, ou complété s'il existe déjà pour ce modèle et
+    cette date ; les calendriers sont écrits jusqu'à l'horizon. Un autre plan
+    permanent de ces salariés qui commencerait le même jour ou après leur est
+    retiré : le dernier modèle choisi est celui qui vaut. Les absences posées
+    restent, les jours saisis à la main à partir de `depuis` sont remplacés.
+    """
+    modele = plans_repo.get_templates_by_ids(company_id, [template_id]).get(template_id)
+    if not modele:
+        raise ValueError("Ce modèle de semaine n'existe plus : rechargez la page.")
+    salaries = plans_repo.resolve_scope_employees(company_id, "employees", {"employee_ids": employee_ids})
+    ids = [str(s["id"]) for s in salaries]
+    if not ids or set(ids) != {str(e) for e in employee_ids}:
+        raise ValueError("Un salarié choisi n'est pas dans cette société : rechargez la page.")
+
+    garde: Optional[Dict[str, Any]] = None
+    for plan in plans_repo.list_plans(company_id, active_only=True):
+        if plan.get("scope_type") != "employees" or not est_permanent(plan):
+            continue
+        debut_du_plan = _parse_date(plan.get("start_date"), depuis)
+        deja = [str(x) for x in (plan.get("scope_ref") or {}).get("employee_ids") or []]
+        if [str(t) for t in plan.get("template_cycle") or []] == [template_id] and debut_du_plan == depuis:
+            garde = plan
+            continue
+        restants = [e for e in deja if e not in ids]
+        if debut_du_plan >= depuis and len(restants) != len(deja):
+            plans_repo.update_plan(
+                company_id,
+                str(plan["id"]),
+                {"scope_ref": {"employee_ids": restants}, "is_active": bool(restants)},
+            )
+    if garde:
+        tous = [str(x) for x in (garde.get("scope_ref") or {}).get("employee_ids") or []]
+        plan = plans_repo.update_plan(
+            company_id,
+            str(garde["id"]),
+            {"scope_ref": {"employee_ids": tous + [e for e in ids if e not in tous]}},
+        )
+    else:
+        plan = plans_repo.create_plan(
+            company_id,
+            {
+                "name": f"{modele.get('name') or 'Modèle'} — permanent depuis le {depuis:%d/%m/%Y}",
+                "scope_type": "employees",
+                "scope_ref": {"employee_ids": ids},
+                "template_cycle": [template_id],
+                "cycle_anchor": None,
+                "start_date": depuis.isoformat(),
+                "end_date": None,
+                "overwrite_mode": PRESERVE_MANUAL,
+                "needs_confirmation": False,
+                "notes": "Posé depuis le planning des salariés (« Ce mois et tous les suivants »).",
+                "is_active": True,
+            },
+        )
+    spec = spec_from_plan(plan, overwrite_mode=OVERWRITE_ALL)
+    spec.employee_ids = ids
+    resultat = generate(spec)
+    plans_repo.update_plan(company_id, str(plan["id"]), {"status": "applied"})
+    return {
+        "plan_id": str(plan["id"]),
+        "plan_name": plan.get("name"),
+        "employee_count": resultat.get("employee_count", 0),
+        "start_date": resultat.get("start_date"),
+        "end_date": resultat.get("end_date"),
+    }
+
