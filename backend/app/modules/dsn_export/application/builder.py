@@ -1530,9 +1530,16 @@ def build_individu_from_payroll(
         "S21.G00.40.014": modalite,
         "S21.G00.40.019": company_siret.replace(" ", "")[:14],
     }
-    temps_plein = salarie_cotisant_a_temps_plein(employee.get("specificites_paie"), period, cot_lines)
+    temps_plein = salarie_cotisant_a_temps_plein(
+        employee.get("specificites_paie"),
+        period,
+        cot_lines,
+        norme=norme_de_la_periode(period),
+        unite=unite,
+        modalite=modalite,
+    )
     if temps_plein.code:
-        rubriques_contrat["S21.G00.40.044"] = temps_plein.code
+        rubriques_contrat[temps_plein.rubrique] = temps_plein.code
     if temps_plein.avertissement:
         warnings.append(f"NIR {nir_dsn} : {temps_plein.avertissement}")
     # CDD et contrats à terme : la date de fin prévisionnelle est obligatoire
