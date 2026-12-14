@@ -56,8 +56,10 @@ _DATE_PATTERNS = [
     ),
 ]
 
+#: « Du 1er juin 2026 au 30 novembre 2026 » : le dernier jour est celui du mois
+#: (28, 29, 30 ou 31). N'accepter que « 31 » a fait manquer la hausse du 01/12/2026.
 _DU_AU_PERIOD = re.compile(
-    r"du\s+1er\s+(\w+)\s+(\d{4})\s+au\s+31\s+(\w+)(?:\s+(\d{4}))?",
+    r"du\s+1er\s+(\w+)\s+(\d{4})\s+au\s+(?:28|29|30|31)\s+(\w+)(?:\s+(\d{4}))?",
     re.IGNORECASE,
 )
 
@@ -148,8 +150,7 @@ def parse_column_periods(text: str) -> list[tuple[date, Optional[date]]]:
     norm = _normalize_text(normalize_row_text(text))
     periods: list[tuple[date, Optional[date]]] = []
 
-    m = _DU_AU_PERIOD.search(norm)
-    if m:
+    for m in _DU_AU_PERIOD.finditer(norm):
         y_start = int(m.group(2))
         m_start = _month_number(m.group(1))
         m_end = _month_number(m.group(3))

@@ -151,3 +151,68 @@ def test_build_sections_mocked_sonar(monkeypatch):
     }
     assert len(sections["metropole"]) == NB_TRANCHES
     assert sections["guadeloupe_reunion_martinique"][0]["plafond"] == 1875.0
+
+
+# --- Grille datée (PAS-DATE, 04/12/2026) ----------------------------------------------
+# Le barème `pas` porte un historique de grilles datées : le moteur y lit celle
+# d'un mois passé. La synchro le garde, et date une grille nouvelle par la
+# légende BOFiP (« à compter du 1er mai … »).
+
+_G25 = [{"zone": "metropole", "periode": "mensuel_2025", "tranches": [{"plafond": 1620.0, "taux": 0.0}, {"plafond": None, "taux": 0.43}]}]
+_G26 = [{"zone": "metropole", "periode": "mensuel_2026", "tranches": [{"plafond": 1635.0, "taux": 0.0}, {"plafond": None, "taux": 0.43}]}]
+_G27 = [{"zone": "metropole", "periode": "mensuel_2027", "tranches": [{"plafond": 1650.0, "taux": 0.0}, {"plafond": None, "taux": 0.43}]}]
+_DATE = {
+    "baremes": _G26,
+    "historique": [{"date_debut": "2025-05-01", "baremes": _G25}, {"date_debut": "2026-05-01", "baremes": _G26}],
+}
+
+
+def test_date_d_effet_de_la_legende_bofip():
+    from scraping.PAS.PAS import date_d_effet_de_la_legende
+
+    cap = "Grille des taux par défaut applicables … en métropole et hors de France à compter du 1 er mai 2026"
+    assert date_d_effet_de_la_legende(cap) == "2026-05-01"
+    assert date_d_effet_de_la_legende("Grille … à compter du 1er janvier 2027") == "2027-01-01"
+    assert date_d_effet_de_la_legende("Grille sans date") is None
+
+
+def test_une_grille_inchangee_garde_le_bareme_tel_quel():
+    from scraping.PAS.spec import _build
+
+    assert _build({"baremes": _G26, "effective_from": "2026-05-01"}, {"config_data": _DATE}) == _DATE
+
+
+def test_une_grille_nouvelle_garde_l_historique_et_ajoute_son_palier():
+    from scraping.PAS.spec import _build
+
+    nouveau = _build({"baremes": _G27, "effective_from": "2027-05-01"}, {"config_data": _DATE})
+    assert nouveau["baremes"] == _G27
+    assert nouveau["historique"] == [*_DATE["historique"], {"date_debut": "2027-05-01", "baremes": _G27}]
+    assert "effective_from" not in nouveau
+
+
+def test_sans_date_de_source_le_premier_du_mois(monkeypatch):
+    from datetime import date
+
+    from scraping.PAS import spec
+
+    monkeypatch.setattr(spec, "_aujourd_hui", lambda: date(2027, 4, 17))
+    nouveau = spec._build({"baremes": _G27}, {"config_data": _DATE})
+    assert nouveau["historique"][-1]["date_debut"] == "2027-04-01"
+
+
+def test_sans_historique_le_bareme_s_ecrit_comme_avant():
+    from scraping.PAS.spec import _build
+
+    assert _build({"baremes": _G27, "effective_from": "2027-05-01"}, {"config_data": {"baremes": _G26}}) == {"baremes": _G27}
+    assert _build({"baremes": _G27}, None) == {"baremes": _G27}
+
+
+def test_la_signature_porte_la_date_d_effet_sans_la_comparer():
+    from scraping.PAS.spec import _core_signature, _equal
+
+    tranches = _G26[0]["tranches"]
+    avec = _core_signature({"sections": {"metropole": tranches}, "effective_from": "2026-05-01"})
+    sans = _core_signature({"sections": {"metropole": tranches}, "effective_from": None})
+    assert avec["effective_from"] == "2026-05-01" and "effective_from" not in sans
+    assert _equal(avec, sans)
