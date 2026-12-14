@@ -876,6 +876,7 @@ def creer_bulletin_final(
         getattr(contexte, "alertes_baremes", None)
     )
     from app.modules.payroll.engine.controles_convention import (
+        controle_alternant_au_smic_d_avant,
         controle_convention_collective,
         controle_forfait_jours_syntec,
         controle_heures_complementaires,
@@ -891,6 +892,7 @@ def creer_bulletin_final(
         contexte.alertes_baremes.append(alerte_cc)
     for alerte_legere in (
         *controle_salaire_apprenti(contexte, salaire_brut),
+        *controle_alternant_au_smic_d_avant(contexte, _salaire_base_mensuel_en_vigueur(contexte)),
         *controle_heures_complementaires(contexte),
         *controle_forfait_jours_syntec(contexte, salaire_brut),
         *controle_premier_mai_travaille(contexte, annee),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unicodedata
 from datetime import date
+from itertools import pairwise
 from typing import Any, Dict, List, Optional
 
 from app.modules.collective_agreements.application.idcc_resolution import (
@@ -19,6 +20,7 @@ from app.modules.payroll.domain.report_nap_negatif import (
     CODE_ALERTE as CODE_ALERTE_NET_NEGATIF,
     message_net_negatif,
 )
+from app.modules.payroll.engine.smic import HEURES_MENSUELLES_TEMPS_PLEIN, paliers_du_smic
 
 NET_SUPERIEUR_BRUT_MESSAGE = "Net > Brut"
 _ALERT_CODES_NON_ACTIONNABLES_LISTE = {
@@ -793,6 +795,74 @@ def controle_salaire_apprenti(contexte, salaire_brut: float) -> List[Dict[str, A
             ),
         )
     ]
+
+
+CODE_ALTERNANT_SMIC_D_AVANT = "alternant_salaire_au_smic_d_avant"
+#: Heures d'un mois à temps plein : 35 × 52 / 12 (le SMIC mensuel publié) et 151,67
+#: (des fiches reprises de l'ancien logiciel : trois centimes d'écart à 65 %).
+_HEURES_DU_SMIC_MENSUEL = (HEURES_MENSUELLES_TEMPS_PLEIN, 151.67)
+_ECART_D_ARRONDI = 0.02
+
+
+def _pourcentage_entier_du_smic(salaire: float, smic_horaire: float, quotite: float) -> Optional[int]:
+    """Le pourcentage entier du SMIC mensuel (25 à 100 %) que vaut un salaire, à deux
+    centimes près ; None sinon."""
+    for heures in _HEURES_DU_SMIC_MENSUEL:
+        mensuel = smic_horaire * heures * quotite
+        pourcentage = round(salaire / mensuel * 100)
+        if (
+            25 <= pourcentage <= 100
+            and abs(salaire - round(mensuel * pourcentage / 100, 2)) <= _ECART_D_ARRONDI + 1e-9
+        ):
+            return pourcentage
+    return None
+
+
+def controle_alternant_au_smic_d_avant(
+    contexte, salaire: Optional[float]
+) -> List[Dict[str, Any]]:
+    """Signale un alternant payé un pourcentage entier d'un SMIC passé (non bloquant).
+
+    Le salaire vient de la fiche et ne suit pas le SMIC tout seul. Au-dessus du
+    minimum légal (54 % pour 53 % dus, convention ou contrat), rien ne disait qu'une
+    hausse n'y était pas arrivée. Un salaire qui n'est un pourcentage entier d'aucun
+    ancien SMIC connu, ou qui l'est du SMIC de la période, ne dit rien.
+    """
+    apprenti = bool(getattr(contexte, "is_apprenti", False))
+    if not apprenti and not getattr(contexte, "is_professionnalisation", False):
+        return []
+    fin_periode = _date_iso(getattr(contexte, "date_fin_periode", None))
+    if fin_periode is None or not salaire or salaire <= 0:
+        return []
+    paliers = [
+        p for p in paliers_du_smic(getattr(contexte, "baremes", None) or {}) if p[0] <= fin_periode
+    ]
+    if len(paliers) < 2:
+        return []
+    duree = float(getattr(contexte, "duree_hebdo_contrat", 0) or 0)
+    quotite = duree / 35 if 0 < duree < 35 else 1.0
+    en_vigueur_depuis, smic_du_jour = paliers[-1]
+    if _pourcentage_entier_du_smic(salaire, smic_du_jour, quotite) is not None:
+        return []
+    for (_debut, ancien), (remplace_le, _suivant) in reversed(list(pairwise(paliers))):
+        pourcentage = _pourcentage_entier_du_smic(salaire, ancien, quotite)
+        if pourcentage is None:
+            continue
+        attendu = round(smic_du_jour * HEURES_MENSUELLES_TEMPS_PLEIN * quotite * pourcentage / 100, 2)
+        qui = "l'apprenti" if apprenti else "l'alternant (contrat de professionnalisation)"
+        return [
+            _alert(
+                code=CODE_ALTERNANT_SMIC_D_AVANT,
+                critique=False,
+                message=(
+                    f"Salaire de {qui}, {_euros_fr(salaire)} € : {pourcentage} % du SMIC d'avant "
+                    f"le {remplace_le:%d/%m/%Y} ; au SMIC de ce mois : {_euros_fr(attendu)} €. "
+                    "S'il suit le SMIC : fiche du salarié, « Changer le salaire », "
+                    f"date d'effet {en_vigueur_depuis:%d/%m/%Y}."
+                ),
+            )
+        ]
+    return []
 
 
 def controle_heures_complementaires(contexte) -> List[Dict[str, Any]]:
