@@ -43,6 +43,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Relevés de pointage arrondis : une sortie badgée 1 ou 2 minutes avant l'heure pile ou la fin du poste compte pour elle (11 h 59 compte 12 h, et non 11 h 45). 12 h 10 donne toujours 12 h.
 - Un arrêt remplace l'activité partielle, l'absence non payée ou l'école au calendrier ; l'annuler rend le jour d'avant.
 - Bulletin et onglet Détail : plus de « (import DSN) », classe de la métallurgie lisible, mutuelle nommée. Tableaux PDF : ni nom ni montant coupé.
+- DSN à partir de janvier 2027 : la retraite progressive se déclare comme la norme 2027 le demande, en heures comme au forfait jours (cotisations sur un temps plein, bloc « Aménagement du temps de travail »). Les signalements d'arrêt, de reprise et de fin de contrat suivent la norme du jour d'envoi : celle de 2026 tant que la date d'ouverture de la nouvelle n'est pas connue, et Martine le dit dès le 1er janvier. Rien ne change pour les DSN de 2026.
 
 ### Retiré
 - Création d'un salarié : le dépôt du questionnaire d'embauche, qui se lisait mal. Le contrat et le RIB se déposent toujours.

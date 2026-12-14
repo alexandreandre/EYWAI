@@ -71,9 +71,9 @@ def _blocs(texte: str) -> List[Dict[str, str]]:
 
 
 #: Blocs enfants d'un contrat (40) et d'un versement (50) : arborescence du
-#: cahier technique 2026.1, § 8.
+#: cahier technique 2026.1, § 8 (75 : P27V01, cahier 2027.1.3).
 _ENFANTS_DU_CONTRAT = tuple(
-    f"S21.G00.{n}" for n in ("41", "60", "62", "63", "65", "66", "70", "71", "72", "73")
+    f"S21.G00.{n}" for n in ("41", "60", "62", "63", "65", "66", "75", "70", "71", "72", "73")
 )
 _ENFANTS_DU_VERSEMENT = tuple(
     f"S21.G00.{n}" for n in ("51", "52", "53", "54", "56", "58", "78", "79", "81", "83", "84", "95")
