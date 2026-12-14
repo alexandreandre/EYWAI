@@ -1,5 +1,8 @@
 """Une année absente d'un barème ne passe pas en silence (R-611, chaque janvier).
 
+Le plafond de 2027 est dans le code depuis le 14/12/2026 (test_plafond_ss_de_l_annee) :
+l'année absente est désormais 2028.
+
 Rien de tout cela ne change un montant : le calcul continue avec ce qu'il connaît,
 et l'alerte dit qu'il faut compléter. Les années déjà couvertes (2026) restent
 muettes : aucun bulletin existant ne bouge.
@@ -27,6 +30,7 @@ from app.modules.payroll.engine.maintien_salaire_service import calculer_maintie
 pytestmark = pytest.mark.unit
 
 PSS_2026 = {"mensuel": 4005.0, "annuel": 48060.0}
+PSS_2027 = {"mensuel": 4075.0, "annuel": 48900.0}
 PSS_NOUVEAU = {"mensuel": 4100.0, "annuel": 49200.0}
 IJ_2026 = {
     "maladie": 42.97,
@@ -41,20 +45,20 @@ class TestPlafondDeLaSecuriteSociale:
     def test_2026_ne_dit_rien(self):
         assert controler_baremes_sans_annee({"pss": PSS_2026}, 2026) == []
 
-    def test_le_plafond_2026_applique_en_2027_alerte(self):
-        alertes = controler_baremes_sans_annee({"pss": PSS_2026}, 2027)
+    def test_le_plafond_2027_applique_en_2028_alerte(self):
+        alertes = controler_baremes_sans_annee({"pss": PSS_2027}, 2028)
         assert len(alertes) == 1
         assert alertes[0]["code"] == CODE_BAREME_ANNEE_PASSEE
         assert alertes[0]["config_key"] == "pss"
-        assert "2026" in alertes[0]["message"] and "2027" in alertes[0]["message"]
+        assert "2027" in alertes[0]["message"] and "2028" in alertes[0]["message"]
         # Visible, sans bloquer ni la génération ni la validation.
         assert alertes[0]["severity"] == "warning"
         assert alertes[0]["critique"] is False
 
     def test_un_plafond_nouveau_absent_du_code_le_dit(self):
-        alertes = controler_baremes_sans_annee({"pss": PSS_NOUVEAU}, 2027)
+        alertes = controler_baremes_sans_annee({"pss": PSS_NOUVEAU}, 2028)
         assert [a["code"] for a in alertes] == [CODE_PLAFOND_SS_NON_DECLARE]
-        assert "2027" in alertes[0]["message"]
+        assert "2028" in alertes[0]["message"]
 
     def test_regenerer_2026_avec_le_nouveau_plafond_ne_double_pas_l_alerte(self):
         assert controler_baremes_sans_annee({"pss": PSS_NOUVEAU}, 2026) == []
@@ -65,22 +69,11 @@ class TestPlafondDeLaSecuriteSociale:
 
 
 class TestPlafondsIJ:
-    def test_2026_ne_dit_rien(self):
+    def test_des_paliers_de_2026_en_2027_ne_disent_rien(self):
+        # Ceux d'un arrêt de 2027 se déduisent de la loi (test_ij_plafonds_2027) :
+        # l'alerte sortait sur tous les bulletins de janvier, pour rien à faire.
         assert controler_baremes_sans_annee({"ij_plafonds": IJ_2026}, 2026) == []
-
-    def test_des_paliers_de_2026_appliques_en_2027_alertent(self):
-        alertes = controler_baremes_sans_annee({"ij_plafonds": IJ_2026}, 2027)
-        assert [a["config_key"] for a in alertes] == ["ij_plafonds"]
-        assert alertes[0]["code"] == CODE_BAREME_ANNEE_PASSEE
-
-    def test_un_palier_2027_fait_taire_l_alerte(self):
-        bareme = {
-            "historique": [*IJ_2026["historique"], {"date_debut": "2027-01-01", "maladie": 44.0}]
-        }
-        assert controler_baremes_sans_annee({"ij_plafonds": bareme}, 2027) == []
-
-    def test_sans_palier_rien(self):
-        assert controler_baremes_sans_annee({"ij_plafonds": {"maladie": 42.97}}, 2027) == []
+        assert controler_baremes_sans_annee({"ij_plafonds": IJ_2026}, 2027) == []
 
 
 class TestJourDeSolidarite:

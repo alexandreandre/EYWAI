@@ -15,8 +15,10 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Arrêts & IJ, détail d'un arrêt : « Modifier la nature ou la subrogation ». La nature (maladie, accident du travail…), le type d'arrêt et la subrogation se changent sans annuler l'arrêt : jours, pièces et IJ saisies restent, le bulletin du mois passe « À recalculer ».
 - Plannings permanents : « Appliquer modèle », « Ce mois et tous les suivants » assigne un modèle à des salariés sans le refaire chaque mois. Un plan sans date de fin se prolonge tout seul, un an d'avance ; « Générer » vaut pour toutes les années, et plus seulement 2026. Le planning s'arrête avec le contrat et reprend si le contrat est prolongé.
 - « Débloquer » sur la page d'un bulletin validé : il repasse en brouillon, se corrige, se régénère, puis se valide de nouveau. La version validée et le motif restent dans l'historique. Le salarié ne voit plus le bulletin jusqu'à la nouvelle validation. Une version déjà reçue par le salarié ne sort jamais de l'historique, et son bulletin ne se supprime plus.
+- Apprenti ou contrat de professionnalisation payé en pourcentage du SMIC : après une hausse, le bulletin dit que la fiche est restée au SMIC d'avant, donne le nouveau montant et où le changer. Sans bloquer.
 
 ### Corrigé
+- Janvier 2027 : le plafond de la Sécurité sociale (4 075 € par mois) et les indemnités journalières maximales suivent l'année du bulletin et de l'arrêt, sans attendre la mise à jour des taux. Un bulletin de 2026 refait en 2027 garde 4 005 €.
 - Générer un planning n'efface plus l'activité partielle, l'école ni les congés repris de l'ancien logiciel : seuls les jours de travail, de repos et fériés se remplacent.
 - Mise à jour automatique des taux : une année à trois smic se lit juste (la hausse du 1er décembre 2026 avait été manquée).
 - Export comptable : « Remboursement frais de transport » va au compte des frais de transport.

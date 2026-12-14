@@ -20,6 +20,7 @@ from app.modules.payroll.application.simulation_queries import (
     load_employee,
 )
 from app.modules.payroll.engine import legal_constants as lc
+from app.modules.payroll.engine.baremes_loader import baremes_de_l_annee
 from app.modules.payroll.engine.calcul_brut import (
     _get_salaire_horaire_base,
     _heures_journalieres_contrat,
@@ -181,7 +182,7 @@ def run_simulation_arret_maladie(
     emp_company = str(active_cid)
     employee_row = load_employee(body.employee_id, emp_company)
     company_row = load_company(emp_company)
-    baremes = load_baremes()
+    baremes = baremes_de_l_annee(load_baremes(), body.date_debut.year)
 
     settings_model = get_maintenance_settings(emp_company)
     settings_dict = settings_model.model_dump(mode="json")

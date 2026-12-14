@@ -22,6 +22,7 @@ def alertes_plafond_transport(
     try:
         from app.modules.payroll.engine.baremes_loader import (
             assembler_baremes,
+            baremes_de_l_annee,
             charger_db_baremes,
         )
         from app.modules.payroll.engine.controles_convention import (
@@ -55,7 +56,8 @@ def alertes_plafond_transport(
             return []
         spec_transport = (employee_data.get("specificites_paie") or {}).get("transport") or {}
         abonnement = float(spec_transport.get("abonnement_mensuel_total") or 0)
-        frais_pro = assembler_baremes(charger_db_baremes(client)).get("frais_pro")
+        baremes = baremes_de_l_annee(assembler_baremes(charger_db_baremes(client)), year)
+        frais_pro = baremes.get("frais_pro")
         return list(
             controle_plafond_transport(
                 cumul_transport,

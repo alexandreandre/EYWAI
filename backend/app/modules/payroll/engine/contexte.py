@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from supabase import Client
 
 from .baremes_loader import (
+    CLE_BAREMES_FIGES,
     assembler_baremes,
     baremes_lookup,
     charger_conventions_collectives,
@@ -248,23 +249,7 @@ class ContextePaie:
         # --- ÉTAPE 5 : Surcharge des Avantages en Nature ---
         avantages_db = db_baremes.get("avantages_en_nature")
         if avantages_db:
-            paie_params = self.entreprise.setdefault("parametres_paie", {})
-            avantages_local = paie_params.setdefault("avantages_en_nature", {})
-
-            avantages_surcharges = {
-                "repas_valeur_forfaitaire": avantages_db.get("repas"),
-                "titre_restaurant_exoneration_max_patronale": avantages_db.get("titre"),
-                "logement_bareme_forfaitaire": [
-                    {
-                        "remuneration_max": row.get("remuneration_max_eur"),
-                        "valeur_1_piece": row.get("valeur_1_piece_eur"),
-                        "valeur_par_piece": row.get("valeur_par_piece_suppl_eur"),
-                    }
-                    for row in avantages_db.get("logement", [])
-                ],
-            }
-
-            avantages_local.update(avantages_surcharges)
+            self._poser_avantages_en_nature(avantages_db)
             # ✅ CORRECTION: Redirigé vers sys.stderr
             log_payroll_debug(logger, "INFO: Surcharge des 'avantages_en_nature' depuis Supabase effectuée.")
         else:
@@ -273,6 +258,35 @@ class ContextePaie:
 
         # ✅ CORRECTION: Redirigé vers sys.stderr
         logger.info('INFO: Contexte chargé avec succès (Mode Supabase).')
+
+    def _poser_avantages_en_nature(self, bareme: dict[str, Any]) -> None:
+        """Les valeurs forfaitaires du barème, dans les réglages de paie de la société."""
+        paie_params = self.entreprise.setdefault("parametres_paie", {})
+        paie_params.setdefault("avantages_en_nature", {}).update(
+            {
+                "repas_valeur_forfaitaire": bareme.get("repas"),
+                "titre_restaurant_exoneration_max_patronale": bareme.get("titre"),
+                "logement_bareme_forfaitaire": [
+                    {
+                        "remuneration_max": row.get("remuneration_max_eur"),
+                        "valeur_1_piece": row.get("valeur_1_piece_eur"),
+                        "valeur_par_piece": row.get("valeur_par_piece_suppl_eur"),
+                    }
+                    for row in bareme.get("logement", [])
+                ],
+            }
+        )
+
+    def reprendre_avantages_en_nature_figes(self, annee: int) -> None:
+        """Repas, titres-restaurant et logement de l'année figée (`figer_baremes.py`).
+
+        Ces valeurs se posent au chargement, avant que l'année du bulletin soit
+        connue : un bulletin de 2026 refait en 2027 prenait celles de 2027, même
+        avec les barèmes de 2026 figés.
+        """
+        figes = (self.baremes.get(CLE_BAREMES_FIGES) or {}).get(str(annee)) or {}
+        if figes.get("avantages_en_nature"):
+            self._poser_avantages_en_nature(figes["avantages_en_nature"])
 
     def _load_json(self, file_path: Path | str) -> Dict[str, Any] | None:
         """Fonction utilitaire pour charger un fichier JSON en gérant les erreurs."""
