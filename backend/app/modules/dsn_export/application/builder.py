@@ -1057,8 +1057,11 @@ def build_individu_from_payroll(
     default_ops: str = "",
     settings: Optional[DsnSettings] = None,
     defauts_contrat: Optional[Dict[str, str]] = None,
+    norme: Optional[str] = None,
 ) -> Tuple[IndividuBlock, List[str]]:
+    """``norme`` : celle du fichier, quand ce n'est pas celle du mois (signalement)."""
     warnings: List[str] = []
+    norme = norme or norme_de_la_periode(period)
     defauts = defauts_contrat or {}
     nir = str(employee.get("nir") or "").replace(" ", "")
     if not nir:
@@ -1182,7 +1185,7 @@ def build_individu_from_payroll(
         ]
         or None,
         code_exoneration_apprenti=CODE_EXONERATION_APPRENTI_PAR_DISPOSITIF.get(dispositif),
-        norme=norme_de_la_periode(period),
+        norme=norme,
         periode=period,
     )
     warnings.extend(map_warnings)
@@ -1537,7 +1540,7 @@ def build_individu_from_payroll(
         employee.get("specificites_paie"),
         period,
         cot_lines,
-        norme=norme_de_la_periode(period),
+        norme=norme,
         unite=unite,
         modalite=modalite,
     )
@@ -1618,7 +1621,7 @@ def build_individu_from_payroll(
     ctr.temps_partiels_therapeutiques = [
         TempsPartielTherapeutiqueBlock(rubriques=bloc) for bloc in blocs_66
     ]
-    if porte_les_amenagements(norme_de_la_periode(period)):
+    if porte_les_amenagements(norme):
         annee, mois = map(int, period.split("-"))
         bloc_75, avertissement_75 = bloc_retraite_progressive(
             employee.get("specificites_paie"),
@@ -1654,7 +1657,7 @@ def build_individu_from_payroll(
     if boeth:
         ctr.rubriques["S21.G00.40.072"] = str(boeth)
 
-    if porte_la_proratisation_du_plafond(norme_de_la_periode(period)):
+    if porte_la_proratisation_du_plafond(norme):
         proratisation = proratisation_du_plafond(
             is_temps_partiel=employee.get("is_temps_partiel"),
             duree_hebdo=employee.get("duree_hebdomadaire"),
@@ -1934,6 +1937,7 @@ def build_parsed_dsn_from_payroll(
     cotisations_complementaires_avant: Optional[Dict[str, Decimal]] = None,
     periodes_declarees: AbstractSet[str] = frozenset(),
     remplace: Optional[DeclarationRemplacee] = None,
+    norme: Optional[str] = None,
 ) -> Tuple[DsnFile, List[str]]:
     """Construit un DsnFile P26 à partir de données déjà chargées (sans DB).
 
@@ -1943,10 +1947,12 @@ def build_parsed_dsn_from_payroll(
     changement de code PCS-ESE déjà déclaré un mois précédent n'est pas redéclaré.
     ``remplace`` : seulement sur demande explicite, fait de ce fichier un annule et
     remplace intégral de la déclaration désignée (R-174).
+    ``norme`` : seulement pour la matière d'un signalement, dont la norme suit la date
+    d'envoi ; sans elle, celle du mois déclaré.
     """
     warnings: List[str] = []
     parametres = settings or DsnSettings()
-    norme = norme_de_la_periode(period)
+    norme = norme or norme_de_la_periode(period)
     # Société de test : fichier d'essai, quel que soit le choix de l'appelant.
     essai = essai_impose(company, essai)
     envoi = build_envoi(dsn_type=dsn_type, essai=essai, settings=parametres, norme=norme)
@@ -2022,6 +2028,7 @@ def build_parsed_dsn_from_payroll(
             "default_ops": default_ops,
             "settings": parametres,
             "defauts_contrat": defauts_contrat,
+            "norme": norme,
         }
         try:
             ind, w = build_individu_from_payroll(employee, payslip_data, **options)

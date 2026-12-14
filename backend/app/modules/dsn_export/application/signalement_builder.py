@@ -2,7 +2,8 @@
 
 Les données identifiantes sont celles de la DSN mensuelle (cahier technique
 2026.1, § 2.5.1 : sinon le signalement n'aboutit pas) : mêmes lectures de la
-fiche, puis filtrage par les rubriques permises de la nature.
+fiche, puis filtrage par les rubriques permises de la nature. La norme suit la
+date d'envoi, celle de la constitution du fichier (`domain/norme`).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from app.modules.dsn_export.domain.evenements import (
     dernier_jour_travaille,
     dsn,
 )
+from app.modules.dsn_export.domain.norme import norme_du_signalement
 from app.modules.dsn_export.domain.settings import DsnSettings
 from app.modules.dsn_export.domain.signalements import SignalementAFaire
 from app.modules.dsn_export.domain.societe_de_test import essai_impose
@@ -125,10 +127,11 @@ def construire_signalement(
     # Société de test : fichier d'essai, quel que soit le choix de l'appelant.
     essai = essai_impose(company, essai)
     nature = signalement.nature
+    norme = norme_du_signalement(constitue_le)
     individu = _individu(employee)
     debut_contrat = _debut_contrat(employee)
-    entreprise = build_entreprise(company, settings=settings)
-    etablissement = build_etablissement(company, entreprise, settings=settings)
+    entreprise = build_entreprise(company, settings=settings, norme=norme)
+    etablissement = build_etablissement(company, entreprise, settings=settings, norme=norme)
     declaration = {
         "S20.G00.05.001": nature,
         "S20.G00.05.002": "01",
@@ -153,7 +156,7 @@ def construire_signalement(
             "(type 01) dans les réglages DSN."
         )
     blocs: List[Dict[str, str]] = [
-        build_envoi(essai=essai, settings=settings).rubriques,
+        build_envoi(essai=essai, settings=settings, norme=norme).rubriques,
         declaration,
         *contacts,
         entreprise.rubriques,

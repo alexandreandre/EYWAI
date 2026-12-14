@@ -1060,16 +1060,20 @@ def generate_dsn_file(
     essai: bool = False,
     pour_signalement: bool = False,
     remplace: Optional[DeclarationRemplacee] = None,
+    norme: Optional[str] = None,
 ) -> bytes:
-    """Génère un fichier DSN plat P26V01, relu et validé avant retour.
+    """Génère un fichier DSN plat, relu et validé avant retour.
 
     ``pour_signalement`` : le fichier sert de matière à un signalement de fin de
     contrat, qui n'est pas la DSN mensuelle. Les deux gardes de la mensuelle (mois
     repris, cotisation sans code) ne s'y appliquent pas.
+    ``norme`` : celle du signalement, qui suit la date d'envoi ; sans elle, celle du
+    mois déclaré.
     ``remplace`` : annule et remplace intégral de cette déclaration, seulement sur
     demande explicite ; refusé passé la date limite du mois. Rien n'est jamais déposé
     d'ici.
     """
+    norme = norme or norme_de_la_periode(period)
     if not pour_signalement:
         annee_dsn, mois_dsn = map(int, period.split("-"))
         refus_mois_repris = raison_de_refus_dsn_mois_repris(company_id, annee_dsn, mois_dsn)
@@ -1127,6 +1131,7 @@ def generate_dsn_file(
             ),
             periodes_declarees=periodes_deposees(company_id),
             remplace=remplace,
+            norme=norme,
         )
     except DsnBuildError as exc:
         raise ValueError(str(exc)) from exc
@@ -1147,7 +1152,7 @@ def generate_dsn_file(
     content = encode_dsn_bytes(dsn_file)
     # Relecture + validation structurelle
     parsed = parse_dsn_content(content, file_name=file_name)
-    if parsed.envoi.norme != norme_de_la_periode(period):
+    if parsed.envoi.norme != norme:
         raise ValueError(f"Norme DSN inattendue après génération : {parsed.envoi.norme}")
     from app.modules.dsn_import.domain.model import ParsedDsnSet
 

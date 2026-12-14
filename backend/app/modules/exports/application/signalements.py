@@ -20,6 +20,7 @@ from app.modules.dsn_export.domain.fctu import (
     fctu_depuis_mensuelle,
     fins_a_signaler,
 )
+from app.modules.dsn_export.domain.norme import avis_norme_du_signalement, norme_du_signalement
 from app.modules.dsn_export.domain.signalements import (
     SignalementAFaire,
     SignalementEnvoye,
@@ -172,7 +173,10 @@ def _ligne_fin(
         "date_reprise": None,
         "en_retard": f.a_deposer_avant < aujourd_hui,
         "a_verifier": _attente_fin(f, aujourd_hui),
-        "avis": avis_mois_precedent(f.fin, aujourd_hui, effectif),
+        "avis": " ".join(filter(None, (
+            avis_mois_precedent(f.fin, aujourd_hui, effectif),
+            avis_norme_du_signalement(aujourd_hui),
+        ))) or None,
     }
 
 
@@ -208,6 +212,7 @@ def _ligne(s: SignalementAFaire, noms: Dict[str, str], aujourd_hui: date) -> Dic
         "a_verifier": s.a_verifier,
         "date_accident": _iso(s.date_accident),
         "absence_id": s.absence_id,
+        "avis": avis_norme_du_signalement(aujourd_hui),
     }
 
 
@@ -235,7 +240,7 @@ def lister(company_id: str, *, aujourd_hui: Optional[date] = None) -> Dict[str, 
     return {"a_faire": a_faire, "faits": faits}
 
 
-def _fichier(company_id: str, s: SignalementAFaire, essai: bool) -> str:
+def _fichier(company_id: str, s: SignalementAFaire, essai: bool, jour: date) -> str:
     employee = supabase.table("employees").select("*").eq("id", s.employee_id).single().execute().data
     return construire_signalement(
         get_company_data(company_id),
@@ -243,7 +248,7 @@ def _fichier(company_id: str, s: SignalementAFaire, essai: bool) -> str:
         s,
         settings=settings_repository.charger(company_id),
         essai=essai,
-        constitue_le=date.today(),
+        constitue_le=jour,
     )
 
 
@@ -264,7 +269,7 @@ def _construire(
     if s is None:
         raise ValueError("Ce signalement n'est plus à faire : rechargez la liste.")
     return (
-        _fichier(company_id, s, essai),
+        _fichier(company_id, s, essai, jour),
         s.a_deposer_avant,
         {
             "employee_id": s.employee_id,
@@ -309,6 +314,7 @@ def _construire_fin(
         [employee_id],
         essai=essai,
         pour_signalement=True,
+        norme=norme_du_signalement(jour),
     )
     texte = fctu_depuis_mensuelle(
         mensuelle.decode("iso-8859-15"), mois_solde=f.fin, preavis=bloc_preavis(sortie)
@@ -363,6 +369,7 @@ def generer(
         essai=essai,
         a_deposer_avant=a_deposer_avant,
         parametres=parametres,
+        avis=avis_norme_du_signalement(jour),
     )
 
 
@@ -401,6 +408,7 @@ def _ranger(
     essai: bool,
     a_deposer_avant: date,
     parametres: Dict[str, Any],
+    avis: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Range le fichier, l'inscrit à l'historique et dit quoi en faire."""
     prefixe = "dsn_essai_signalement" if essai else "dsn_signalement"
@@ -433,5 +441,5 @@ def _ranger(
         "export_id": export_id,
         "filename": filename,
         "download_url": create_signed_url(chemin, 3600),
-        "message": message,
+        "message": f"{message} {avis}" if avis else message,
     }
