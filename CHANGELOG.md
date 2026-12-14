@@ -30,6 +30,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Un arrêt posé avec « Subrogation : non » garde ce choix, même quand il est validé par un autre chemin que la fenêtre de saisie.
 - Congé supplémentaire de naissance : il n'acquiert plus de congés payés (la loi ne le compte comme du travail que pour l'ancienneté), et le dixième ne reconstitue aucun salaire pour lui. L'avis « à vérifier » du bulletin devient une phrase sûre.
 - Onglet « Détail » et état récapitulatif : un jour de congé retire ses heures (6,20 ou 7 h), et non 1 h.
+- Premier bulletin après la reprise d'une société : une absence non payée de la fin du mois précédent, que l'ancien logiciel n'avait pas retenue (il s'arrêtait vers le 20), est maintenant retenue. Celle qu'il avait déjà retenue ne revient pas.
 - Contrats à l'heure : une absence se retient au taux de base, comme au cabinet. Au-delà de la moitié du mois, jamais plus que les jours non travaillés.
 - Poser une récupération : « Journée », « Demi-journée » ou « Heures » se choisit à l'écran. Une journée retire les heures prévues ce jour-là. Les heures posées se voient au calendrier.
 - Congés d'ancienneté : ils s'ajoutent au N-1 le 1er juin, et ne comptent plus deux fois dans un solde repris de l'ancien logiciel (LEWIS, Cartol). Allumer ou éteindre le réglage ne change plus ces soldes.
