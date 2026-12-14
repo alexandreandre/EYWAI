@@ -325,7 +325,7 @@ def jours_reportes_maintenus(
     d'ancienneté les garde, les autres jours reportés la retirent (à leur date).
 
     Seules les dates servent : les montants se calculent après le brut (le maintien
-    lit l'horaire réel du mois qu'il pose, `coefficient_horaire_reel`), par
+    lit le taux de retenue qu'il pose, `coefficient_horaire_reel`), par
     `appliquer_les_arrets_reportes`. Les alertes de ce premier calcul ne vont pas
     au bulletin (il les dira une fois). Calcul en échec : aucun jour maintenu, le
     bulletin dit le repli en appliquant le report."""
