@@ -197,6 +197,22 @@ def jours_des_libelles(
     return set(retenues_datees(lignes, annee, mois))
 
 
+def jours_d_absence_du_bulletin_repris(
+    lignes: Iterable[Mapping[str, Any]] | None, annee: int, mois: int
+) -> list[str] | None:
+    """Les jours (ISO) que les retenues d'un bulletin repris couvrent, triés ; None
+    quand une absence non payée y est retenue sans date lisible : on ne sait pas
+    laquelle, rien ne se déduit de ce bulletin."""
+    lignes = list(lignes or [])
+    for ligne in _retenues(lignes):
+        libelle = str(ligne.get("libelle") or "")
+        if nature_du_libelle(libelle) == NATURE_SANS_SOLDE and not _dates_du_libelle(
+            libelle, annee, mois
+        ):
+            return None
+    return sorted(j.isoformat() for j in jours_des_libelles(lignes, annee, mois))
+
+
 def trace_du_bulletin(payslip_data: Mapping[str, Any] | None) -> dict[str, Any] | None:
     trace = (payslip_data or {}).get(CLE_TRACE)
     return trace if isinstance(trace, Mapping) else None

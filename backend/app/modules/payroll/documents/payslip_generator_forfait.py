@@ -313,6 +313,8 @@ def process_payslip_generation_forfait(
 
         from app.modules.payroll.documents.payslip_generator import (
             _stamp_source_absence_conges,
+            absence_non_remuneree_avant_le_mois,
+            bulletin_precedent_pour_le_moteur,
             neutralisation_de_l_anciennete,
         )
         from app.shared.domain.suspension_non_indemnisee import (
@@ -431,6 +433,15 @@ def process_payslip_generation_forfait(
         suspensions = periodes_de_suspension(absences_rows)
         if suspensions:
             saisies_data[CLE_SUSPENSIONS_DU_SALARIE] = suspensions
+        # Premier mois après une reprise : une absence non payée du mois repris que
+        # son bulletin ne retient pas se retient ici, comme aux heures.
+        mois_d_avant = date(year, month - 1, 1) if month > 1 else date(year - 1, 12, 1)
+        if absence_non_remuneree_avant_le_mois(
+            planned_data_all_months, mois_d_avant, year, month
+        ):
+            saisies_data["bulletin_precedent"] = bulletin_precedent_pour_le_moteur(
+                employee_id, year, month, contract_period_id
+            )
         if ijss_brut_override is not None:
             saisies_data["ijss_brut_override"] = float(ijss_brut_override)
         # Mi-temps thérapeutique : le calcul relit les arrêts validés, comme

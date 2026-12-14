@@ -113,6 +113,7 @@ from .payslip_run_heures import (
     jours_prevus_autour_du_mois,
 )
 from app.modules.payroll.engine.calcul_brut import _est_une_absence
+from app.shared.domain.absences_de_la_reprise import absence_laissee_par_la_reprise
 from app.shared.reprise_paie import fin_de_la_reprise_au_premier_mois
 from app.modules.payroll.infrastructure.salaires_de_reference import (
     poser_salaires_de_reference,
@@ -139,9 +140,12 @@ def poser_le_depart_du_forfait(contexte, employee_id: str, year: int, month: int
 
 
 def absences_hors_reprise(
-    evenements: List[Dict[str, Any]], fin_de_la_reprise: date | None
+    evenements: List[Dict[str, Any]],
+    fin_de_la_reprise: date | None,
+    bulletin_precedent: Any = None,
 ) -> List[Dict[str, Any]]:
-    """Retire les absences datées jusqu'à la fin de la reprise (déjà traitées).
+    """Retire les absences datées jusqu'à la fin de la reprise (déjà traitées),
+    sauf l'absence non payée que le dernier bulletin repris ne retient pas.
 
     Un arrêt à cheval sur la bascule garde son vrai début : sans dates réelles
     au calendrier (anciens calendriers), son premier jour gardé recevrait la
@@ -162,6 +166,7 @@ def absences_hors_reprise(
             jour <= fin_de_la_reprise
             and _est_une_absence(type_ev)
             and not ev.get("is_regularisation_anterieure")
+            and not absence_laissee_par_la_reprise(ev, jour, bulletin_precedent)
         ):
             if type_ev.startswith("arret"):
                 arrets_retires.append(jour)
@@ -544,7 +549,9 @@ def run_payslip_generation_forfait(
     # La trace des arrêts voit aussi les jours que l'ancien logiciel a traités :
     # le bulletin suivant ne doit pas les reprendre.
     calendrier_de_la_trace = list(calendrier_etendu)
-    calendrier_etendu = absences_hors_reprise(calendrier_etendu, contexte.fin_de_la_reprise)
+    calendrier_etendu = absences_hors_reprise(
+        calendrier_etendu, contexte.fin_de_la_reprise, saisie_du_mois.get("bulletin_precedent")
+    )
     debut_maintien = debut_sous_contrat(
         contexte, debut_apres_la_reprise(date_debut_periode, contexte.fin_de_la_reprise)
     )

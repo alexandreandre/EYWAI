@@ -38,6 +38,7 @@ from app.modules.payroll.engine.temps_travail_mois import (
     reference_heures_du_contrat,
 )
 from app.shared.domain.absence_calendar import ABSENCE_TYPE_TO_CALENDAR_TYPE
+from app.shared.domain.absences_de_la_reprise import absence_laissee_par_la_reprise
 from app.modules.payroll.engine.codes_des_lignes import BLOC_BRUT
 from app.modules.payroll.engine.conge_parental import RetenuesDuCongeParental
 from app.shared.domain.conge_parental import est_jour_de_conge_parental
@@ -1648,9 +1649,9 @@ def _jours_repousses_non_retenus(
     """Le bulletin du mois précédent a-t-il laissé ces jours sans retenue ?
 
     Sur le bulletin lui-même quand il existe : non s'il retenait le mois entier
-    (complément ou plafond de l'absence intégrale), ni s'il vient de l'ancien
-    logiciel (sans fenêtre : il couvrait son mois) ou que sa fenêtre allait
-    au-delà de ces jours ; oui sinon. Sans bulletin du mois précédent, le
+    (complément ou plafond de l'absence intégrale), ni que sa fenêtre allait
+    au-delà de ces jours ; venu de l'ancien logiciel (sans fenêtre), ses retenues
+    datées tranchent, et non si elles ne se lisent pas ; oui sinon. Sans bulletin du mois précédent, le
     planning tranche : un mois payé n'aura pas ces jours dans sa fenêtre."""
     if not jours:
         return False
@@ -1660,7 +1661,8 @@ def _jours_repousses_non_retenus(
         try:
             fin = date.fromisoformat(str(bulletin_precedent.get("fin_variables") or "")[:10])
         except ValueError:
-            return False
+            retenus = bulletin_precedent.get("jours_retenus")
+            return isinstance(retenus, list) and all(j.isoformat() not in retenus for j in jours)
         return all(jour > fin for jour in jours)
     if isinstance(bulletin_precedent, dict):
         return _mois_precedent_paye(jours_prevus, debut_du_mois) is True
@@ -2109,12 +2111,17 @@ def calculer_salaire_brut(
             continue
         # Premier mois après une reprise : une absence datée jusqu'à la bascule a
         # été traitée par l'ancien logiciel sur son dernier bulletin (Quadra, août :
-        # congés sans solde du 24 et du 28/08). Les heures de ces jours restent.
+        # congés sans solde du 24 et du 28/08). Les heures de ces jours restent, et
+        # l'absence non payée que ce bulletin ne retient pas à sa date aussi : elle
+        # était pour le suivant (`absence_laissee_par_la_reprise`).
         if (
             fin_de_la_reprise
             and date_evenement <= fin_de_la_reprise
             and _est_une_absence(evenement.get("type", ""))
             and not evenement.get("is_regularisation_anterieure")
+            and not absence_laissee_par_la_reprise(
+                evenement, date_evenement, getattr(contexte, "bulletin_precedent", None)
+            )
         ):
             continue
         jours_dans_periode.append(evenement)

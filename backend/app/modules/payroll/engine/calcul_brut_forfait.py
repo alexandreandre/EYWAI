@@ -866,12 +866,22 @@ def calculer_salaire_brut_forfait(
     # 02/2026 : 513,86 € au lieu de 0), tandis que mars (22 j) sur-déduisait.
     # Premier mois après une reprise : les jours que l'ancien logiciel a traités
     # ne comptent pas (leurs absences ne sont plus au calendrier).
+    # Sauf l'absence non payée qu'il a laissée à ce bulletin, retenue plus haut.
     fin_de_la_reprise = getattr(contexte, "fin_de_la_reprise", None)
+    laisses_par_la_reprise = {
+        j["date_complete"][:10]
+        for j in jours_dans_periode
+        if j.get("type") == "absence_non_remuneree"
+    }
     jours_ouvres_contrat = [
         jour
         for jour in jours_ouvres_mois
         if jour not in set(jours_hors_contrat)
-        and not (fin_de_la_reprise and jour <= fin_de_la_reprise)
+        and not (
+            fin_de_la_reprise
+            and jour <= fin_de_la_reprise
+            and jour.isoformat() not in laisses_par_la_reprise
+        )
     ]
     # Les fériés compris dans une absence y sont déjà, retypés plus haut. Arrêt
     # du 20/04 au 10/06/2026 : 21 jours ouvrés absents en mai, fériés compris ;

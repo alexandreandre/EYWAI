@@ -851,9 +851,10 @@ def bulletin_precedent_pour_le_moteur(
 ) -> dict:
     """Ce que le moteur doit savoir du bulletin du mois précédent pour les jours
     que la fenêtre des variables y repousse : s'il existe, où sa fenêtre
-    s'arrêtait (None pour un bulletin repris de l'ancien logiciel, qui couvrait
-    son mois entier) et s'il retenait le mois entier (complément ou plafond de
-    l'absence intégrale : ces jours y étaient compris)."""
+    s'arrêtait (None pour un bulletin repris de l'ancien logiciel, dont les
+    retenues datées disent les jours : `jours_retenus`) et s'il retenait le mois
+    entier (complément ou plafond de l'absence intégrale : ces jours y étaient
+    compris)."""
     precedent = (year, month - 1) if month > 1 else (year - 1, 12)
     requete = (
         supabase.table("payslips")
@@ -875,6 +876,11 @@ def bulletin_precedent_pour_le_moteur(
         "mois_entier": any(
             str(l.get("libelle") or "").startswith(_LIBELLES_DU_MOIS_ENTIER)
             for l in _lignes_d_absence(donnees)
+        ),
+        "jours_retenus": None
+        if fin
+        else arrets_reportes.jours_d_absence_du_bulletin_repris(
+            _lignes_d_absence(donnees), *precedent
         ),
     }
 
