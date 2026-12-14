@@ -1,0 +1,95 @@
+# Martine — consignes pour Claude Code
+
+Point d'entrée pour toute session Claude Code, sur un poste comme dans le cloud
+(téléphone, claude.ai/code). Le détail vit ailleurs :
+[`ARCHITECTURE.md`](ARCHITECTURE.md), [`.claude/rules/`](.claude/rules/),
+[`docs/guide-environnement-test.md`](docs/guide-environnement-test.md),
+[`docs/donnees-locales.md`](docs/donnees-locales.md).
+
+## Ce qui est en ligne
+
+- Le **site de paie** tourne sur les services Cloud Run et la base Supabase
+  « test ». Il porte la **paie réelle d'un client** depuis septembre 2026 : ce
+  n'est pas un bac à sable, même si les noms techniques disent « test ».
+- Chaque déploiement porte une étiquette `paie-AAAA-MM-JJ.N`. La plus récente
+  dit ce qui est en ligne :
+  `git ls-remote --tags origin 'paie-*' | tail -1`.
+- Le travail courant ne passe pas par `main`.
+
+## Circuit de travail
+
+1. Partir de la branche indiquée au démarrage de la session. À défaut, de la
+   branche qui porte la dernière étiquette `paie-*`.
+2. Créer une branche `feat/<sujet>` ou `fix/<sujet>`. Ne jamais committer sur
+   `main` ni sur une branche `deploy/*`.
+3. Commits en français, au format des commits récents :
+   `type(domaine): phrase en mots d'utilisatrice`
+   (ex. `fix(conges): le congé de naissance n'acquiert pas de congés payés`).
+4. Tout changement visible pour les utilisatrices s'inscrit dans
+   [`CHANGELOG.md`](CHANGELOG.md), sous « Pas encore déployé », en mots
+   d'utilisatrice.
+5. Pousser : la CI tourne sur chaque push.
+6. Le déploiement (`gh workflow run deploy-test-env.yml --ref <branche>`) est
+   décidé par Alexandre. Il refuse un commit sans CI verte et passe par
+   l'environnement GitHub `paie-reelle`.
+
+**Un agent ne déclenche jamais** un déploiement, une migration, une resynchro
+(`refresh-test-from-prod`), ni un workflow qui écrit dans une base.
+
+## Vérifier avant de pousser (= CI bloquante)
+
+Backend, depuis `backend/` avec `backend/.venv`, avec les valeurs factices de
+la CI (jamais de vrais secrets) :
+
+```bash
+export SUPABASE_URL=https://ci-fake.supabase.co SUPABASE_KEY=ci-fake-anon-key \
+  SUPABASE_SERVICE_KEY= OPENROUTER_API_KEY=sk-or-ci-fake
+.venv/bin/python -c "from app.main import app"
+.venv/bin/python -m pytest tests/unit -q -p no:cacheprovider \
+  --disable-socket --allow-unix-socket --timeout=60
+```
+
+Compter 4 minutes environ pour les tests unitaires. Pendant l'itération, lancer
+d'abord les fichiers de tests du domaine touché, puis la suite complète avant de
+pousser.
+
+Frontend, depuis `frontend/` :
+
+```bash
+npm run lint && npm run typecheck && npm run test && npm run build
+```
+
+Ne jamais lancer `tests/integration` : ces tests écrivent dans la base qui porte
+la paie réelle.
+
+**Moteur de paie** : toute modification d'un calcul s'accompagne d'un test
+unitaire chiffré (montants attendus au centime). Les tests font la relecture,
+pas l'écran d'un téléphone.
+
+## Données et confidentialité (dépôt public)
+
+- **Aucun nom de salarié réel** dans le code, les tests, les fixtures, les
+  commits ou les PR. Utiliser un matricule ou un pseudonyme. Si un nom réel
+  apparaît dans une demande, ne pas le recopier.
+- Les données réelles vivent sous `data/`, gitignoré (règles :
+  [`.claude/rules/donnees-locales.mdc`](.claude/rules/donnees-locales.mdc)).
+  Une fixture de test est toujours anonymisée.
+
+## Session cloud (téléphone)
+
+- Les dépendances s'installent au démarrage
+  ([`scripts/claude-cloud-setup.sh`](scripts/claude-cloud-setup.sh)). En cas
+  d'échec signalé, le dire dans la PR.
+- **Ni `data/`, ni secrets, ni base, ni MCP Supabase**. Le contrôle des noms
+  réels (`scripts/verifier_noms_salaries.py`) ne fonctionne pas non plus : sa
+  liste est hors git. La règle ci-dessus est donc la seule protection.
+- Hors de portée en cloud, à renvoyer au Mac : backtests sur bulletins réels
+  (`backtest-paie*`), `/debug-prod`, `fix-supabase`, `questions-elsa`,
+  `qa-session`, et toute vérification sur la base.
+- Finir par une PR vers la branche de départ, qui dit ce qui a été vérifié et
+  ce qui reste à vérifier sur le site.
+
+## Reprendre sur le Mac
+
+`git fetch && git checkout <branche>`, ou `claude --teleport` pour récupérer
+aussi la conversation d'une session cloud.
