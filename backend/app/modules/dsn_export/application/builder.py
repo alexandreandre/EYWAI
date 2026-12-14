@@ -58,10 +58,12 @@ from app.modules.dsn_export.domain.regularisation_pas import (
     avis_versement_dgfip,
     blocs_regularisation_pas,
 )
+from app.modules.dsn_export.domain.amenagement_temps_travail import bloc_retraite_progressive
 from app.modules.dsn_export.domain.norme import (
     NORME_P26,
     norme_de_la_periode,
     porte_la_proratisation_du_plafond,
+    porte_les_amenagements,
     porte_les_codes_ape,
 )
 from app.modules.dsn_export.domain.versements_complementaires import (
@@ -88,6 +90,7 @@ from app.modules.dsn_export.domain.remuneration_map import (
 )
 from app.modules.dsn_import.domain.model import (
     AffiliationBlock,
+    AmenagementTempsTravailBlock,
     ArretTravailBlock,
     BordereauBlock,
     ContratBlock,
@@ -1615,6 +1618,19 @@ def build_individu_from_payroll(
     ctr.temps_partiels_therapeutiques = [
         TempsPartielTherapeutiqueBlock(rubriques=bloc) for bloc in blocs_66
     ]
+    if porte_les_amenagements(norme_de_la_periode(period)):
+        annee, mois = map(int, period.split("-"))
+        bloc_75, avertissement_75 = bloc_retraite_progressive(
+            employee.get("specificites_paie"),
+            annee=annee,
+            mois=mois,
+            debut_contrat=date_dsn(date_debut),
+            fin_contrat=fin_du_contrat,
+        )
+        if bloc_75:
+            ctr.amenagements = [AmenagementTempsTravailBlock(rubriques=bloc_75)]
+        if avertissement_75:
+            warnings.append(f"NIR {nir_dsn} : {avertissement_75}")
     if bloc_62:
         ctr.fin_contrat = FinContratBlock(rubriques=bloc_62)
     # Régime de retraite complémentaire : RUAA, le régime unifié AGIRC-ARRCO,

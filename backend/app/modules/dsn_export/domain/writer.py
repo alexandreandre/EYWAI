@@ -638,7 +638,8 @@ def write_contrat(ctr: ContratBlock, out: List[str]) -> None:
             _emit_rubriques_dict(changement.rubriques, out)
         # Ordre de la norme, celui du cabinet, que le validateur exige :
         # contrat (40), arrêts (60), fin du contrat (62), autres suspensions
-        # (65), affiliations (70), retraite complémentaire (71), puis le
+        # (65), aménagements du temps de travail (75, P27V01 : avant le 70 au
+        # cahier 2027.1.3, § 8), affiliations (70), retraite complémentaire (71), puis le
         # versement (50). Sans bloc 71, le statut catégoriel S21.G00.40.003 est
         # refusé quelle que soit sa valeur. Les clés « _* » ne commencent pas
         # par « S » : `_emit_rubriques_dict` les ignore, rien ne fuit.
@@ -650,6 +651,8 @@ def write_contrat(ctr: ContratBlock, out: List[str]) -> None:
             write_suspension(susp, out)
         for tpt in ctr.temps_partiels_therapeutiques:
             _emit_rubriques_dict(tpt.rubriques, out)
+        for amenagement in ctr.amenagements:
+            _emit_rubriques_dict(amenagement.rubriques, out)
         for aff in ctr.affiliations:
             write_affiliation(aff, out)
         regime = str(ctr.rubriques.get("_regime_retraite_complementaire") or "")

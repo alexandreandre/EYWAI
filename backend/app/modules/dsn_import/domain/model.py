@@ -177,6 +177,13 @@ class TempsPartielTherapeutiqueBlock:
 
 
 @dataclass
+class AmenagementTempsTravailBlock:
+    """Bloc S21.G00.75 — aménagement du temps de travail (P27V01)."""
+
+    rubriques: Dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
 class FinContratBlock:
     """Bloc S21.G00.62 — fin de contrat."""
 
@@ -281,6 +288,7 @@ class ContratBlock:
     arrets: List[ArretTravailBlock] = field(default_factory=list)
     suspensions: List[SuspensionContratBlock] = field(default_factory=list)
     temps_partiels_therapeutiques: List[TempsPartielTherapeutiqueBlock] = field(default_factory=list)
+    amenagements: List[AmenagementTempsTravailBlock] = field(default_factory=list)
     fin_contrat: Optional[FinContratBlock] = None
     versements: List[VersementBlock] = field(default_factory=list)
 

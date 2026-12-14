@@ -40,6 +40,11 @@ def porte_la_proratisation_du_plafond(norme: str) -> bool:
     return norme != NORME_P26
 
 
+def porte_les_amenagements(norme: str) -> bool:
+    """Le bloc S21.G00.75 n'existe qu'à partir de la P27V01 (note, § 2.6)."""
+    return norme != NORME_P26
+
+
 def cet_patronale_sur_son_code(norme: str) -> bool:
     """P27V01 : la CET patronale quitte le 146 pour le 148 (note, § 8.2)."""
     return norme != NORME_P26
