@@ -117,6 +117,7 @@ from app.modules.dsn_export.domain.situations_non_gerees import (
 # Parts patronales déclarées en autres éléments de revenu brut (S21.G00.54) :
 # 92 la santé, 93 la prévoyance ; même lecture que le montant net social.
 from app.modules.payroll.engine.forfait_individuel import jours_du_forfait_de_la_fiche
+from app.modules.payroll.engine.legal_constants import PSS_MENSUEL_PAR_ANNEE
 from app.modules.payroll.engine.protection_sociale import (
     COTI_PREVOYANCE_RETRAITE_SUP,
     COTI_SANTE,
@@ -449,12 +450,6 @@ def heures_cumulees_avant(
     return float(cumuls.get("heures_remunerees") or 0.0)
 
 
-#: Plafond mensuel de la Sécurité sociale, pour les bulletins qui ne portent
-#: pas encore leur plafond plein (`parametres.pss_mensuel_plein`, depuis le
-#: 04/10/2026).
-PSS_MENSUEL = {2024: 3864.0, 2025: 3925.0, 2026: 4005.0}
-
-
 def _jours_plafond(
     payslip_data: Dict[str, Any],
     period: str,
@@ -477,7 +472,7 @@ def _jours_plafond(
     pss = parametres.get("pss_mensuel") if isinstance(parametres, dict) else None
     plein = (
         parametres.get("pss_mensuel_plein") if isinstance(parametres, dict) else None
-    ) or PSS_MENSUEL.get(year)
+    ) or PSS_MENSUEL_PAR_ANNEE.get(year)  # bulletins d'avant le 04/10/2026
     if pss not in (None, "") and plein:
         return int(round(float(pss) / float(plein) * nb_jours))
     jours = jours_calendaires(period_start, period_end)

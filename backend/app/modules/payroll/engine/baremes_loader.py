@@ -368,20 +368,55 @@ def assembler_baremes(
     return baremes
 
 
+#: Dans le bloc `pss` d'un bulletin : le plafond mensuel de la base, écarté parce
+#: qu'il n'est celui d'aucune année connue (`controler_baremes_sans_annee` le dit).
+CLE_PLAFOND_SS_ECARTE = "mensuel_de_la_base_ecarte"
+
+
+def plafonds_ss_de_l_annee(pss: Any, annee: int) -> Any:
+    """Le bloc `pss` de l'année du bulletin : `legal_constants` quand il la connaît.
+
+    Le barème de la base n'a pas de date d'effet : avant sa mise à jour, janvier
+    2027 prenait le plafond de 2026 ; après, un bulletin de 2026 refait prenait
+    celui de 2027. La base n'est lue que pour une année que le code ne connaît
+    pas. À jour, son bloc est rendu tel quel.
+    """
+    connus = lc.PLAFONDS_SS_PAR_ANNEE.get(annee)
+    if connus is None:
+        return pss
+    de_l_annee = {"annuel": lc.plafond_ss_annuel(annee), "trimestriel": connus["mensuel"] * 3, **connus}
+    bloc = pss if isinstance(pss, dict) else {}
+    if "mensuel" in bloc and all(bloc.get(cle, v) == v for cle, v in de_l_annee.items()):
+        return bloc
+    if bloc.get("mensuel") is not None and _annee_du_plafond_ss(bloc) is None:
+        de_l_annee[CLE_PLAFOND_SS_ECARTE] = bloc["mensuel"]
+    return de_l_annee
+
+
 def baremes_de_l_annee(baremes: Dict[str, Any], annee: int) -> Dict[str, Any]:
     """Les barèmes à appliquer à un bulletin de `annee`.
 
     `payroll_config` ne garde qu'une version active, sans date d'effet. Quand les
     barèmes de janvier sont posés, `scripts/figer_baremes.py` fige ceux de l'année
     qui se termine dans une ligne `baremes_figes_<année>` : un mois de cette année
-    régénéré ou régularisé ensuite se recalcule à ses taux. Sans ligne figée, rien
-    ne change et `controler_annee_des_baremes` le signale.
+    régénéré ou régularisé ensuite se recalcule à ses taux. Sans ligne figée, les
+    barèmes actifs s'appliquent et `controler_annee_des_baremes` le signale. Le
+    plafond de la Sécurité sociale est toujours celui de l'année
+    (`plafonds_ss_de_l_annee`), copie horaire du barème des stages comprise.
     """
     fige = (baremes.get(CLE_BAREMES_FIGES) or {}).get(str(annee))
-    if not fige:
-        return baremes
-    relus = assembler_baremes(fige, baremes.get("conventions_collectives"))
-    return {**baremes, **{cle: relus[cle] for cle in fige if cle in relus}}
+    if fige:
+        relus = assembler_baremes(fige, baremes.get("conventions_collectives"))
+        baremes = {**baremes, **{cle: relus[cle] for cle in fige if cle in relus}}
+    pss = plafonds_ss_de_l_annee(baremes.get("pss"), annee)
+    if pss is not baremes.get("pss"):
+        baremes = {**baremes, "pss": pss}
+    stage = baremes.get("stage")
+    if annee in lc.PLAFONDS_SS_PAR_ANNEE and isinstance(stage, dict) and stage.get("plafond_horaire_ss"):
+        horaire = lc.PLAFONDS_SS_PAR_ANNEE[annee]["horaire"]
+        if stage["plafond_horaire_ss"] != horaire:
+            baremes = {**baremes, "stage": {**stage, "plafond_horaire_ss": horaire}}
+    return baremes
 
 
 def baremes_lookup(
@@ -512,6 +547,7 @@ _BAREMES_DATES = (
 CODE_BAREMES_ANNEE_SUIVANTE = "baremes_d_une_annee_suivante"
 CODE_BAREME_ANNEE_PASSEE = "bareme_d_une_annee_passee"
 CODE_PLAFOND_SS_NON_DECLARE = "plafond_ss_annee_non_declaree"
+CODE_PLAFOND_SS_BASE_DIFFERE = "plafond_ss_base_differe"
 CODE_JOUR_SOLIDARITE_AUTRE_ANNEE = "jour_solidarite_autre_annee"
 
 
@@ -597,17 +633,14 @@ def _annee_du_plafond_ss(pss: Any) -> Optional[int]:
     return max(annees) if annees else None
 
 
-def _derniere_annee_des_paliers(bareme: Any) -> Optional[int]:
-    """L'année du dernier palier daté d'un barème à `historique`, ou None."""
-    if not isinstance(bareme, dict):
-        return None
-    annees: list[int] = []
-    for palier in bareme.get("historique") or []:
-        try:
-            annees.append(date.fromisoformat(str(palier.get("date_debut"))[:10]).year)
-        except (AttributeError, ValueError):
-            continue
-    return max(annees) if annees else None
+def _euros(montant: Any) -> str:
+    """« 4 075 » ou « 4 075,50 » ; le texte tel quel s'il ne se lit pas."""
+    try:
+        valeur = float(montant)
+    except (TypeError, ValueError):
+        return str(montant)
+    texte = f"{valeur:,.2f}".replace(",", " ").replace(".", ",")
+    return texte.removesuffix(",00")
 
 
 def _alerte_bareme_passe(
@@ -628,16 +661,33 @@ def _alerte_bareme_passe(
 def controler_baremes_sans_annee(
     baremes: Dict[str, Any], annee_du_bulletin: int
 ) -> List[Dict[str, Any]]:
-    """Signale, sans bloquer, le plafond de la Sécurité sociale et les plafonds d'IJ périmés.
+    """Signale, sans bloquer, un plafond de la Sécurité sociale périmé ou douteux.
 
-    Ces deux barèmes changent chaque 1er janvier et ne portent pas de champ
-    `annee` : `controler_annee_des_baremes` ne les voit pas. Le premier se date
-    par son montant, le second par ses paliers (`historique`). Une année déjà
-    couverte ne dit rien. Le PAS reste hors contrôle (grille légitimement
-    reconduite quand la loi de finances est tardive).
+    Ce barème change chaque 1er janvier et ne porte pas de champ `annee` :
+    `controler_annee_des_baremes` ne le voit pas. Il se date par son montant. Une
+    année que le code connaît ne dit rien (`plafonds_ss_de_l_annee` l'applique),
+    sauf quand la base porte un montant d'aucune année : une des deux valeurs est
+    fausse. Les plafonds d'indemnités journalières ne se contrôlent plus : à partir
+    des arrêts de 2027 ils se déduisent du plafond et du Smic. Le PAS reste hors
+    contrôle (grille légitimement reconduite quand la loi de finances est tardive).
     """
     alertes: List[Dict[str, Any]] = []
     pss = baremes.get("pss")
+    ecarte = pss.get(CLE_PLAFOND_SS_ECARTE) if isinstance(pss, dict) else None
+    if ecarte is not None:
+        return [
+            {
+                "code": CODE_PLAFOND_SS_BASE_DIFFERE,
+                "config_key": "pss",
+                "critique": False,
+                "severity": "warning",
+                "message": (
+                    f"Plafond de la Sécurité sociale de {annee_du_bulletin} : Martine applique "
+                    f"{_euros(pss['mensuel'])} € par mois (arrêté), la page des taux porte "
+                    f"{_euros(ecarte)} €. À signaler au support."
+                ),
+            }
+        ]
     annee_pss = _annee_du_plafond_ss(pss)
     if annee_pss is not None:
         if annee_pss < annee_du_bulletin:
@@ -663,13 +713,6 @@ def controler_baremes_sans_annee(
                     "À signaler au support."
                 ),
             }
-        )
-    annee_ij = _derniere_annee_des_paliers(baremes.get("ij_plafonds"))
-    if annee_ij is not None and annee_ij < annee_du_bulletin:
-        alertes.append(
-            _alerte_bareme_passe(
-                "ij_plafonds", annee_ij, "des plafonds d'indemnités journalières", annee_du_bulletin
-            )
         )
     return alertes
 

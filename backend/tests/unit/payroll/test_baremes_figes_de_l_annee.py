@@ -13,17 +13,21 @@ pytestmark = pytest.mark.unit
 
 _ACTIFS = {
     "smic": {"annee": 2027, "horaire": 12.5},
-    "pss": {"mensuel": 4100},
+    "pss": {"mensuel": 4075},
     "pas": {"baremes": [{"taux": 1}]},
     "primes": [],
 }
 _FIGE = {"smic": {"annee": 2026, "horaire": 12.02}, "pss": {"mensuel": 4005}, "pas": {"baremes": [{"taux": 2}]}}
 
 
-def test_sans_ligne_figee_le_calcul_ne_change_pas():
+def test_sans_ligne_figee_seul_le_plafond_est_celui_de_l_annee():
     baremes = assembler_baremes(_ACTIFS)
     assert "baremes_figes" not in baremes
-    assert baremes_de_l_annee(baremes, 2026) is baremes
+    vus = baremes_de_l_annee(baremes, 2026)
+    assert vus["pss"]["mensuel"] == 4005  # daté par le code, avec ou sans gel
+    assert {cle: v for cle, v in vus.items() if cle != "pss"} == {
+        cle: v for cle, v in baremes.items() if cle != "pss"
+    }
 
 
 def test_un_bulletin_de_l_annee_figee_prend_ses_taux():

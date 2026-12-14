@@ -42,13 +42,34 @@ DIVISEUR_SJB_TROIS_MOIS = 91.25
 # civil qui précède l'arrêt, puis « diminué par application d'un taux
 # forfaitaire représentatif de la part salariale des cotisations » : 21 %
 # (arrêté du 28 mars 2013 ; service-public F2265, vérifié le 01/06/2026).
-TAUX_FORFAITAIRE_IJ_MATERNITE = 0.21
 # Le plafond est celui « en vigueur le dernier jour du mois civil précédant
-# celui de l'interruption de travail » (R331-5) : les barèmes chargés ne
-# portent que celui de l'année en cours. Plafonds mensuels connus, par année
-# (service-public F2265, vérifié le 01/06/2026 : « 4 005 € par mois en 2026
-# ou 3 925 € en 2025 ») ; une année absente lit le barème.
-PSS_MENSUEL_PAR_ANNEE: dict[int, float] = {2025: 3925.0, 2026: 4005.0}
+# celui de l'interruption de travail » (R331-5) : `PSS_MENSUEL_PAR_ANNEE`.
+TAUX_FORFAITAIRE_IJ_MATERNITE = 0.21
+# Plafond de la Sécurité sociale, par année : la seule table du code. Le barème
+# `pss` de la base n'a pas de date d'effet ; un bulletin prend le plafond de son
+# année ici (`baremes_loader.baremes_de_l_annee`), que la base soit à jour ou non.
+# Une année absente lit le barème, avec une alerte. Valeurs mensuelle et
+# journalière : arrêté annuel ; valeur horaire : Urssaf et service-public.
+# 2024 à 2026 : urssaf.fr, « Plafonds de la Sécurité sociale » ; 2027 : arrêté du
+# 18/11/2026 (JO du 28/11/2026, JORFTEXT000055159295) et service-public A15386
+# (48 900 € par an, 30 € de l'heure) ; pages ouvertes le 14/12/2026.
+PLAFONDS_SS_PAR_ANNEE: dict[int, dict[str, float]] = {
+    2024: {"mensuel": 3864.0, "journalier": 213.0, "horaire": 29.0},
+    2025: {"mensuel": 3925.0, "journalier": 216.0, "horaire": 29.0},
+    2026: {"mensuel": 4005.0, "journalier": 220.0, "horaire": 30.0},
+    2027: {"mensuel": 4075.0, "journalier": 224.0, "horaire": 30.0},
+}
+PSS_MENSUEL_PAR_ANNEE: dict[int, float] = {
+    annee: plafonds["mensuel"] for annee, plafonds in PLAFONDS_SS_PAR_ANNEE.items()
+}
+
+
+def plafond_ss_annuel(annee: int) -> float | None:
+    """Le plafond annuel (PASS) de l'année, douze fois le mensuel ; None si inconnu."""
+    mensuel = PSS_MENSUEL_PAR_ANNEE.get(annee)
+    return round(mensuel * 12, 2) if mensuel else None
+
+
 # Minimum de l'IJ de repos, fixé par arrêté (R331-5, 3e alinéa) : « le montant
 # ne peut pas être inférieur à 11,12 € » en 2026 (service-public F2265). Une
 # année absente n'en applique aucun (une année après la dernière connue le signale
@@ -82,6 +103,15 @@ TAUX_PLAFOND_SJB_AT_MP_PASS: tuple[tuple[date, float], ...] = (
     (date.min, 0.00834),
     (date(2026, 11, 1), 0.00226),
 )
+# Montants maximaux d'IJ par jour : jusqu'aux arrêts de 2026, les paliers datés du
+# barème `ij_plafonds`. Ensuite ils se déduisent des règles ci-dessus (plafond de
+# la Sécurité sociale, Smic), sans attendre qu'un palier soit posé en base
+# (`maintien_salaire_service.plafonds_ij_deduits`). Les textes ne fixent que les
+# taux (R433-1 à R433-3, R323-4, R331-5), aucun montant ni arrondi ; la CNAM
+# publie le résultat au centime, et la même déduction redonne ses montants de
+# novembre 2026 (65,17 €, 86,89 €, 104,02 €, 42,97 €) et de janvier 2027 pour la
+# maladie (43,67 € ; ameli.fr, pages ouvertes le 14/12/2026).
+DEBUT_PLAFONDS_IJ_DEDUITS = date(2027, 1, 1)
 FACTEUR_PLAFOND_TRANCHE_2 = 8
 # Assurance chômage, AGS, APEC et abattement de 1,75 % de la CSG/CRDS : limite de
 # 4 plafonds de la Sécurité sociale (Unédic, « Quelles contributions chômage » :
