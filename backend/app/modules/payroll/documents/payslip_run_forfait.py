@@ -365,9 +365,10 @@ def run_payslip_generation_forfait(
     # Corrections faites à la main depuis le bulletin (théorème, étape 2) : le
     # moteur les pose ligne par ligne, là où chaque ligne naît.
     contexte.corrections_du_mois = JournalDesCorrections.depuis(saisie_du_mois)
-    # Barèmes d'une année antérieure au bulletin : refus ; d'une année
-    # suivante (décembre recalculé en janvier) : alerte sur le bulletin.
+    # Barèmes de l'année du bulletin (année figée, plafond de la Sécurité sociale) ;
+    # ceux qui restent d'une autre année : alerte sur le bulletin.
     contexte.baremes = baremes_de_l_annee(contexte.baremes, year)
+    contexte.reprendre_avantages_en_nature_figes(year)
     contexte.alertes_baremes.extend(controler_annee_des_baremes(contexte.baremes, year))
     contexte.alertes_baremes.extend(controler_baremes_sans_annee(contexte.baremes, year))
     contexte.alertes_baremes.extend(
