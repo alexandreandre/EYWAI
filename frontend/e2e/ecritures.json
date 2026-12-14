@@ -73,8 +73,7 @@
     "POST /api/payslips/{id}/validate": "51-debloquer-bulletin.spec.ts",
     "POST /api/payslips/{id}/debloquer": "51-debloquer-bulletin.spec.ts",
     "POST /api/modulation/week-templates": "52-planning-permanent.spec.ts",
-    "POST /api/schedules/modele-permanent": "52-planning-permanent.spec.ts",
-    "POST /api/employees/{id}/planned-calendar": "52-planning-permanent.spec.ts"
+    "POST /api/schedules/modele-permanent": "52-planning-permanent.spec.ts"
   },
   "simulees_sans_jumelle_connues": {
     "06-edition-bulletin.spec.ts": [

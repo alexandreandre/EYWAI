@@ -57,10 +57,17 @@ test('société de test : assigner un modèle de semaine sans date de fin', asyn
   });
 
   // Un jour d'activité partielle déjà posé dans la suite : il doit y rester.
-  await ecrireDans(page, societe, 'POST', `/api/employees/${salarie.id}/planned-calendar`, {
+  // Enregistré comme à l'écran : avec la révision lue juste avant.
+  const { revision } = await lireDans<{ revision: string | null }>(
+    page,
+    societe,
+    `/api/employees/${salarie.id}/calendar-snapshot?year=${annee + 1}&month=2`,
+  );
+  await ecrireDans(page, societe, 'POST', `/api/employees/${salarie.id}/calendar-save`, {
     json: {
       year: annee + 1,
       month: 2,
+      expected_revision: revision,
       calendrier_prevu: [{ jour: 10, type: 'activite_partielle', heures_prevues: 0 }],
     },
   });
