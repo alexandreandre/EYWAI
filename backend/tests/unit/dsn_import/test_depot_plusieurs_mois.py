@@ -211,7 +211,55 @@ def test_a_39_heures_la_ligne_des_heures_structurelles_donne_la_base_au_centime(
         *_ligne("01092026", "30092026", "00001", "010", "2305.33"),
         *_ligne("01092026", "30092026", "00001", "018", "288.11"),
     ])
-    assert _fiche(texte)["salaire_de_base"]["valeur"] == 2017.22
+    fiche = _fiche(texte)
+    assert fiche["salaire_de_base"]["valeur"] == 2017.22
+    # La fiche dit que ce montant est celui de 35 h : sans cela, le bulletin le
+    # redécoupait sur 39 h et sous-payait le salarié (copie de Murillon, 08/12).
+    assert fiche["specificites_paie"]["salaire_hors_hs_structurelles"] is True
+
+
+def test_a_39_heures_le_bulletin_retrouve_le_salaire_declare():
+    """Le salaire déclaré à 39 h, relu par le moteur, redonne le même total."""
+    from app.modules.payroll.engine.salaire_contractuel import (
+        salaire_contractuel_total_hors_hs_mode,
+        salaire_hors_hs_structurelles,
+    )
+
+    texte = _texte("092026", [
+        *_contrat("01012024", "00001", quotite="169.00"), *_versement("30092026"),
+        *_ligne("01092026", "30092026", "00001", "010", "2133.73"),
+    ])
+    fiche = _fiche(texte)
+    assert fiche["salaire_de_base"]["valeur"] == 1867.06
+    assert salaire_hors_hs_structurelles(fiche)
+    total = salaire_contractuel_total_hors_hs_mode(fiche["salaire_de_base"]["valeur"], 39.0, 0.25)
+    assert abs(total - 2133.73) < 0.02
+
+
+def test_a_35_heures_le_salaire_couvre_toute_la_duree():
+    texte = _texte("092026", [
+        *_contrat("01012024", "00001"), *_versement("30092026"),
+        *_ligne("01092026", "30092026", "00001", "010", "2100.00"),
+    ])
+    assert "salaire_hors_hs_structurelles" not in _fiche(texte)["specificites_paie"]
+
+
+def test_un_salaire_tape_a_l_apercu_couvre_toute_la_duree():
+    """Le gestionnaire qui corrige l'aperçu tape le salaire du contrat, 39 h comprises."""
+    from app.modules.dsn_import.application.mapping import avec_corrections_de_l_apercu
+
+    fiche = {
+        "salaire_de_base": {"valeur": 1867.06, "type": "mensuel"},
+        "specificites_paie": {"salaire_hors_hs_structurelles": True, "mutuelle": {"adhesion": True}},
+    }
+    corrigee = avec_corrections_de_l_apercu(fiche, {"salaire_brut": "2 200"})
+    assert corrigee["salaire_de_base"]["valeur"] == 2200.0
+    assert corrigee["specificites_paie"] == {"mutuelle": {"adhesion": True}}
+    # Une autre correction ne touche pas au salaire, et l'aperçu d'origine reste tel quel.
+    assert avec_corrections_de_l_apercu(fiche, {"job_title": "Tourneur"})["specificites_paie"][
+        "salaire_hors_hs_structurelles"
+    ] is True
+    assert fiche["specificites_paie"]["salaire_hors_hs_structurelles"] is True
 
 
 def test_le_salaire_retabli_est_plafonne_au_mois_plein():

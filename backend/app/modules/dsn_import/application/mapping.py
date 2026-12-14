@@ -216,6 +216,21 @@ def normalize_employee_edits(edits: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def avec_corrections_de_l_apercu(payload: Dict[str, Any], edits: Dict[str, Any]) -> Dict[str, Any]:
+    """La fiche lue dans la DSN, avec ce que le gestionnaire a corrigé à l'aperçu.
+
+    Un salaire tapé à la main est celui de toute la durée du contrat : la fiche ne
+    le marque plus « pour 35 h », comme quand on le saisit sur la fiche.
+    """
+    corrections = normalize_employee_edits(edits)
+    fiche = {**payload, **corrections}
+    if "salaire_de_base" in corrections and isinstance(fiche.get("specificites_paie"), dict):
+        fiche["specificites_paie"] = {
+            k: v for k, v in fiche["specificites_paie"].items() if k != "salaire_hors_hs_structurelles"
+        }
+    return fiche
+
+
 def build_review_summary(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Agrège les motifs de relecture pour le résumé preview."""
     by_reason: Dict[str, int] = {}
@@ -579,6 +594,8 @@ def map_employee_payload(
         "specificites_paie": {
             **psc_block,
             "prelevement_a_la_source": pas,
+            # « Salaire saisi pour 35 h » sur la fiche : les heures au-delà en plus.
+            **({"salaire_hors_hs_structurelles": True} if base is not None and base.pour_35_heures else {}),
             # Plus de « dsn_anciennete » : elle prenait la date de début des
             # blocs S21.G00.65, qui sont des suspensions du contrat (congé
             # sans solde, congé parental…), pas une ancienneté.

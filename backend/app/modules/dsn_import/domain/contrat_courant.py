@@ -55,6 +55,8 @@ class SalaireDeBase:
     valeur: float
     a_verifier: bool
     motif: Optional[str] = None
+    #: La valeur est celle de 35 h : les heures au-delà se paient en plus.
+    pour_35_heures: bool = False
 
 
 # --- Lecture des blocs -------------------------------------------------------
@@ -332,11 +334,20 @@ def anciennete_declaree(ind: IndividuBlock, contrat: ContratBlock) -> Optional[A
 # --- Le salaire de base ------------------------------------------------------
 
 
+def _au_dela_de_la_reference(ct: ContratBlock) -> bool:
+    """Contrat en heures au-delà de la durée de référence (39 h, 37,5 h…)."""
+    reference = _float(ct.quotite_reference)
+    return (ct.unite_quotite or "").strip() == "10" and reference > 60 and _float(ct.quotite) > reference + 0.01
+
+
 def _base_35_heures(montant: float, ct: ContratBlock, heures_structurelles: float = 0.0) -> float:
-    """Le 010 d'un contrat au-delà de la durée de référence, ramené à la référence."""
-    unite = (ct.unite_quotite or "").strip()
+    """Le 010 d'un contrat au-delà de la durée de référence, ramené à la référence.
+
+    La fiche doit le dire (`pour_35_heures`) : le moteur lit sinon ce montant comme
+    le salaire de toute la durée et en retire les heures structurelles une 2e fois.
+    """
     quotite, reference = _float(ct.quotite), _float(ct.quotite_reference)
-    if unite != "10" or reference <= 60 or quotite <= reference + 0.01:
+    if not _au_dela_de_la_reference(ct):
         return round(montant, 2)
     if heures_structurelles > 0:
         return round(montant - heures_structurelles, 2)
@@ -372,13 +383,14 @@ def salaire_de_base_du_contrat(ind: IndividuBlock, contrat: ContratBlock) -> Opt
         structurelles = sum(_montant(r) for r in lignes(c, TYPE_HEURES_STRUCTURELLES) if _mois_complet(r))
         valeur = _base_35_heures(sum(_montant(r) for r in complets), c, structurelles)
         if (c.periode_dsn or "") == dernier_mois:
-            return SalaireDeBase(valeur, False)
+            return SalaireDeBase(valeur, False, pour_35_heures=_au_dela_de_la_reference(c))
         mois = (c.periode_dsn or "")[5:7] + "/" + (c.periode_dsn or "")[:4]
         return SalaireDeBase(
             valeur,
             True,
             f"Dernier mois incomplet : salaire du dernier mois complet ({mois}), à vérifier "
             "(augmentation ou changement de durée possibles depuis).",
+            pour_35_heures=_au_dela_de_la_reference(c),
         )
     base = lignes(contrat, TYPE_SALAIRE_DE_BASE)
     if not base:
@@ -390,4 +402,6 @@ def salaire_de_base_du_contrat(ind: IndividuBlock, contrat: ContratBlock) -> Opt
     jours = _jours_couverts(base)
     plafond = somme_010 * jours[1] / jours[0] if jours and jours[0] > 0 else somme_010
     valeur = max(somme_010, min(retabli, plafond))
-    return SalaireDeBase(_base_35_heures(valeur, contrat), True, MOTIF_MOIS_INCOMPLET)
+    return SalaireDeBase(
+        _base_35_heures(valeur, contrat), True, MOTIF_MOIS_INCOMPLET, pour_35_heures=_au_dela_de_la_reference(contrat)
+    )

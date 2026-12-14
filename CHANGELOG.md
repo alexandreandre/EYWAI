@@ -20,6 +20,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Générer un planning n'efface plus l'activité partielle, l'école ni les congés repris de l'ancien logiciel : seuls les jours de travail, de repos et fériés se remplacent.
 - Mise à jour automatique des taux : une année à trois smic se lit juste (la hausse du 1er décembre 2026 avait été manquée).
 - Export comptable : « Remboursement frais de transport » va au compte des frais de transport.
+- Import d'une DSN, contrats au-delà de 35 h (39 h par exemple) : la fiche dit maintenant que le salaire lu est celui de 35 h (« Salaire saisi pour 35 h »). Les heures sup du contrat étaient retirées deux fois et le salarié sous-payé.
 - Retraite progressive, cotisations sur un temps plein : le forfait à temps plein est celui de la société (214 jours par exemple) quand il est sous 218, la CET et l'Apec portent sur le seul supplément, et la limite de 1,7 SMIC de la retraite de base vaut aussi quand le salaire temps plein est saisi à la main.
 - Activité partielle : la ligne du complément s'appelle « Maintien employeur activité partielle ».
 - Compteur de récupération : les écrans disent la règle de la société, une heure pour une quand le compteur de modulation est reporté.

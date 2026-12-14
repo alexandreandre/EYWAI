@@ -19,7 +19,7 @@ from app.modules.dsn_import.application.annulation_depot import (
     prendre_la_photo,
     refuser_un_lot_annule,
 )
-from app.modules.dsn_import.application.mapping import normalize_employee_edits
+from app.modules.dsn_import.application.mapping import avec_corrections_de_l_apercu, normalize_employee_edits
 from app.modules.dsn_import.application.societe_vierge import (
     CHAMPS_D_IDENTITE,
     cible_de_la_societe_de_test,
@@ -535,8 +535,10 @@ def _commit_batch(
         edits = payload_edits.get(source_ref) or {}
         if edits:
             if item_type == "employee":
+                payload = avec_corrections_de_l_apercu(payload, edits)
                 edits = normalize_employee_edits(edits)
-            payload.update(edits)
+            else:
+                payload.update(edits)
             if item_type == "establishment" and edits.get("company_name"):
                 payload["raison_sociale"] = edits["company_name"]
             if item_type == "employee":

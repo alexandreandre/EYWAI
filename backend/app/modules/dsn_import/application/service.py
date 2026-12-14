@@ -13,7 +13,7 @@ from app.modules.dsn_import.application.mapping import (
     build_preview_items,
     build_review_summary,
     enrich_summary_from_items,
-    normalize_employee_edits,
+    avec_corrections_de_l_apercu,
 )
 from app.modules.dsn_import.application.workforce_reconciliation import (
     attach_workforce_reconciliation,
@@ -695,8 +695,8 @@ def _revalidate_preview(
         mapped = dict(row.get("mapped_payload") or {})
         edits = payload_edits.get(it.get("source_ref")) or {}
         if edits and it.get("item_type") == "employee":
-            edits = normalize_employee_edits(edits)
-        if edits:
+            mapped = avec_corrections_de_l_apercu(mapped, edits)
+        elif edits:
             mapped.update(edits)
         it["mapped_payload"] = mapped
         # On recalcule l'action : on retire l'éventuel skip auto pour le re-déduire.
