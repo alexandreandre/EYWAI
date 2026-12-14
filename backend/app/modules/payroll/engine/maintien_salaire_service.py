@@ -212,7 +212,7 @@ def plafonds_ij_au(
     return {**ij_plafonds, **{k: v for k, v in applicable.items() if k != "date_debut"}}
 
 
-def plafonds_ij_deduits(contexte: ContextePaie, jour: date) -> Dict[str, float]:
+def plafonds_ij_deduits(contexte: ContextePaie, jour: date) -> dict[str, float]:
     """Les montants maximaux d'IJ d'un arrêt (ou d'un accident) du `jour`, déduits
     des règles du code de la Sécurité sociale, au centime comme la CNAM les publie.
 
@@ -223,7 +223,7 @@ def plafonds_ij_deduits(contexte: ContextePaie, jour: date) -> Dict[str, float]:
     """
     baremes = getattr(contexte, "baremes", None) or {}
     pss = baremes.get("pss")
-    deduits: Dict[str, float] = {}
+    deduits: dict[str, float] = {}
     pass_annuel = lc.plafond_ss_annuel(jour.year) or _extraire_pss_annuel(pss)
     if pass_annuel:
         base = _plafond_sjb_at_mp(pass_annuel, jour)
@@ -243,7 +243,7 @@ def plafonds_ij_deduits(contexte: ContextePaie, jour: date) -> Dict[str, float]:
     return deduits
 
 
-def _plafonds_ij_de_l_arret(contexte: ContextePaie, jour: date) -> Optional[Dict[str, Any]]:
+def _plafonds_ij_de_l_arret(contexte: ContextePaie, jour: date) -> dict[str, Any] | None:
     """Les montants maximaux d'IJ d'un arrêt du `jour` : les paliers du barème
     jusqu'aux arrêts de 2026, ceux qui se déduisent de la loi ensuite. La synchro des
     taux garde les paliers sans en créer : lu en 2027, le barème plafonnait les IJ

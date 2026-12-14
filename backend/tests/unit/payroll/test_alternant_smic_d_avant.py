@@ -138,7 +138,9 @@ def test_les_deux_generateurs_la_portent(tmp_path, monkeypatch, forfait, mois, a
 
     from app.core.paths import payroll_engine_root
     from app.modules.payroll.documents import payslip_run_forfait, payslip_run_heures
-    from app.modules.payroll.engine.controles_convention import extraire_messages_alertes_rh
+    from app.modules.payroll.engine.controles_convention import (
+        extraire_messages_alertes_rh,
+    )
 
     from .test_annee_des_baremes import _baremes, _dossier_salarie
 

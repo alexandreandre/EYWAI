@@ -673,8 +673,7 @@ def controler_baremes_sans_annee(
     """
     alertes: List[Dict[str, Any]] = []
     pss = baremes.get("pss")
-    ecarte = pss.get(CLE_PLAFOND_SS_ECARTE) if isinstance(pss, dict) else None
-    if ecarte is not None:
+    if isinstance(pss, dict) and pss.get(CLE_PLAFOND_SS_ECARTE) is not None:
         return [
             {
                 "code": CODE_PLAFOND_SS_BASE_DIFFERE,
@@ -684,7 +683,7 @@ def controler_baremes_sans_annee(
                 "message": (
                     f"Plafond de la Sécurité sociale de {annee_du_bulletin} : Martine applique "
                     f"{_euros(pss['mensuel'])} € par mois (arrêté), la page des taux porte "
-                    f"{_euros(ecarte)} €. À signaler au support."
+                    f"{_euros(pss[CLE_PLAFOND_SS_ECARTE])} €. À signaler au support."
                 ),
             }
         ]

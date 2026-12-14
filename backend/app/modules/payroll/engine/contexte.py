@@ -259,7 +259,7 @@ class ContextePaie:
         # ✅ CORRECTION: Redirigé vers sys.stderr
         logger.info('INFO: Contexte chargé avec succès (Mode Supabase).')
 
-    def _poser_avantages_en_nature(self, bareme: Dict[str, Any]) -> None:
+    def _poser_avantages_en_nature(self, bareme: dict[str, Any]) -> None:
         """Les valeurs forfaitaires du barème, dans les réglages de paie de la société."""
         paie_params = self.entreprise.setdefault("parametres_paie", {})
         paie_params.setdefault("avantages_en_nature", {}).update(

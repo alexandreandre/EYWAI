@@ -107,7 +107,7 @@ def test_le_plafond_de_transport_lit_les_frais_figes(monkeypatch):
     )
 
     class _Lignes:
-        data = [{"amount": 100, "name": "Transport", "month": 1}]
+        data = ({"amount": 100, "name": "Transport", "month": 1},)
 
         def __getattr__(self, _nom):
             return lambda *_a, **_k: self

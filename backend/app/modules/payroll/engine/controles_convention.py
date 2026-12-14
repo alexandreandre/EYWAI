@@ -804,7 +804,7 @@ _HEURES_DU_SMIC_MENSUEL = (HEURES_MENSUELLES_TEMPS_PLEIN, 151.67)
 _ECART_D_ARRONDI = 0.02
 
 
-def _pourcentage_entier_du_smic(salaire: float, smic_horaire: float, quotite: float) -> Optional[int]:
+def _pourcentage_entier_du_smic(salaire: float, smic_horaire: float, quotite: float) -> int | None:
     """Le pourcentage entier du SMIC mensuel (25 à 100 %) que vaut un salaire, à deux
     centimes près ; None sinon."""
     for heures in _HEURES_DU_SMIC_MENSUEL:
@@ -818,9 +818,7 @@ def _pourcentage_entier_du_smic(salaire: float, smic_horaire: float, quotite: fl
     return None
 
 
-def controle_alternant_au_smic_d_avant(
-    contexte, salaire: Optional[float]
-) -> List[Dict[str, Any]]:
+def controle_alternant_au_smic_d_avant(contexte, salaire: float | None) -> list[dict[str, Any]]:
     """Signale un alternant payé un pourcentage entier d'un SMIC passé (non bloquant).
 
     Le salaire vient de la fiche et ne suit pas le SMIC tout seul. Au-dessus du
