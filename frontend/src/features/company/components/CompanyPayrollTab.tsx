@@ -16,6 +16,7 @@ import { CompanyPayrollParamsEditCard } from "@/features/company/components/Comp
 import { CompanyMutuelleSection } from "@/features/company/components/CompanyMutuelleSection";
 import { WorkMedalCasesList } from "@/features/work-medals/components/WorkMedalCasesList";
 import OethSettingsCard from "@/features/company/components/OethSettingsCard";
+import DsnParametrageCard from "@/features/company/components/DsnParametrageCard";
 import OvertimeContingentSettingsCard from "@/features/company/components/OvertimeContingentSettingsCard";
 import LeaveSettingsCard from "@/features/company/components/LeaveSettingsCard";
 import CetSettingsCard from "@/features/company/components/CetSettingsCard";
@@ -315,7 +316,7 @@ export function CompanyPayrollTab({
       {renderSection(
         "declarations",
         "Déclarations",
-        "Synchronisation DSN, télétransmission Net-entreprises",
+        "Synchronisation DSN, réglages DSN, télétransmission Net-entreprises",
         <>
           <DsnSyncModeCard
             company={company}
@@ -323,6 +324,7 @@ export function CompanyPayrollTab({
             readOnly={!canEditDsn}
             onUpdated={onDsnUpdated}
           />
+          <DsnParametrageCard readOnly={!canEditDsn} />
           <NetEntreprisesConfigCard />
         </>,
       )}
