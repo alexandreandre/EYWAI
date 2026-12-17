@@ -35,23 +35,31 @@ Point d'entrée pour toute session Claude Code, sur un poste comme dans le cloud
    décidé par Alexandre. Il refuse un commit sans CI verte et passe par
    l'environnement GitHub `paie-reelle`.
 
-**Un agent ne déclenche jamais de lui-même** un déploiement, une migration, une
-resynchro (`refresh-test-from-prod`), ni un workflow qui écrit dans une base.
+**Un agent ne déclenche jamais** une migration, une resynchro
+(`refresh-test-from-prod`), ni un autre workflow qui écrit dans une base.
 
 ## Qui merge, qui déploie
 
-Règle d'Alexandre (17/12/2026), pour ses sessions.
+Règle d'Alexandre (17/12/2026), pour ses sessions. On met en ligne dès que c'est
+prêt.
 
-- **L'agent merge seul** dans la branche de travail si la CI est verte et que la
-  PR ne touche que : documentation, tests, textes, mise en forme, ou un bug
-  d'affichage vérifié au format téléphone. Merger ne déploie rien.
-- **Il faut l'OK d'Alexandre dans la conversation** dès que la PR touche un calcul
-  de paie, la DSN, un bulletin, un virement, un export comptable, la base
-  (`supabase/**`), les droits d'accès, des e-mails envoyés, `.github/**`,
-  `.claude/**`, ce fichier ou les dépendances. Dans le doute, demander.
-- **Chaque déploiement demande son OK**, même petit : le site porte la paie
-  réelle. Avant de demander, dire en une phrase ce qui change pour les
-  utilisatrices, s'il y a une migration, et comment revenir en arrière.
+**L'agent merge seul** dans la branche de travail quand la CI est verte, sauf
+pour les cas ci-dessous.
+
+**Il faut l'OK d'Alexandre dans la conversation** pour :
+
+- un calcul de paie, un bulletin, la DSN, un virement, un export comptable ;
+- la base (`supabase/**`) et les droits d'accès ;
+- les e-mails envoyés, `.github/**`, `.claude/**`, les secrets et ce fichier.
+
+**Déploiement** : même règle. Il met en ligne **toute** la branche depuis la
+dernière étiquette `paie-*` : relire cette liste avant, et demander l'OK si elle
+contient un des cas ci-dessus qui n'a pas encore été approuvé. Dire en une phrase
+ce qui change pour les utilisatrices et comment revenir en arrière. Si GitHub
+refuse de lancer le workflow, donner à Alexandre le lien et le nom de la branche.
+
+**Une correction de paie n'est close** que lorsqu'Elsa ou l'expert-comptable l'a
+confirmée sur le site.
 
 ## Vérifier avant de pousser (= CI bloquante)
 
@@ -97,11 +105,18 @@ pas l'écran d'un téléphone.
 - Les dépendances s'installent au démarrage
   ([`scripts/claude-cloud-setup.sh`](scripts/claude-cloud-setup.sh)). En cas
   d'échec signalé, le dire dans la PR.
-- **Ni `data/`, ni secrets, ni base, ni MCP Supabase**. Le contrôle des noms
+- **Vrais bulletins et DSN** : `data/` est absent du clone. Si la conversation a
+  le connecteur Google Drive, y prendre seulement les fichiers utiles au contrôle
+  et les ranger sous `data/` selon
+  [`docs/reference/donnees-locales.md`](docs/reference/donnees-locales.md). Ce
+  dossier est gitignoré : vérifier `git status` avant chaque commit. Ne citer que
+  des matricules et des écarts, jamais un nom.
+- **Ni secrets, ni base, ni MCP Supabase**. Le contrôle des noms
   réels (`scripts/verifier_noms_salaries.py`) ne fonctionne pas non plus : sa
   liste est hors git. La règle ci-dessus est donc la seule protection.
-- Hors de portée en cloud, à renvoyer au Mac : backtests sur bulletins réels
-  (`backtest-paie*`), `/debug-prod`, `fix-supabase`, `questions-elsa`,
+- Les backtests (`backtest-paie*`) demandent les fichiers du Drive, et souvent la
+  base : faire en cloud ce qui ne demande que les fichiers, et dire ce qui manque.
+- Hors de portée en cloud : `/debug-prod`, `fix-supabase`, `questions-elsa`,
   `qa-session`, et toute vérification sur la base.
 - **Alexandre valide depuis un téléphone, pas en lisant du code.** Pour tout
   écran modifié : `node scripts/captures-telephone.mjs /login` (les pages
