@@ -43,6 +43,9 @@ class ParametrageDsnUpdate(BaseModel):
     naf: Optional[str] = None
     idcc: Optional[str] = None
     contacts_declaration: Optional[List[ContactDeclarationIn]] = None
+    urssaf_siret: Optional[str] = None
+    urssaf_iban: Optional[str] = None
+    urssaf_bic: Optional[str] = None
 
 
 class ParametrageDsnResponse(BaseModel):
@@ -62,6 +65,8 @@ class ParametrageDsnResponse(BaseModel):
     complet: bool = False
     urssaf_siret: Optional[str] = None
     urssaf_source: Optional[str] = None
+    urssaf_iban: str = ""
+    urssaf_bic: str = ""
     nombre_versements: int = 0
     nombre_organismes_complementaires: int = 0
     source: str = ""
@@ -119,10 +124,9 @@ def corriger_parametrage_dsn(
     cid = _societe_cible(company_id, current_user)
     _exiger_rh(current_user, cid)
     societe = _societe(cid)
-    modifie = parametrage.appliquer_modifications(
-        _charger(cid), body.model_dump(exclude_unset=True)
-    )
-    erreurs = parametrage.erreurs_de_saisie(modifie)
+    modifications = body.model_dump(exclude_unset=True)
+    modifie = parametrage.appliquer_modifications(_charger(cid), modifications)
+    erreurs = parametrage.erreurs_de_saisie(modifie, modifications)
     if erreurs:
         raise HTTPException(status_code=422, detail=" ".join(erreurs))
     settings_repository.enregistrer(cid, modifie, updated_by=current_user.id)

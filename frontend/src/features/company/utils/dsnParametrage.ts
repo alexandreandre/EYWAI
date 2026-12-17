@@ -19,14 +19,30 @@ export const CHAMPS_CONTACT: { cle: keyof Formulaire; libelle: string }[] = [
   { cle: 'contact_emetteur_telephone', libelle: 'Téléphone' },
 ];
 
-/** Champs envoyés au serveur : tout le formulaire, contacts vides retirés. */
-export function versLaRequete(form: Formulaire): ParametrageDsnUpdate {
-  return {
+export const CHAMPS_URSSAF: { cle: 'urssaf_siret' | 'urssaf_iban' | 'urssaf_bic'; libelle: string; aide: string }[] = [
+  { cle: 'urssaf_siret', libelle: 'SIRET de l’Urssaf', aide: '14 chiffres' },
+  { cle: 'urssaf_iban', libelle: 'IBAN du compte prélevé', aide: 'FR76…' },
+  { cle: 'urssaf_bic', libelle: 'BIC', aide: '8 ou 11 caractères' },
+];
+
+/**
+ * Champs envoyés au serveur : tout le formulaire, contacts vides retirés.
+ * L'Urssaf ne part que si elle a été touchée : renvoyer un SIRET lu sur la
+ * fiche société créerait un versement que personne n'a saisi.
+ */
+export function versLaRequete(form: Formulaire, initial?: Formulaire): ParametrageDsnUpdate {
+  const requete: ParametrageDsnUpdate = {
     ...form,
     contacts_declaration: form.contacts_declaration.filter(
       (c) => c.nom.trim() || c.email.trim() || c.telephone.trim(),
     ),
   };
+  const urssafInchangee =
+    initial !== undefined && CHAMPS_URSSAF.every(({ cle }) => form[cle].trim() === initial[cle].trim());
+  if (urssafInchangee) {
+    for (const { cle } of CHAMPS_URSSAF) delete requete[cle];
+  }
+  return requete;
 }
 
 export function depuisLeServeur(p: ParametrageDsn): Formulaire {
@@ -43,15 +59,22 @@ export function depuisLeServeur(p: ParametrageDsn): Formulaire {
     naf: p.naf,
     idcc: p.idcc,
     contacts_declaration: p.contacts_declaration.map((c) => ({ ...c })),
+    urssaf_siret: p.urssaf_siret ?? '',
+    urssaf_iban: p.urssaf_iban ?? '',
+    urssaf_bic: p.urssaf_bic ?? '',
   };
 }
 
 /** D'où vient le SIRET de l'Urssaf destinataire, en mots. */
 export function phraseUrssaf(p: Pick<ParametrageDsn, 'urssaf_siret' | 'urssaf_source'>): string {
   if (!p.urssaf_siret) {
-    return 'Urssaf destinataire inconnue : reprenez une DSN déposée, ou saisissez le SIRET de votre Urssaf (14 chiffres) dans le champ « N° URSSAF » de la fiche société.';
+    return 'Urssaf destinataire inconnue : reprenez une DSN déposée, ou saisissez ci-dessous le SIRET de votre Urssaf (14 chiffres).';
   }
   const origine =
-    p.urssaf_source === 'reprise_dsn' ? 'repris de la DSN déposée' : 'pris sur la fiche société';
+    p.urssaf_source === 'reprise_dsn'
+      ? 'repris de la DSN déposée'
+      : p.urssaf_source === 'saisie'
+        ? 'saisi dans Martine'
+        : 'pris sur la fiche société';
   return `Urssaf destinataire : SIRET ${p.urssaf_siret}, ${origine}.`;
 }

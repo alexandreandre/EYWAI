@@ -10,6 +10,7 @@ import {
 } from '@/api/dsnParametrage';
 import {
   CHAMPS_CONTACT,
+  CHAMPS_URSSAF,
   CHAMPS_EMETTEUR,
   depuisLeServeur,
   phraseUrssaf,
@@ -193,6 +194,29 @@ export default function DsnParametrageCard({ readOnly = false }: { readOnly?: bo
         </section>
 
         <section className="space-y-3">
+          <h4 className="text-sm font-medium">Urssaf qui encaisse</h4>
+          <p className="text-xs text-muted-foreground">
+            Le SIRET de l’Urssaf (14 chiffres), pas le n° de compte cotisant à 18 chiffres que la DSN
+            ne demande pas. Il figure dans une DSN déjà déposée (rubrique S21.G00.22.001). IBAN et BIC :
+            le compte prélevé par l’Urssaf.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {CHAMPS_URSSAF.map(({ cle, libelle, aide }) => (
+              <div key={cle} className="space-y-1">
+                <Label htmlFor={`dsn-${cle}`}>{libelle}</Label>
+                <Input
+                  id={`dsn-${cle}`}
+                  value={form[cle]}
+                  placeholder={aide}
+                  disabled={desactive}
+                  onChange={(e) => set(cle, e.target.value)}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="space-y-3">
           <h4 className="text-sm font-medium">Contact de l’émetteur</h4>
           <div className="grid gap-3 sm:grid-cols-3">
             {CHAMPS_CONTACT.map(({ cle, libelle }) => (
@@ -274,7 +298,7 @@ export default function DsnParametrageCard({ readOnly = false }: { readOnly?: bo
 
         {!readOnly && (
           <div className="flex justify-end">
-            <Button type="button" disabled={occupe} onClick={() => enregistrer.mutate(versLaRequete(form))}>
+            <Button type="button" disabled={occupe} onClick={() => enregistrer.mutate(versLaRequete(form, data ? depuisLeServeur(data) : undefined))}>
               {enregistrer.isPending ? 'Enregistrement…' : 'Enregistrer les réglages DSN'}
             </Button>
           </div>

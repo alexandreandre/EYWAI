@@ -26,7 +26,10 @@ export interface ParametrageDsn {
   manques: string[];
   complet: boolean;
   urssaf_siret: string | null;
-  urssaf_source: 'reprise_dsn' | 'fiche_societe' | null;
+  urssaf_source: 'reprise_dsn' | 'saisie' | 'fiche_societe' | null;
+  /** IBAN et BIC du prélèvement de l'Urssaf (versement S21.G00.20). */
+  urssaf_iban: string;
+  urssaf_bic: string;
   nombre_versements: number;
   nombre_organismes_complementaires: number;
   source: string;
@@ -50,7 +53,12 @@ export type ParametrageDsnUpdate = Partial<
     | 'idcc'
     | 'contacts_declaration'
   >
->;
+> & {
+  /** SIRET de l'Urssaf qui encaisse (14 chiffres) ; vide retire le versement. */
+  urssaf_siret?: string;
+  urssaf_iban?: string;
+  urssaf_bic?: string;
+};
 
 export async function getParametrageDsn(): Promise<ParametrageDsn> {
   const res = await apiClient.get<ParametrageDsn>('/api/dsn-parametrage');

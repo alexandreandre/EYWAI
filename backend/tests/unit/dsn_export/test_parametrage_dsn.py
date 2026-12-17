@@ -119,6 +119,74 @@ def test_resume_dit_d_ou_vient_l_urssaf():
     assert "SIREN de l'émetteur" in vide["manques"]
 
 
+IBAN_VALIDE = "FR7630006000011234567890189"
+SANS_URSSAF = DsnSettings(
+    emetteur_siren="123456789",
+    emetteur_raison_sociale="CABINET TEST",
+    contact_emetteur_nom="MARTIN",
+    contact_emetteur_email="paie@cabinet.example",
+    contacts_declaration=[ContactDeclaration(nom="MARTIN", email="paie@cabinet.example")],
+    versements=[{"organisme": "A0123", "iban": "FR76Y"}],
+)
+
+
+def test_urssaf_saisie_sans_dsn_a_reprendre():
+    """Courriel de l'expert-comptable du 16/12 : pas de DSN à reprendre, l'Urssaf se saisit ici."""
+    avant = parametrage.resume(SOCIETE, SANS_URSSAF)
+    assert "SIRET de l'Urssaf destinataire" in avant["manques"] and avant["complet"] is False
+
+    saisi = parametrage.appliquer_modifications(
+        SANS_URSSAF,
+        {"urssaf_siret": "788 617 793 00013", "urssaf_iban": "fr76 3000 6000 0112 3456 7890 189",
+         "urssaf_bic": " agrifrpp "},
+    )
+    assert saisi.versements[0] == {
+        "organisme": "78861779300013", "urssaf": "1", "iban": IBAN_VALIDE, "bic": "AGRIFRPP",
+        "mode": "05", "saisi": "1",
+    }
+    assert saisi.versements[1] == {"organisme": "A0123", "iban": "FR76Y"}  # l'autre organisme ne bouge pas
+    apres = parametrage.resume(SOCIETE, saisi)
+    assert apres["urssaf_siret"] == "78861779300013" and apres["urssaf_source"] == "saisie"
+    assert apres["urssaf_iban"] == IBAN_VALIDE and apres["complet"] is True
+    assert parametrage.erreurs_de_saisie(saisi, {"urssaf_siret": "x"}) == []
+
+
+def test_urssaf_reprise_inchangee_garde_sa_provenance_et_un_siret_efface_retire_le_versement():
+    meme = parametrage.appliquer_modifications(
+        BLOCS_DU_CABINET, {"urssaf_siret": "78861779300013", "urssaf_iban": "FR76X", "urssaf_bic": ""}
+    )
+    assert meme.versements == BLOCS_DU_CABINET.versements
+    assert parametrage.resume(SOCIETE, meme)["urssaf_source"] == "reprise_dsn"
+
+    retire = parametrage.appliquer_modifications(BLOCS_DU_CABINET, {"urssaf_siret": ""})
+    assert retire.versements == []
+
+
+def test_urssaf_formats_refuses_et_numero_cotisant_explique():
+    cotisant = parametrage.appliquer_modifications(SANS_URSSAF, {"urssaf_siret": "123456789012345678"})
+    erreurs = parametrage.erreurs_de_saisie(cotisant, {"urssaf_siret": "123456789012345678"})
+    assert any("compte cotisant" in e for e in erreurs)
+
+    mauvais = {"urssaf_siret": "78861779300013", "urssaf_iban": "FR7630006000011234567890188", "urssaf_bic": "AGRI"}
+    erreurs = parametrage.erreurs_de_saisie(
+        parametrage.appliquer_modifications(SANS_URSSAF, mauvais), mauvais
+    )
+    assert any("Clé de contrôle" in e for e in erreurs)
+    assert any("BIC" in e for e in erreurs)
+
+
+def test_un_iban_repris_douteux_ne_bloque_pas_la_correction_d_un_contact():
+    corrige = parametrage.appliquer_modifications(BLOCS_DU_CABINET, {"contact_emetteur_nom": "DUPONT"})
+    assert parametrage.erreurs_de_saisie(corrige, {"contact_emetteur_nom": "DUPONT"}) == []
+
+
+def test_prelevement_urssaf_sans_iban_signale():
+    sans_iban = DsnSettings(
+        **{**BLOCS_DU_CABINET.__dict__, "versements": [{"organisme": "78861779300013", "urssaf": "1"}]}
+    )
+    assert "IBAN du prélèvement Urssaf" in parametrage.resume(SOCIETE, sans_iban)["manques"]
+
+
 # --- API --------------------------------------------------------------------
 
 
@@ -219,3 +287,21 @@ def test_api_reservee_aux_rh(client_salarie):
 def test_api_refuse_une_autre_societe(client_rh):
     reponse = client_rh.get(f"/api/dsn-parametrage?company_id={AUTRE_ID}")
     assert reponse.status_code == 403
+
+
+def test_api_saisie_de_l_urssaf(client_rh):
+    with patch(f"{ROUTER}._societe", return_value=SOCIETE), patch(
+        f"{ROUTER}.settings_repository.charger", return_value=SANS_URSSAF
+    ), patch(f"{ROUTER}.settings_repository.enregistrer") as enregistrer:
+        reponse = client_rh.put(
+            "/api/dsn-parametrage",
+            json={"urssaf_siret": "78861779300013", "urssaf_iban": IBAN_VALIDE, "urssaf_bic": "AGRIFRPP"},
+        )
+        refus = client_rh.put("/api/dsn-parametrage", json={"urssaf_siret": "123456789012345678"})
+    assert reponse.status_code == 200
+    assert reponse.json()["urssaf_source"] == "saisie"
+    assert reponse.json()["urssaf_bic"] == "AGRIFRPP"
+    (_, enregistre), _ = enregistrer.call_args_list[0]
+    assert enregistre.versements[0]["organisme"] == "78861779300013"
+    assert refus.status_code == 422 and "compte cotisant" in refus.json()["detail"]
+    assert enregistrer.call_count == 1

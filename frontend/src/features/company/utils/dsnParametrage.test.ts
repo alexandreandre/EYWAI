@@ -22,6 +22,8 @@ const SERVEUR: ParametrageDsn = {
   complet: true,
   urssaf_siret: '78861779300013',
   urssaf_source: 'reprise_dsn',
+  urssaf_iban: 'FR7630006000011234567890189',
+  urssaf_bic: 'AGRIFRPP',
   nombre_versements: 3,
   nombre_organismes_complementaires: 1,
   source: 'reprise_dsn',
@@ -50,6 +52,22 @@ describe('réglages DSN à l’écran', () => {
     expect(phraseUrssaf({ urssaf_siret: '78861779300013', urssaf_source: 'fiche_societe' })).toContain(
       'pris sur la fiche société',
     );
-    expect(phraseUrssaf({ urssaf_siret: null, urssaf_source: null })).toContain('N° URSSAF');
+    expect(phraseUrssaf({ urssaf_siret: '78861779300013', urssaf_source: 'saisie' })).toContain(
+      'saisi dans Martine',
+    );
+    expect(phraseUrssaf({ urssaf_siret: null, urssaf_source: null })).toContain('saisissez ci-dessous');
+  });
+
+  it('l’Urssaf ne part au serveur que si elle a été modifiée', () => {
+    const initial = depuisLeServeur(SERVEUR);
+    const inchangee = versLaRequete(depuisLeServeur(SERVEUR), initial);
+    expect(inchangee).not.toHaveProperty('urssaf_siret');
+    expect(inchangee).not.toHaveProperty('urssaf_iban');
+
+    const form = depuisLeServeur(SERVEUR);
+    form.urssaf_bic = 'AGRIFRPPXXX';
+    const modifiee = versLaRequete(form, initial);
+    expect(modifiee.urssaf_siret).toBe('78861779300013');
+    expect(modifiee.urssaf_bic).toBe('AGRIFRPPXXX');
   });
 });
