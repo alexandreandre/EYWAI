@@ -1,0 +1,63 @@
+{
+  "localStorage": {
+    "authToken": "session-locale-factice",
+    "refreshToken": "renouvellement-factice",
+    "authExpiresAt": "2000000000",
+    "activeCompanyId": "c0000000-0000-4000-8000-000000000001"
+  },
+  "defaut": [],
+  "api": {
+    "/api/auth/me": {
+      "id": "rh-test",
+      "email": "rh@example.test",
+      "first_name": "Camille",
+      "last_name": "Exemple",
+      "role": "rh",
+      "is_platform_admin": false,
+      "is_group_admin": false,
+      "must_change_password": false,
+      "active_company_id": "c0000000-0000-4000-8000-000000000001",
+      "active_company": {
+        "company_id": "c0000000-0000-4000-8000-000000000001",
+        "company_name": "Atelier Exemple",
+        "role": "rh",
+        "is_primary": true,
+        "siret": null,
+        "societe_de_test": true
+      },
+      "accessible_companies": [
+        {
+          "company_id": "c0000000-0000-4000-8000-000000000001",
+          "company_name": "Atelier Exemple",
+          "role": "rh",
+          "is_primary": true,
+          "siret": null,
+          "societe_de_test": true
+        }
+      ]
+    },
+    "/api/users/my-companies": [
+      {
+        "company_id": "c0000000-0000-4000-8000-000000000001",
+        "company_name": "Atelier Exemple",
+        "role": "rh",
+        "is_primary": true,
+        "siret": null,
+        "societe_de_test": true
+      }
+    ],
+    "/api/onboarding": {
+      "items": [],
+      "kpis": {
+        "in_progress": 0,
+        "overdue_tasks": 0,
+        "completed_this_month": 0,
+        "profile_incomplete": 0
+      },
+      "lookback_days": 90
+    },
+    "/api/notifications/unread-count": {
+      "count": 0
+    }
+  }
+}
