@@ -101,7 +101,7 @@ export default function Exports() {
           </TabsTrigger>
           <TabsTrigger value="declarations" className="flex items-center gap-2 text-xs sm:text-sm">
             <FileText className="h-4 w-4 shrink-0" />
-            Déclarations
+            Autres déclarations
           </TabsTrigger>
           <TabsTrigger value="paiements" className="flex items-center gap-2 text-xs sm:text-sm">
             <Receipt className="h-4 w-4 shrink-0" />

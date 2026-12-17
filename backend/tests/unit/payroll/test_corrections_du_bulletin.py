@@ -110,13 +110,16 @@ def test_l_info_bulle_d_une_ligne_corrigee_remplace_celle_du_calcul():
     assert "explication" not in bulletin["calcul_du_brut"][1]
 
 
-def test_le_pdf_marque_la_ligne_corrigee_et_dit_pourquoi():
+def test_le_pdf_du_salarie_ne_dit_ni_la_correction_ni_son_motif():
+    """Retour de l'expert-comptable du 16/12/2026 : le motif saisi s'imprimait sur
+    le bulletin remis au salarié. Il reste dans Martine (info-bulle, historique)."""
     lignes = construire_lignes(_corrige())
     libelles = [l["libelle"] for l in lignes]
-    assert "Salaire de base *" in libelles
-    notes = [l["libelle"] for l in lignes if l["type"] == "note"]
-    assert "* Ligne corrigée à la main — Salaire de base : Avenant du 01/10 (Martine avait calculé 2 500,00 €)." in notes
-    assert "* Taux d'impôt corrigé à la main : Taux DGFiP du mois (Martine avait appliqué un taux de 5,20 %)." in notes
+    assert "Salaire de base" in libelles
+    assert not any(l.endswith(" *") for l in libelles)
+    assert not any("Avenant du 01/10" in l or "Martine avait" in l for l in libelles)
+    # Les mentions restent calculées pour l'écran et l'historique.
+    assert "* Ligne corrigée à la main — Salaire de base : Avenant du 01/10 (Martine avait calculé 2 500,00 €)." in mentions_des_corrections(_corrige())
     assert mentions_des_corrections(_bulletin()) == []
 
 

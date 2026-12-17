@@ -142,7 +142,7 @@ export function PaieComptabiliteTab({
                   disabled={exportItem.disabled}
                   className="w-full"
                 >
-                  Configurer
+                  Préparer
                 </Button>
               </CardContent>
             </Card>

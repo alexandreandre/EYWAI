@@ -251,7 +251,7 @@ export default function RegularisationsHeuresCard({
               />
             </div>
             <div className="space-y-1 sm:col-span-2">
-              <Label htmlFor="regul-heures-motif">Motif (obligatoire)</Label>
+              <Label htmlFor="regul-heures-motif">Motif (obligatoire, reste dans Martine, pas sur le bulletin)</Label>
               <Input
                 id="regul-heures-motif"
                 maxLength={300}

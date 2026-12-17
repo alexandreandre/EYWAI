@@ -504,7 +504,7 @@ test.describe("Régulariser des heures d'un autre mois (données fictives)", () 
     await expect(carte.getByLabel('Mois d’origine des heures')).toHaveValue('2026-06');
     await expect(page.getByTestId('ajouter-regularisation-heures')).toBeDisabled();
     await carte.getByLabel('Nombre d’heures (négatif pour reprendre)').fill('3,5');
-    await carte.getByLabel('Motif (obligatoire)').fill('Semaine 25 oubliée');
+    await carte.getByLabel(/^Motif \(obligatoire/).fill('Semaine 25 oubliée');
     await page.getByTestId('ajouter-regularisation-heures').click();
     await expect(carte).toContainText('3,5 h de 06/2026');
     await page.getByTestId('enregistrer-barre').click();
@@ -523,7 +523,7 @@ test.describe("Régulariser des heures d'un autre mois (données fictives)", () 
     const carte = page.getByTestId('regularisations-heures');
     await carte.getByLabel('Mois d’origine des heures').fill('2026-08');
     await carte.getByLabel('Nombre d’heures (négatif pour reprendre)').fill('2');
-    await carte.getByLabel('Motif (obligatoire)').fill('Essai');
+    await carte.getByLabel(/^Motif \(obligatoire/).fill('Essai');
     await expect(carte).toContainText('sans dépasser celui du bulletin');
     await expect(page.getByTestId('ajouter-regularisation-heures')).toBeDisabled();
   });
