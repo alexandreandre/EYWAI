@@ -22,7 +22,7 @@ test('exports : onglet DSN par défaut, exports retirés, choix du PDF', async (
   await panneau
     .getByText('Journal de paie', { exact: true })
     .locator('xpath=ancestor::div[contains(@class,"rounded")][1]')
-    .getByRole('button', { name: 'Configurer' })
+    .getByRole('button', { name: 'Préparer' })
     .click();
   const fenetre = page.getByRole('dialog');
   await fenetre.getByLabel(/Format de fichier/).click();

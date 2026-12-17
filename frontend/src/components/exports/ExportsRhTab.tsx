@@ -109,7 +109,7 @@ export function ExportsRhTab() {
                   }}
                   className="w-full"
                 >
-                  Configurer
+                  Préparer
                 </Button>
               </CardContent>
             </Card>
