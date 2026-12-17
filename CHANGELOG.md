@@ -19,6 +19,8 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Apprenti ou contrat de professionnalisation payé en pourcentage du SMIC : après une hausse, le bulletin dit que la fiche est restée au SMIC d'avant, donne le nouveau montant et où le changer. Sans bloquer.
 
 ### Corrigé
+- Bulletin imprimé : le motif d'une correction ou d'une régularisation saisie à la main ne s'imprime plus, ni l'astérisque, ni la valeur calculée par Martine. Le motif reste dans Martine, sur la ligne et dans l'historique.
+- Exports : le bouton des cartes dit « Préparer » (et non « Configurer »), et l'onglet « Déclarations » devient « Autres déclarations », pour ne plus le confondre avec la DSN.
 - Janvier 2027 : le plafond de la Sécurité sociale (4 075 € par mois) et les indemnités journalières maximales suivent l'année du bulletin et de l'arrêt, sans attendre la mise à jour des taux. Un bulletin de 2026 refait en 2027 garde 4 005 €.
 - Générer un planning n'efface plus l'activité partielle, l'école ni les congés repris de l'ancien logiciel : seuls les jours de travail, de repos et fériés se remplacent.
 - Mise à jour automatique des taux : une année à trois smic se lit juste (la hausse du 1er décembre 2026 avait été manquée).
