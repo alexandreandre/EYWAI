@@ -7,6 +7,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ### Ajouté
 - Paramètres de la société, Déclarations, carte « Réglages DSN » : l'émetteur, les contacts et l'Urssaf destinataire de la DSN se voient et se corrigent. « Reprendre une DSN déposée » les remplit depuis un fichier déjà envoyé, refusé s'il est d'une autre société. Une société créée dans Martine peut enfin produire sa DSN.
+- Alertes du bulletin et revue du mois : une alerte mutuelle, prévoyance ou IBAN porte un lien « Corriger sur la fiche » qui ouvre la fiche du salarié en modification ; l'alerte d'effectif mène aux paramètres de paie de la société.
 - Forfait jours : la prime « Rachat de jours de repos » se calcule avec le nombre de jours et la majoration, et le bulletin applique l'allègement de cotisations et d'impôt au-delà de 218 jours. Un forfait dépassé se signale sur le bulletin.
 - Arrondi des arrivées et des départs des relevés de pointage, réglable par société ; retard affiché au calendrier, et prime perdue si la règle le dit. Sans réglage, rien ne change.
 - « Valider les bulletins prêts » : liste à cocher, un salarié décoché reste en brouillon.
