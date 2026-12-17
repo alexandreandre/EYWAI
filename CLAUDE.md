@@ -14,7 +14,9 @@ Point d'entrée pour toute session Claude Code, sur un poste comme dans le cloud
 - Chaque déploiement porte une étiquette `paie-AAAA-MM-JJ.N`. La plus récente
   dit ce qui est en ligne :
   `git ls-remote --tags origin 'paie-*' | tail -1`.
-- Le travail courant ne passe pas par `main`.
+- **`main` est ancienne** (novembre 2026) et reste la branche par défaut sur
+  GitHub : une session lancée sans choisir de branche démarre dessus. Vérifier la
+  branche avant toute lecture de code.
 
 ## Circuit de travail
 
@@ -33,8 +35,23 @@ Point d'entrée pour toute session Claude Code, sur un poste comme dans le cloud
    décidé par Alexandre. Il refuse un commit sans CI verte et passe par
    l'environnement GitHub `paie-reelle`.
 
-**Un agent ne déclenche jamais** un déploiement, une migration, une resynchro
-(`refresh-test-from-prod`), ni un workflow qui écrit dans une base.
+**Un agent ne déclenche jamais de lui-même** un déploiement, une migration, une
+resynchro (`refresh-test-from-prod`), ni un workflow qui écrit dans une base.
+
+## Qui merge, qui déploie
+
+Règle d'Alexandre (17/12/2026), pour ses sessions.
+
+- **L'agent merge seul** dans la branche de travail si la CI est verte et que la
+  PR ne touche que : documentation, tests, textes, mise en forme, ou un bug
+  d'affichage vérifié au format téléphone. Merger ne déploie rien.
+- **Il faut l'OK d'Alexandre dans la conversation** dès que la PR touche un calcul
+  de paie, la DSN, un bulletin, un virement, un export comptable, la base
+  (`supabase/**`), les droits d'accès, des e-mails envoyés, `.github/**`,
+  `.claude/**`, ce fichier ou les dépendances. Dans le doute, demander.
+- **Chaque déploiement demande son OK**, même petit : le site porte la paie
+  réelle. Avant de demander, dire en une phrase ce qui change pour les
+  utilisatrices, s'il y a une migration, et comment revenir en arrière.
 
 ## Vérifier avant de pousser (= CI bloquante)
 
@@ -86,6 +103,10 @@ pas l'écran d'un téléphone.
 - Hors de portée en cloud, à renvoyer au Mac : backtests sur bulletins réels
   (`backtest-paie*`), `/debug-prod`, `fix-supabase`, `questions-elsa`,
   `qa-session`, et toute vérification sur la base.
+- **Alexandre valide depuis un téléphone, pas en lisant du code.** Pour tout
+  écran modifié : `node scripts/captures-telephone.mjs /login` (les pages
+  touchées), puis montrer les images dans la conversation. Jamais de capture qui
+  montre un vrai salarié.
 - Finir par une PR vers la branche de départ, qui dit ce qui a été vérifié et
   ce qui reste à vérifier sur le site.
 
