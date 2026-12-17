@@ -151,7 +151,7 @@ export default function DsnParametrageCard({ readOnly = false }: { readOnly?: bo
         )}
         <p className="text-sm">{phraseUrssaf(data)}</p>
         <p className="text-xs text-muted-foreground">
-          {pluriel(data.nombre_versements, 'versement repris')} aux organismes ·{' '}
+          {pluriel(data.nombre_versements, 'versement')} aux organismes ·{' '}
           {pluriel(data.nombre_organismes_complementaires, 'contrat complémentaire')}
           {data.source_fichier ? ` · repris de ${data.source_fichier}` : ''}
         </p>
