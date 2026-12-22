@@ -420,6 +420,69 @@ def signaler_rappels_de_maintien_en_prime_libre(contexte: Any, primes: Any) -> N
     )
 
 
+#: Prime du catalogue : indemnités complémentaires de prévoyance versées par la paie
+#: pendant un arrêt, pour leur part soumise (celle que l'employeur finance).
+PRIME_IJ_PREVOYANCE = "ij_complementaires_prevoyance"
+
+CODE_ALERTE_IJ_PREVOYANCE_PRIME_LIBRE = "ij_prevoyance_prime_libre"
+
+
+def ij_complementaires_de_prevoyance(primes: Any) -> float:
+    """Indemnités complémentaires de prévoyance du mois, à compter comme un maintien.
+
+    Le SMIC d'un mois d'arrêt est corrigé du rapport entre la rémunération due au
+    titre du mois et celle d'un mois de présence (CSS D241-7, IV, 5e alinéa). Les
+    indemnités complémentaires entrent dans la première dès que l'employeur finance
+    la prévoyance, même quand l'organisme les paie (BOSS, allègements généraux, mise
+    à jour du 1er juillet 2024) : elles rendent les heures de l'arrêt comme un
+    maintien. Quadra fait de même (Cartol, janvier à avril 2026 : 28,09 h de SMIC
+    retenues pour 391,82 € de prévoyance). Sans elles, octobre 2026 remboursait toute
+    la réduction de l'année d'une salariée en arrêt : +107,52 € au lieu de −389,08 €.
+    """
+    return round(
+        sum(
+            float(p.get("montant") or 0.0)
+            for p in primes or []
+            if isinstance(p, dict) and p.get("prime_id") == PRIME_IJ_PREVOYANCE
+        ),
+        2,
+    )
+
+
+def signaler_ij_prevoyance_en_prime_libre(contexte: Any, primes: Any) -> None:
+    """Une prime libre soumise au libellé de prévoyance : la réduction générale baisse sans le dire.
+
+    Seule la prime du catalogue compte dans le rapport des salaires
+    (`ij_complementaires_de_prevoyance`). Alerte seule : le montant ne change pas.
+    """
+    libelles = sorted(
+        {
+            str(p.get("libelle"))
+            for p in primes or []
+            if isinstance(p, dict)
+            and p.get("prime_id") != PRIME_IJ_PREVOYANCE
+            and "prevoyance" in _sans_accent(str(p.get("libelle") or ""))
+        }
+    )
+    if not libelles:
+        return
+    _ajouter_alerte_unique(
+        contexte,
+        {
+            "code": CODE_ALERTE_IJ_PREVOYANCE_PRIME_LIBRE,
+            "critique": False,
+            "severity": "warning",
+            "message": (
+                f"« {', '.join(libelles)} » ressemble à des indemnités de prévoyance saisies en "
+                "prime libre : elles entrent au brut sans rendre les heures de SMIC de l'arrêt, et "
+                "la réduction générale baisse. Si ce sont elles, choisissez « Indemnités "
+                "complémentaires de prévoyance (part soumise) » dans le catalogue des primes. "
+                "À vérifier avant de valider ce bulletin."
+            ),
+        },
+    )
+
+
 def heures_reduction_forfait_jours(
     jours_du_forfait: float, rapport_salaires: float = 1.0
 ) -> float:

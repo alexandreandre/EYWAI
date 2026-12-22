@@ -43,7 +43,9 @@ from app.modules.payroll.engine.corrections_manuelles import (
 from app.modules.payroll.engine.calcul_reduction_generale import (
     calculer_reduction_generale,
     heures_retablies_par_les_rappels_de_maintien,
+    ij_complementaires_de_prevoyance,
     signaler_ecart_d_ouverture_au_premier_mois,
+    signaler_ij_prevoyance_en_prime_libre,
     signaler_rappels_de_maintien_en_prime_libre,
 )
 from app.modules.payroll.engine.salaire_contractuel import salaire_du_mois_complet
@@ -1688,9 +1690,14 @@ def run_payslip_generation_heures(
     # un mois au salaire retenu en entier, au salaire du mois complet
     # (`heures_reduction_generale`, BOSS allègements § 750 à 790).
     # Le maintien des arrêts reportés répond à leurs heures, retenues ici aussi.
-    maintien_verse = float(
-        ((resultats_maintien or {}).get("maintien", {}) or {}).get("maintien_verse") or 0.0
-    ) + effet_du_report.maintien_verse
+    # Les indemnités complémentaires de prévoyance de la paie comptent comme lui (BOSS,
+    # allègements généraux, mise à jour du 1er juillet 2024).
+    maintien_verse = (
+        float(((resultats_maintien or {}).get("maintien", {}) or {}).get("maintien_verse") or 0.0)
+        + effet_du_report.maintien_verse
+        + ij_complementaires_de_prevoyance(primes_soumises)
+    )
+    signaler_ij_prevoyance_en_prime_libre(contexte, primes_soumises)
     # Le maintien d'arrêts passés, payé ce mois-ci, en rétablit les heures (BOSS § 800).
     heures_retablies_par_rappels = heures_retablies_par_les_rappels_de_maintien(
         primes_soumises, heures_contractuelles_mois, salaire_du_mois_complet(contexte)

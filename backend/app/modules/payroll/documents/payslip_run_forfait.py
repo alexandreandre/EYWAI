@@ -52,7 +52,9 @@ from app.modules.payroll.engine.calcul_reduction_generale import (
     calculer_reduction_generale,
     heures_reduction_forfait_jours,
     heures_retablies_par_les_rappels_de_maintien,
+    ij_complementaires_de_prevoyance,
     signaler_ecart_d_ouverture_au_premier_mois,
+    signaler_ij_prevoyance_en_prime_libre,
     signaler_rappels_de_maintien_en_prime_libre,
     rapport_salaires_forfait_jours,
 )
@@ -260,6 +262,8 @@ def heures_reduction_du_mois(
     resultats_maintien: Dict[str, Any] | None,
     jours_du_forfait: float,
     maintien_des_arrets_reportes: float = 0.0,
+    *,
+    ij_prevoyance: float = 0.0,
 ) -> float:
     """Heures du SMIC de référence de la réduction générale pour ce bulletin forfait.
 
@@ -272,6 +276,8 @@ def heures_reduction_du_mois(
     maintien_verse = float(
         ((resultats_maintien or {}).get("maintien", {}) or {}).get("maintien_verse") or 0.0
     ) + float(maintien_des_arrets_reportes or 0.0)
+    # Les indemnités complémentaires de prévoyance de la paie comptent comme lui.
+    maintien_verse += float(ij_prevoyance or 0.0)
     rapport = rapport_salaires_forfait_jours(
         float(resultat_brut.get("salaire_forfait_mois") or 0.0),
         float(resultat_brut.get("retenues_absence_mois") or 0.0),
@@ -1015,8 +1021,13 @@ def run_payslip_generation_forfait(
     # 150,28 h pour 216 jours). Aussi le « Cumul heures » des cumuls, que relit
     # la régularisation du mois suivant.
     heures_reduction = heures_reduction_du_mois(
-        resultat_brut, resultats_maintien, jours_du_forfait, effet_du_report.maintien_verse
+        resultat_brut,
+        resultats_maintien,
+        jours_du_forfait,
+        effet_du_report.maintien_verse,
+        ij_prevoyance=ij_complementaires_de_prevoyance(primes_soumises),
     )
+    signaler_ij_prevoyance_en_prime_libre(contexte, primes_soumises)
     # Le maintien d'arrêts passés, payé ce mois-ci, en rétablit les heures (BOSS § 800).
     heures_reduction = max(
         0.0,
