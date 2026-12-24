@@ -19,7 +19,11 @@ import {
 import { DocumentFileRow, DownloadLinkButton, ViewLinkButton } from '@/components/employee-detail/DocumentFileRow';
 import type { PayslipInfo } from '@/api/payslips';
 import { MOTIF_BULLETIN_IMPORTE, estBulletinImporte } from '@/features/payroll/utils/bulletinImporte';
-import { estPerime, infobulleARecalculer } from '@/features/payroll/utils/bulletinARecalculer';
+import {
+  estPerime,
+  infobulleARecalculer,
+  peutSeRegenererDepuisLaListe,
+} from '@/features/payroll/utils/bulletinARecalculer';
 import { enVerification, infobulleEnVerification } from '@/features/payroll/utils/validesEnVerification';
 import {
   hasNetSuperieurBrutWarning,
@@ -114,6 +118,9 @@ export function PayrollPayslipRow({
   const netNegatif = (payslip?.net_a_payer ?? 0) < 0;
   const valide = payslip?.status === 'valide';
   const fenetreSuppression = fenetreDeSuppression(valide);
+  // Un brouillon se refait toujours depuis la liste, même quand rien n'est signalé
+  // « À recalculer » : la cliente devait ouvrir « Modifier » pour le faire (23/12).
+  const regenerable = peutSeRegenererDepuisLaListe(payslip);
   const enAlerte = warnings.length > 0 || netNegatif;
   const badgeValide = (
     <Badge className="bg-emerald-600 text-white hover:bg-emerald-600" data-testid="badge-valide">
@@ -265,17 +272,20 @@ export function PayrollPayslipRow({
             </Link>
           </Button>
         )}
-        {perime ? (
+        {perime || regenerable ? (
           <Button
             size="sm"
             variant="outline"
             onClick={onGenerate}
             disabled={generationEnCours}
-            title={motifGeneration}
+            title={
+              motifGeneration ??
+              (perime ? undefined : 'Refaire le calcul avec les données d’aujourd’hui')
+            }
             data-testid="recalculer-ligne"
           >
             <RefreshCw className="mr-2 h-4 w-4" />
-            Recalculer
+            {perime ? 'Recalculer' : 'Régénérer'}
           </Button>
         ) : null}
         <ReportNetNegatif

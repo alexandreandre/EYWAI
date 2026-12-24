@@ -70,6 +70,25 @@ export function estPerime(
 }
 
 /**
+ * Un brouillon se refait depuis la liste de paie, signalé « À recalculer » ou non.
+ *
+ * Retour de la cliente (23/12) : après une modification, le bouton manquait
+ * parfois sur la ligne, alors que « Régénérer » était actif dans « Modifier ».
+ * Restent dehors : le bulletin repris de l'ancien logiciel (intouchable), le
+ * validé (« Débloquer » d'abord), et celui qui porte des retouches à la main,
+ * que le calcul remplacerait : « Modifier » le dit avant de le faire.
+ */
+export function peutSeRegenererDepuisLaListe(
+  payslip:
+    | { origine?: string | null; status?: string | null; manually_edited?: boolean | null }
+    | null
+    | undefined
+): boolean {
+  if (!payslip || estBulletinImporte(payslip)) return false;
+  return payslip.status !== 'valide' && !payslip.manually_edited;
+}
+
+/**
  * La phrase de l'alerte « À recalculer » du bulletin, ou null s'il n'y en a pas.
  *
  * Le serveur dit ce qui a changé dans ses entrées (`raison_a_recalculer`).

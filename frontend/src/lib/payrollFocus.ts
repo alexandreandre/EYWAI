@@ -10,7 +10,7 @@
 
 import { isPlatformAdmin, type PlatformAdminUser } from '@/lib/platformAdmin';
 
-/** Les 19 entrées de menu conservées en mode paie. */
+/** Les 20 entrées de menu conservées en mode paie. */
 export const PAYROLL_FOCUS_NAV_URLS: readonly string[] = [
   '/',
   '/employees',
@@ -45,6 +45,10 @@ export const PAYROLL_FOCUS_NAV_URLS: readonly string[] = [
   // les DSN de ses clients pour reprendre leur paie. Sans cette entrée, la
   // page restait fermée aux comptes client, tous en mode paie.
   '/dsn-import',
+  // Augmentations (collectives comprises) : demandées par l'experte-comptable
+  // le 16/12 pour appliquer une hausse à tous les salariés, ouvertes à tous les
+  // comptes sur décision de la cliente (23/12). Elles changent le salaire de base.
+  '/augmentations-et-promotions',
 ];
 
 /**
@@ -140,7 +144,6 @@ export function restrictToPayrollFocus<
   TItem extends { url: string },
   TGroup extends { items: TItem[] },
 >(section: PayrollFocusSection, groups: TGroup[]): TGroup[] {
-  if (section === 'gestion') return [];
   // Filtre sur la liste des entrées de MENU, pas sur l'atteignabilité :
   // une route peut rester atteignable (EXTRA_PREFIXES) sans être affichée.
   // Une seule source de vérité : la liste NAV. Garde '/schedules' hors de la
@@ -148,7 +151,9 @@ export function restrictToPayrollFocus<
   // groupe paie).
   const keep = (item: TItem) =>
     PAYROLL_FOCUS_NAV_URLS.includes(item.url) &&
-    !(section === 'team' && item.url === '/schedules');
+    !(section === 'team' && item.url === '/schedules') &&
+    // De Gestion, seules les augmentations : « Calendriers » vit dans la paie.
+    (section !== 'gestion' || item.url === '/augmentations-et-promotions');
   return groups
     .map((group) => ({ ...group, items: group.items.filter(keep) }))
     .filter((group) => group.items.length > 0);

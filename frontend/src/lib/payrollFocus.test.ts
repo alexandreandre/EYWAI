@@ -10,9 +10,9 @@ import {
 } from './payrollFocus';
 
 describe('PAYROLL_FOCUS_NAV_URLS', () => {
-  it('contient exactement 19 entrées, sans doublon', () => {
-    expect(PAYROLL_FOCUS_NAV_URLS).toHaveLength(19);
-    expect(new Set(PAYROLL_FOCUS_NAV_URLS).size).toBe(19);
+  it('contient exactement 20 entrées, sans doublon', () => {
+    expect(PAYROLL_FOCUS_NAV_URLS).toHaveLength(20);
+    expect(new Set(PAYROLL_FOCUS_NAV_URLS).size).toBe(20);
   });
 
   it('ouvre le Suivi IJSS, où renvoie l’alerte d’un bulletin en arrêt', () => {
@@ -20,6 +20,13 @@ describe('PAYROLL_FOCUS_NAV_URLS', () => {
     // IJSS avant clôture paie » : la page restait fermée en mode paie (12/10).
     expect(PAYROLL_FOCUS_NAV_URLS).toContain('/suivi-ijss');
     expect(isPayrollFocusAllowed('/suivi-ijss')).toBe(true);
+  });
+
+  it('ouvre les augmentations, collectives comprises, à tous les comptes', () => {
+    // « Débloquer le module d'augmentation en masse » (experte-comptable, 16/12),
+    // « oui, et à tout le monde » (cliente, 23/12).
+    expect(PAYROLL_FOCUS_NAV_URLS).toContain('/augmentations-et-promotions');
+    expect(isPayrollFocusAllowed('/augmentations-et-promotions')).toBe(true);
   });
 });
 
@@ -55,7 +62,6 @@ describe('isPayrollFocusAllowed', () => {
       '/users',
       '/planning',
       '/badgeuse-rh',
-      '/augmentations-et-promotions',
     ]) {
       expect(isPayrollFocusAllowed(url)).toBe(false);
     }
@@ -153,6 +159,7 @@ const gestionGroups = [
       { url: '/badgeuse-rh' },
       { url: '/schedules' },
       { url: '/planning' },
+      { url: '/augmentations-et-promotions' },
       { url: '/users' },
     ],
   },
@@ -197,8 +204,10 @@ describe('restrictToPayrollFocus', () => {
     expect(urlsOf(out)).toEqual(['/employees', '/employee-exits']);
   });
 
-  it('supprime entièrement la section Gestion', () => {
-    expect(restrictToPayrollFocus('gestion', gestionGroups)).toEqual([]);
+  it('ne garde de Gestion que les augmentations', () => {
+    expect(urlsOf(restrictToPayrollFocus('gestion', gestionGroups))).toEqual([
+      '/augmentations-et-promotions',
+    ]);
   });
 
   it('écarte du parcours paie Analytics et CET, mais garde les prêts employeur et le Suivi IJSS', () => {
@@ -228,7 +237,7 @@ describe('restrictToPayrollFocus', () => {
     expect(urlsOf(paieGroups)).toHaveLength(before);
   });
 
-  it('produit exactement les 19 URL du périmètre, toutes sections confondues', () => {
+  it('produit exactement les 20 URL du périmètre, toutes sections confondues', () => {
     const all = [
       '/',
       ...urlsOf(restrictToPayrollFocus('team', teamGroups)),
@@ -253,7 +262,7 @@ describe('routes du circuit de validation manager', () => {
     for (const url of ['/approvals', '/leave-requests', '/cet-requests']) {
       expect(PAYROLL_FOCUS_NAV_URLS).not.toContain(url);
     }
-    expect(PAYROLL_FOCUS_NAV_URLS).toHaveLength(19);
+    expect(PAYROLL_FOCUS_NAV_URLS).toHaveLength(20);
   });
 
   it('garde bloqués les modules hors paie, y compris pour les directeurs', () => {
