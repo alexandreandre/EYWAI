@@ -13,7 +13,8 @@ if [ -z "$version" ]; then
   echo "Versions mises en ligne (date, version, commit) :"
   tail -20 "$historique" 2>/dev/null || echo "  aucune"
   echo "Images présentes :"
-  docker image ls --format '  {{.Repository}}:{{.Tag}}  {{.CreatedSince}}' | grep -E '^  martine-(api|site):' || true
+  # Docker retire les espaces de tête du format : on filtre, puis on indente.
+  docker image ls --format '{{.Repository}}:{{.Tag}}  {{.CreatedSince}}' | grep -E '^martine-(api|site):' | sed 's/^/  /' || true
   exit 0
 fi
 
