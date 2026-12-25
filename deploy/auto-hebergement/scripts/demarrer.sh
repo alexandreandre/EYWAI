@@ -22,4 +22,4 @@ fi
 compose_martine up -d --remove-orphans
 "$DOSSIER_SCRIPTS/attendre-api.sh"
 echo "$(date '+%F %T') $MARTINE_VERSION ${MARTINE_COMMIT:0:12}" >> "$MARTINE_RACINE/config/versions.log"
-dire "Martine $MARTINE_VERSION en marche (aiguilleur sur ${AIGUILLEUR_ECOUTE:-8088})"
+dire "Martine $MARTINE_VERSION en marche sur https://$DOMAINE"

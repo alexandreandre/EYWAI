@@ -21,8 +21,8 @@ case "${ID:-}" in ubuntu|debian) ;; *) mourir "système non prévu : ${PRETTY_NA
 # 1. Dossiers
 dire "1/8 dossiers sous $MARTINE_RACINE"
 [ -d "$MARTINE_RACINE" ] && [ -w "$MARTINE_RACINE" ] || mourir "$MARTINE_RACINE absent ou non inscriptible (voir l'en-tête de ce script)"
-mkdir -p "$MARTINE_RACINE"/{config,copie,sauvegardes,journaux}
-chmod 700 "$MARTINE_RACINE/config" "$MARTINE_RACINE/copie" "$MARTINE_RACINE/sauvegardes" "$MARTINE_RACINE/journaux"
+mkdir -p "$MARTINE_RACINE"/{config,config/tls,copie,sauvegardes,journaux}
+chmod 700 "$MARTINE_RACINE/config" "$MARTINE_RACINE/config/tls" "$MARTINE_RACINE/copie" "$MARTINE_RACINE/sauvegardes" "$MARTINE_RACINE/journaux"
 
 if [ ! -f "$REGLAGES" ]; then
   cp "$DOSSIER_DEPLOIEMENT/reglages.env.exemple" "$REGLAGES"
@@ -32,9 +32,7 @@ if [ ! -f "$REGLAGES" ]; then
   exit 0
 fi
 charger_reglages
-for v in DOMAINE_SITE DOMAINE_API DOMAINE_FICHIERS; do
-  case "${!v:-}" in ""|*example*) mourir "$v à renseigner dans $REGLAGES";; esac
-done
+case "${DOMAINE:-}" in ""|*example*) mourir "DOMAINE à renseigner dans $REGLAGES";; esac
 
 # 2. Paquets et fuseau
 dire "2/8 paquets (git, curl, jq, restic) et fuseau Europe/Paris"
@@ -79,9 +77,9 @@ regler() {  # regler NOM valeur : remplace la ligne NOM=… ou l'ajoute
     printf '%s=%s\n' "$1" "$2" >> "$env_sb"
   fi
 }
-regler SUPABASE_PUBLIC_URL "https://$DOMAINE_FICHIERS"
-regler API_EXTERNAL_URL "https://$DOMAINE_FICHIERS/auth/v1"
-regler SITE_URL "https://$DOMAINE_SITE"
+regler SUPABASE_PUBLIC_URL "https://$DOMAINE"
+regler API_EXTERNAL_URL "https://$DOMAINE/auth/v1"
+regler SITE_URL "https://$DOMAINE"
 # Les comptes sont créés par l'API avec la clé service : aucune inscription libre.
 regler DISABLE_SIGNUP true
 # Passerelle et base : sur la machine seulement. L'aiguilleur la joint par le réseau Docker.

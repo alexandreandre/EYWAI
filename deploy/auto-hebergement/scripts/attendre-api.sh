@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Attend que Martine réponde, par le chemin du relais (l'aiguilleur) : /health de l'API et
-# la page d'accueil du site. 3 minutes au plus ; sort en erreur sinon.
+# Attend que Martine réponde par son adresse publique, en HTTPS, comme un poste du client :
+# /health de l'API, la page d'accueil du site, et l'API de Supabase. 3 minutes au plus.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/commun.sh"
 charger_reglages
 
-port="${AIGUILLEUR_ECOUTE:-8088}"; port="${port##*:}"
+preparer_tls
+https() {  # https CHEMIN : le nom résolu vers la machine, le certificat vérifié
+  curl -fsS --max-time 5 --resolve "$DOMAINE:443:127.0.0.1" --cacert "$MARTINE_RACINE/config/tls/confiance.pem" \
+    "https://$DOMAINE$1" -o /dev/null "${@:2}" 2>/dev/null
+}
 for _ in $(seq 1 36); do
   etat="$(docker inspect --format '{{.State.Health.Status}}' martine-api-1 2>/dev/null || echo absent)"
-  if [ "$etat" = "healthy" ] \
-     && curl -fsS --max-time 5 -H "Host: $DOMAINE_API" "http://127.0.0.1:$port/health" >/dev/null 2>&1 \
-     && curl -fsS --max-time 5 -H "Host: $DOMAINE_SITE" "http://127.0.0.1:$port/" -o /dev/null 2>&1; then
+  if [ "$etat" = "healthy" ] && https /health && https / \
+     && https /auth/v1/health -H "apikey: $(valeur_supabase ANON_KEY)"; then
     dire "API et site en bonne santé"
     exit 0
   fi

@@ -1,19 +1,17 @@
-# Aiguilleur : un nom = un service. Le relais HTTPS du client est devant
-# et transmet Host et X-Forwarded-Proto.
+# Aiguilleur : HTTPS sur un seul nom (DOMAINE), puis chaque chemin vers son service.
+#   /api/ et /health          → l'API (toutes ses routes commencent par /api/)
+#   /storage|auth|rest/v1/    → Supabase (liens de téléchargement, sessions)
+#   le reste                  → le site
+# Un nom inconnu est refusé, en HTTP comme en HTTPS.
 
 # Résolution dynamique : un conteneur recréé (nouvelle IP) reste joignable.
 resolver 127.0.0.11 valid=10s ipv6=off;
-
-map $http_x_forwarded_proto $proto_d_origine {
-    default $http_x_forwarded_proto;
-    ""      $scheme;
-}
 
 proxy_http_version 1.1;
 proxy_set_header Host $host;
 proxy_set_header X-Real-IP $remote_addr;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-proxy_set_header X-Forwarded-Proto $proto_d_origine;
+proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection "";
 
@@ -30,35 +28,48 @@ server {
 
 server {
     listen 80;
-    server_name ${DOMAINE_SITE};
+    server_name ${DOMAINE};
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAINE};
+
+    ssl_certificate     /etc/nginx/tls/certificat.pem;
+    ssl_certificate_key /etc/nginx/tls/cle.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:TLS:10m;
+
+    location ^~ /api/ {
+        # Réponses envoyées au fil de l'eau (copilote, téléchargements) : pas de tampon.
+        proxy_buffering off;
+        proxy_request_buffering off;
+        set $amont http://api:8080;
+        proxy_pass $amont;
+    }
+
+    location ~ ^/health(/ready)?$ {
+        set $amont http://api:8080;
+        proxy_pass $amont;
+    }
+
+    # Seules les trois API dont Martine se sert passent, comme sur Supabase cloud
+    # aujourd'hui. Le tableau de bord (Studio) n'est jamais servi : tunnel SSH seulement.
+    location ~ ^/(storage|auth|rest)/v1/ {
+        proxy_buffering off;
+        set $amont http://supabase-envoy:8000;
+        proxy_pass $amont;
+    }
+
     location / {
         set $amont http://site:80;
         proxy_pass $amont;
     }
-}
-
-server {
-    listen 80;
-    server_name ${DOMAINE_API};
-    # Réponses envoyées au fil de l'eau (copilote, téléchargements) : pas de tampon.
-    proxy_buffering off;
-    proxy_request_buffering off;
-    location / {
-        set $amont http://api:8080;
-        proxy_pass $amont;
-    }
-}
-
-server {
-    listen 80;
-    server_name ${DOMAINE_FICHIERS};
-    proxy_buffering off;
-    # Seules les trois API dont Martine se sert passent, comme sur Supabase cloud
-    # aujourd'hui. Le tableau de bord (Studio) n'est jamais servi par ce nom :
-    # accès par tunnel SSH seulement.
-    location ~ ^/(storage|auth|rest)/v1/ {
-        set $amont http://supabase-envoy:8000;
-        proxy_pass $amont;
-    }
-    location / { return 404; }
 }

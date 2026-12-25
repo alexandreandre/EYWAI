@@ -40,25 +40,34 @@ exporter_cles_supabase() {
 # Version en ligne : dernière ligne de config/versions.log (« date heure version commit »).
 version_en_ligne() { tail -1 "$MARTINE_RACINE/config/versions.log" 2>/dev/null | cut -d' ' -f3; }
 
-# docker compose de Martine (API, site, aiguilleur), avec le relais si RELAIS_IP est donné.
+# Certificat de l'adresse publique, et fichier « confiance.pem » donné à l'API : les autorités
+# publiques de la machine, plus celles de TLS_CERTIFICAT (l'autorité interne du client y figure
+# quand le certificat est signé par elle). Refait à chaque fois : suit le renouvellement.
+preparer_tls() {
+  : "${TLS_CERTIFICAT:=$MARTINE_RACINE/config/tls/certificat.pem}" "${TLS_CLE:=$MARTINE_RACINE/config/tls/cle.pem}"
+  [ -s "$TLS_CERTIFICAT" ] || mourir "certificat absent : $TLS_CERTIFICAT (voir README, « HTTPS »)"
+  [ -s "$TLS_CLE" ] || mourir "clé du certificat absente : $TLS_CLE"
+  [ "$(openssl x509 -in "$TLS_CERTIFICAT" -noout -pubkey | sha256sum)" = "$(openssl pkey -in "$TLS_CLE" -pubout | sha256sum)" ] \
+    || mourir "le certificat et sa clé ne vont pas ensemble ($TLS_CERTIFICAT, $TLS_CLE)"
+  grep -q 'does match' <<<"$(openssl x509 -in "$TLS_CERTIFICAT" -noout -checkhost "$DOMAINE")" \
+    || mourir "le certificat ne couvre pas $DOMAINE"
+  openssl x509 -in "$TLS_CERTIFICAT" -noout -checkend $((30 * 86400)) >/dev/null \
+    || alerter "CERTIFICAT HTTPS BIENTÔT EXPIRÉ" "$TLS_CERTIFICAT expire dans moins de 30 jours ($(openssl x509 -in "$TLS_CERTIFICAT" -noout -enddate))."
+  local confiance="$MARTINE_RACINE/config/tls/confiance.pem"
+  cat /etc/ssl/certs/ca-certificates.crt "$TLS_CERTIFICAT" > "$confiance.nouveau"
+  chmod 644 "$confiance.nouveau"; mv "$confiance.nouveau" "$confiance"
+  export TLS_CERTIFICAT TLS_CLE
+}
+
+# docker compose de Martine (API, site, aiguilleur).
 # Sans MARTINE_VERSION, ce sont les images de la version en ligne qui servent.
 compose_martine() {
   MARTINE_VERSION="${MARTINE_VERSION:-$(version_en_ligne)}"
   export MARTINE_VERSION="${MARTINE_VERSION:-local}"
-  local fichiers=(-f "$DOSSIER_DEPLOIEMENT/compose.martine.yml")
-  if [ -n "${RELAIS_IP:-}" ]; then
-    local relais="$MARTINE_RACINE/config/compose.relais.yml"
-    cat > "$relais" <<EOF
-services:
-  api:
-    extra_hosts:
-      - "${DOMAINE_FICHIERS}:${RELAIS_IP}"
-EOF
-    fichiers+=(-f "$relais")
-  fi
   exporter_cles_supabase
-  export MARTINE_RACINE DOMAINE_SITE DOMAINE_API DOMAINE_FICHIERS AIGUILLEUR_ECOUTE MARTINE_SITE_ENV
-  docker compose --project-directory "$DOSSIER_DEPLOIEMENT" "${fichiers[@]}" "$@"
+  preparer_tls
+  export MARTINE_RACINE DOMAINE MARTINE_SITE_ENV
+  docker compose --project-directory "$DOSSIER_DEPLOIEMENT" -f "$DOSSIER_DEPLOIEMENT/compose.martine.yml" "$@"
 }
 
 compose_supabase() { (cd "$SUPABASE_DIR" && docker compose "$@"); }

@@ -82,7 +82,7 @@ sauver() {  # sauver DEPOT — « || return 1 » partout : appelée aussi dans u
   local depot="$1"
   restic -r "$depot" cat config >/dev/null 2>&1 || restic -r "$depot" init || return 1
   restic -r "$depot" backup --quiet --tag "$famille" --tag "$etiquette" \
-    --exclude "$RESTIC_PASSWORD_FILE" "${a_sauver[@]}" || return 1
+    --exclude "$RESTIC_PASSWORD_FILE" --exclude "$MARTINE_RACINE/config/tls" "${a_sauver[@]}" || return 1
   if [ "$famille" = "nuit" ]; then
     restic -r "$depot" forget --quiet --tag nuit --keep-daily 30 --keep-monthly 60 --prune || return 1
     restic -r "$depot" forget --quiet --tag avant --keep-within 90d --prune || return 1

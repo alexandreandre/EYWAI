@@ -17,12 +17,20 @@ services:
       - ${MARTINE_RACINE:-/srv/martine}/config/api.env
     environment:
       PORT: "8080"
-      SUPABASE_URL: https://${DOMAINE_FICHIERS:?DOMAINE_FICHIERS manquant}
+      # L'API joint Supabase par l'adresse publique : les liens de téléchargement qu'elle
+      # fabrique s'ouvrent ainsi dans le navigateur. Le nom mène à l'aiguilleur (alias
+      # ci-dessous) ; « confiance.pem » ajoute l'autorité du certificat aux autorités
+      # publiques, pour httpx (SSL_CERT_FILE) comme pour requests (REQUESTS_CA_BUNDLE).
+      SUPABASE_URL: https://${DOMAINE:?DOMAINE manquant}
       SUPABASE_KEY: ${SUPABASE_ANON_KEY:?clé anon absente}
       SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?clé service absente}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:?clé service absente}
-      FRONTEND_URL: https://${DOMAINE_SITE:?DOMAINE_SITE manquant}
-      ALLOWED_ORIGINS_EXTRA: https://${DOMAINE_SITE:?DOMAINE_SITE manquant}
+      FRONTEND_URL: https://${DOMAINE}
+      ALLOWED_ORIGINS_EXTRA: https://${DOMAINE}
+      SSL_CERT_FILE: /etc/martine/confiance.pem
+      REQUESTS_CA_BUNDLE: /etc/martine/confiance.pem
+    volumes:
+      - ${MARTINE_RACINE:-/srv/martine}/config/tls/confiance.pem:/etc/martine/confiance.pem:ro
     restart: unless-stopped
     networks: [supabase]
     healthcheck:
@@ -36,7 +44,7 @@ services:
     build:
       context: ${MARTINE_RACINE:-/srv/martine}/app/frontend
       args:
-        VITE_API_URL: https://${DOMAINE_API:?DOMAINE_API manquant}
+        VITE_API_URL: https://${DOMAINE:?DOMAINE manquant}
         VITE_APP_ENV: ${MARTINE_SITE_ENV:-test}
         VITE_APP_BUILD_ID: ${MARTINE_COMMIT:-}
         VITE_APP_VERSION: ${MARTINE_VERSION:-}
@@ -49,18 +57,22 @@ services:
   aiguilleur:
     image: mirror.gcr.io/library/nginx:alpine
     ports:
-      - "${AIGUILLEUR_ECOUTE:-8088}:80"
+      - "443:443"
+      - "80:80"
     environment:
-      DOMAINE_SITE: ${DOMAINE_SITE}
-      DOMAINE_API: ${DOMAINE_API}
-      DOMAINE_FICHIERS: ${DOMAINE_FICHIERS}
-      # Seules ces variables sont remplacées dans le modèle : les $host, $uri… de nginx restent.
-      NGINX_ENVSUBST_FILTER: ^DOMAINE_
+      DOMAINE: ${DOMAINE}
+      # Seule cette variable est remplacée dans le modèle : les $host, $uri… de nginx restent.
+      NGINX_ENVSUBST_FILTER: ^DOMAINE$$
     volumes:
       - ./aiguilleur/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${TLS_CERTIFICAT:?TLS_CERTIFICAT manquant}:/etc/nginx/tls/certificat.pem:ro
+      - ${TLS_CLE:?TLS_CLE manquant}:/etc/nginx/tls/cle.pem:ro
     depends_on: [api, site]
     restart: unless-stopped
-    networks: [supabase]
+    networks:
+      supabase:
+        # L'API (et tout conteneur du réseau) joint l'adresse publique sans sortir de la machine.
+        aliases: ["${DOMAINE}"]
 
 networks:
   supabase:
