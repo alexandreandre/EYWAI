@@ -26,6 +26,12 @@ if [ "$(date +%u)" = "7" ]; then
   done
 fi
 
+# Certificat HTTPS : alerte chaque matin dans les 30 jours qui précèdent son expiration.
+cert="${TLS_CERTIFICAT:-$MARTINE_RACINE/config/tls/certificat.pem}"
+if [ -s "$cert" ] && ! openssl x509 -in "$cert" -noout -checkend $((30 * 86400)) >/dev/null; then
+  problemes+=("certificat HTTPS à renouveler : $(openssl x509 -in "$cert" -noout -enddate) (voir README, « HTTPS »)")
+fi
+
 if [ "${#problemes[@]}" -gt 0 ]; then
   corps="$(printf -- '- %s\n' "${problemes[@]}")"
   alerter "SAUVEGARDES À VÉRIFIER" "$corps"

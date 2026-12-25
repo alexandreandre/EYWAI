@@ -51,15 +51,17 @@ preparer_tls() {
     || mourir "le certificat et sa clé ne vont pas ensemble ($TLS_CERTIFICAT, $TLS_CLE)"
   grep -q 'does match' <<<"$(openssl x509 -in "$TLS_CERTIFICAT" -noout -checkhost "$DOMAINE")" \
     || mourir "le certificat ne couvre pas $DOMAINE"
+  # L'alerte d'expiration part du contrôle quotidien (controler-sauvegardes.sh) ; ici, un mot.
   openssl x509 -in "$TLS_CERTIFICAT" -noout -checkend $((30 * 86400)) >/dev/null \
-    || alerter "CERTIFICAT HTTPS BIENTÔT EXPIRÉ" "$TLS_CERTIFICAT expire dans moins de 30 jours ($(openssl x509 -in "$TLS_CERTIFICAT" -noout -enddate))."
+    || dire "ATTENTION : le certificat HTTPS expire dans moins de 30 jours"
   # Fichier temporaire propre à chaque lancement (plusieurs peuvent tourner en même temps), et
   # remplacement seulement si le contenu change : un conteneur en marche garde son fichier monté.
   local confiance="$MARTINE_RACINE/config/tls/confiance.pem" tmp
   tmp="$(mktemp "$confiance.XXXXXX")"
   cat /etc/ssl/certs/ca-certificates.crt "$TLS_CERTIFICAT" > "$tmp"
   chmod 644 "$tmp"
-  if cmp -s "$tmp" "$confiance"; then rm -f "$tmp"; else mv -f "$tmp" "$confiance"; fi
+  # -T : si Docker a créé confiance.pem en dossier (fichier absent à un démarrage), échec net.
+  if cmp -s "$tmp" "$confiance"; then rm -f "$tmp"; else mv -fT "$tmp" "$confiance"; fi
   export TLS_CERTIFICAT TLS_CLE
 }
 

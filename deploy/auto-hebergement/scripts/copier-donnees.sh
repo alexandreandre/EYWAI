@@ -13,6 +13,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/commun.sh"
 charger_reglages
 exporter_cles_supabase
+preparer_tls   # certificat vérifié avant tout : sinon compose_martine s'arrêterait au milieu
 
 mode="${1:-}"
 case "$mode" in ""|--ecraser|--fichiers-seuls) ;; *) mourir "option inconnue : $mode";; esac
@@ -62,7 +63,7 @@ if [ "$mode" != "--fichiers-seuls" ]; then
 
   # 3. Restauration (une seule transaction : en cas d'échec, la base reste vide)
   dire "3/5 restauration dans la base de la VM"
-  compose_martine stop api 2>/dev/null || true
+  compose_martine stop api || true
   restaurer_dumps "$travail"
   dire "base restaurée"
 fi

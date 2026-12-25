@@ -10,7 +10,9 @@ resolver 127.0.0.11 valid=10s ipv6=off;
 proxy_http_version 1.1;
 proxy_set_header Host $host;
 proxy_set_header X-Real-IP $remote_addr;
-proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+# L'aiguilleur est le premier point d'entrée : l'IP vue est celle du poste, jamais ce qu'il
+# prétend (l'API croit X-Forwarded-For : limite de connexions, journal d'audit).
+proxy_set_header X-Forwarded-For $remote_addr;
 proxy_set_header X-Forwarded-Proto $scheme;
 proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection "";
@@ -55,6 +57,12 @@ server {
         proxy_pass $amont;
     }
 
+    # Seule route de l'API hors de /api/ : le rappel de Yousign (signature électronique).
+    location = /webhooks/yousign {
+        set $amont http://api:8080;
+        proxy_pass $amont;
+    }
+
     location ~ ^/health(/ready)?$ {
         set $amont http://api:8080;
         proxy_pass $amont;
@@ -64,6 +72,8 @@ server {
     # aujourd'hui. Le tableau de bord (Studio) n'est jamais servi : tunnel SSH seulement.
     location ~ ^/(storage|auth|rest)/v1/ {
         proxy_buffering off;
+        # Limite de Storage (FILE_SIZE_LIMIT) : l'API y dépose aussi ses fichiers par ce chemin.
+        client_max_body_size 50m;
         set $amont http://supabase-envoy:8000;
         proxy_pass $amont;
     }

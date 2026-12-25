@@ -65,6 +65,10 @@ case "$action" in
         || mourir "sauvegarde de l'état présent impossible : rien n'est remplacé (--sans-sauvegarde si la base est hors d'usage)"
     fi
 
+    # Certificat vérifié avant de toucher aux données : sinon compose_martine s'arrêterait
+    # au milieu du remplacement, ou de sa remise en place.
+    preparer_tls
+
     # L'état présent est mis de côté. En cas d'échec, il revient tel quel.
     cote="$SUPABASE_DIR/volumes/avant-restauration-$(date +%Y%m%d-%H%M%S)"
     remettre() {
