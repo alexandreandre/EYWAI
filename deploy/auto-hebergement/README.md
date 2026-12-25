@@ -73,7 +73,7 @@ sudo install -o "$USER" -m 644 /root/martine-tls/fullchain.pem /srv/martine/conf
 sudo install -o "$USER" -m 600 /root/martine-tls/key.pem       /srv/martine/config/tls/cle.pem
 ```
 
-À chaque lancement, les scripts vérifient que le certificat couvre `DOMAINE` et va avec sa clé, et alertent 30 jours avant son expiration. Pour le renouveler : remplacer les deux fichiers, puis `O/demarrer.sh --sans-construire`. La clé n'entre pas dans les sauvegardes (l'administrateur garde l'original).
+À chaque lancement, les scripts vérifient que le certificat couvre `DOMAINE` et va avec sa clé, et alertent 30 jours avant son expiration. Pour le renouveler : remplacer les deux fichiers, puis `docker restart martine-aiguilleur-1 martine-api-1` (un conteneur relit ses fichiers montés à son démarrage). La clé n'entre pas dans les sauvegardes (l'administrateur garde l'original).
 
 Les liens de téléchargement (bulletins, documents) sont fabriqués par la librairie Supabase à partir de `SUPABASE_URL`, qui vaut `https://DOMAINE` : le navigateur les ouvre donc par l'adresse de Martine. L'API appelle Supabase par cette même adresse sans sortir de la machine : dans le réseau Docker, `DOMAINE` est un alias de l'aiguilleur. Pour qu'elle accepte un certificat signé par une autorité interne, elle reçoit `config/tls/confiance.pem` (les autorités publiques de la machine, plus le contenu de `certificat.pem`, qui doit donc contenir l'autorité). Les postes, eux, doivent faire confiance à cette autorité et résoudre `DOMAINE` vers la machine : c'est le client qui les équipe.
 
