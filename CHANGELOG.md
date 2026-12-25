@@ -5,6 +5,12 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+(rien)
+
+## paie-2026-12-25.1
+
+En ligne le 25/12/2026 (commit 108e04655). Regroupe aussi ce qui est parti du 14/11 au 21/12 sans être reclassé ici.
+
 ### Ajouté
 - Menu Gestion : « Augmentations & Promotions » est ouvert à tous les comptes. Une hausse s'y applique à un salarié ou à plusieurs d'un coup, avec simulation avant de valider.
 - Paie du mois : « Régénérer » est toujours sur la ligne d'un brouillon, même quand Martine ne signale rien à recalculer. Un bulletin validé se débloque d'abord ; un bulletin retouché à la main se refait depuis « Modifier », qui prévient avant de remplacer.
