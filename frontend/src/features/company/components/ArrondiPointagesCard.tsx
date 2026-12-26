@@ -105,6 +105,23 @@ export default function ArrondiPointagesCard({
               </p>
             </div>
 
+            <div className="flex items-start gap-2">
+              <Switch
+                id="arrondi-avance"
+                checked={saisie.avanceEnHeuresSup}
+                disabled={!canEdit}
+                onCheckedChange={(avanceEnHeuresSup) => changer({ avanceEnHeuresSup })}
+              />
+              <div className="space-y-0.5">
+                <Label htmlFor="arrondi-avance">Compter une arrivée en avance en heures sup</Label>
+                <p className="text-xs text-muted-foreground">
+                  À partir de 20 min avant le poste (jusqu&apos;à 1 h), les heures comptent depuis l&apos;arrivée,
+                  au pas du départ : 5 h 30 pour un poste de 6 h 30 donne 1 h de plus. Sans cette case,
+                  l&apos;arrivée va au début du poste. Un rattrapage de récupération se corrige à la main.
+                </p>
+              </div>
+            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="arrondi-seuil">En retard à partir de plus de (minutes)</Label>

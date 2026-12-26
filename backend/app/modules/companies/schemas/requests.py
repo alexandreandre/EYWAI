@@ -196,7 +196,7 @@ class CompanyDetailsUpdate(BaseModel):
         None,
         description=(
             "settings.arrondi_pointages : {actif, debuts, debuts_par_jour, pauses, "
-            "seuil_retard, pas_depart}. Arrondi des arrivées et des départs des relevés "
+            "seuil_retard, pas_depart, avance_en_heures_sup}. Arrondi des arrivées et des départs des relevés "
             "de pointage, à l'enregistrement de l'import. null retire la clé."
         ),
     )

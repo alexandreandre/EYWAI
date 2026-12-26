@@ -43,4 +43,10 @@ describe('réglage de l’arrondi des pointages', () => {
     const resultat = reglageDepuis({ ...saisieDepuis(REGLAGE), ...change });
     expect('refus' in resultat && resultat.refus).toMatch(attendu);
   });
+  it('l’arrivée en avance comptée en heures sup se range seulement cochée', () => {
+    const avec = { ...REGLAGE, avance_en_heures_sup: true };
+    expect(saisieDepuis(avec).avanceEnHeuresSup).toBe(true);
+    expect(reglageDepuis(saisieDepuis(avec))).toEqual({ reglage: avec });
+    expect(reglageDepuis({ ...saisieDepuis(avec), avanceEnHeuresSup: false })).toEqual({ reglage: REGLAGE });
+  });
 });

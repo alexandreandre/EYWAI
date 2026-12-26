@@ -471,3 +471,50 @@ def test_une_semaine_badgee_a_la_minute_pres_tombe_sur_les_heures_validees():
             reglage, jour=jour, debut=debut, fin=fin, heures_releve=releve, heures_prevues=prevues
         )
         assert res["heures"] == attendu, (jour, res)
+
+
+# ----- Arrivée en avance comptée en heures sup (réponse d'Elsa du 26/12, Comitech) -----
+
+COMITECH_26_12 = {
+    "actif": True,
+    "debuts": ["07:00"],
+    "debuts_par_jour": {
+        "lundi": ["07:00"],
+        "mardi": ["07:00"],
+        "mercredi": ["05:00"],
+        "jeudi": ["07:00"],
+        "vendredi": ["06:30"],
+    },
+    "pauses": {"lundi": 30, "mardi": 30, "jeudi": 30},
+}
+
+
+@pytest.mark.parametrize(
+    ("jour", "arrivee", "depart", "prevues", "sans", "avec", "avance"),
+    [
+        # « 5 h 30 pour 6 h 30 : ce sera heure sup » (vendredi 30/10, poste 6 h 30-12 h).
+        (date(2026, 10, 30), "05:30", "12:00", 5.5, ("hors_debuts", 6.5), 6.5, 60),
+        (date(2026, 10, 30), "05:35", "12:00", 5.5, (None, 5.5), 6.25, 45),
+        # Lundi, poste 7 h-16 h, 30 min de pause : 6 h 24 monte à 6 h 30.
+        (date(2026, 10, 26), "06:24", "16:00", 8.5, (None, 8.5), 9.0, 30),
+        # À moins de 20 min avant le début : le début, avec ou sans le réglage.
+        (date(2026, 10, 26), "06:45", "16:00", 8.5, (None, 8.5), 8.5, None),
+        # En retard : rien ne change.
+        (date(2026, 10, 26), "07:10", "16:00", 8.5, (None, 8.5), 8.5, None),
+    ],
+)
+def test_l_arrivee_en_avance_compte_en_heures_sup(jour, arrivee, depart, prevues, sans, avec, avance):
+    commun = dict(jour=jour, debut=arrivee, fin=depart, heures_releve=sans[1] if sans[0] else 9.9, heures_prevues=prevues)
+    avant = arrondir_le_jour(_reglage(COMITECH_26_12), **commun)
+    assert (avant.get("motif"), avant["heures"]) == sans
+    apres = arrondir_le_jour(_reglage({**COMITECH_26_12, "avance_en_heures_sup": True}), **commun)
+    assert apres["heures"] == avec
+    assert apres.get("avance") == avance
+    if avance:
+        assert apres["debut"] != apres["debut_compte"]  # le poste reste celui du jour
+
+
+def test_le_reglage_d_avance_se_range_seulement_coche():
+    assert valider_arrondi_pointages({**COMITECH_26_12, "avance_en_heures_sup": True})["avance_en_heures_sup"] is True
+    assert "avance_en_heures_sup" not in valider_arrondi_pointages(COMITECH_26_12)
+    assert "avance_en_heures_sup" not in valider_arrondi_pointages({**COMITECH_26_12, "avance_en_heures_sup": "oui"})

@@ -26,6 +26,13 @@ describe('affichageArrondi', () => {
     );
   });
 
+  it('dit qu’une arrivée en avance compte en heures sup', () => {
+    const note = { debut: '06:30', debut_compte: '05:30', avance: 60, fin: '12:00', pause: 0, releve: 6.5, heures: 6.5 };
+    const vu = affichageArrondi({ jour: 30, type: 'travail', heures_faites: 6.5, debut: '05:30', fin: '12:00', arrondi: note })!;
+    expect(vu.arrondi).toBe('05:30 – 12:00');
+    expect(vu.detail).toContain('Arrivée 60 min avant le poste de 06:30 : comptée en heures sup.');
+  });
+
   it('dit pourquoi un jour n’est pas arrondi', () => {
     const vu = affichageArrondi({
       ...JOUR,

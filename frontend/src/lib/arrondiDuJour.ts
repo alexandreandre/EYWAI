@@ -52,7 +52,8 @@ export function affichageArrondi(jour: Jour | undefined): AffichageArrondi | nul
 
   const pointe =
     jour.debut || jour.fin ? `${jour.debut ?? '?'} – ${jour.fin ?? '?'}` : null;
-  const arrondi = note?.debut && note.fin ? `${note.debut} – ${note.fin}` : null;
+  const debutCompte = note?.debut_compte || note?.debut;
+  const arrondi = debutCompte && note?.fin ? `${debutCompte} – ${note.fin}` : null;
   const motif = note?.motif ? (MOTIFS[note.motif] ?? 'relevé gardé') : null;
   const minutes = jour.retard === undefined && typeof note?.retard === 'number' ? note.retard : 0;
 
@@ -61,6 +62,9 @@ export function affichageArrondi(jour: Jour | undefined): AffichageArrondi | nul
   if (arrondi) {
     const pause = note?.pause ? `, moins ${note.pause} min de pause` : '';
     phrases.push(`Compté ${arrondi}${pause}.`);
+    if (note?.avance) {
+      phrases.push(`Arrivée ${note.avance} min avant le poste de ${note.debut} : comptée en heures sup.`);
+    }
     if (note?.badge_oublie) phrases.push('Un badge a été oublié : la sortie est le dernier badge.');
     if (note?.tolerance) phrases.push('Ramené aux heures prévues : écart dans la tolérance de la société.');
   }

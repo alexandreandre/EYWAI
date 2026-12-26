@@ -40,6 +40,14 @@ badge à la fin attendue (un quart d'heure près), ce badge est la sortie : la
 journée se compte comme les autres (retour d'Elsa du 08/12/2026, 46 jours de
 Mont Blanc). Sinon la sortie reste inconnue et les heures du relevé restent.
 
+Arrivée en avance comptée (`avance_en_heures_sup`, réponse d'Elsa du 26/12 pour
+Comitech : « 5 h 30 pour 6 h 30 : ce sera heure sup ») : une arrivée d'au moins
+20 min avant le début retenu compte depuis l'arrivée, montée au pas de la société
+(5 h 30 → 5 h 30, 6 h 24 → 6 h 30 au quart d'heure). Le début du poste reste celui
+du jour (`debut` : paniers, retard, fin attendue) ; `debut_compte` et `avance`
+disent d'où les heures se comptent. Les rattrapages de récupération se corrigent
+à la main. Absent ou faux : l'arrivée va au début, comme avant.
+
 Retard : plus de `seuil_retard` minutes (4) après le début retenu. Il est gardé
 sur le jour et affiché ; les heures, elles, comptent depuis le début du poste :
 la retenue du temps manqué reste à la main de la gestionnaire (jamais plus que
@@ -113,6 +121,7 @@ class ReglageArrondi:
     pauses: Mapping[int, int] = field(default_factory=dict)
     seuil_retard: int = SEUIL_RETARD_DEFAUT
     pas_depart: int = PAS_DEPART_DEFAUT
+    avance_en_heures_sup: bool = False
 
     def debuts_du(self, jour_semaine: int) -> tuple[int, ...]:
         """Les débuts possibles de ce jour : sa liste s'il en a une, sinon celle
@@ -211,6 +220,7 @@ def valider_arrondi_pointages(valeur: Any) -> dict[str, Any] | None:
             seuil, 0, SEUIL_RETARD_MAX, f"Le seuil de retard est un nombre de minutes, de 0 à {SEUIL_RETARD_MAX}."
         ),
         "pas_depart": pas_lu,
+        **({"avance_en_heures_sup": True} if valeur.get("avance_en_heures_sup") is True else {}),
     }
 
 
@@ -241,6 +251,7 @@ def reglage_arrondi(
         pauses={JOURS_SEMAINE.index(jour): minutes for jour, minutes in valeur["pauses"].items()},
         seuil_retard=valeur["seuil_retard"],
         pas_depart=valeur["pas_depart"],
+        avance_en_heures_sup=bool(valeur.get("avance_en_heures_sup")),
     )
 
 
@@ -314,9 +325,16 @@ def arrondir_le_jour(
 
     semaine = jour.weekday()
     retenu = debut_retenu(arrivee, reglage.debuts_du(semaine), en_minutes(debut_prevu))
+    if retenu is None and reglage.avance_en_heures_sup:
+        # « 5 h 30 pour 6 h 30 » : une heure pile d'avance est encore une avance.
+        retenu = next((d for d in reglage.debuts_du(semaine) if 0 < d - arrivee <= AVANCE_MAX), None)
     if retenu is None or (depart <= retenu and not badge_oublie):
         return _releve_garde(MOTIF_HORS_DEBUTS, releve)
 
+    debut_compte = retenu
+    if reglage.avance_en_heures_sup and retenu - arrivee >= AVANCE_COURTE:
+        # Montée au pas : 6 h 24 → 6 h 30 au quart d'heure, jamais après le début.
+        debut_compte = min(retenu, -(-arrivee // reglage.pas_depart) * reglage.pas_depart)
     minutes_de_retard = arrivee - retenu
     retard = minutes_de_retard if minutes_de_retard > reglage.seuil_retard else 0
     pause_du_jour = reglage.pause_du(semaine)
@@ -326,7 +344,7 @@ def arrondir_le_jour(
             MOTIF_SORTIE_EN_JOURNEE, releve, debut=_hhmm(retenu), retard=retard
         )
 
-    pause = pause_du_jour if depart - retenu > PRESENCE_SANS_PAUSE else 0
+    pause = pause_du_jour if depart - debut_compte > PRESENCE_SANS_PAUSE else 0
     fin_attendue = retenu + round(float(heures_prevues or 0.0) * 60) + pause
     if badge_oublie and not (
         heures_prevues
@@ -340,8 +358,13 @@ def arrondir_le_jour(
         "fin": _hhmm(sortie),
         "pause": pause,
         "releve": releve,
-        "heures": round(max(0, sortie - retenu - pause) / 60.0, 2),
+        "heures": round(max(0, sortie - debut_compte - pause) / 60.0, 2),
         "retard": retard,
+        **(
+            {"debut_compte": _hhmm(debut_compte), "avance": retenu - debut_compte}
+            if debut_compte < retenu
+            else {}
+        ),
         **({"badge_oublie": True} if badge_oublie else {}),
     }
 

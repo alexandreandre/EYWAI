@@ -130,6 +130,8 @@ export interface ArrondiPointages {
   seuil_retard?: number;
   /** 15, 30 ou 60 minutes. */
   pas_depart?: number;
+  /** Une arrivée d'au moins 20 min d'avance compte depuis l'arrivée (heures sup). */
+  avance_en_heures_sup?: boolean;
 }
 
 export interface CompanyDetailsPayload {

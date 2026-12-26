@@ -42,6 +42,9 @@ export interface ArrondiDuJour {
   /** Un badge manque : la sortie est le dernier badge du jour. */
   badge_oublie?: boolean | null;
   a_la_main?: boolean | null;
+  /** Arrivée en avance comptée en heures sup : d'où les heures se comptent, et l'avance en minutes. */
+  debut_compte?: string | null;
+  avance?: number | null;
 }
 
 export interface ActualHoursData {

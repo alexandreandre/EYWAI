@@ -24,6 +24,7 @@ export interface SaisieArrondi {
   pauses: Record<string, string>;
   seuilRetard: string;
   pasDepart: string;
+  avanceEnHeuresSup: boolean;
 }
 
 export function saisieDepuis(reglage: ArrondiPointages | null | undefined): SaisieArrondi {
@@ -36,6 +37,7 @@ export function saisieDepuis(reglage: ArrondiPointages | null | undefined): Sais
     pauses: parJour((j) => String(reglage?.pauses?.[j] ?? '')),
     seuilRetard: String(reglage?.seuil_retard ?? 4),
     pasDepart: String(reglage?.pas_depart ?? 15),
+    avanceEnHeuresSup: reglage?.avance_en_heures_sup === true,
   };
 }
 
@@ -90,6 +92,7 @@ export function reglageDepuis(
       pauses,
       seuil_retard: seuil,
       pas_depart: Number(saisie.pasDepart),
+      ...(saisie.avanceEnHeuresSup ? { avance_en_heures_sup: true } : {}),
     },
   };
 }
