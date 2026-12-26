@@ -11,6 +11,7 @@ import apiClient from "@/api/apiClient";
 import { EmployeeOnboardingCompletion } from "@/features/employee-detail/components/EmployeeOnboardingCompletion";
 import { EmployeePendingExitBanner } from "@/features/employee-detail/components/EmployeePendingExitBanner";
 import { EmployeeAlertesPaieBanner } from "@/features/employee-detail/components/EmployeeAlertesPaieBanner";
+import { ChoixDeLaSocieteNote } from "@/features/employee-detail/components/ChoixDeLaSocieteNote";
 import { EmployeeProfileEditDialog } from "@/features/employee-detail/components/EmployeeProfileEditDialog";
 import { AlertePcsCadre } from "@/features/pcs-ese/AlertePcsCadre";
 import { ouvreLaModification } from "@/features/employee-detail/utils/lienModification";
@@ -699,6 +700,17 @@ export default function EmployeeDetail() {
           employeeId={employeeId}
           employee={employee}
           onOpenEdit={() => setProfileEditOpen(true)}
+        />
+      )}
+
+      {/* Choix de la société hors cadre légal : note jaune permanente, rien au bulletin. */}
+      {employeeId && employee && (
+        <ChoixDeLaSocieteNote
+          employeeId={employeeId}
+          employee={employee}
+          canEdit={canEditEmployeePaySettings}
+          auteur={`${user?.first_name ?? ''} ${user?.last_name ?? ''}`.trim()}
+          onEmployeeUpdated={(updated) => updateEmployeeCache(employeeId, updated)}
         />
       )}
 
