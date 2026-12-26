@@ -9,6 +9,7 @@ import { Calculator, FileSpreadsheet, FileText, History, type LucideIcon } from 
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ExportCommonModel } from "./ExportCommonModel";
 import { ExportHistoryModal } from "./ExportHistoryModal";
+import { AmorcageCard } from "./AmorcageCard";
 import DsnTransmissionsPanel from "@/features/net-entreprises/components/DsnTransmissionsPanel";
 import EssaiApiNetEntreprisesCard from "@/features/net-entreprises/components/EssaiApiNetEntreprisesCard";
 
@@ -111,6 +112,8 @@ export function DsnTab({ initialExportId }: { initialExportId?: string | null })
           );
         })}
       </div>
+
+      <AmorcageCard />
 
       <DsnTransmissionsPanel />
 

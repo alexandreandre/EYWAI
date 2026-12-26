@@ -297,6 +297,28 @@ export async function apercuSignalement(params: {
   return response.data;
 }
 
+/** Signalements d'amorçage au changement de logiciel (nature 08, motif 07). */
+export interface AmorcageGenere {
+  nom_fichier: string;
+  contenu_base64: string;
+  essai: boolean;
+  salaries: { nom: string; prenom: string }[];
+  message: string;
+}
+
+/** Le fichier tel que rendu par le serveur (ISO-8859-15), prêt à télécharger. */
+export function fichierAmorcage(amorcage: AmorcageGenere): Blob {
+  const brut = atob(amorcage.contenu_base64);
+  const octets = new Uint8Array(brut.length);
+  for (let i = 0; i < brut.length; i += 1) octets[i] = brut.charCodeAt(i);
+  return new Blob([octets], { type: 'text/plain;charset=iso-8859-15' });
+}
+
+export async function genererAmorcage(period: string, essai = true): Promise<AmorcageGenere> {
+  const response = await apiClient.post('/api/exports/dsn-amorcage', { period, essai });
+  return response.data;
+}
+
 export async function marquerDsnHorsMartine(period: string, note?: string): Promise<void> {
   await apiClient.post('/api/exports/dsn-hors-martine', { period, note: note ?? null });
 }

@@ -742,6 +742,22 @@ def ecrire_blocs(blocs: Sequence[Mapping[str, str]]) -> str:
     return FIN_DE_LIGNE.join(out) + FIN_DE_LIGNE
 
 
+def ecrire_envoi(
+    envoi: Sequence[Mapping[str, str]], declarations: Sequence[Sequence[Mapping[str, str]]]
+) -> str:
+    """Un envoi (blocs S10) suivi de plusieurs déclarations (S20 et leurs S21),
+    puis le bloc total qui les compte. Dépôt de fichier seulement : en machine to
+    machine, un envoi ne porte qu'une déclaration (cahier technique, CST-11)."""
+    out: List[str] = []
+    for bloc in envoi:
+        _emit_rubriques_dict(dict(bloc), out)
+    for declaration in declarations:
+        for bloc in declaration:
+            _emit_rubriques_dict(dict(bloc), out)
+    write_total_fichier(out, nb_declarations=len(declarations))
+    return FIN_DE_LIGNE.join(out) + FIN_DE_LIGNE
+
+
 def encode_dsn_bytes(dsn_file: DsnFile, *, encoding: str = DSN_ENCODING) -> bytes:
     text = serialize_dsn_file(dsn_file)
     try:

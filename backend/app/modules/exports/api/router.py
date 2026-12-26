@@ -376,6 +376,39 @@ def generer_signalement(
         )
 
 
+class AmorcageRequest(BaseModel):
+    """Signalements d'amorçage au changement de logiciel : le mois dont la DSN sert de source."""
+
+    period: str
+    essai: bool = True
+
+
+@router.post("/dsn-amorcage")
+def generer_amorcage(
+    request: AmorcageRequest,
+    current_user: User = Depends(get_current_user),
+    company_id: str = Depends(get_active_company_id),
+):
+    """Un signalement d'amorçage (motif 07) par salarié, dans un seul fichier. Rien n'est déposé."""
+    from app.modules.exports.application import amorcage as amorcage_service
+
+    try:
+        _require_exports_company_access(current_user, company_id)
+        return amorcage_service.changement_de_logiciel(
+            company_id, request.period, essai=request.essai
+        )
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise _value_error_to_http(e)
+    except Exception:
+        logger.exception("Échec de generer_amorcage")
+        raise HTTPException(
+            status_code=500,
+            detail="Les signalements d'amorçage n'ont pas pu être construits : réessayez.",
+        )
+
+
 @router.get("/history", response_model=ExportHistoryResponse)
 def get_export_history(
     export_type: Optional[str] = None,
