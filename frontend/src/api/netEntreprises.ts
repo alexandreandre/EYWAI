@@ -163,3 +163,91 @@ export const TRANSMISSION_MODE_LABELS: Record<TransmissionMode, string> = {
   api_certificat: 'API',
   api_declarant: 'API (déclarant)',
 };
+
+// --- Essai de l'API sur l'environnement de test de net-entreprises ---
+// Chemin séparé du dépôt réel (fermé) : adresses de test seulement.
+
+export type ModeEssai = 'reel' | 'simule';
+
+export interface EtatEssaiApi {
+  mode: ModeEssai;
+  declarant_pose: boolean;
+  siret_de_test_fin: string | null;
+  verrouille: boolean;
+  message_verrou: string | null;
+  hotes: string[];
+  message: string;
+}
+
+export interface DepotEssai {
+  mode: ModeEssai;
+  periode: string;
+  accepte: boolean;
+  statut_http: number;
+  id_flux: string | null;
+  message: string;
+  rubriques_siret_changees: number;
+  reponse_brute: string;
+}
+
+export interface RetourEssai {
+  id_flux: string;
+  nature: string;
+  statut: string;
+  id: string | null;
+  url: string | null;
+  publication: string | null;
+  production: string | null;
+  libelle_nature: string;
+  taux_pas: boolean;
+  telechargeable: boolean;
+}
+
+export interface RetoursEssai {
+  mode: ModeEssai;
+  retours: RetourEssai[];
+  prochain_appel_apres: string | null;
+  message: string;
+}
+
+export interface LigneTauxEssai {
+  employee_id: string | null;
+  nom: string;
+  prenom: string;
+  taux_actuel: number | null;
+  taux_fichier: number | null;
+  nature: string;
+}
+
+export interface TauxPasEssai {
+  mode: ModeEssai;
+  apercu: { lignes: LigneTauxEssai[]; compteurs: Record<string, number>; periode?: string } | null;
+  message: string;
+}
+
+export async function getEtatEssaiApi(): Promise<EtatEssaiApi> {
+  const res = await apiClient.get<EtatEssaiApi>('/api/net-entreprises/essai-test/etat');
+  return res.data;
+}
+
+export async function deposerDsnEssai(period: string): Promise<DepotEssai> {
+  const res = await apiClient.post<DepotEssai>('/api/net-entreprises/essai-test/depot', { period });
+  return res.data;
+}
+
+export async function getRetoursEssai(idFlux: string): Promise<RetoursEssai> {
+  const res = await apiClient.get<RetoursEssai>(
+    `/api/net-entreprises/essai-test/retours/${encodeURIComponent(idFlux)}`,
+  );
+  return res.data;
+}
+
+export async function getTauxPasEssai(url: string): Promise<TauxPasEssai> {
+  const res = await apiClient.post<TauxPasEssai>('/api/net-entreprises/essai-test/taux-pas', { url });
+  return res.data;
+}
+
+export async function autoriserNouvelEssai(): Promise<{ levees: number }> {
+  const res = await apiClient.post<{ levees: number }>('/api/net-entreprises/essai-test/autoriser-nouvel-essai');
+  return res.data;
+}

@@ -10,6 +10,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ExportCommonModel } from "./ExportCommonModel";
 import { ExportHistoryModal } from "./ExportHistoryModal";
 import DsnTransmissionsPanel from "@/features/net-entreprises/components/DsnTransmissionsPanel";
+import EssaiApiNetEntreprisesCard from "@/features/net-entreprises/components/EssaiApiNetEntreprisesCard";
 
 /** Carte de l'onglet : `id` est celui qu'attend ExportCommonModel, `type` celui de l'historique. */
 export const EXPORTS_DSN: { id: string; type: string; name: string; description: string; icon: LucideIcon }[] = [
@@ -112,6 +113,8 @@ export function DsnTab({ initialExportId }: { initialExportId?: string | null })
       </div>
 
       <DsnTransmissionsPanel />
+
+      <EssaiApiNetEntreprisesCard />
 
       {selectedExport && (
         <Dialog open={!!selectedExport} onOpenChange={(open) => !open && setSelectedExport(null)}>

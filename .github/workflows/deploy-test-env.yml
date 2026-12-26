@@ -408,6 +408,11 @@ jobs:
       #   - ANTHROPIC_API_KEY (secret GitHub) : relecture IA des bulletins. Sans elle,
       #     l'écran dit que la relecture n'est pas branchée. ANTHROPIC_WORKSPACE_ID et
       #     RELECTURE_IA_COMPTES (variables GitHub) : facultatives.
+      #   - NET_ENTREPRISES_TEST_PASSWORD et NET_ENTREPRISES_TEST_DECLARANT
+      #     (« siret;nom;prénom ») : compte de l'environnement de test de
+      #     net-entreprises, pour la carte « Essai de l'API » de l'onglet DSN.
+      #     Sans elles, la carte simule et le dit. Le mot de passe de préférence en
+      #     secret Secret Manager monté comme variable. Jamais dans ce dépôt.
       # Ne pas poser GITHUB_DISPATCH_TOKEN : il rouvrirait la resynchro de la
       # base de test, verrouillée. FRONTEND_URL et ALLOWED_ORIGINS_EXTRA sont
       # posées plus bas, après le déploiement du frontend.

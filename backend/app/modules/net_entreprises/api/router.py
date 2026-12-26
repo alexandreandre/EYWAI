@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
 from typing import Any, Dict
 
@@ -16,8 +17,11 @@ from fastapi import status
 
 from app.core.security import get_current_user
 from app.modules.exports.api.dependencies import get_active_company_id
-from app.modules.net_entreprises.application import service
-from app.modules.net_entreprises.domain.interfaces import DepotRefuseSocieteDeTest
+from app.modules.net_entreprises.application import essai_api_test, service
+from app.modules.net_entreprises.domain.interfaces import (
+    DepotRefuseSocieteDeTest,
+    NetEntreprisesError,
+)
 from app.modules.net_entreprises.schemas import (
     AdminDSNTransmissionsResponse,
     ConnectionTestResponse,
@@ -200,3 +204,99 @@ def admin_update_config(
     except Exception as e:
         logger.exception("Échec de admin_update_config")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ----- Essai de l'API sur l'environnement de test de net-entreprises -----
+# Chemin séparé du dépôt réel (qui reste fermé) : adresses de test seulement.
+
+
+class EssaiDepotRequest(BaseModel):
+    period: str = Field(..., pattern=r"^\d{4}-\d{2}$")
+
+
+class EssaiTauxPasRequest(BaseModel):
+    url: str
+
+
+def _essai(appel):
+    from app.modules.net_entreprises.domain.dsn_de_test import DsnPasDEssai
+    from app.modules.net_entreprises.infrastructure.api_dsn_test import (
+        AuthentificationRefusee,
+        HoteRefuse,
+    )
+
+    try:
+        return appel()
+    except AuthentificationRefusee as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except (HoteRefuse, DsnPasDEssai, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except NetEntreprisesError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    except Exception as e:
+        logger.exception("Échec de l'essai API de test net-entreprises")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/essai-test/etat")
+def essai_test_etat(
+    current_user: User = Depends(get_current_user),
+    company_id: str = Depends(get_active_company_id),
+):
+    """Mode (réel ou simulé), verrou éventuel, adresses de test permises."""
+    _require_rh(current_user, company_id)
+    return _essai(essai_api_test.etat)
+
+
+@router.post("/essai-test/depot")
+def essai_test_depot(
+    body: EssaiDepotRequest,
+    current_user: User = Depends(get_current_user),
+    company_id: str = Depends(get_active_company_id),
+):
+    """Dépose la DSN du mois (fichier d'essai) sur l'environnement de test."""
+    _require_rh(current_user, company_id)
+    return _essai(lambda: essai_api_test.deposer_la_dsn_du_mois(company_id, body.period))
+
+
+@router.get("/essai-test/retours/{id_flux}")
+def essai_test_retours_flux(
+    id_flux: str,
+    current_user: User = Depends(get_current_user),
+    company_id: str = Depends(get_active_company_id),
+):
+    """Retours publiés pour un flux déposé (accusé, conformité ou anomalies…)."""
+    _require_rh(current_user, company_id)
+    return _essai(lambda: essai_api_test.retours_du_flux(company_id, id_flux))
+
+
+@router.get("/essai-test/retours")
+def essai_test_retours_recents(
+    minutes: int = 60,
+    current_user: User = Depends(get_current_user),
+    company_id: str = Depends(get_active_company_id),
+):
+    """Retours publiés depuis `minutes` (24 h au plus)."""
+    _require_rh(current_user, company_id)
+    return _essai(lambda: essai_api_test.retours_recents(company_id, minutes))
+
+
+@router.post("/essai-test/taux-pas")
+def essai_test_taux_pas(
+    body: EssaiTauxPasRequest,
+    current_user: User = Depends(get_current_user),
+    company_id: str = Depends(get_active_company_id),
+):
+    """Retour 94 : taux PAS lus et rapprochés des salariés, jamais appliqués."""
+    _require_rh(current_user, company_id)
+    return _essai(lambda: essai_api_test.taux_pas_du_retour(company_id, body.url))
+
+
+@router.post("/essai-test/autoriser-nouvel-essai")
+def essai_test_autoriser(
+    current_user: User = Depends(get_current_user),
+    company_id: str = Depends(get_active_company_id),
+):
+    """Lève le verrou posé par une connexion refusée (après vérification du compte)."""
+    _require_rh(current_user, company_id)
+    return {"levees": _essai(essai_api_test.autoriser_nouvel_essai)}
