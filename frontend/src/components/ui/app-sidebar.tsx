@@ -52,6 +52,7 @@ import { resolveSidebarMenuKey } from "@/lib/sidebarMenuRole";
 import { isPlatformAdmin } from "@/lib/platformAdmin";
 import { useRhSidebarTaskBadges } from "@/hooks/useRhSidebarTaskBadges";
 import { LaunchPayrollButton } from "@/features/payroll/components/LaunchPayrollButton";
+import { ExportPayrollButton } from "@/features/payroll/components/ExportPayrollButton";
 import {
   computeAccessibleGroups,
   useCompanyOptional,
@@ -667,6 +668,9 @@ function SidebarPaieWorkflow({
               className="relative z-[1]"
               pipelineLoading={pipelineLoading}
             />
+          </div>
+          <div className="relative z-[2] flex pb-2">
+            <ExportPayrollButton fullWidth className="relative z-[1]" />
           </div>
         </div>
       </div>

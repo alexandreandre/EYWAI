@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCheck, Loader2 } from 'lucide-react';
 import {
@@ -27,6 +27,8 @@ import { getCompanySettings } from '@/api/company';
 import { validerBulletinsPrets } from '@/api/payslips';
 import { queryKeys } from '@/lib/queryKeys';
 import { toast } from '@/hooks/use-toast';
+import { ToastAction } from '@/components/ui/toast';
+import { URL_EXPORTER_LA_PAIE } from '@/features/payroll/components/ExportPayrollButton';
 import { accord, pluriel } from '@/lib/pluriel';
 import { showErrorToast } from '@/lib/errorMessages';
 import {
@@ -90,6 +92,7 @@ export function ValiderBulletinsPrets({
   raisonRienAValider = null,
   onTermine,
 }: Props) {
+  const navigate = useNavigate();
   const [confirmation, setConfirmation] = useState(false);
   const [voirEcartes, setVoirEcartes] = useState(false);
   // Décochés dans la confirmation : laissés en brouillon, cette fois seulement.
@@ -164,9 +167,18 @@ export function ValiderBulletinsPrets({
       if (resume.refus.length > 0) {
         setRecap({ ...resume, remise });
       } else {
+        // Rappel : une fois validée, la paie s'exporte (retour d'Elsa du 26/12).
         toast({
           title: resume.titre,
-          description: remise.length > 0 ? [`${titreMois} :`, ...remise].join(' ') : undefined,
+          description: [remise.length > 0 ? [`${titreMois} :`, ...remise].join(' ') : '', 'Pensez à exporter la paie.']
+            .filter(Boolean)
+            .join(' '),
+          action:
+            resultat.valides.length > 0 ? (
+              <ToastAction altText="Exporter la paie" onClick={() => navigate(URL_EXPORTER_LA_PAIE)}>
+                Exporter la paie
+              </ToastAction>
+            ) : undefined,
         });
       }
     } catch (error) {
@@ -394,6 +406,11 @@ export function ValiderBulletinsPrets({
             </div>
           ) : null}
           <DialogFooter>
+            {recap && recap.valides.length > 0 ? (
+              <Button asChild data-testid="recap-exporter-la-paie">
+                <Link to={URL_EXPORTER_LA_PAIE}>Exporter la paie</Link>
+              </Button>
+            ) : null}
             <Button variant="outline" onClick={() => setRecap(null)}>
               Fermer
             </Button>
