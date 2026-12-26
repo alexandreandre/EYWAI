@@ -3,8 +3,8 @@
 Point d'entrée pour toute session Claude Code, sur un poste comme dans le cloud
 (téléphone, claude.ai/code). Le détail vit ailleurs :
 [`ARCHITECTURE.md`](ARCHITECTURE.md), [`.claude/rules/`](.claude/rules/),
-[`docs/guide-environnement-test.md`](docs/guide-environnement-test.md),
-[`docs/donnees-locales.md`](docs/donnees-locales.md).
+[`docs/reference/guide-environnement-test.md`](docs/reference/guide-environnement-test.md),
+[`docs/reference/donnees-locales.md`](docs/reference/donnees-locales.md).
 
 ## Ce qui est en ligne
 
@@ -24,6 +24,7 @@ Point d'entrée pour toute session Claude Code, sur un poste comme dans le cloud
    branche qui porte la dernière étiquette `paie-*`.
 2. Créer une branche `feat/<sujet>` ou `fix/<sujet>`. Ne jamais committer sur
    `main` ni sur une branche `deploy/*`.
+   Sur le Mac, toujours dans un worktree (voir « Reprendre sur le Mac »).
 3. Commits en français, au format des commits récents :
    `type(domaine): phrase en mots d'utilisatrice`
    (ex. `fix(conges): le congé de naissance n'acquiert pas de congés payés`).
@@ -127,5 +128,15 @@ pas l'écran d'un téléphone.
 
 ## Reprendre sur le Mac
 
-`git fetch && git checkout <branche>`, ou `claude --teleport` pour récupérer
-aussi la conversation d'une session cloud.
+Le dossier `~/dev/EYWAI` est partagé par plusieurs sessions en même temps : **ne
+jamais y changer de branche** (ni `git checkout`, ni `git switch`). Reprendre une
+branche dans un worktree à elle :
+
+```bash
+git fetch origin <branche>
+git worktree add .claude/worktrees/<sujet> -b <branche> origin/<branche>
+```
+
+`claude --teleport` récupère aussi la conversation d'une session cloud : le lancer
+depuis ce worktree, jamais depuis `~/dev/EYWAI`, car il peut changer de branche.
+Jamais de `git stash` sans nom, jamais de `push --force`.
