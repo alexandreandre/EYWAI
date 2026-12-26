@@ -105,7 +105,7 @@ export default function HeuresSupRecuperationCard() {
         recovery_debit_timing: 'on_validation',
         // Compteur de modulation : la période (fin = solde payé, compteur à 0).
         ...(choix === 'compteur' && compteurUneHeurePourUne(data)
-          ? { reference_period_months: duree, cycle_start_week_iso: dateDeDepartPeriode(moisDepart) }
+          ? { reference_period_months: duree, cycle_start_week_iso: dateDeDepartPeriode(moisDepart, new Date(), data?.cycle_start_week_iso) }
           : {}),
       });
     },

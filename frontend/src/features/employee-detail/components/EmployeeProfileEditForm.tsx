@@ -575,6 +575,12 @@ export function EmployeeProfileEditForm({
                     durée ; une semaine coupée compte chaque jour avec sa durée. La DSN
                     déclare le changement à cette date. Vide : le 1er du mois en cours.
                   </p>
+                  {field.value && !field.value.endsWith('-01') ? (
+                    <p className="text-xs text-amber-700">
+                      Pas un 1er du mois : le bulletin de ce mois-là se calcule en entier sur la
+                      nouvelle durée (salaire, taux horaire) ; seules les semaines suivent la date.
+                    </p>
+                  ) : null}
                   <FormMessage />
                 </FormItem>
               )}

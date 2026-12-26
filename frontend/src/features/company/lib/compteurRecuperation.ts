@@ -133,8 +133,17 @@ export function moisDeDepartPeriode(cycleStart: string | null | undefined): numb
  * Date de départ à enregistrer pour un mois choisi : le 1er de ce mois, sa
  * dernière occurrence (cette année, ou l'an dernier s'il n'est pas encore venu).
  * Le moteur compte les périodes depuis elle (`fin_de_periode_de_modulation`).
+ * Une date déjà enregistrée pour ce même mois est gardée telle quelle : sinon un
+ * enregistrement de la carte en janvier avancerait le départ d'un an, et décembre
+ * régénéré ne serait plus une fin de période (relecture du 26/12/2026).
  */
-export function dateDeDepartPeriode(mois: number, aujourdhui: Date = new Date()): string {
+export function dateDeDepartPeriode(
+  mois: number,
+  aujourdhui: Date = new Date(),
+  dejaEnregistree?: string | null,
+): string {
+  const enregistree = /^(\d{4})-(\d{2})-\d{2}/.exec(dejaEnregistree ?? '');
+  if (enregistree && Number(enregistree[2]) === mois) return (dejaEnregistree as string).slice(0, 10);
   const annee = mois <= aujourdhui.getMonth() + 1 ? aujourdhui.getFullYear() : aujourdhui.getFullYear() - 1;
   return `${annee}-${String(mois).padStart(2, '0')}-01`;
 }

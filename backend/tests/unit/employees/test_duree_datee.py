@@ -244,3 +244,66 @@ def test_la_dsn_du_mois_d_enregistrement_declare_la_vraie_date():
     assert blocs and blocs[0].date_modification == "01102026"
     # Une fois décembre parti, janvier ne le redéclare pas.
     assert blocs_changement_temps_travail(classification, "2027-01", deposees | {"2026-12"}, "2020-01-01") == []
+
+
+# --- Relecture du 26/12 ------------------------------------------------------
+
+
+def test_la_requete_de_l_ecran_garde_la_date_d_effet():
+    from app.modules.employees.schemas.requests import UpdateEmployee
+
+    lue = UpdateEmployee.model_validate(
+        {"duree_hebdomadaire": 28, "temps_travail_a_partir_du": "2026-10-01"}
+    ).model_dump(exclude_unset=True)
+    assert lue["temps_travail_a_partir_du"] == date(2026, 10, 1)
+
+
+def test_un_import_dsn_garde_la_liste_meme_sans_changement_de_duree():
+    stockee = _fiche()["classification_conventionnelle"]
+    with _enregistrement(duree_hebdomadaire=28.0, is_temps_partiel=True, classification_conventionnelle=stockee) as repo:
+        commands.update_employee(
+            "emp-1",
+            {"classification_conventionnelle": {"pcs": "673c", "idcc": "3248"}, "duree_hebdomadaire": 28.0,
+             "is_temps_partiel": True},
+            depuis_import=True,
+        )
+    ecrite = repo.update.call_args[0][1]["classification_conventionnelle"]
+    assert ecrite["idcc"] == "3248" and ecrite[CLE_DUREES] == stockee[CLE_DUREES]
+
+
+def test_une_classification_vide_n_est_pas_reecrite_sans_changement():
+    with _enregistrement(classification_conventionnelle=None) as repo:
+        commands.update_employee("emp-1", {"duree_hebdomadaire": 35.0, "job_title": "Régleur"})
+    assert "classification_conventionnelle" not in repo.update.call_args[0][1]
+
+
+def test_une_classification_en_texte_se_lit():
+    avant = {**_avant(), "classification_conventionnelle": '{"pcs": "673c", "idcc": "3248"}'}
+    ecrite = noter_changement_de_duree(
+        avant, avant["classification_conventionnelle"], duree_apres=28.0, temps_partiel_apres=True,
+        a_partir_du=date(2026, 10, 1),
+    )
+    assert ecrite["idcc"] == "3248" and ecrite[CLE_DUREES][0]["duree_avant"] == 35.0
+
+
+def test_corriger_un_avenant_antidate_avant_sa_dsn_garde_les_valeurs_d_origine():
+    avant = {**_avant(), "classification_conventionnelle": {}}
+    deposees = frozenset({"2026-10", "2026-11"})
+    une = appliquer_changement_temps_travail(
+        avant, {**avant, "duree_hebdomadaire": 28.0, "is_temps_partiel": True}, aujourd_hui=date(2026, 12, 26),
+        depuis_import=False, periodes_declarees=deposees, debut_contrat="2020-01-01", date_effet=date(2026, 10, 1),
+    )
+    fiche_28 = {**avant, "duree_hebdomadaire": 28.0, "is_temps_partiel": True, "classification_conventionnelle": une}
+    deux = appliquer_changement_temps_travail(
+        fiche_28, {**fiche_28, "duree_hebdomadaire": 30.0}, aujourd_hui=date(2026, 12, 27),
+        depuis_import=False, periodes_declarees=deposees, debut_contrat="2020-01-01", date_effet=date(2026, 10, 1),
+    )
+    assert deux[CLE]["anciens"] == une[CLE]["anciens"]
+
+
+def test_la_note_jaune_ne_change_pas_l_empreinte():
+    from app.modules.payroll.application.empreinte_entrees_service import _fiche as empreinte
+
+    fiche = {"duree_hebdomadaire": 35.0, "specificites_paie": {"mutuelle": {"adhesion": True}}}
+    avec = {**fiche, "specificites_paie": {**fiche["specificites_paie"], "choix_societe": [{"texte": "x"}]}}
+    assert empreinte(fiche, 2026, 10) == empreinte(avec, 2026, 10)

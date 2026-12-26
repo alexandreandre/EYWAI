@@ -107,6 +107,9 @@ class UpdateEmployee(BaseModel):
     # La classification envoyée vaut à partir de cette date ; les mois d'avant
     # gardent celle enregistrée (changement de convention daté, Zone 404).
     classification_a_partir_du: date | None = None
+    # La nouvelle durée hebdomadaire vaut à partir de cette date (horaire daté) ;
+    # vide : le 1er du mois de l'enregistrement.
+    temps_travail_a_partir_du: date | None = None
     team_id: str | None = None
     salary_payment_method: str | None = None
     is_subject_to_residence_permit: bool | None = None

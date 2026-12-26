@@ -115,7 +115,14 @@ _CLES_SAISIE = (
 #: bulletin ne le lit non plus. `historique_contrat` (renouvellements, passage en
 #: CDI : 09/12/2026) n'est lu que par l'écran.
 _SPECIFICITES_DSN_SEULE = frozenset(
-    {"affiliations_psc", "dsn_reprise", "jtc_atelier", "historique_contrat"}
+    {
+        "affiliations_psc",
+        "dsn_reprise",
+        "jtc_atelier",
+        "historique_contrat",
+        # Note jaune « Choix de la société » (26/12/2026) : lue par aucun calcul.
+        "choix_societe",
+    }
 )
 #: Clés de la prévoyance de la fiche qu'aucun calcul ne lit (le moteur ne lit que
 #: `adhesion` et `lignes_specifiques`) : la formule de société d'où viennent les lignes

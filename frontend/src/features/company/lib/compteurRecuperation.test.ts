@@ -136,6 +136,10 @@ describe('période de modulation (M1, 26/12)', () => {
     expect(dateDeDepartPeriode(1, le26decembre)).toBe('2026-01-01');
     expect(dateDeDepartPeriode(12, le26decembre)).toBe('2026-12-01');
     expect(dateDeDepartPeriode(3, new Date(2026, 1, 10))).toBe('2025-03-01');
+    // Même mois déjà enregistré : la date reste (enregistrer la carte en janvier
+    // ne fait pas partir la période d'un an plus tard).
+    expect(dateDeDepartPeriode(1, new Date(2027, 0, 5), '2026-01-01')).toBe('2026-01-01');
+    expect(dateDeDepartPeriode(4, new Date(2027, 0, 5), '2026-01-01')).toBe('2026-04-01');
   });
   it('dit les mois de fin de période', () => {
     expect(moisDeFinDePeriode(12, 1)).toEqual([12]);

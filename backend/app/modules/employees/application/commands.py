@@ -977,7 +977,8 @@ def _avec_durees_datees(
     ):
         return
     debut = jour(debut_du_contrat(fiche_avant)) if fiche_avant else None
-    update_data["classification_conventionnelle"] = noter_changement_de_duree(
+    envoyee = "classification_conventionnelle" in update_data
+    nouvelle = noter_changement_de_duree(
         fiche_avant,
         update_data.get(
             "classification_conventionnelle", fiche_avant.get("classification_conventionnelle")
@@ -989,6 +990,23 @@ def _avec_durees_datees(
         a_partir_du=date_effet or _aujourd_hui().replace(day=1),
         debut_contrat=debut,
     )
+    # Classification non envoyée et rien de changé : rien à écrire (une
+    # classification NULL ou en texte reste telle quelle).
+    if envoyee or nouvelle != fiche_avant.get("classification_conventionnelle"):
+        update_data["classification_conventionnelle"] = nouvelle
+
+
+def _garder_la_liste_a_l_import(employee_id: str, update_data: Dict[str, Any]) -> None:
+    """Un import DSN ne date rien, mais garde la liste des durées d'avant dans la
+    classification qu'il envoie."""
+    envoyee = update_data.get("classification_conventionnelle")
+    if not isinstance(envoyee, dict):
+        return
+    stockee = (_employee_repository.get_by_id_only(employee_id) or {}).get(
+        "classification_conventionnelle"
+    )
+    if isinstance(stockee, dict) and stockee.get(CLE_DUREES):
+        update_data["classification_conventionnelle"] = {**envoyee, CLE_DUREES: stockee[CLE_DUREES]}
 
 
 def _avec_changement_temps_travail(
@@ -1000,10 +1018,12 @@ def _avec_changement_temps_travail(
     """Temps de travail changé : les valeurs d'avant restent sur la fiche pour le bloc
     S21.G00.41 de la DSN (R-462, comme le code PCS-ESE), et la durée d'avant pour les
     bulletins des mois d'avant (horaire daté). Un import DSN ne note rien."""
+    if depuis_import:
+        _garder_la_liste_a_l_import(employee_id, update_data)
     specificites = update_data.get("specificites_paie")
     forfait_touche = isinstance(specificites, dict) and CLE_FORFAIT_INDIVIDUEL in specificites
     if not forfait_touche and not any(champ in update_data for champ in _CHAMPS_TEMPS_TRAVAIL):
-        if "classification_conventionnelle" in update_data:
+        if "classification_conventionnelle" in update_data and not depuis_import:
             _avec_durees_datees(
                 _employee_repository.get_by_id_only(employee_id) or {}, update_data, None
             )
@@ -1034,11 +1054,6 @@ def _avec_changement_temps_travail(
         quotite_forfait_jours="" if depuis_import else _quotite_forfait_jours(societe),
         date_effet=date_effet,
     )
-    if depuis_import:
-        # Un import ne date rien, mais garde la liste des durées d'avant.
-        stockees = (fiche_avant.get("classification_conventionnelle") or {})
-        if isinstance(stockees, dict) and stockees.get(CLE_DUREES):
-            update_data["classification_conventionnelle"][CLE_DUREES] = stockees[CLE_DUREES]
 
 
 def _avec_changement_nature(

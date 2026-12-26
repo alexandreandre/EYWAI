@@ -62,7 +62,12 @@ def _note(classification: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def _en_attente(note: Optional[Dict[str, Any]], periodes_declarees: AbstractSet[str]) -> bool:
-    return bool(note) and not any(p >= str(note["date"])[:7] for p in periodes_declarees)
+    """Le changement n'est parti dans aucune DSN : ni celle de son mois, ni, pour un
+    avenant antidaté, celle du mois de son enregistrement."""
+    if not note:
+        return False
+    mois = max(str(note["date"])[:7], str(note.get("enregistre_le") or "")[:7])
+    return not any(p >= mois for p in periodes_declarees)
 
 
 def appliquer_changement_temps_travail(

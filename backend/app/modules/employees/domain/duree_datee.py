@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import calendar
 import copy
+import json
 from datetime import date, timedelta
 from typing import Any, Iterable, Mapping, Optional
 
@@ -49,8 +50,19 @@ def _nombre(valeur: Any) -> Optional[float]:
     return n if n > 0 else None
 
 
+def _en_dict(valeur: Any) -> Any:
+    """Une classification rangée en texte JSON se lit comme un objet."""
+    if isinstance(valeur, str):
+        try:
+            lue = json.loads(valeur)
+        except ValueError:
+            return valeur
+        return lue if isinstance(lue, dict) else valeur
+    return valeur
+
+
 def _classification(fiche: Any) -> Mapping[str, Any]:
-    valeur = fiche.get("classification_conventionnelle") if isinstance(fiche, Mapping) else None
+    valeur = _en_dict(fiche.get("classification_conventionnelle")) if isinstance(fiche, Mapping) else None
     return valeur if isinstance(valeur, Mapping) else {}
 
 
@@ -177,14 +189,21 @@ def noter_changement_de_duree(
     correction). Une date au début du contrat ou avant corrige la fiche depuis
     l'origine : la liste est vidée.
     """
-    base = dict(classification_a_ecrire) if isinstance(classification_a_ecrire, Mapping) else {}
-    base.pop(CLE_DUREES, None)
     stockees = durees_precedentes(_classification(fiche_avant))
     nouvelle = _nombre(duree_apres)
     change = nouvelle is not None and (
         nouvelle != _nombre(fiche_avant.get("duree_hebdomadaire"))
         or bool(temps_partiel_apres) != bool(fiche_avant.get("is_temps_partiel"))
     )
+    lue = _en_dict(classification_a_ecrire)
+    if not change and not stockees:
+        # Rien à tenir : la classification telle quelle (NULL ou texte compris),
+        # sans une liste que le client aurait renvoyée.
+        if isinstance(lue, Mapping) and CLE_DUREES in lue:
+            return {k: v for k, v in lue.items() if k != CLE_DUREES}
+        return classification_a_ecrire
+    base = dict(lue) if isinstance(lue, Mapping) else {}
+    base.pop(CLE_DUREES, None)
     if not change:
         # Rien ne change dans la durée : la liste enregistrée reste telle quelle.
         if stockees:

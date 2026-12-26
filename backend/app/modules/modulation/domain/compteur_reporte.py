@@ -395,11 +395,18 @@ def alerte_fin_de_periode(detail: Mapping[str, Any] | None) -> dict[str, Any] | 
         solde = float(detail.get("solde_apres") or 0.0)
         if solde == 0:
             return None
-        message = (
-            f"Fin de la période de modulation : {_heures(solde)} restent au compteur de ce "
-            "salarié réglé « toujours au compteur ». À régler : heures sup payées "
-            "(saisie du mois) ou repos à prendre."
-        )
+        if solde > 0:
+            message = (
+                f"Fin de la période de modulation : {_heures(solde)} restent au compteur de ce "
+                "salarié réglé « toujours au compteur ». À régler : heures sup payées "
+                "(saisie du mois) ou repos à prendre."
+            )
+        else:
+            message = (
+                f"Fin de la période de modulation : un manque de {_heures(-solde)} reste au "
+                "compteur de ce salarié réglé « toujours au compteur ». À régler : l'effacer "
+                "ou le reprendre sur la période suivante."
+            )
     else:
         paye = round(float(detail.get("paye_25") or 0.0) + float(detail.get("paye_50") or 0.0), 2)
         efface = float(detail.get("manque_efface") or 0.0)
