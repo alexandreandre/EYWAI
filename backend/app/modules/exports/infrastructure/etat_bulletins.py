@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, wait
-from typing import Any, List, Optional, Tuple
+from typing import Any
 
 from app.core.database import supabase
 from app.core.logging import get_logger
@@ -19,8 +19,8 @@ NB_LECTURES_PARALLELES = 8
 
 
 def _bulletins_du_mois(
-    company_id: str, year: int, month: int, employee_ids: Optional[List[str]]
-) -> List[dict[str, Any]]:
+    company_id: str, year: int, month: int, employee_ids: list[str] | None
+) -> list[dict[str, Any]]:
     for colonnes in ("employee_id, status, origine", "employee_id, status"):
         try:
             requete = (
@@ -33,7 +33,7 @@ def _bulletins_du_mois(
             if employee_ids:
                 requete = requete.in_("employee_id", employee_ids)
             return list(requete.execute().data or [])
-        except Exception:  # noqa: BLE001 — colonne `origine` absente : on relit sans elle
+        except Exception:
             if "origine" not in colonnes:
                 raise
     return []
@@ -46,9 +46,9 @@ class _EnVerification(Exception):
 def lire_etat_bulletins(
     company_id: str,
     period: str,
-    employee_ids: Optional[List[str]] = None,
+    employee_ids: list[str] | None = None,
     budget_secondes: float = BUDGET_SECONDES,
-) -> Tuple[int, int, int]:
+) -> tuple[int, int, int]:
     """(non validés, à recalculer, non vérifiés) parmi les bulletins du mois.
 
     « À recalculer » suit la règle de l'écran des bulletins (empreinte des
@@ -96,9 +96,42 @@ def lire_etat_bulletins(
                     a_recalculer += 1
             except _EnVerification:
                 non_verifies += 1
-            except Exception:  # noqa: BLE001 — un salarié illisible n'empêche pas l'aperçu
+            except Exception:
                 logger.warning("État « à recalculer » illisible pour un bulletin", exc_info=True)
                 non_verifies += 1
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
     return non_valides, a_recalculer, non_verifies
+
+
+def noms_des_non_valides(
+    company_id: str, period: str, employee_ids: list[str] | None = None
+) -> list[str]:
+    """« Prénom Nom » des salariés dont un bulletin du mois n'est pas validé, triés."""
+    year, month = map(int, period.split("-"))
+    bulletins = _bulletins_du_mois(company_id, year, month, employee_ids)
+    ids = list(
+        dict.fromkeys(
+            str(b["employee_id"])
+            for b in bulletins
+            if b.get("status") != "valide" and b.get("employee_id")
+        )
+    )
+    if not ids:
+        return []
+    lignes = (
+        supabase.table("employees")
+        .select("id, first_name, last_name")
+        .in_("id", ids)
+        .execute()
+        .data
+        or []
+    )
+    noms = {
+        str(e["id"]): f"{(e.get('first_name') or '').strip()} {(e.get('last_name') or '').strip()}".strip()
+        for e in lignes
+    }
+    return sorted(
+        (noms.get(i) or "Salarié sans nom" for i in ids),
+        key=lambda n: (n.split(" ")[-1].lower(), n.lower()),
+    )

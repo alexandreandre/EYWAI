@@ -15,7 +15,10 @@ from app.modules.exports.domain.etat_bulletins import (
     EXPORTS_LUS_SUR_BULLETINS,
     avertissements_etat_bulletins,
 )
-from app.modules.exports.infrastructure import export_ecritures_comptables, export_journal_paie
+from app.modules.exports.infrastructure import (
+    export_ecritures_comptables,
+    export_journal_paie,
+)
 from app.modules.exports.schemas import ExportPreviewRequest
 
 pytestmark = pytest.mark.unit
@@ -176,3 +179,85 @@ def test_un_valide_en_verification_au_bac_a_sable_est_dit_non_verifie():
         return_value=en_verification,
     ):
         assert etat_bulletins.lire_etat_bulletins("co-1", "2026-09") == (0, 0, 1)
+
+
+class TestNomsDesNonValides:
+    """N1 : l'aperçu de la DSN nomme les bulletins non validés qu'elle reprend."""
+
+    def test_phrase_avec_et_sans_reste(self):
+        from app.modules.exports.domain.etat_bulletins import phrase_noms_non_valides
+
+        assert phrase_noms_non_valides([]) is None
+        assert phrase_noms_non_valides(["Jean Dupont"]) == "Non validé : Jean Dupont."
+        assert (
+            phrase_noms_non_valides(["A B", "C D", "E F"], maximum=2)
+            == "Non validés : A B, C D et 1 autre."
+        )
+
+    def _apercu(self, export_type, etat, noms):
+        fausse = {
+            "employees_count": 2,
+            "totals": {"employees_count": 2},
+            "anomalies": [],
+            "warnings": [],
+            "can_generate": True,
+        }
+        with patch.object(queries, "_preview_export_brut") as brut, patch.object(
+            queries, "lire_etat_bulletins", return_value=etat
+        ), patch.object(queries, "noms_des_non_valides", return_value=noms) as lecture:
+            from app.modules.exports.schemas import ExportPreviewResponse, ExportTotals
+
+            brut.return_value = ExportPreviewResponse(
+                export_type=export_type,
+                period="2026-10",
+                employees_count=2,
+                totals=ExportTotals(**fausse["totals"]),
+                anomalies=[],
+                warnings=[],
+                can_generate=True,
+            )
+            reponse = queries.preview_export(
+                "co-1", ExportPreviewRequest(export_type=export_type, period="2026-10")
+            )
+        return reponse, lecture
+
+    def test_la_dsn_nomme_les_brouillons_juste_apres_le_compte(self):
+        reponse, _ = self._apercu("dsn_mensuelle", (2, 1, 0), ["Jean Dupont", "Marie Martin"])
+        assert "2 bulletins non validés" in reponse.warnings[0]
+        assert reponse.warnings[1] == "Non validés : Jean Dupont, Marie Martin."
+        assert "1 bulletin à recalculer" in reponse.warnings[2]
+
+    def test_rien_lu_quand_tout_est_valide(self):
+        reponse, lecture = self._apercu("dsn_mensuelle", (0, 0, 0), [])
+        assert reponse.warnings == []
+        lecture.assert_not_called()
+
+    def test_le_journal_ne_nomme_pas(self):
+        reponse, lecture = self._apercu("journal_paie", (2, 0, 0), ["Jean Dupont"])
+        assert len(reponse.warnings) == 1
+        lecture.assert_not_called()
+
+
+class TestLectureDesNoms:
+    def test_trie_par_nom_et_ignore_les_valides(self):
+        from unittest.mock import MagicMock
+
+        from app.modules.exports.infrastructure import etat_bulletins
+
+        bulletins = [
+            {"employee_id": "e1", "status": "brouillon"},
+            {"employee_id": "e2", "status": "valide"},
+            {"employee_id": "e3", "status": "brouillon"},
+            {"employee_id": "e1", "status": "brouillon"},
+        ]
+        table = MagicMock()
+        table.select.return_value.in_.return_value.execute.return_value.data = [
+            {"id": "e1", "first_name": "Zoé", "last_name": "Martin"},
+            {"id": "e3", "first_name": "Paul", "last_name": "Andrieu"},
+        ]
+        with patch.object(etat_bulletins, "_bulletins_du_mois", return_value=bulletins), patch.object(
+            etat_bulletins.supabase, "table", return_value=table
+        ):
+            noms = etat_bulletins.noms_des_non_valides("co-1", "2026-10")
+        assert noms == ["Paul Andrieu", "Zoé Martin"]
+        assert table.select.return_value.in_.call_args.args == ("id", ["e1", "e3"])

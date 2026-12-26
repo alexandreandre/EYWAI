@@ -1,24 +1,27 @@
 # Queries applicatives exports (lectures : prévisualisation, historique, téléchargement).
-from typing import Optional
 
 from app.modules.exports.application.a_refaire import ids_des_exports_a_refaire
 from app.modules.exports.domain import rules as domain_rules
 from app.modules.exports.domain.etat_bulletins import (
     EXPORTS_LUS_SUR_BULLETINS,
+    EXPORTS_QUI_NOMMENT_LES_NON_VALIDES,
     avertissements_etat_bulletins,
+    phrase_noms_non_valides,
 )
-from app.modules.exports.infrastructure.etat_bulletins import lire_etat_bulletins
-from app.modules.exports.infrastructure import providers
+from app.modules.exports.infrastructure import mappers, providers
 from app.modules.exports.infrastructure import queries as infra_queries
-from app.modules.exports.infrastructure import mappers
+from app.modules.exports.infrastructure.etat_bulletins import (
+    lire_etat_bulletins,
+    noms_des_non_valides,
+)
 from app.modules.exports.infrastructure.storage import create_signed_url
 from app.modules.exports.schemas import (
+    ExportAnomaly,
+    ExportHistoryEntry,
+    ExportHistoryResponse,
     ExportPreviewRequest,
     ExportPreviewResponse,
-    ExportHistoryResponse,
-    ExportHistoryEntry,
     ExportTotals,
-    ExportAnomaly,
 )
 
 
@@ -33,9 +36,15 @@ def preview_export(
     apercu = _preview_export_brut(company_id, request)
     if request.export_type in EXPORTS_LUS_SUR_BULLETINS:
         company_id = request.company_id or company_id
-        phrases = avertissements_etat_bulletins(
-            *lire_etat_bulletins(company_id, request.period, request.employee_ids)
-        )
+        etat = lire_etat_bulletins(company_id, request.period, request.employee_ids)
+        phrases = avertissements_etat_bulletins(*etat)
+        if etat[0] and request.export_type in EXPORTS_QUI_NOMMENT_LES_NON_VALIDES:
+            # N1 : la DSN part aussi avec les brouillons ; dire lesquels.
+            noms = phrase_noms_non_valides(
+                noms_des_non_valides(company_id, request.period, request.employee_ids)
+            )
+            if noms:
+                phrases.insert(1, noms)
         if phrases:
             apercu.warnings = list(apercu.warnings or []) + phrases
     return apercu
@@ -378,8 +387,8 @@ def _preview_export_brut(
 
 def get_export_history(
     company_id: str,
-    export_type: Optional[str] = None,
-    period: Optional[str] = None,
+    export_type: str | None = None,
+    period: str | None = None,
 ) -> ExportHistoryResponse:
     """
     Récupère l'historique des exports pour une entreprise.

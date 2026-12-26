@@ -57,3 +57,23 @@ def avertissements_etat_bulletins(
             "n'a pas pu être vérifié."
         )
     return phrases
+
+
+#: Exports dont l'aperçu nomme les bulletins non validés (N1, 26/12/2026).
+EXPORTS_QUI_NOMMENT_LES_NON_VALIDES = frozenset({"dsn_mensuelle"})
+
+#: Au-delà, la phrase dit « et N autres » : l'aperçu reste lisible.
+NOMS_NON_VALIDES_MAX = 12
+
+
+def phrase_noms_non_valides(noms: list[str], maximum: int = NOMS_NON_VALIDES_MAX) -> str | None:
+    """« Non validés : Jean Dupont, Marie Martin et 3 autres. » ; rien sans nom."""
+    noms = [n for n in (x.strip() for x in noms) if n]
+    if not noms:
+        return None
+    montres = noms[:maximum]
+    reste = len(noms) - len(montres)
+    liste = ", ".join(montres)
+    if reste:
+        liste += f" et {pluriel(reste, 'autre')}"
+    return f"Non {accord(len(noms), 'validé')} : {liste}."
