@@ -497,6 +497,10 @@ COMITECH_26_12 = {
         (date(2026, 10, 30), "05:35", "12:00", 5.5, (None, 5.5), 6.25, 45),
         # Lundi, poste 7 h-16 h, 30 min de pause : 6 h 24 monte à 6 h 30.
         (date(2026, 10, 26), "06:24", "16:00", 8.5, (None, 8.5), 9.0, 30),
+        # Mardi 27/10 de la semaine 44 : l'équipe arrive vers 5 h 50 pour 7 h.
+        (date(2026, 10, 27), "05:52", "16:00", 8.5, ("hors_debuts", 9.63), 9.5, 60),
+        # Plus de 2 h d'avance : aucun début ne l'explique, le relevé reste.
+        (date(2026, 10, 26), "04:50", "16:00", 8.5, ("hors_debuts", 10.6), 10.6, None),
         # À moins de 20 min avant le début : le début, avec ou sans le réglage.
         (date(2026, 10, 26), "06:45", "16:00", 8.5, (None, 8.5), 8.5, None),
         # En retard : rien ne change.

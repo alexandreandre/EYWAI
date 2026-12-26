@@ -41,8 +41,8 @@ journée se compte comme les autres (retour d'Elsa du 08/12/2026, 46 jours de
 Mont Blanc). Sinon la sortie reste inconnue et les heures du relevé restent.
 
 Arrivée en avance comptée (`avance_en_heures_sup`, réponse d'Elsa du 26/12 pour
-Comitech : « 5 h 30 pour 6 h 30 : ce sera heure sup ») : une arrivée d'au moins
-20 min avant le début retenu compte depuis l'arrivée, montée au pas de la société
+Comitech : « 5 h 30 pour 6 h 30 : ce sera heure sup ») : une arrivée de 20 min à
+2 h avant un début compte depuis l'arrivée, montée au pas de la société
 (5 h 30 → 5 h 30, 6 h 24 → 6 h 30 au quart d'heure). Le début du poste reste celui
 du jour (`debut` : paniers, retard, fin attendue) ; `debut_compte` et `avance`
 disent d'où les heures se comptent. Les rattrapages de récupération se corrigent
@@ -79,6 +79,9 @@ AVANCE_COURTE = 20
 RETARD_MAX = 40
 #: À moins de tant de minutes avant un début, faute de plus proche : ce début.
 AVANCE_MAX = 60
+#: Avance la plus longue comptée en heures sup (`avance_en_heures_sup`) ; au-delà,
+#: aucun début n'explique l'arrivée et les heures du relevé restent.
+AVANCE_MAX_EN_HEURES_SUP = 120
 #: Présence (minutes) au-delà de laquelle la pause est retirée.
 PRESENCE_SANS_PAUSE = 6 * 60
 #: Badge oublié : le dernier badge est la sortie s'il tombe au plus tôt tant de
@@ -326,8 +329,11 @@ def arrondir_le_jour(
     semaine = jour.weekday()
     retenu = debut_retenu(arrivee, reglage.debuts_du(semaine), en_minutes(debut_prevu))
     if retenu is None and reglage.avance_en_heures_sup:
-        # « 5 h 30 pour 6 h 30 » : une heure pile d'avance est encore une avance.
-        retenu = next((d for d in reglage.debuts_du(semaine) if 0 < d - arrivee <= AVANCE_MAX), None)
+        # « 5 h 30 pour 6 h 30 » : une heure pile d'avance est encore une avance, et
+        # une équipe qui arrive vers 5 h 50 pour 7 h aussi (semaine 44 de Comitech).
+        retenu = next(
+            (d for d in reglage.debuts_du(semaine) if 0 < d - arrivee <= AVANCE_MAX_EN_HEURES_SUP), None
+        )
     if retenu is None or (depart <= retenu and not badge_oublie):
         return _releve_garde(MOTIF_HORS_DEBUTS, releve)
 
