@@ -208,3 +208,75 @@ def test_lignes_reprises_de_quadra_rattachees_par_leur_libelle():
     assert resolve_organisme_from_coti_id("autre", "Retraite complémentaire T1 AGIRC-ARRCO") == "RETRAITE"
     # Un identifiant connu prime toujours sur le libellé.
     assert resolve_organisme_from_coti_id("mutuelle", "PREV GROUPAMA") == "MUTUELLE"
+
+
+# --- Format de l'expert-comptable (modèle Silae de Murillon, T1) ---------------
+
+
+def _tableau_murillon():
+    return construire_tableau([
+        _bulletin([
+            _ligne("securite_sociale_maladie", "Maladie - maternité - invalidité - décès", 2000.0, pat=140.0, taux_pat=0.07),
+            _ligne("vieillesse_plafonnee", "Vieillesse plafonnée", 2000.0, sal=138.0, pat=171.0, taux_sal=0.069, taux_pat=0.0855),
+            _ligne("reduction_generale", "Réduction générale", 0.0, pat=-300.0),
+            _ligne("retraite_comp_t1", "Retraite TU1", 2000.0, sal=63.0, pat=94.4),
+        ], pas={"base": 1800.0, "taux": 2.0, "montant": 36.0}, employee_id="e1"),
+        _bulletin([
+            _ligne("securite_sociale_maladie", "Maladie - maternité - invalidité - décès", 1000.0, pat=70.0, taux_pat=0.07),
+            _ligne("vieillesse_plafonnee", "Vieillesse plafonnée", 1000.0, sal=69.0, pat=85.5, taux_sal=0.069, taux_pat=0.0855),
+        ], employee_id="e2"),
+    ])
+
+
+def test_nombre_de_salaries_par_ligne():
+    t = _tableau_murillon()
+    urssaf = next(s for s in t.sections if s.organisme == "URSSAF")
+    maladie = next(l for l in urssaf.lignes if l.coti_id == "securite_sociale_maladie")
+    reduction = next(l for l in urssaf.lignes if l.coti_id == "reduction_generale")
+    assert (maladie.nb_salaries, maladie.base, maladie.montant_total) == (2, 3000.0, 210.0)
+    assert reduction.nb_salaries == 1
+
+
+def test_code_ducs_des_lignes_urssaf():
+    from app.modules.exports.domain.tableau_expert_comptable import code_ducs
+
+    t = _tableau_murillon()
+    codes = {l.coti_id: code_ducs(l, s.organisme) for s in t.sections for l in s.lignes}
+    assert codes["securite_sociale_maladie"] == "100D"
+    assert codes["vieillesse_plafonnee"] == "100P"
+    assert codes["reduction_generale"] == "668"
+    assert codes["retraite_comp_t1"] == ""  # hors Urssaf : pas de CTP
+
+
+def test_feuille_expert_comptable_et_son_pdf():
+    from datetime import datetime
+
+    from openpyxl import Workbook
+
+    from app.modules.exports.infrastructure.export_tableau_des_charges import (
+        COLONNES_EXPERT,
+        ecrire_tableau_expert_comptable,
+    )
+
+    t = _tableau_murillon()
+    wb = Workbook()
+    ecrire_tableau_expert_comptable(wb.active, t, "2026-11", {"company_name": "SOCIÉTÉ"}, datetime(2026, 12, 16))
+    valeurs = [tuple(r) for r in wb.active.iter_rows(values_only=True)]
+    textes = [str(v) for r in valeurs for v in r if v is not None]
+    assert "SOCIÉTÉ — Tableau des charges novembre 2026 — édité le 16/12/2026" in textes
+    assert tuple(valeurs[0][:7]) == COLONNES_EXPERT
+    maladie = next(r for r in valeurs if r[1] == "Maladie - maternité - invalidité - décès")
+    assert maladie[2:7] == (2, 3000.0, 7.0, 210.0, "100D")
+    pas = next(r for r in valeurs if r[1] == "Impôt sur le revenu prélevé à la source - PAS")
+    assert pas[2:7] == (1, 1800.0, None, 36.0, None)
+    total = next(r for r in valeurs if r[1] == "Total des charges")
+    assert total[5] == t.total
+    assert any(str(r[1]).endswith("- 11/2026") for r in valeurs if r[1])
+
+    import io
+
+    from app.shared.utils.export_pdf import xlsx_en_pdf
+
+    tampon = io.BytesIO()
+    wb.save(tampon)
+    assert xlsx_en_pdf(tampon.getvalue(), "Charges sociales par caisse").startswith(b"%PDF")

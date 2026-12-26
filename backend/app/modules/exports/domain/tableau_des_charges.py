@@ -52,6 +52,9 @@ class LigneDeCharge:
     montant_patronal: float = 0.0
     taux_salarial: Optional[float] = None
     taux_patronal: Optional[float] = None
+    #: Salariés qui portent la ligne (format expert-comptable : « Nb salariés »).
+    nb_salaries: int = 0
+    coti_id: str = ""
 
     @property
     def montant_total(self) -> float:
@@ -165,6 +168,7 @@ def construire_tableau(bulletins: Iterable[Dict[str, Any]]) -> TableauDesCharges
     lignes: Dict[Tuple[Any, ...], LigneDeCharge] = {}
     imprimes: Dict[Tuple[Any, ...], Tuple[bool, bool]] = {}
     nombres: Dict[Tuple[Any, ...], int] = {}
+    salaries: Dict[Tuple[Any, ...], set] = {}
     sexes: Dict[str, Optional[str]] = {}
 
     for bulletin in bulletins:
@@ -197,8 +201,11 @@ def construire_tableau(bulletins: Iterable[Dict[str, Any]]) -> TableauDesCharges
                 cle = (organisme, coti_id, libelle, ts, tp)
             else:
                 cle = (organisme, coti_id, libelle, _cle_de_taux(ts, sal, base), _cle_de_taux(tp, pat, base))
-            ligne = lignes.setdefault(cle, LigneDeCharge(code=str(coti.get("code") or ""), libelle=libelle))
+            ligne = lignes.setdefault(
+                cle, LigneDeCharge(code=str(coti.get("code") or ""), libelle=libelle, coti_id=coti_id)
+            )
             nombres[cle] = nombres.get(cle, 0) + 1
+            salaries.setdefault(cle, set()).add(str(bulletin.get("employee_id")))
             ligne.base += base
             ligne.montant_salarial += sal
             ligne.montant_patronal += pat
@@ -217,11 +224,13 @@ def construire_tableau(bulletins: Iterable[Dict[str, Any]]) -> TableauDesCharges
             ligne = lignes.setdefault(cle, LigneDeCharge(code="", libelle="Prélèvement à la source", taux_salarial=taux))
             ligne.base += _nombre(pas.get("base"))
             ligne.montant_salarial += montant_pas
+            salaries.setdefault(cle, set()).add(str(bulletin.get("employee_id")))
             imprimes[cle] = (True, False)
 
     sections: Dict[str, SectionDeCaisse] = {}
     for cle, ligne in lignes.items():
         organisme = cle[0]
+        ligne.nb_salaries = len(salaries.get(cle, ()))
         ligne.base = round(ligne.base, 2)
         ligne.montant_salarial = round(ligne.montant_salarial, 2)
         ligne.montant_patronal = round(ligne.montant_patronal, 2)

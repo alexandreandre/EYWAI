@@ -205,6 +205,8 @@ export function ExportCommonModel({
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>([]);
   const [odRegroupement, setOdRegroupement] = useState<OdRegroupement>("global");
   const [bankFileFormat, setBankFileFormat] = useState<BankFileFormat>("sepa");
+  // Tableau des charges : modèle de Quadra ou de l'expert-comptable (Silae, T1).
+  const [modeleTableau, setModeleTableau] = useState<"quadra" | "expert_comptable">("quadra");
   
   // Paramètres spécifiques aux paiements
   const [executionDate, setExecutionDate] = useState<string>("");
@@ -267,6 +269,9 @@ export function ExportCommonModel({
         if (acompteDateDebut) filters.date_debut = acompteDateDebut;
         if (acompteDateFin) filters.date_fin = acompteDateFin;
       }
+    }
+    if (apiExportType === "charges_sociales") {
+      filters.modele_tableau = modeleTableau;
     }
     if (apiExportType === "dsn_mensuelle") {
       filters.dsn_type = dsnType;
@@ -658,6 +663,26 @@ export function ExportCommonModel({
                         {f.label}
                       </SelectItem>
                     ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+
+            {apiExportType === "charges_sociales" ? (
+              <div className="space-y-2 max-w-xs">
+                <Label htmlFor="modele-tableau">Modèle du tableau des charges</Label>
+                <Select
+                  value={modeleTableau}
+                  onValueChange={(value) => setModeleTableau(value as "quadra" | "expert_comptable")}
+                >
+                  <SelectTrigger id="modele-tableau">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="quadra">Comme Quadra (salarial et patronal)</SelectItem>
+                    <SelectItem value="expert_comptable">
+                      Expert-comptable (nombre de salariés, code DUCS)
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>

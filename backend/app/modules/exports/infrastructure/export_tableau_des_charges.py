@@ -8,7 +8,12 @@ from typing import Any, Dict, List, Optional
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.worksheet import Worksheet
 
-from app.modules.exports.domain.tableau_des_charges import TableauDesCharges, construire_tableau
+from app.modules.exports.domain.tableau_des_charges import (
+    ORGANISME_DGFIP,
+    LigneDeCharge,
+    TableauDesCharges,
+    construire_tableau,
+)
 
 COLONNES = ("Code", "Libellé", "Base", "Taux", "Montant", "Taux", "Montant", "Taux", "Montant")
 GROUPES = (("CHARGES TOTALES", 4, 5), ("CHARGES SALARIALES", 6, 7), ("CHARGES PATRONALES", 8, 9))
@@ -111,4 +116,85 @@ def ecrire_tableau_des_charges(
         ws.column_dimensions[col].width = largeur
     ws.freeze_panes = "A10"
     ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+
+
+COLONNES_EXPERT = ("Code", "Libellé", "Nb salariés", "Base", "Taux", "Montant", "Code DUCS")
+_MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+         "septembre", "octobre", "novembre", "décembre")
+
+
+def ecrire_tableau_expert_comptable(
+    ws: Worksheet,
+    tableau: TableauDesCharges,
+    period: str,
+    societe: Optional[Dict[str, Any]] = None,
+    maintenant: Optional[datetime] = None,
+) -> None:
+    """Feuille au format de l'expert-comptable (domain/tableau_expert_comptable).
+
+    Elle commence par la ligne des colonnes : le PDF tiré de l'Excel prend la
+    première ligne pour en-tête, et son titre porte déjà la société et le mois.
+    La société, le mois et la date d'édition ferment le tableau.
+    """
+    from app.modules.exports.domain.tableau_expert_comptable import code_ducs
+
+    societe = societe or {}
+    maintenant = maintenant or datetime.now()
+    annee, mois = period.split("-")
+    gras = Font(bold=True)
+
+    for col, entete in enumerate(COLONNES_EXPERT, start=1):
+        c = ws.cell(row=1, column=col, value=entete)
+        c.font = gras
+        c.alignment = Alignment(horizontal="center", wrap_text=True)
+        c.border = Border(bottom=TRAIT)
+
+    ligne = 2
+
+    def _ligne_grise(texte: str, montant: float) -> None:
+        nonlocal ligne
+        ws.cell(row=ligne, column=2, value=texte)
+        c = ws.cell(row=ligne, column=6, value=montant)
+        c.number_format = FORMAT_MONTANT
+        for col in range(1, 8):
+            ws.cell(row=ligne, column=col).fill = GRIS
+            ws.cell(row=ligne, column=col).font = gras
+        ligne += 1
+
+    for section in tableau.sections:
+        lignes = section.lignes
+        if section.organisme == ORGANISME_DGFIP and lignes:
+            # Une seule ligne d'impôt à la source, comme le modèle de l'expert-comptable.
+            lignes = [LigneDeCharge(
+                code="", libelle="Impôt sur le revenu prélevé à la source - PAS",
+                base=round(sum(l.base for l in lignes), 2),
+                montant_salarial=round(sum(l.montant_salarial for l in lignes), 2),
+                nb_salaries=sum(l.nb_salaries for l in lignes),
+            )]
+        for l in lignes:
+            ws.cell(row=ligne, column=1, value=l.code or None)
+            ws.cell(row=ligne, column=2, value=l.libelle)
+            ws.cell(row=ligne, column=3, value=l.nb_salaries or None)
+            base = ws.cell(row=ligne, column=4, value=l.base or None)
+            base.number_format = FORMAT_MONTANT
+            taux = ws.cell(row=ligne, column=5, value=l.taux_total)
+            taux.number_format = FORMAT_TAUX
+            montant = ws.cell(row=ligne, column=6, value=l.montant_total)
+            montant.number_format = FORMAT_MONTANT
+            ws.cell(row=ligne, column=7, value=code_ducs(l, section.organisme) or None)
+            ligne += 1
+        # En capitales : le PDF met en gras une ligne de total écrite ainsi.
+        _ligne_grise(f"{section.libelle.upper()} - {mois}/{annee}", section.total)
+    _ligne_grise("Total des charges", tableau.total)
+
+    nom = societe.get("company_name") or ""
+    titre = f"Tableau des charges {_MOIS[int(mois) - 1]} {annee}"
+    ws.cell(row=ligne + 1, column=2,
+            value=" — ".join(p for p in (nom, titre, f"édité le {maintenant:%d/%m/%Y}") if p))
+
+    for col, largeur in zip("ABCDEFG", (10, 46, 9, 13, 10, 13, 11)):
+        ws.column_dimensions[col].width = largeur
+    ws.freeze_panes = "A2"
+    ws.page_setup.orientation = "portrait"
     ws.page_setup.fitToWidth = 1

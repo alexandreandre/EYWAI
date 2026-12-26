@@ -135,6 +135,7 @@ def generate_charges_sociales_export(
     format: str,
     caisses: Optional[List[str]] = None,
     include_consolidated: bool = True,
+    modele_tableau: str = "quadra",
 ) -> bytes:
     return _generate_charges_sociales_export(
         company_id,
@@ -143,6 +144,7 @@ def generate_charges_sociales_export(
         format,
         caisses,
         include_consolidated,
+        modele_tableau=modele_tableau,
     )
 
 

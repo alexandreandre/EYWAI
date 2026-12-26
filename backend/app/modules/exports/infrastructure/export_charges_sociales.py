@@ -14,6 +14,10 @@ from app.modules.exports.infrastructure.export_ecritures_comptables import (
 )
 from app.shared.utils.export import format_period, generate_csv
 
+#: Modèle du « Tableau des charges » (première feuille) : Quadra ou expert-comptable.
+MODELE_QUADRA = "quadra"
+MODELE_EXPERT_COMPTABLE = "expert_comptable"
+
 DETAIL_HEADERS = [
     "Organisme",
     "Libellé cotisation",
@@ -216,6 +220,7 @@ def _generate_xlsx_workbook(
     include_consolidated: bool,
     tableau=None,
     societe: Optional[Dict[str, Any]] = None,
+    modele_tableau: str = "quadra",
 ) -> bytes:
     wb = Workbook()
     period_label = format_period(period)
@@ -223,13 +228,18 @@ def _generate_xlsx_workbook(
     if tableau is not None:
         # Première feuille : le « Tableau des charges » au format de Quadra (demande
         # d'Elsa du 03/11/2026) ; synthèse et détail suivent.
+        # Ou au format de l'expert-comptable (modèle Silae reçu le 23/12, T1).
         from app.modules.exports.infrastructure.export_tableau_des_charges import (
             ecrire_tableau_des_charges,
+            ecrire_tableau_expert_comptable,
         )
 
         ws_tableau = wb.active
         ws_tableau.title = "Tableau des charges"
-        ecrire_tableau_des_charges(ws_tableau, tableau, period, societe)
+        if modele_tableau == MODELE_EXPERT_COMPTABLE:
+            ecrire_tableau_expert_comptable(ws_tableau, tableau, period, societe)
+        else:
+            ecrire_tableau_des_charges(ws_tableau, tableau, period, societe)
 
     if include_consolidated and summary_rows:
         ws_summary = wb.create_sheet() if tableau is not None else wb.active
@@ -311,6 +321,7 @@ def generate_charges_sociales_export(
     format: str = "xlsx",
     caisses: Optional[List[str]] = None,
     include_consolidated: bool = True,
+    modele_tableau: str = "quadra",
 ) -> bytes:
     detail_rows, summary_rows, _ = get_charges_sociales_data(
         company_id, period, employee_ids, caisses
@@ -319,7 +330,8 @@ def generate_charges_sociales_export(
     if format == "xlsx":
         tableau, societe = _tableau_et_societe(company_id, period, employee_ids, caisses)
         return _generate_xlsx_workbook(
-            detail_rows, summary_rows, period, include_consolidated, tableau, societe
+            detail_rows, summary_rows, period, include_consolidated, tableau, societe,
+            modele_tableau=modele_tableau,
         )
     if include_consolidated and summary_rows:
         summary_csv = generate_csv(summary_rows, SUMMARY_HEADERS)

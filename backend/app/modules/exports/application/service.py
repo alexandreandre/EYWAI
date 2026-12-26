@@ -324,6 +324,7 @@ def _generate_charges_sociales(
     if not preview["can_generate"]:
         raise ValueError("Impossible de générer l'export. Vérifiez les anomalies bloquantes.")
 
+    modele_tableau = (request.filters or {}).get("modele_tableau") or "quadra"
     file_content = providers.generate_charges_sociales_export(
         company_id,
         request.period,
@@ -331,6 +332,7 @@ def _generate_charges_sociales(
         request.format,
         caisses,
         include_consolidated,
+        modele_tableau=modele_tableau,
     )
     period_formatted = request.period.replace("-", "_")
     extension = request.format
@@ -346,6 +348,7 @@ def _generate_charges_sociales(
         "filters": request.filters,
         "caisses": caisses,
         "include_consolidated": include_consolidated,
+        "modele_tableau": modele_tableau,
     }
     totals = preview["totals"]
     export_record: ExportRecordForInsert = {
