@@ -62,7 +62,7 @@ SEUIL_MINUTES_MANQUANTES = 4
 MENTION_HEURES_A_VERIFIER = (
     "Prime gardée, à vérifier : des heures manquent au prévu ces jours-là "
     "(départ plus tôt, badge incomplet ou planning prévu à corriger). "
-    "Retirer la prime à la main si c'est une absence."
+    "Retirer la prime à la main si c'est une absence"
 )
 
 

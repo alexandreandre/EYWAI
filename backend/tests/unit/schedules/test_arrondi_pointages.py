@@ -522,3 +522,41 @@ def test_le_reglage_d_avance_se_range_seulement_coche():
     assert valider_arrondi_pointages({**COMITECH_26_12, "avance_en_heures_sup": True})["avance_en_heures_sup"] is True
     assert "avance_en_heures_sup" not in valider_arrondi_pointages(COMITECH_26_12)
     assert "avance_en_heures_sup" not in valider_arrondi_pointages({**COMITECH_26_12, "avance_en_heures_sup": "oui"})
+
+
+#: Poste court avec une pause réglée (relecture du 26/12) : vendredi 6 h 30, pause 30 min.
+POSTE_COURT = {"actif": True, "debuts": ["06:30"], "pauses": {"vendredi": 30}, "avance_en_heures_sup": True}
+VENDREDI = date(2026, 10, 30)
+
+
+def test_un_badge_de_sortie_oublie_d_un_poste_court_garde_l_avance():
+    # Sans la case : 5,5 h. Avec : depuis 5 h 45, la pause et la fin du poste inchangées.
+    commun = dict(jour=VENDREDI, debut="05:44", fin=None, dernier_badge="12:00", heures_releve=0, heures_prevues=5.5)
+    sans = arrondir_le_jour(_reglage({**POSTE_COURT, "avance_en_heures_sup": False}), **commun)
+    avec = arrondir_le_jour(_reglage(POSTE_COURT), **commun)
+    assert sans["heures"] == 5.5 and avec["heures"] == 6.25 and avec["avance"] == 45
+    assert avec["pause"] == 0 and avec.get("motif") is None
+
+
+def test_une_minute_de_plus_ne_coute_pas_la_pause():
+    commun = dict(jour=VENDREDI, debut="06:00", heures_releve=6.2, heures_prevues=5.5)
+    a_midi = arrondir_le_jour(_reglage(POSTE_COURT), fin="12:00", **commun)
+    a_midi_dix = arrondir_le_jour(_reglage(POSTE_COURT), fin="12:10", **commun)
+    assert a_midi["heures"] == a_midi_dix["heures"] == 6.0
+
+
+def test_un_retard_sur_un_debut_n_est_pas_lu_comme_une_avance():
+    # Débuts 5 h et 7 h, arrivée 5 h 50 : 50 min de retard sur 5 h, pas 70 min d'avance sur 7 h.
+    r = arrondir_le_jour(
+        _reglage({"actif": True, "debuts": ["05:00", "07:00"], "avance_en_heures_sup": True}),
+        jour=VENDREDI, debut="05:50", fin="13:00", heures_releve=7.17, heures_prevues=7.0,
+    )
+    assert r["motif"] == "hors_debuts" and r["heures"] == 7.17
+
+
+def test_le_debut_prevu_au_planning_compte_pour_une_longue_avance():
+    r = arrondir_le_jour(
+        _reglage({"actif": True, "debuts": ["07:00"], "avance_en_heures_sup": True}),
+        jour=VENDREDI, debut="05:25", fin="12:00", heures_releve=6.5, heures_prevues=5.5, debut_prevu="06:30",
+    )
+    assert (r["debut"], r["debut_compte"], r["avance"]) == ("06:30", "05:30", 60)

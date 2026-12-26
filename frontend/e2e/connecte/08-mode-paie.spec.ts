@@ -98,6 +98,10 @@ async function seConnecter(page: Page) {
 }
 
 test('le parcours d’une gestionnaire de paie', async ({ page }) => {
+  test.skip(
+    process.env.E2E_MODE_PAIE === 'off',
+    'Mode paie coupé sur ce site (VITE_PAYROLL_FOCUS=off, demande d’Elsa du 26/12)',
+  );
   test.setTimeout(240_000);
   await commeUneGestionnaireDePaie(page);
   // Chaque chargement repart sans le cache de requêtes que l'application garde

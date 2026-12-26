@@ -505,7 +505,10 @@ test('lot 2 — prime de présence : rappel tu sous la règle d’assiduité ; �
   });
   await page.goto('/saisies?month=2026-10');
   await expect(cellule).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole('button', { name: /Préparer variables du mois/ })).toHaveCount(0);
+  // Bouton caché en mode paie ; le site de test peut le couper (E2E_MODE_PAIE=off).
+  if (process.env.E2E_MODE_PAIE !== 'off') {
+    await expect(page.getByRole('button', { name: /Préparer variables du mois/ })).toHaveCount(0);
+  }
   await expect(cellule).toHaveText(
     'Aucune saisie enregistrée pour octobre 2026. ' +
       `Les primes automatiques (${liste}) s'écrivent quand vous lancez le bulletin du mois. ` +

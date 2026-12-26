@@ -901,10 +901,12 @@ export default function PayrollVariableRulesCard() {
                     conditions={draft.conditions ?? {}}
                     onChange={(conditions) => setDraft({ ...draft, conditions })}
                   />
-                  <SignalerHeuresManquantes
-                    conditions={draft.conditions ?? {}}
-                    onChange={(conditions) => setDraft({ ...draft, conditions })}
-                  />
+                  {presenceConditions.periode_assiduite === 'mois' ? (
+                    <SignalerHeuresManquantes
+                      conditions={draft.conditions ?? {}}
+                      onChange={(conditions) => setDraft({ ...draft, conditions })}
+                    />
+                  ) : null}
                 </div>
               </div>
             )}

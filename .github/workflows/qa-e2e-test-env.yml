@@ -100,4 +100,7 @@ jobs:
           E2E_QA_EMAIL: ${{ secrets.QA_E2E_EMAIL }}
           E2E_QA_PASSWORD: ${{ secrets.QA_E2E_PASSWORD }}
           PLAYWRIGHT_NO_MEDIA: '1'
+          # Même valeur que le build du site (deploy-test-env.yml) : « off »,
+          # le mode paie est coupé et ses parcours e2e sautent.
+          E2E_MODE_PAIE: ${{ vars.PAYROLL_FOCUS || 'off' }}
         run: npx playwright test

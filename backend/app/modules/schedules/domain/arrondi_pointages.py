@@ -279,6 +279,20 @@ def debut_retenu(
     return None
 
 
+def debut_d_une_longue_avance(
+    arrivee: int, debuts: Iterable[int], debut_prevu: int | None = None
+) -> int | None:
+    """Avec `avance_en_heures_sup`, le début d'une arrivée de plus d'une heure
+    et jusqu'à 2 h avant lui (« 5 h 30 pour 6 h 30 » ; semaine 44 de Comitech :
+    vers 5 h 40 pour 7 h). Le début prévu au planning, s'il y en a un, est le
+    seul candidat. Jamais quand un début la précède de moins de 2 h : l'arrivée
+    peut être un retard sur lui (début 5 h, arrivée 5 h 50), le relevé reste."""
+    candidats = [debut_prevu] if debut_prevu is not None else sorted(debuts)
+    if any(0 <= arrivee - d <= AVANCE_MAX_EN_HEURES_SUP for d in candidats):
+        return None
+    return next((d for d in candidats if 0 < d - arrivee <= AVANCE_MAX_EN_HEURES_SUP), None)
+
+
 def depart_arrondi(depart: int, fin_attendue: int, pas: int) -> int:
     """Avant la fin attendue : l'heure pointée ; après : le pas inférieur, jamais
     sous la fin attendue. À `TOLERANCE_DEPART` minutes près, la fin attendue ou
@@ -327,13 +341,10 @@ def arrondir_le_jour(
         depart += _JOURNEE
 
     semaine = jour.weekday()
-    retenu = debut_retenu(arrivee, reglage.debuts_du(semaine), en_minutes(debut_prevu))
+    prevu = en_minutes(debut_prevu)
+    retenu = debut_retenu(arrivee, reglage.debuts_du(semaine), prevu)
     if retenu is None and reglage.avance_en_heures_sup:
-        # « 5 h 30 pour 6 h 30 » : une heure pile d'avance est encore une avance, et
-        # une équipe qui arrive vers 5 h 50 pour 7 h aussi (semaine 44 de Comitech).
-        retenu = next(
-            (d for d in reglage.debuts_du(semaine) if 0 < d - arrivee <= AVANCE_MAX_EN_HEURES_SUP), None
-        )
+        retenu = debut_d_une_longue_avance(arrivee, reglage.debuts_du(semaine), prevu)
     if retenu is None or (depart <= retenu and not badge_oublie):
         return _releve_garde(MOTIF_HORS_DEBUTS, releve)
 
@@ -350,7 +361,10 @@ def arrondir_le_jour(
             MOTIF_SORTIE_EN_JOURNEE, releve, debut=_hhmm(retenu), retard=retard
         )
 
-    pause = pause_du_jour if depart - debut_compte > PRESENCE_SANS_PAUSE else 0
+    # La pause et la fin attendue restent celles du poste : l'avance ne change
+    # que le début compté (sinon un badge de sortie oublié d'un poste court
+    # reculait la fin attendue et faisait garder le relevé).
+    pause = pause_du_jour if depart - retenu > PRESENCE_SANS_PAUSE else 0
     fin_attendue = retenu + round(float(heures_prevues or 0.0) * 60) + pause
     if badge_oublie and not (
         heures_prevues
