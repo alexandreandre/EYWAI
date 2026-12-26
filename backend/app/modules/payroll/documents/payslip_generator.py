@@ -7,6 +7,7 @@ import calendar
 import json
 import re
 from app.modules.payroll.engine.valorisation_conges import parametres_de_valorisation
+from app.modules.payroll.engine.methode_retenue_absence import parametres_de_retenue
 from app.modules.payroll.documents.alertes_d_entree import alertes_d_entree_courantes
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -2034,6 +2035,7 @@ def process_payslip_generation(
                     ),
                     # CP-MAINT : posé seulement au réglage « maintien chaque mois ».
                     **parametres_de_valorisation(company_data),
+                    **parametres_de_retenue(company_data),
                     # Quand payer — indépendant de la date à laquelle la
                     # gestionnaire de paie arrête les variables.
                     "date_paiement": (company_data.get("settings") or {}).get(

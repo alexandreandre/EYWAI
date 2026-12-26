@@ -1,6 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Loader2, Save } from 'lucide-react';
-import type { CompanyDetails, DatePaiement, ValorisationConges } from '@/api/company';
+import type {
+  CompanyDetails,
+  DatePaiement,
+  MethodeRetenueAbsence,
+  ValorisationConges,
+} from '@/api/company';
 import { patchCompanyDetails } from '@/api/company';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,8 +31,10 @@ import {
 } from '@/features/company/lib/periodePaie';
 import {
   DESCRIPTIONS_DATE_PAIEMENT,
+  DESCRIPTIONS_METHODE_RETENUE,
   DESCRIPTIONS_VALORISATION_CONGES,
   LIBELLES_DATE_PAIEMENT,
+  LIBELLES_METHODE_RETENUE,
   LIBELLES_VALORISATION_CONGES,
   MISE_A_DISPOSITION_DES_LA_VALIDATION,
   MISE_A_DISPOSITION_JOUR_MAX,
@@ -329,6 +336,23 @@ export function CompanyPayrollParamsEditCard({
           {avertissementConges ? (
             <p className="text-xs font-medium text-amber-700">{avertissementConges}</p>
           ) : null}
+        </div>
+
+        <div className="space-y-1">
+          <Label>Retenue d&apos;une absence (maladie, sans solde, absence injustifiée)</Label>
+          <Select
+            value={saisie.methodeRetenue}
+            onValueChange={(v) => modifier('methodeRetenue', v as MethodeRetenueAbsence)}
+          >
+            <SelectTrigger aria-label="Retenue d'une absence">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="taux_de_base">{LIBELLES_METHODE_RETENUE.taux_de_base}</SelectItem>
+              <SelectItem value="horaire_reel">{LIBELLES_METHODE_RETENUE.horaire_reel}</SelectItem>
+            </SelectContent>
+          </Select>
+          <Aide>{DESCRIPTIONS_METHODE_RETENUE[saisie.methodeRetenue]}</Aide>
         </div>
 
         <div className="space-y-1">

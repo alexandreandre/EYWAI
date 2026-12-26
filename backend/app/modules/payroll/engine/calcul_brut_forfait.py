@@ -44,6 +44,7 @@ from .calcul_brut import (
 from .activite_partielle import heures_chomees_des_saisies
 from .forfait_individuel import jours_du_forfait_de_la_fiche
 from .temps_travail_mois import TempsDuMois, jours_ouvres_hors_feries, quotite_forfait
+from .methode_retenue_absence import METHODE_RETENUE_HORAIRE_REEL, methode_des_parametres
 
 #: Une journée de forfait vaut 7 h (fiche « forfaits jours » du ministère du
 #: Travail) : les heures chômées d'activité partielle en jours.
@@ -54,16 +55,31 @@ HEURES_JOURNEE_FORFAIT = 7.0
 JOURS_OUVRES_MOYENS_MOIS = 21.67
 
 
-def _diviseur_jour_absence(contexte: ContextePaie) -> float:
+def _jours_ouvres_du_mois_civil(annee: int, mois: int) -> int:
+    """Du lundi au vendredi, fériés compris (même compte que la retenue réelle aux heures)."""
+    premier = date(annee, mois, 1)
+    suivant = date(annee + (mois == 12), mois % 12 + 1, 1)
+    return sum(1 for k in range((suivant - premier).days) if (premier + timedelta(days=k)).weekday() < 5)
+
+
+def _diviseur_jour_absence(contexte: ContextePaie, fin_periode: Optional[date] = None) -> float:
     """Nombre de jours ouvrés retenu pour valoriser UNE journée d'absence en
     forfait jour (arrêt, absence non rémunérée, férié non payé).
 
     Convention de paie, pas règle légale : 21,67 (moyenne légale) par défaut,
     un cabinet peut retenir 22 (`companies.settings.forfait_jours_ouvres_mois`).
-    Les congés payés restent valorisés sur la moyenne 21,67 (méthode du
-    maintien), quel que soit ce paramètre.
+    Retenue « réelle » de la société (D4, `methode_retenue_absence`) : les jours
+    ouvrés du mois du bulletin. Les congés payés restent valorisés sur la moyenne
+    21,67 (méthode du maintien), quel que soit ce paramètre.
     """
-    brut = (contexte.entreprise.get("parametres_paie", {}) or {}).get(
+    parametres = contexte.entreprise.get("parametres_paie", {}) or {}
+    if methode_des_parametres(parametres) == METHODE_RETENUE_HORAIRE_REEL:
+        annee, mois = getattr(contexte, "year", None), getattr(contexte, "month", None)
+        if not (isinstance(annee, int) and isinstance(mois, int) and 1 <= mois <= 12) and fin_periode:
+            annee, mois = fin_periode.year, fin_periode.month
+        if isinstance(annee, int) and isinstance(mois, int) and 1 <= mois <= 12:
+            return float(_jours_ouvres_du_mois_civil(annee, mois))
+    brut = parametres.get(
         "forfait_jours_ouvres_mois"
     )
     try:
@@ -514,7 +530,7 @@ def calculer_salaire_brut_forfait(
     # diviseur société (21,67 par défaut, 22 chez certains cabinets).
     jours_ouvres_moyens_mois = JOURS_OUVRES_MOYENS_MOIS
     salaire_journalier = salaire_contractuel / jours_ouvres_moyens_mois
-    salaire_journalier_absence = salaire_contractuel / _diviseur_jour_absence(contexte)
+    salaire_journalier_absence = salaire_contractuel / _diviseur_jour_absence(contexte, date_fin_periode)
 
     # 1. Salaire de base (forfait mensuel)
     lignes_composants_brut.append(

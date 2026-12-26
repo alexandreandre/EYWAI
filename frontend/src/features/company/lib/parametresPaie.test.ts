@@ -52,6 +52,7 @@ describe('saisieInitiale', () => {
       compteTitulaire: '',
       miseADisposition: '1',
       valorisationConges: 'plus_favorable',
+      methodeRetenue: 'taux_de_base',
     });
   });
 
@@ -67,6 +68,7 @@ describe('saisieInitiale', () => {
       compteTitulaire: '',
       miseADisposition: '1',
       valorisationConges: 'plus_favorable',
+      methodeRetenue: 'taux_de_base',
     });
   });
 });
@@ -562,5 +564,39 @@ describe('message après « Enregistrer » ([B10], 12/10/2026)', () => {
     const message = messageApresEnregistrement(avant, apres);
     expect(message.titre).toBe('Paramètres paie enregistrés');
     expect(message.description).not.toContain('À recalculer');
+  });
+});
+
+describe('retenue d’une absence (D4)', () => {
+  const sansReglage = societe();
+  const reelle = societe({
+    settings: { effectif_seuils: { [ANNEE]: 5 }, methode_retenue_absence: 'horaire_reel' },
+  });
+
+  it('se relit dans la saisie, lissée par défaut', () => {
+    expect(saisieInitiale(sansReglage).methodeRetenue).toBe('taux_de_base');
+    expect(saisieInitiale(reelle).methodeRetenue).toBe('horaire_reel');
+  });
+
+  it('ne s’envoie que si elle change ; revenir à « Lissée » retire la clé', () => {
+    expect(construireMiseAJour(sansReglage, saisieInitiale(sansReglage)).corps).toEqual({});
+    expect(
+      construireMiseAJour(sansReglage, { ...saisieInitiale(sansReglage), methodeRetenue: 'horaire_reel' })
+        .corps,
+    ).toEqual({ methode_retenue_absence: 'horaire_reel' });
+    expect(
+      construireMiseAJour(reelle, { ...saisieInitiale(reelle), methodeRetenue: 'taux_de_base' }).corps,
+    ).toEqual({ methode_retenue_absence: null });
+  });
+
+  it('fait passer les brouillons « À recalculer »', () => {
+    expect(parametresOntChange(sansReglage, reelle)).toBe(true);
+  });
+
+  it('dit quand la base n’a pas gardé le réglage', () => {
+    expect(champsNonRelus({ methode_retenue_absence: 'horaire_reel' }, sansReglage)).toEqual([
+      'Retenue d’une absence',
+    ]);
+    expect(champsNonRelus({ methode_retenue_absence: 'horaire_reel' }, reelle)).toEqual([]);
   });
 });

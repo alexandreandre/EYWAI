@@ -21,6 +21,7 @@ from app.modules.companies.domain.parametres_paie import (
     valider_taux_assurance_chomage,
 )
 from app.modules.payroll.engine.valorisation_conges import valider_valorisation_conges
+from app.modules.payroll.engine.methode_retenue_absence import valider_methode_retenue_absence
 from app.modules.schedules.domain.arrondi_pointages import valider_arrondi_pointages
 
 
@@ -192,6 +193,14 @@ class CompanyDetailsUpdate(BaseModel):
             "null retire la clé (le plus favorable chaque mois)."
         ),
     )
+    methode_retenue_absence: Optional[str] = Field(
+        None,
+        description=(
+            "settings.methode_retenue_absence : taux_de_base (lissée : salaire ÷ "
+            "151,67 h, au forfait ÷ 21,67 j) | horaire_reel (réelle : salaire ÷ heures "
+            "ou jours ouvrés du mois). null retire la clé (lissée)."
+        ),
+    )
     arrondi_pointages: Optional[Dict[str, Any]] = Field(
         None,
         description=(
@@ -213,6 +222,11 @@ class CompanyDetailsUpdate(BaseModel):
     @classmethod
     def _valorisation_conges(cls, valeur: Any) -> Optional[str]:
         return _en_erreur_lisible(valider_valorisation_conges, valeur)
+
+    @field_validator("methode_retenue_absence", mode="before")
+    @classmethod
+    def _methode_retenue_absence(cls, valeur: Any) -> Optional[str]:
+        return _en_erreur_lisible(valider_methode_retenue_absence, valeur)
 
     @field_validator("arrondi_pointages", mode="before")
     @classmethod

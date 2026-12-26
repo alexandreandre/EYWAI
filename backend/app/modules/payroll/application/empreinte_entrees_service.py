@@ -21,6 +21,7 @@ from datetime import date
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from app.modules.payroll.engine.valorisation_conges import CLE_VALORISATION_CONGES, parametres_de_valorisation
+from app.modules.payroll.engine.methode_retenue_absence import CLE_METHODE_RETENUE, parametres_de_retenue
 from app.modules.collective_agreements.domain.convention_datee import classification_du_mois
 from app.modules.employees.domain.duree_datee import (
     CLE_DUREES,
@@ -357,6 +358,7 @@ def parametres_societe_pour_empreinte(
         parametres["taux_assurance_chomage"] = reglages.get("taux_assurance_chomage")
     # CP-MAINT : de même, le réglage ne compte que posé (« maintien chaque mois »).
     parametres.update(parametres_de_valorisation(societe))
+    parametres.update(parametres_de_retenue(societe))
     return parametres
 
 
@@ -366,6 +368,21 @@ def _porte_un_conge_paye(calendriers: Mapping[str, Any], year: int, month: int) 
     avant, courant, _ = mois_de_la_fenetre(year, month)
     return any(
         jour.get("type") == "conges_payes"
+        for y, m in (avant, courant)
+        for liste in (calendriers.get(f"{y:04d}-{m:02d}") or {}).values()
+        for jour in liste
+    )
+
+
+#: Types de jour retenus au taux d'absence (`calcul_brut.TYPES_RETENUS`).
+_TYPES_RETENUS = ("absence_injustifiee", "absence_non_remuneree", "arret")
+
+
+def _porte_une_absence_retenue(calendriers: Mapping[str, Any], year: int, month: int) -> bool:
+    """Une absence retenue (arrêt, sans solde, injustifiée) au planning lu du mois."""
+    avant, courant, _ = mois_de_la_fenetre(year, month)
+    return any(
+        str(jour.get("type") or "").startswith(_TYPES_RETENUS)
         for y, m in (avant, courant)
         for liste in (calendriers.get(f"{y:04d}-{m:02d}") or {}).values()
         for jour in liste
@@ -393,6 +410,9 @@ def entrees_depuis_lectures(
     # le poser ne doit pas bloquer la validation de tous les brouillons.
     if not _porte_un_conge_paye(calendriers_lus, year, month):
         parametres.pop(CLE_VALORISATION_CONGES, None)
+    # Retenue réelle (D4) : de même, sans absence retenue elle ne change rien.
+    if not _porte_une_absence_retenue(calendriers_lus, year, month):
+        parametres.pop(CLE_METHODE_RETENUE, None)
     return construire_entrees(
         {
             "calendriers": calendriers_lus,

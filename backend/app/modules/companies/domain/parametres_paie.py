@@ -46,6 +46,9 @@ CLES_SETTINGS: tuple[str, ...] = (
     # CP-MAINT : « plus_favorable » (défaut, clé absente) ou « maintien »
     # (payroll/engine/valorisation_conges.py).
     "valorisation_conges",
+    # D4 : retenue d'une absence « taux_de_base » (lissée, défaut, clé absente)
+    # ou « horaire_reel » (payroll/engine/methode_retenue_absence.py).
+    "methode_retenue_absence",
     # IMP-ARR : arrondi des arrivées et des départs des relevés importés
     # (schedules/domain/arrondi_pointages.py) ; clé absente : rien ne change.
     "arrondi_pointages",

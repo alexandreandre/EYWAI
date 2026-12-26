@@ -18,6 +18,7 @@ import type {
   CompanyDetailsUpdate,
   CompteBancaireSociete,
   DatePaiement,
+  MethodeRetenueAbsence,
   ValorisationConges,
 } from '@/api/company';
 import { ibanProblem, normalizeIban } from '@/lib/iban';
@@ -66,6 +67,21 @@ export const DESCRIPTIONS_VALORISATION_CONGES: Record<ValorisationConges, string
     'Chaque mois, les congés sont payés au maintien de salaire. Martine calcule quand même le dixième : au dernier mois de la période de référence des congés et à la sortie, une alerte donne le montant à verser par une ligne « Régularisation de congés payés ». La loi veut le plus avantageux. L’indemnité de départ compare toujours les deux.',
 };
 
+/** Sans réglage, une absence se retient au taux lissé (salaire ÷ 151,67 h, au forfait ÷ 21,67 j). */
+export const METHODE_RETENUE_PAR_DEFAUT: MethodeRetenueAbsence = 'taux_de_base';
+
+export const LIBELLES_METHODE_RETENUE: Record<MethodeRetenueAbsence, string> = {
+  taux_de_base: 'Lissée',
+  horaire_reel: 'Réelle',
+};
+
+export const DESCRIPTIONS_METHODE_RETENUE: Record<MethodeRetenueAbsence, string> = {
+  taux_de_base:
+    'Une heure d’absence vaut le salaire ÷ 151,67 h ; au forfait jours, une journée vaut le salaire ÷ 21,67 j. La retenue d’une même absence est la même chaque mois.',
+  horaire_reel:
+    'Une heure d’absence vaut le salaire ÷ les heures du mois ; au forfait jours, une journée vaut le salaire ÷ les jours ouvrés du mois (fériés compris). La retenue change d’un mois à l’autre.',
+};
+
 export interface SaisieParametresPaie {
   tauxChomage: string;
   effectif: string;
@@ -78,6 +94,7 @@ export interface SaisieParametresPaie {
   /** '0' = dès la validation, '1' à '28' = ce jour du mois suivant. */
   miseADisposition: string;
   valorisationConges: ValorisationConges;
+  methodeRetenue: MethodeRetenueAbsence;
 }
 
 export type ErreursParametresPaie = Partial<Record<keyof SaisieParametresPaie, string>>;
@@ -92,6 +109,7 @@ export type MiseAJourParametresPaie = Pick<
   | 'compte_bancaire'
   | 'bulletins_mise_a_disposition_jour'
   | 'valorisation_conges'
+  | 'methode_retenue_absence'
 >;
 
 /** L'année dont la carte saisit l'effectif. */
@@ -120,6 +138,7 @@ const LIBELLES_CHAMPS: Record<Exclude<keyof MiseAJourParametresPaie, 'effectif_a
   compte_bancaire: 'Compte bancaire de la société',
   bulletins_mise_a_disposition_jour: 'Mise à disposition des bulletins',
   valorisation_conges: 'Valorisation des congés payés',
+  methode_retenue_absence: 'Retenue d’une absence',
 };
 
 /** Les réglages qui entrent dans le calcul des bulletins. */
@@ -129,6 +148,7 @@ const CHAMPS_DU_CALCUL = [
   'date_paiement',
   'jour_solidarite',
   'valorisation_conges',
+  'methode_retenue_absence',
 ] as const;
 
 /** Tous les réglages de la carte ; le compte bancaire et la mise à disposition
@@ -153,6 +173,10 @@ function estValorisationConges(valeur: unknown): valeur is ValorisationConges {
   return valeur === 'plus_favorable' || valeur === 'maintien';
 }
 
+function estMethodeRetenue(valeur: unknown): valeur is MethodeRetenueAbsence {
+  return valeur === 'taux_de_base' || valeur === 'horaire_reel';
+}
+
 function estDatePaiement(valeur: unknown): valeur is DatePaiement {
   return valeur === 'dernier_jour_du_mois' || valeur === 'arrete_des_variables';
 }
@@ -171,6 +195,9 @@ function enregistres(company: CompanyDetails, annee: number) {
     ),
     valorisation_conges: estValorisationConges(reglages.valorisation_conges)
       ? reglages.valorisation_conges
+      : null,
+    methode_retenue_absence: estMethodeRetenue(reglages.methode_retenue_absence)
+      ? reglages.methode_retenue_absence
       : null,
   };
 }
@@ -217,6 +244,7 @@ export function saisieInitiale(
       valeurs.bulletins_mise_a_disposition_jour ?? MISE_A_DISPOSITION_PAR_DEFAUT,
     ),
     valorisationConges: valeurs.valorisation_conges ?? VALORISATION_CONGES_PAR_DEFAUT,
+    methodeRetenue: valeurs.methode_retenue_absence ?? METHODE_RETENUE_PAR_DEFAUT,
   };
 }
 
@@ -326,6 +354,12 @@ export function construireMiseAJour(
     corps.valorisation_conges =
       saisie.valorisationConges === VALORISATION_CONGES_PAR_DEFAUT ? null : saisie.valorisationConges;
   }
+  if (saisie.methodeRetenue !== (avant.methode_retenue_absence ?? METHODE_RETENUE_PAR_DEFAUT)) {
+    // Comme les congés : le défaut retire la clé, les bulletins gardent leur empreinte.
+    corps.methode_retenue_absence =
+      saisie.methodeRetenue === METHODE_RETENUE_PAR_DEFAUT ? null : saisie.methodeRetenue;
+  }
+
   const quitterLeMaintien = avertissementValorisationConges(company, saisie.valorisationConges);
   if (quitterLeMaintien) avertissements.valorisationConges = quitterLeMaintien;
 

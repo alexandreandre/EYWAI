@@ -191,8 +191,10 @@ def _libelle_periode_d_arret(periode: Dict[str, Any]) -> str:
 
 #: Réglage de société (`parametres_paie.methode_retenue_absence`) : sans lui, une
 #: absence se retient au taux de base.
-METHODE_RETENUE_TAUX_DE_BASE = "taux_de_base"
-METHODE_RETENUE_HORAIRE_REEL = "horaire_reel"
+from app.modules.payroll.engine.methode_retenue_absence import (  # noqa: E402
+    METHODE_RETENUE_HORAIRE_REEL,
+    METHODE_RETENUE_TAUX_DE_BASE,
+)
 #: Début du type d'un jour retenu au taux d'absence.
 TYPES_RETENUS = ("absence_injustifiee", "absence_non_remuneree", "arret")
 

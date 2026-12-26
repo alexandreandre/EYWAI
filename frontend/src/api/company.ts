@@ -97,6 +97,8 @@ export interface CompanyDetails {
     bulletins_mise_a_disposition_jour?: number | null;
     /** Congés payés : le plus favorable chaque mois (absent) ou le maintien chaque mois. */
     valorisation_conges?: ValorisationConges | null;
+    /** Retenue d'une absence : lissée (absent) ou réelle (heures ou jours ouvrés du mois). */
+    methode_retenue_absence?: MethodeRetenueAbsence | null;
     /** Arrondi des arrivées et des départs des relevés importés ; absent = aucun. */
     arrondi_pointages?: ArrondiPointages | null;
   };
@@ -120,6 +122,9 @@ export type DatePaiement = "dernier_jour_du_mois" | "arrete_des_variables";
 
 /** Valeurs de `settings.valorisation_conges` (CP-MAINT) ; absent = le plus favorable. */
 export type ValorisationConges = "plus_favorable" | "maintien";
+
+/** Valeurs de `settings.methode_retenue_absence` (D4) ; absent = lissée. */
+export type MethodeRetenueAbsence = "taux_de_base" | "horaire_reel";
 
 /** `settings.arrondi_pointages` : heures « HH:MM », pauses en minutes, jours « lundi »… */
 export interface ArrondiPointages {
@@ -247,6 +252,8 @@ export type CompanyDetailsUpdate = Partial<
   bulletins_mise_a_disposition_jour?: number | null;
   /** null retire la clé : le plus favorable chaque mois. */
   valorisation_conges?: ValorisationConges | null;
+  /** null retire la clé : la retenue lissée. */
+  methode_retenue_absence?: MethodeRetenueAbsence | null;
   /** null retire la clé : les relevés importés gardent leurs heures. */
   arrondi_pointages?: ArrondiPointages | null;
 };
