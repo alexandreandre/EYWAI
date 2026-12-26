@@ -30,6 +30,19 @@ class ContactDeclarationIn(BaseModel):
     code_destinataire: str = "01"
 
 
+class ContratComplementaireIn(BaseModel):
+    """Un contrat du bloc S21.G00.15 (les autres clés reprises d'une DSN sont gardées)."""
+
+    model_config = {"extra": "allow"}
+
+    reference: str = ""
+    organisme: str = ""
+    delegataire: str = ""
+    nature: str = ""
+    ordre: str = ""
+    libelle: str = ""
+
+
 class ParametrageDsnUpdate(BaseModel):
     emetteur_siren: Optional[str] = None
     emetteur_nic: Optional[str] = None
@@ -46,6 +59,7 @@ class ParametrageDsnUpdate(BaseModel):
     urssaf_siret: Optional[str] = None
     urssaf_iban: Optional[str] = None
     urssaf_bic: Optional[str] = None
+    organismes_complementaires: Optional[List[ContratComplementaireIn]] = None
 
 
 class ParametrageDsnResponse(BaseModel):
@@ -69,6 +83,7 @@ class ParametrageDsnResponse(BaseModel):
     urssaf_bic: str = ""
     nombre_versements: int = 0
     nombre_organismes_complementaires: int = 0
+    organismes_complementaires: List[Dict[str, Any]] = Field(default_factory=list)
     source: str = ""
     source_fichier: Optional[str] = None
     source_date: Optional[str] = None
@@ -154,3 +169,36 @@ async def reprendre_parametrage_dsn(
     fusion = parametrage.fusionner_reprise(_charger(cid), repris)
     settings_repository.enregistrer(cid, fusion, updated_by=current_user.id)
     return ParametrageDsnResponse(**parametrage.resume(societe, fusion))
+
+
+class FicheOcResponse(BaseModel):
+    contrats: List[Dict[str, Any]] = Field(default_factory=list)
+    lignes: List[Dict[str, Any]] = Field(default_factory=list)
+    pages: int = 0
+    avertissements: List[str] = Field(default_factory=list)
+
+
+@router.post("/fiche-oc", response_model=FicheOcResponse)
+async def lire_fiche_parametrage_oc(
+    file: UploadFile = File(...),
+    company_id: Optional[str] = Query(None),
+    current_user: _Utilisateur = Depends(get_current_user),
+) -> FicheOcResponse:
+    """Lit une fiche de paramétrage d'organisme (PDF, JPG, PNG) : la proposition seule,
+    rien n'est écrit (lot OC du 26/12/2026)."""
+    from app.modules.dsn_export.application.lecture_fiche_oc import (
+        LectureFicheImpossible,
+        lire_fiche_oc,
+    )
+
+    cid = _societe_cible(company_id, current_user)
+    _exiger_rh(current_user, cid)
+    contenu = await file.read()
+    if not contenu:
+        raise HTTPException(status_code=400, detail="Fichier vide.")
+    if len(contenu) > TAILLE_MAX_FICHIER:
+        raise HTTPException(status_code=413, detail="Fichier trop volumineux.")
+    try:
+        return FicheOcResponse(**lire_fiche_oc(contenu, file.filename or "fiche.pdf"))
+    except LectureFicheImpossible as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

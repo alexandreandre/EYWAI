@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import { useConfirmation } from '@/hooks/useConfirmation';
 import { pluriel } from '@/lib/pluriel';
+import { ContratsComplementairesSection } from '@/features/company/components/ContratsComplementairesSection';
 import { AlertTriangle, CheckCircle2, FileUp, Plus, Send, Trash2 } from 'lucide-react';
 
 function contactVide(): ContactDeclaration {
@@ -303,6 +304,8 @@ export default function DsnParametrageCard({ readOnly = false }: { readOnly?: bo
             </Button>
           </div>
         )}
+
+        <ContratsComplementairesSection data={data} readOnly={Boolean(readOnly)} queryKey={queryKey} />
       </CardContent>
     </Card>
   );

@@ -27,6 +27,7 @@ import dataclasses
 import re
 from typing import Any, Dict, List, Mapping, Optional
 
+from app.modules.dsn_export.domain.contrats_complementaires import contrats_saisis
 from app.modules.dsn_export.domain.conformance import lire_rubriques
 from app.shared.utils.iban import iban_problem, normalize_iban
 from app.modules.dsn_export.domain.settings import (
@@ -123,6 +124,7 @@ def resume(societe: Mapping[str, Any], parametres: DsnSettings) -> Dict[str, Any
         "urssaf_bic": str(urssaf.get("bic") or ""),
         "nombre_versements": len(parametres.versements),
         "nombre_organismes_complementaires": len(parametres.organismes_complementaires),
+        "organismes_complementaires": [dict(c) for c in parametres.organismes_complementaires],
         "source": parametres.source,
         "source_fichier": parametres.source_fichier or None,
         "source_date": parametres.source_date or None,
@@ -171,6 +173,11 @@ def appliquer_modifications(
         valeurs["contacts_declaration"] = _contacts(modifications.get("contacts_declaration"))
     if any(champ in modifications for champ in CHAMPS_URSSAF):
         valeurs["versements"] = _versements_avec_urssaf(parametres.versements, modifications)
+    if "organismes_complementaires" in modifications:
+        # Contrats saisis à la main (lot OC) : la liste envoyée remplace l'ancienne.
+        valeurs["organismes_complementaires"] = contrats_saisis(
+            modifications.get("organismes_complementaires") or []
+        )
     return dataclasses.replace(parametres, **valeurs)
 
 
@@ -266,6 +273,15 @@ def erreurs_de_saisie(
                 erreurs.append(f"Prélèvement Urssaf : {probleme}")
         if urssaf.get("bic") and not _BIC.match(str(urssaf["bic"])):
             erreurs.append("Le BIC du prélèvement Urssaf compte 8 ou 11 caractères.")
+    if modifications is not None and "organismes_complementaires" in modifications:
+        ordres = [str(c.get("ordre") or "") for c in parametres.organismes_complementaires]
+        if len(ordres) != len(set(ordres)):
+            erreurs.append(
+                "Deux contrats complémentaires ont le même ordre : les blocs des salariés "
+                "ne sauraient pas lequel viser."
+            )
+        if any(not str(c.get("organisme") or "") for c in parametres.organismes_complementaires):
+            erreurs.append("Chaque contrat complémentaire a besoin du code de son organisme.")
     return erreurs
 
 
