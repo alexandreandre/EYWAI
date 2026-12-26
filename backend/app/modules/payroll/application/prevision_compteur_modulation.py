@@ -43,6 +43,9 @@ class PrevisionCompteur:
     sortie: bool
     #: Heures sup saisies à la main : elles seules sont payées.
     heures_saisies: bool
+    #: Dernier mois de la période de modulation : solde payé, manque effacé.
+    fin_de_periode: bool = False
+    manque_efface: float = 0.0
 
     @property
     def paye(self) -> float:
@@ -172,6 +175,8 @@ def prevoir_le_compteur(
         plafond=plafond,
         sortie=bool(bilan.get("sortie")),
         heures_saisies=heures_declarees is not None,
+        fin_de_periode=compteur.fin_de_periode,
+        manque_efface=compteur.manque_efface,
     )
 
 
@@ -236,6 +241,12 @@ def phrase_du_compteur(prevision: PrevisionCompteur) -> str:
             paye += f" (dont {_h(prevision.paye_50)} à 50 %)"
         if prevision.sortie:
             paye += ", tout le compteur étant payé au départ"
+        elif prevision.fin_de_periode:
+            paye += ", tout le compteur étant payé en fin de période de modulation"
+    elif prevision.fin_de_periode:
+        paye = "fin de la période de modulation, rien à payer"
+        if prevision.manque_efface > 0:
+            paye += f" : le manque de {_h(prevision.manque_efface)} est effacé, sans retenue"
     elif prevision.plafond is None:
         paye = "rien à payer, le salarié est réglé « toujours au compteur »"
     else:

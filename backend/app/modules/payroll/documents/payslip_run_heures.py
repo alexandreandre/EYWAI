@@ -1373,8 +1373,13 @@ def run_payslip_generation_heures(
             contexte.alertes_baremes.append(alerte_periode)
         from app.modules.modulation.domain.compteur_reporte import (
             CLE_BILAN_DES_SEMAINES,
+            alerte_fin_de_periode,
             alerte_repos_non_comptes,
         )
+
+        alerte_fin = alerte_fin_de_periode(modulation_result.compteur_reporte)
+        if alerte_fin is not None and isinstance(contexte.alertes_baremes, list):
+            contexte.alertes_baremes.append(alerte_fin)
 
         bilan_du_mois = saisie_du_mois.get(CLE_BILAN_DES_SEMAINES) or {}
         alerte_repos = alerte_repos_non_comptes(

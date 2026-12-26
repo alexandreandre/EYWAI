@@ -15,6 +15,16 @@ Cartol, feuille « 3-Heures supplémentaires » de 05/2025) :
   le compteur revient au plafond ; sinon rien n'est payé et le compteur est
   reporté tel quel.
 
+Fin de la période de modulation (CCN métallurgie, art. 101.5.2 : en fin de
+période, les heures au-delà de la moyenne sont payées en heures sup ; un manque
+ne réduit pas le salaire) : le bulletin du dernier mois de la période paie tout
+le solde positif et remet le compteur à 0, manque compris. La période se lit
+sur `reference_period_months` (1 à 12) et le mois de `cycle_start_week_iso`
+(janvier sans date). Cartol : 12 mois à partir de janvier, l'année civile
+(bulletins Quadra de 2026, `periode-modulation-cartol-26-12.md`). Un salarié
+réglé « toujours au compteur » garde son solde : l'alerte du bulletin dit
+qu'il est à régler (payé ou pris en repos).
+
 Réglage, sans migration : `hs_routing_policy = account_all`,
 `account_credit_source = surplus_over_modulated` (« surplus au-delà du
 modulé »), `max_account_balance_hours` = le plafond. Les autres réglages ne
@@ -46,6 +56,28 @@ def est_compteur_reporte(settings: Any) -> bool:
         and getattr(settings, "account_credit_source", None) == "surplus_over_modulated"
         and isinstance(getattr(settings, "max_account_balance_hours", None), (int, float))
     )
+
+
+def fin_de_periode_de_modulation(year: int, month: int, settings: Any) -> bool:
+    """Le mois de paie `month` est-il le dernier de sa période de modulation ?
+
+    Période de `reference_period_months` mois (1 à 12) qui commence au mois de
+    `cycle_start_week_iso` (janvier sans date). Avec une date de départ, les
+    périodes se comptent depuis elle (une période de 5 mois ne retombe pas
+    chaque année sur les mêmes mois) ; avant elle, aucune fin."""
+    try:
+        n = int(getattr(settings, "reference_period_months", 12) or 12)
+    except (TypeError, ValueError):
+        n = 12
+    n = min(max(n, 1), 12)
+    depart = getattr(settings, "cycle_start_week_iso", None)
+    if isinstance(depart, date):
+        rang = (int(year) * 12 + int(month)) - (depart.year * 12 + depart.month)
+        if rang < 0:
+            return False
+    else:
+        rang = int(month) - 1
+    return (rang + 1) % n == 0
 
 
 def s_applique_au_compteur_reporte(duree_hebdo: Any) -> bool:
@@ -346,6 +378,50 @@ def alerte_repos_non_comptes(jours: list[str] | list[date]) -> dict[str, Any] | 
     }
 
 
+CODE_ALERTE_FIN_DE_PERIODE = "modulation_fin_de_periode"
+
+
+def alerte_fin_de_periode(detail: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """L'alerte du bulletin du dernier mois de la période de modulation : ce qui
+    a été payé et effacé, ou le solde à régler d'un salarié « toujours au
+    compteur ». None hors fin de période."""
+    if not isinstance(detail, Mapping) or not detail.get("fin_de_periode"):
+        return None
+    if detail.get("plafond") is None:
+        solde = float(detail.get("solde_apres") or 0.0)
+        if solde == 0:
+            return None
+        message = (
+            f"Fin de la période de modulation : {_heures(solde)} restent au compteur de ce "
+            "salarié réglé « toujours au compteur ». À régler : heures sup payées "
+            "(saisie du mois) ou repos à prendre."
+        )
+    else:
+        paye = round(float(detail.get("paye_25") or 0.0) + float(detail.get("paye_50") or 0.0), 2)
+        efface = float(detail.get("manque_efface") or 0.0)
+        morceaux = []
+        if paye > 0:
+            morceaux.append(f"{_heures(paye)} payées en heures sup")
+        if efface > 0:
+            morceaux.append(f"manque de {_heures(efface)} effacé, sans retenue")
+        message = (
+            "Fin de la période de modulation : compteur soldé"
+            + (f" ({', '.join(morceaux)})" if morceaux else "")
+            + ", il repart de 0."
+        )
+    return {
+        "code": CODE_ALERTE_FIN_DE_PERIODE,
+        "critique": False,
+        "severity": "info",
+        "message": message,
+        "donnee_non_officielle": False,
+    }
+
+
+def _heures(h: float) -> str:
+    return f"{h:.2f}".replace(".", ",") + " h"
+
+
 def repartir_la_semaine(total: float, duree_hebdo: float) -> tuple[float, float]:
     """(25 %, 50 %) d'une semaine : 25 % = min(total, 43 − contrat), négatif
     compris ; 50 % = ce qui dépasse."""
@@ -391,6 +467,10 @@ class CompteurDuMois:
     paye_50: float
     solde_apres: float
     semaines: list[dict[str, Any]] = field(default_factory=list)
+    #: Dernier mois de la période : le solde a été réglé (payé, manque effacé).
+    fin_de_periode: bool = False
+    #: Manque effacé en fin de période (heures, positif), jamais retenu.
+    manque_efface: float = 0.0
 
     @property
     def heures_du_mois(self) -> float:
@@ -414,8 +494,14 @@ def compteur_du_mois(
     *,
     paye_impose: tuple[float, float] | None = None,
     semaines: list[dict[str, Any]] | None = None,
+    fin_de_periode: bool = False,
 ) -> CompteurDuMois:
     """Le compteur du mois et les heures sup qu'il paie.
+
+    `fin_de_periode` : dernier mois de la période de modulation ; tout le solde
+    positif est payé (le 50 % du mois d'abord) et le compteur revient à 0, un
+    manque aussi, sans retenue. Sans effet pour « toujours au compteur »
+    (`plafond` None) et pour des heures saisies à la main.
 
     `plafond` None : tout reste au compteur, rien n'est payé (salarié réglé
     « toujours au compteur »).
@@ -425,6 +511,21 @@ def compteur_du_mois(
     heures_25 = round(float(heures_25 or 0.0), 2)
     heures_50 = round(max(float(heures_50 or 0.0), 0.0), 2)
     compteur = round(solde_avant + heures_25 + heures_50, 2)
+    if fin_de_periode and paye_impose is None and plafond is not None:
+        paye = round(max(compteur, 0.0), 2)
+        p50 = round(min(heures_50, paye), 2)
+        p25 = round(paye - p50, 2)
+        return CompteurDuMois(
+            solde_avant=solde_avant,
+            heures_25=heures_25,
+            heures_50=heures_50,
+            paye_25=p25,
+            paye_50=p50,
+            solde_apres=0.0,
+            semaines=list(semaines or []),
+            fin_de_periode=True,
+            manque_efface=round(max(-compteur, 0.0), 2),
+        )
     if paye_impose is not None:
         p25 = round(max(float(paye_impose[0] or 0.0), 0.0), 2)
         p50 = round(max(float(paye_impose[1] or 0.0), 0.0), 2)

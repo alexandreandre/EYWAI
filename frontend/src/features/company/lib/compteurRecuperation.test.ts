@@ -3,8 +3,7 @@ import {
   compteurUneHeurePourUne,
   etatInterrupteurCompteur,
   phraseCompteurCoupe,
-  reglageCompteur,
-} from './compteurRecuperation';
+  reglageCompteur, dateDeDepartPeriode, moisDeDepartPeriode, moisDeFinDePeriode } from './compteurRecuperation';
 
 describe('etatInterrupteurCompteur', () => {
   it('heures sup payées, compteur coupé : allumable', () => {
@@ -124,5 +123,24 @@ describe('compteurUneHeurePourUne', () => {
     expect(compteurUneHeurePourUne({ ...REPORTE, max_account_balance_hours: null })).toBe(false);
     expect(compteurUneHeurePourUne({ ...REPORTE, hour_account_enabled: false })).toBe(false);
     expect(compteurUneHeurePourUne(undefined)).toBe(false);
+  });
+});
+
+describe('période de modulation (M1, 26/12)', () => {
+  it('lit le mois de départ, janvier sans date', () => {
+    expect(moisDeDepartPeriode(null)).toBe(1);
+    expect(moisDeDepartPeriode('2026-09-01')).toBe(9);
+  });
+  it('enregistre la dernière occurrence du mois choisi', () => {
+    const le26decembre = new Date(2026, 11, 26);
+    expect(dateDeDepartPeriode(1, le26decembre)).toBe('2026-01-01');
+    expect(dateDeDepartPeriode(12, le26decembre)).toBe('2026-12-01');
+    expect(dateDeDepartPeriode(3, new Date(2026, 1, 10))).toBe('2025-03-01');
+  });
+  it('dit les mois de fin de période', () => {
+    expect(moisDeFinDePeriode(12, 1)).toEqual([12]);
+    expect(moisDeFinDePeriode(3, 1)).toEqual([3, 6, 9, 12]);
+    expect(moisDeFinDePeriode(6, 9)).toEqual([2, 8]);
+    expect(moisDeFinDePeriode(1, 1)).toHaveLength(12);
   });
 });

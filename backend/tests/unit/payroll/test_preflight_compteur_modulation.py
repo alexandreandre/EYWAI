@@ -42,6 +42,21 @@ def _prevision(**champs) -> PrevisionCompteur:
 
 
 class TestPhraseDuCompteur:
+    def test_fin_de_periode_tout_est_paye(self):
+        prevision = _prevision(paye_25=36.58, solde_apres=0.0, fin_de_periode=True)
+        assert phrase_du_compteur(prevision).endswith(
+            "36,58 h à payer en heures sup, tout le compteur étant payé en fin de période de modulation."
+        )
+
+    def test_fin_de_periode_un_manque_est_efface(self):
+        prevision = _prevision(
+            solde_avant=2.0, heures_du_mois=-7.01, paye_25=0.0, solde_apres=0.0,
+            fin_de_periode=True, manque_efface=5.01,
+        )
+        assert phrase_du_compteur(prevision).endswith(
+            "fin de la période de modulation, rien à payer : le manque de 5,01 h est effacé, sans retenue."
+        )
+
     def test_compteur_plein_tout_est_paye(self):
         assert phrase_du_compteur(_prevision()) == (
             "Compteur de modulation : 14 h au début, +22,58 h sur la période, "

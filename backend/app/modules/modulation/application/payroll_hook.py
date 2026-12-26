@@ -268,6 +268,7 @@ def compteur_reporte_du_mois(
     s'en sert pour dire ce qui sera payé (une seule fonction pour les deux)."""
     from app.modules.modulation.domain.compteur_reporte import (
         compteur_du_mois,
+        fin_de_periode_de_modulation,
         mouvements_du_compteur,
     )
     from app.modules.modulation.domain.hour_account_rules import (
@@ -296,6 +297,8 @@ def compteur_reporte_du_mois(
         plafond,
         paye_impose=heures_declarees,
         semaines=list(bilan.get("semaines") or []),
+        # Au départ, le plafond à 0 paie déjà tout : la fin de période n'y change rien.
+        fin_de_periode=fin_de_periode_de_modulation(year, month, settings),
     )
     return compteur, plafond
 
@@ -354,7 +357,17 @@ def _appliquer_le_compteur_reporte(
         "solde_apres": compteur.solde_apres,
         "plafond": plafond,
         "semaines": semaines,
+        **(
+            {"fin_de_periode": True, "manque_efface": compteur.manque_efface}
+            if compteur.fin_de_periode
+            else {}
+        ),
     }
+    from app.modules.modulation.domain.compteur_reporte import fin_de_periode_de_modulation
+
+    if plafond is None and fin_de_periode_de_modulation(year, month, settings):
+        # « Toujours au compteur » : rien n'est payé d'office, l'alerte le dit.
+        detail["fin_de_periode"] = True
     movement_ids: list[str] = []
     variation = compteur.mouvement
     if persister and variation != 0:

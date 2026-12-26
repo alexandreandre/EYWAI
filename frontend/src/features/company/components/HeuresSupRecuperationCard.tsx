@@ -13,7 +13,16 @@ import { useToast } from '@/hooks/use-toast';
 import { getUserErrorMessage } from '@/lib/errorMessages';
 import { queryKeys } from '@/lib/queryKeys';
 import { phraseSalariesReglePropre } from '@/features/employee-detail/components/regleHeuresSup';
-import { compteurUneHeurePourUne, etatInterrupteurCompteur, reglageCompteur } from '../lib/compteurRecuperation';
+import {
+  compteurUneHeurePourUne,
+  dateDeDepartPeriode,
+  DUREES_PERIODE_MODULATION,
+  etatInterrupteurCompteur,
+  moisDeDepartPeriode,
+  moisDeFinDePeriode,
+  MOIS_DE_L_ANNEE,
+  reglageCompteur,
+} from '../lib/compteurRecuperation';
 
 type Choix = 'payees' | 'premieres' | 'compteur';
 
@@ -51,6 +60,12 @@ export default function HeuresSupRecuperationCard() {
   const [choix, setChoix] = useState<Choix>(actuel);
   const [plafond, setPlafond] = useState('');
   const [premieres, setPremieres] = useState(HEURES_PAR_DEFAUT);
+  const [duree, setDuree] = useState(12);
+  const [moisDepart, setMoisDepart] = useState(1);
+  useEffect(() => {
+    setDuree(data?.reference_period_months ?? 12);
+    setMoisDepart(moisDeDepartPeriode(data?.cycle_start_week_iso));
+  }, [data?.reference_period_months, data?.cycle_start_week_iso]);
   useEffect(() => {
     setChoix(actuel);
     setPlafond(
@@ -88,6 +103,10 @@ export default function HeuresSupRecuperationCard() {
         max_account_balance_hours: plafondSaisi,
         recovery_absence_enabled: true,
         recovery_debit_timing: 'on_validation',
+        // Compteur de modulation : la période (fin = solde payé, compteur à 0).
+        ...(choix === 'compteur' && compteurUneHeurePourUne(data)
+          ? { reference_period_months: duree, cycle_start_week_iso: dateDeDepartPeriode(moisDepart) }
+          : {}),
       });
     },
     onSuccess: (saved) => {
@@ -203,6 +222,47 @@ export default function HeuresSupRecuperationCard() {
               <p className="text-xs text-destructive">
                 Indiquez un nombre d’heures, ou laissez vide pour ne pas mettre de plafond.
               </p>
+            ) : null}
+            {choix === 'compteur' && compteurUneHeurePourUne(data) ? (
+              <div className="space-y-1" data-testid="periode-modulation">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label htmlFor="hs-periode-duree">Période de modulation :</Label>
+                  <select
+                    id="hs-periode-duree"
+                    className="h-8 rounded-md border bg-background px-2"
+                    value={duree}
+                    onChange={(e) => setDuree(Number(e.target.value))}
+                  >
+                    {DUREES_PERIODE_MODULATION.map((n) => (
+                      <option key={n} value={n}>
+                        {n} mois
+                      </option>
+                    ))}
+                  </select>
+                  <Label htmlFor="hs-periode-depart">à partir de</Label>
+                  <select
+                    id="hs-periode-depart"
+                    className="h-8 rounded-md border bg-background px-2"
+                    value={moisDepart}
+                    onChange={(e) => setMoisDepart(Number(e.target.value))}
+                  >
+                    {MOIS_DE_L_ANNEE.map((nom, i) => (
+                      <option key={nom} value={i + 1}>
+                        {nom}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Fin de période sur la paie de{' '}
+                  {moisDeFinDePeriode(duree, moisDepart)
+                    .map((m) => MOIS_DE_L_ANNEE[m - 1])
+                    .join(', ')}
+                  {' '}: tout le solde positif est payé en heures sup et le compteur repart de 0 ; un manque est
+                  effacé, sans retenue (convention de la métallurgie, art. 101.5.2). Un salarié réglé « toujours
+                  au compteur » garde son solde, signalé sur son bulletin.
+                </p>
+              </div>
             ) : null}
             {actuel === 'payees' ? (
               <p className="text-xs text-muted-foreground">

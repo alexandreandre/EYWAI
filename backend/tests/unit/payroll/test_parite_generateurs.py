@@ -333,6 +333,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
             "repos de modulation non comptés (10/12) : heures seulement, le forfait "
             "jours n'a pas de compteur d'heures"
         ),
+        "alerte_fin_de_periode": (
+            "fin de la période de modulation (26/12) : heures seulement, le forfait "
+            "jours n'a pas de compteur d'heures"
+        ),
         "heures_en_texte": (
             "solde du compteur de modulation reporté : heures seulement, le forfait "
             "jours n'a pas de compteur d'heures"

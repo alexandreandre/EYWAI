@@ -114,3 +114,37 @@ export function compteurUneHeurePourUne(
     typeof reglages.max_account_balance_hours === 'number'
   );
 }
+
+/** Durées de période de modulation proposées (mois) : elles divisent l'année. */
+export const DUREES_PERIODE_MODULATION = [1, 2, 3, 4, 6, 12] as const;
+
+export const MOIS_DE_L_ANNEE = [
+  'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+  'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
+] as const;
+
+/** Mois de départ de la période (1 à 12), lu sur `cycle_start_week_iso` ; janvier sans date. */
+export function moisDeDepartPeriode(cycleStart: string | null | undefined): number {
+  const mois = Number(String(cycleStart ?? '').slice(5, 7));
+  return Number.isInteger(mois) && mois >= 1 && mois <= 12 ? mois : 1;
+}
+
+/**
+ * Date de départ à enregistrer pour un mois choisi : le 1er de ce mois, sa
+ * dernière occurrence (cette année, ou l'an dernier s'il n'est pas encore venu).
+ * Le moteur compte les périodes depuis elle (`fin_de_periode_de_modulation`).
+ */
+export function dateDeDepartPeriode(mois: number, aujourdhui: Date = new Date()): string {
+  const annee = mois <= aujourdhui.getMonth() + 1 ? aujourdhui.getFullYear() : aujourdhui.getFullYear() - 1;
+  return `${annee}-${String(mois).padStart(2, '0')}-01`;
+}
+
+/** Les mois de paie (1 à 12) qui finissent une période, pour la phrase de l'écran. */
+export function moisDeFinDePeriode(duree: number, moisDepart: number): number[] {
+  const n = Math.min(Math.max(Math.trunc(duree) || 12, 1), 12);
+  const fins: number[] = [];
+  for (let rang = 0; rang < 12; rang += 1) {
+    if ((rang + 1) % n === 0) fins.push(((moisDepart - 1 + rang) % 12) + 1);
+  }
+  return fins.sort((a, b) => a - b);
+}
