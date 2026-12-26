@@ -212,6 +212,7 @@ describe('requêtes de la paie : jamais persistées', () => {
   // Le 29/09, la liste des bulletins restaurée du cache de 24 h montrait des
   // bulletins déjà supprimés ou remplacés : l'écran ne disait pas qu'elle était périmée.
   const NON_PERSISTEES: Record<string, QueryKey> = {
+  contratsComplementaires: ['dsn-parametrage'],
     'bulletins du salarié (paie, fiche)': queryKeys.employeePayslips('co-1', 'e1'),
     'mes bulletins (espace salarié)': [...queryKeys.employeeDashboard('u1'), 'payslips'],
     'comparaison d’un bulletin': queryKeys.payslipComparison('ps-1'),

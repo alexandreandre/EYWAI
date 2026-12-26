@@ -37,6 +37,7 @@ from app.modules.payroll.application.monthly_specificites import (
 )
 from app.modules.payroll.domain.empreinte_entrees import (
     MESSAGE_A_REGENERER,
+    PARTIE_COMPTEUR,
     PARTIE_FICHE,
     a_recalculer,
     construire_entrees,
@@ -54,6 +55,7 @@ from app.modules.payroll.domain.empreinte_entrees import (
     parties_changees,
     poser_empreinte,
     poser_empreinte_complementaire,
+    solde_lu,
 )
 from app.modules.payroll.infrastructure.empreinte_entrees_queries import (
     Complements,
@@ -62,6 +64,7 @@ from app.modules.payroll.infrastructure.empreinte_entrees_queries import (
     lire_complements,
     lire_empreintes_des_bulletins,
     lire_lectures_salarie,
+    lire_mouvements_du_compteur,
     poser_empreintes_verifiees,
 )
 from app.shared.domain.employment_rules import (
@@ -1035,6 +1038,43 @@ def du_contrat_range(ligne: Mapping[str, Any]) -> bool:
     return bool(ligne.get("contract_period_id"))
 
 
+def _avec_le_compteur(
+    employee_id: str, lectures: LecturesEmpreinte | None, lignes: Iterable[Mapping[str, Any]]
+) -> LecturesEmpreinte | None:
+    """Les mouvements du compteur de modulation, lus une fois, et seulement si un
+    bulletin en dépend. Illisibles : rien n'est dit sur le compteur."""
+    if lectures is None or all(solde_lu(l.get("compteur_solde_avant")) is None for l in lignes):
+        return lectures
+    try:
+        return replace(lectures, mouvements_compteur=lire_mouvements_du_compteur(employee_id))
+    except Exception:  # noqa: BLE001 — un avertissement, jamais une garde de calcul
+        logger.warning("Compteur de modulation illisible (%s)", employee_id, exc_info=True)
+        return lectures
+
+
+def _solde_du_compteur(
+    lectures: LecturesEmpreinte, ligne: Mapping[str, Any], year: int, month: int
+) -> float | None:
+    """Le solde d'où partirait ce bulletin aujourd'hui ; None s'il n'a pas de
+    compteur de modulation, ou si le compteur n'a pas pu être lu."""
+    if lectures.mouvements_compteur is None or solde_lu(ligne.get("compteur_solde_avant")) is None:
+        return None
+    from app.modules.modulation.domain.compteur_reporte import solde_avant_la_paie_du_mois
+
+    return solde_avant_la_paie_du_mois(lectures.mouvements_compteur, year, month)
+
+
+def _compteur_change(
+    lectures: LecturesEmpreinte, ligne: Mapping[str, Any], year: int, month: int
+) -> bool:
+    """Un mois d'avant refait, ou une correction à la main, a changé le compteur
+    depuis le calcul : les heures payées ce mois-ci peuvent être fausses, sans
+    qu'aucun planning, fiche ni cumul de ce bulletin n'ait bougé (27/12/2026)."""
+    actuel = _solde_du_compteur(lectures, ligne, year, month)
+    garde = solde_lu(ligne.get("compteur_solde_avant"))
+    return actuel is not None and garde is not None and abs(actuel - garde) >= 0.005
+
+
 def _etats_par_mois(
     lectures: LecturesEmpreinte | None, lignes: Iterable[Mapping[str, Any]]
 ) -> dict[tuple[int, int], EtatDuBulletin]:
@@ -1106,6 +1146,10 @@ def _etats_par_mois(
             if valide and entrees_changees:
                 # Le hash global ne dit pas si c'est la fiche : on ne sait pas.
                 entrees_changees = None
+        if _compteur_change(lectures, ligne, annee, mois):
+            changees = (*(changees or ()), PARTIE_COMPTEUR)
+            entrees_changees = True
+            hors_du_mois = False
         etats[periode] = EtatDuBulletin(
             empreinte_actuelle=actuelle,
             entrees_changees=entrees_changees,
@@ -1393,6 +1437,7 @@ def _verifier_les_valides(
             actuelles,
             empreinte_cumuls(cumuls_precedents),
             empreinte_cumuls(cumuls_du_mois),
+            _solde_du_compteur(lectures, ligne, annee, mois),
         )
         with _VERROU_VERDICTS:
             connu = cle in _VERDICTS
@@ -1403,7 +1448,9 @@ def _verifier_les_valides(
         if not connu:
             if a_lancer:
                 ecriture = None
-                if persister and ecritures_permises() and ligne.get("id"):
+                # Le seul compteur a changé : aucune empreinte n'est à reposer.
+                a_reposer = set(etat.parties_changees or ()) != {PARTIE_COMPTEUR}
+                if persister and a_reposer and ecritures_permises() and ligne.get("id"):
                     # Les parties qu'un validé ignore (fiche, réglages société)
                     # gardent leur empreinte d'origine : rien n'est dit sur elles.
                     parties = {
@@ -1468,6 +1515,7 @@ def etat_dans_la_chaine(employee_id: str, year: int, month: int) -> EtatDuBullet
     lectures = lire_lectures_salarie(employee_id, periodes)
     if lectures is None:
         return None
+    lectures = _avec_le_compteur(employee_id, lectures, lignes)
     etats = _etats_par_mois(lectures, lignes)
     # L'écran du bulletin, la validation, les exports : le verdict sans écriture
     # (reposer les empreintes changerait la date d'un bulletin peut-être ouvert,
@@ -1488,7 +1536,7 @@ def annoter_a_recalculer(employee_id: str, lignes: list[dict[str, Any]]) -> list
     if not lignes:
         return lignes
     periodes = sorted({(int(l["year"]), int(l["month"])) for l in lignes})
-    lectures = lire_lectures_salarie(employee_id, periodes)
+    lectures = _avec_le_compteur(employee_id, lire_lectures_salarie(employee_id, periodes), lignes)
     try:
         etats = _etats_par_mois(lectures, lignes)
     except (KeyError, TypeError, ValueError):
@@ -1500,6 +1548,7 @@ def annoter_a_recalculer(employee_id: str, lignes: list[dict[str, Any]]) -> list
         copie.pop("empreinte_entrees", None)
         copie.pop("empreinte_cumuls_precedents", None)
         copie.pop("empreinte_complementaire", None)
+        copie.pop("compteur_solde_avant", None)
         try:
             periode = (int(copie["year"]), int(copie["month"]))
             etat = None if du_contrat_range(copie) else etats.get(periode)

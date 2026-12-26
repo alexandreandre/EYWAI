@@ -96,6 +96,9 @@ const SEGMENTS_NON_PERSISTES: ReadonlySet<string> = new Set([
   'my-planning',
   'my-planning-month',
   'schedules',
+  // Contrats complémentaires (réglages DSN) : restaurés juste après « Enregistrer »,
+  // ils montraient l'ancienne liste, comme si rien n'était enregistré (26/12).
+  'dsn-parametrage',
 ]);
 
 /** Vrai si la requête peut être restaurée au prochain démarrage. */

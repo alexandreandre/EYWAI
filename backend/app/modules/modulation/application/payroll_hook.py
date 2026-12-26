@@ -276,17 +276,12 @@ def compteur_reporte_du_mois(
     from app.modules.modulation.domain.compteur_reporte import (
         compteur_du_mois,
         fin_de_periode_de_modulation,
-        mouvements_du_compteur,
-    )
-    from app.modules.modulation.domain.hour_account_rules import (
-        mouvements_hors_paie_du_mois,
-        solde_au,
+        solde_avant_la_paie_du_mois,
     )
 
-    mouvements = mouvements_du_compteur(
-        mouvements_hors_paie_du_mois(repo.list_movements_for_employee(employee_id), year, month)
+    solde_avant = solde_avant_la_paie_du_mois(
+        repo.list_movements_for_employee(employee_id), year, month
     )
-    solde_avant = solde_au(mouvements, year, month)
     # Au départ du salarié, plus rien à garder : tout le solde positif est payé.
     # Salarié réglé « toujours au compteur » : tout y reste, sans plafond (la
     # « récup » de Quadra, sans paiement au-delà de 14 h).

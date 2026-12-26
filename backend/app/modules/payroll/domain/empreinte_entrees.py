@@ -261,6 +261,10 @@ CLE_EMPREINTE_COMPLEMENTAIRE = "empreinte_complementaire"
 #: du contrat en cours (la fiche est celle d'aujourd'hui, pas celle du mois).
 PARTIE_FICHE = "fiche"
 
+#: Le compteur de modulation reporté. Pas de hash : le bulletin garde le solde
+#: d'avant de son calcul (`solde_avant_du_bulletin`), comparé à celui d'aujourd'hui.
+PARTIE_COMPTEUR = "compteur_modulation"
+
 #: Phrase quand une seule partie a changé, et nom de la partie dans une liste.
 _PARTIES: dict[str, tuple[str, str]] = {
     "calendriers": ("Le planning a changé", "le planning"),
@@ -297,7 +301,23 @@ _PARTIES: dict[str, tuple[str, str]] = {
         "Le réglage d'activité partielle de la société a changé",
         "le réglage d'activité partielle",
     ),
+    PARTIE_COMPTEUR: ("Le compteur de modulation a changé", "le compteur de modulation"),
 }
+
+
+def solde_avant_du_bulletin(payslip_data: Mapping[str, Any] | None) -> float | None:
+    """Le solde du compteur de modulation dont le bulletin est parti ; None s'il
+    n'a pas de compteur reporté."""
+    valeur: Any = payslip_data
+    for cle in ("modulation_account", "compteur_reporte", "solde_avant"):
+        valeur = valeur.get(cle) if isinstance(valeur, Mapping) else None
+    return solde_lu(valeur)
+
+
+def solde_lu(valeur: Any) -> float | None:
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+        return None
+    return float(valeur)
 
 
 def empreinte_partie(valeur: Any) -> str:

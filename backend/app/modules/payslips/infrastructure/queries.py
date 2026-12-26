@@ -282,6 +282,7 @@ def get_employee_payslips(employee_id: str) -> list[dict[str, Any]]:
                 "empreinte_entrees": meta.get("empreinte_entrees"),
                 "empreinte_cumuls_precedents": meta.get("empreinte_cumuls_precedents"),
                 "empreinte_complementaire": meta.get("empreinte_complementaire"),
+                "compteur_solde_avant": meta.get("compteur_solde_avant"),
                 "regularisations": meta.get("regularisations", []),
                 "lignes_corrigees": meta.get("lignes_corrigees", []),
                 "corrections_en_attente": meta.get("corrections_en_attente", 0),

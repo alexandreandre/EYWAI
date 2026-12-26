@@ -124,6 +124,22 @@ def mouvements_du_compteur(mouvements: list[dict[str, Any]]) -> list[dict[str, A
     return [m for m in mouvements if not est_repos_de_modulation_pris(m)]
 
 
+def solde_avant_la_paie_du_mois(
+    mouvements: list[dict[str, Any]], annee: int, mois: int
+) -> float:
+    """Le solde dont part le bulletin du mois : tous les mouvements jusqu'à ce
+    mois, sauf ce que sa propre paie a posé. Une seule règle pour le calcul et
+    pour savoir si le compteur a changé depuis (« À recalculer »)."""
+    from app.modules.modulation.domain.hour_account_rules import (
+        mouvements_hors_paie_du_mois,
+        solde_au,
+    )
+
+    return solde_au(
+        mouvements_du_compteur(mouvements_hors_paie_du_mois(mouvements, annee, mois)), annee, mois
+    )
+
+
 def _lundi(d: date) -> date:
     return d - timedelta(days=d.weekday())
 

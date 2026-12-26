@@ -79,6 +79,9 @@ class LecturesEmpreinte:
     surcharges_fenetre: dict[tuple[int, int], date] = field(default_factory=dict)
     #: None : illisibles (les parties complémentaires ne se comparent pas).
     complements: Complements | None = None
+    #: Mouvements du compteur de modulation ; None : pas lus (aucun bulletin au
+    #: compteur) ou illisibles, le compteur ne se compare pas.
+    mouvements_compteur: list[dict[str, Any]] | None = None
 
 
 def _ids_mutuelle_de_la_fiche(employee: Mapping[str, Any]) -> list[str]:
@@ -233,8 +236,16 @@ _EMPREINTES_DES_BULLETINS = (
     "id, year, month, status, contract_period_id, "
     "empreinte_entrees:payslip_data->parametres->>empreinte_entrees, "
     "empreinte_cumuls_precedents:payslip_data->parametres->>empreinte_cumuls_precedents, "
-    "empreinte_complementaire:payslip_data->parametres->empreinte_complementaire"
+    "empreinte_complementaire:payslip_data->parametres->empreinte_complementaire, "
+    "compteur_solde_avant:payslip_data->modulation_account->compteur_reporte->solde_avant"
 )
+
+
+def lire_mouvements_du_compteur(employee_id: str) -> list[dict[str, Any]]:
+    """Les mouvements actifs du compteur du salarié, comme le bulletin les lit."""
+    from app.modules.modulation.infrastructure import repository as modulation
+
+    return modulation.list_movements_for_employee(str(employee_id))
 
 
 def lire_empreintes_des_bulletins(employee_id: str) -> list[dict[str, Any]]:

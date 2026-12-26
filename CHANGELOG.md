@@ -5,7 +5,15 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
-Branches `feat/a2612-lot5-9` (lots 1 à 10) et `feat/a2612-lot11-15` (lots 11 à 15), du 26/12/2026.
+Branche `feat/a2712-compteur-chaine`, du 27/12/2026.
+
+### Corrigé
+- Compteur de modulation : un mois refait, ou un compteur corrigé à la main, met « À recalculer » les bulletins des mois suivants qui en dépendent. Avant, décembre pouvait payer un ancien solde sans le dire.
+- Réglages DSN, « Contrats complémentaires » : recharger la page juste après « Enregistrer » ne montre plus l'ancienne liste.
+
+## paie-2026-12-26.1
+
+En ligne le 26/12/2026 (commit 22fa7d921).
 
 ### Ajouté
 - Barre latérale : « Exporter la paie » juste sous « Lancer la paie » ; après une validation de bulletins, le message propose l'export.
