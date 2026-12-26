@@ -51,6 +51,8 @@ export type UpdateEmployeePayload = {
   is_forfait_jour?: boolean | null;
   is_temps_partiel?: boolean;
   duree_hebdomadaire?: number;
+  /** La nouvelle durée vaut à partir de cette date (horaire daté) ; vide : le 1er du mois. */
+  temps_travail_a_partir_du?: string;
   classification_conventionnelle?: {
     groupe_emploi?: string;
     classe_emploi?: number;

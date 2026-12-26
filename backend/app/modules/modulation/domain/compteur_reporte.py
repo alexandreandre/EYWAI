@@ -180,7 +180,9 @@ def _absence_sans_horaire(p: Mapping[str, Any]) -> bool:
 
 
 def horaire_contractuel_par_jour(
-    planned_all: list[dict[str, Any]], duree_hebdo: float
+    planned_all: list[dict[str, Any]],
+    duree_hebdo: float,
+    duree_par_lundi: Mapping[date, float] | None = None,
 ) -> dict[date, float]:
     """L'horaire contractuel de chaque jour de travail prévu, au centième.
 
@@ -202,8 +204,9 @@ def horaire_contractuel_par_jour(
             continue
         par_semaine.setdefault(_lundi(d), []).append((d, heures))
     horaire: dict[date, float] = {}
-    plafond = float(duree_hebdo or 0.0)
-    for jours in par_semaine.values():
+    for lundi, jours in par_semaine.items():
+        # Horaire daté : la semaine coupée par un changement de durée a son seuil.
+        plafond = float((duree_par_lundi or {}).get(lundi, duree_hebdo) or 0.0)
         cumul = 0.0
         for d, heures in sorted(jours):
             retenu = max(0.0, min(heures, plafond - cumul)) if plafond > 0 else heures
@@ -225,6 +228,7 @@ def ecarts_des_semaines(
     *,
     contrat: tuple[date | None, date | None] = (None, None),
     mois_sans_pointage: Any = None,
+    duree_par_lundi: Mapping[date, float] | None = None,
 ) -> dict[date, float]:
     """Écart (fait − contractuel) de chaque semaine dont le lundi est dans la
     fenêtre, par lundi.
@@ -240,7 +244,7 @@ def ecarts_des_semaines(
     Hors contrat (avant l'entrée, après la sortie), rien ne compte.
     """
     debut, fin = fenetre
-    horaire = horaire_contractuel_par_jour(planned_all, duree_hebdo)
+    horaire = horaire_contractuel_par_jour(planned_all, duree_hebdo, duree_par_lundi)
     reel: dict[date, float] = {}
     for j in actual_all:
         d = _date(j)
@@ -447,11 +451,15 @@ class BilanDesSemaines:
         }
 
 
-def bilan_des_semaines(ecarts: Mapping[date, float], duree_hebdo: float) -> BilanDesSemaines:
+def bilan_des_semaines(
+    ecarts: Mapping[date, float],
+    duree_hebdo: float,
+    duree_par_lundi: Mapping[date, float] | None = None,
+) -> BilanDesSemaines:
     semaines = []
     h25 = h50 = 0.0
     for lundi, total in sorted(ecarts.items()):
-        a, b = repartir_la_semaine(total, duree_hebdo)
+        a, b = repartir_la_semaine(total, (duree_par_lundi or {}).get(lundi, duree_hebdo))
         semaines.append((lundi, round(total, 2), a, b))
         h25 += a
         h50 += b

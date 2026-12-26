@@ -22,6 +22,11 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from app.modules.payroll.engine.valorisation_conges import CLE_VALORISATION_CONGES, parametres_de_valorisation
 from app.modules.collective_agreements.domain.convention_datee import classification_du_mois
+from app.modules.employees.domain.duree_datee import (
+    CLE_DUREES,
+    fiche_du_mois as duree_du_mois_sur_la_fiche,
+    seuils_du_bulletin,
+)
 from app.shared.domain.effectif_seuils import effectif_retenu, palier_effectif
 from app.shared.pas_taux import zone_du_code_postal
 from app.modules.payroll.engine.baremes_loader import SEUIL_EFFECTIF_VERSEMENT_MOBILITE
@@ -139,9 +144,23 @@ def _fiche(
     """
     fiche = _extrait(employee, _CLES_FICHE)
     if year is not None and month is not None:
+        # Horaire daté : la durée du mois et, seulement s'il y en a, les seuils
+        # des semaines qui n'ont pas cette durée ; la liste des durées elle-même
+        # n'est pas hachée (une fiche sans changement daté garde son empreinte).
+        seuils = seuils_du_bulletin(fiche, year, month)
+        du_mois = duree_du_mois_sur_la_fiche(fiche, year, month)
+        fiche["duree_hebdomadaire"] = du_mois.get("duree_hebdomadaire")
+        fiche["is_temps_partiel"] = du_mois.get("is_temps_partiel")
+        if seuils:
+            fiche["seuils_dates"] = {lundi.isoformat(): v for lundi, v in sorted(seuils.items())}
         fiche["classification_conventionnelle"] = classification_du_mois(
             fiche.get("classification_conventionnelle"), year, month
         )
+    classification = fiche.get("classification_conventionnelle")
+    if isinstance(classification, Mapping) and CLE_DUREES in classification:
+        fiche["classification_conventionnelle"] = {
+            cle: valeur for cle, valeur in classification.items() if cle != CLE_DUREES
+        }
     specificites = fiche.get("specificites_paie")
     if isinstance(specificites, Mapping) and _SPECIFICITES_DSN_SEULE & specificites.keys():
         specificites = {

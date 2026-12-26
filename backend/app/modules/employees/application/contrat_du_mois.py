@@ -22,6 +22,10 @@ from typing import Any, Mapping
 
 from app.core.database import supabase
 from app.core.logging import get_logger
+from app.modules.employees.domain.duree_datee import (
+    fiche_du_mois as duree_du_mois_sur_la_fiche,
+    seuils_du_bulletin,
+)
 from app.modules.collective_agreements.domain.convention_datee import (
     fiche_a_la_date,
     fin_du_mois,
@@ -141,10 +145,29 @@ def fiche_du_mois(
     contract_period_id: str | None = None,
 ) -> dict[str, Any]:
     """La fiche sur laquelle le mois se calcule, avec la classification qui vaut
-    au dernier jour du mois (changement daté, `convention_datee`). Sans
-    changement daté, la classification est celle de la fiche, inchangée."""
+    au dernier jour du mois (changement daté, `convention_datee`), et la durée
+    hebdomadaire de ce jour-là (horaire daté, `duree_datee`). Sans changement
+    daté, la classification et la durée sont celles de la fiche, inchangées."""
     fiche = _fiche_du_contrat(employee, year, month, contract_period_id)
+    # La durée d'abord : la liste des durées d'avant est dans la classification
+    # de la fiche, que la classification datée peut remplacer par l'ancienne.
+    fiche = duree_du_mois_sur_la_fiche(fiche, year, month)
     return fiche_a_la_date(fiche, fin_du_mois(year, month))
+
+
+def seuils_dates_du_mois(
+    employee: Mapping[str, Any],
+    year: int,
+    month: int,
+    contract_period_id: str | None = None,
+) -> dict[date, float]:
+    """{lundi: seuil d'heures} des semaines du bulletin dont la durée n'est pas
+    celle du mois (horaire daté) ; vide sans changement daté."""
+    try:
+        fiche = _fiche_du_contrat(employee, year, month, contract_period_id)
+    except ValueError:
+        return {}
+    return seuils_du_bulletin(fiche, year, month)
 
 
 def _fiche_du_contrat(

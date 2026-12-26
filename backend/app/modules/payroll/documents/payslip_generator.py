@@ -134,7 +134,10 @@ from app.shared.domain.employment_rules import (
     is_forfait_jour,
     payslip_employment_period_block_reason,
 )
-from app.modules.employees.application.contrat_du_mois import fiche_du_mois
+from app.modules.employees.application.contrat_du_mois import (
+    fiche_du_mois,
+    seuils_dates_du_mois,
+)
 from app.modules.payroll.documents.bulletin_par_contrat import (
     suffixe_du_pdf,
     variables_du_bulletin,
@@ -1261,6 +1264,10 @@ def process_payslip_generation(
         # fiche que ce contrat avait (type, entrée, fin, durée…) [D4] ; dans un
         # mois partagé, le bulletin de l'ancien contrat la demande par sa clé [D3].
         try:
+            # Horaire daté : les semaines du bulletin dont la durée n'est pas celle
+            # du mois (35 h jusqu'au 30/09, 28 h dès le 01/10), lues sur la fiche
+            # entière avant que `fiche_du_mois` n'y pose la durée du mois.
+            seuils_dates = seuils_dates_du_mois(employee_data, year, month, contract_period_id)
             employee_data = fiche_du_mois(employee_data, year, month, contract_period_id)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1374,7 +1381,7 @@ def process_payslip_generation(
                 )
 
                 weekly_map = resolve_effective_weekly_hours_map(
-                    str(company_id), year, float(duree_hebdo)
+                    str(company_id), year, float(duree_hebdo), seuils_dates
                 )
             except Exception:
                 logger.warning("Durées hebdomadaires de modulation non lues", exc_info=True)
@@ -1630,6 +1637,7 @@ def process_payslip_generation(
                 contrat=bornes_du_contrat(
                     debut_du_contrat_en_cours(employee_data), resolve_date_sortie(employee_data)
                 ),
+                duree_par_lundi=seuils_dates,
             )
         except Exception:
             # Réglage illisible : le compteur du moteur le relit ; s'il est au

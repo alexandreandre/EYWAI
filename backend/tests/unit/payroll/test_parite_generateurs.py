@@ -248,6 +248,10 @@ TROUS_DU_FORFAIT: dict[str, dict[str, str]] = {
 
 HEURES_SEULEMENT: dict[str, dict[str, str]] = {
     "generateur": {
+        "seuils_dates_du_mois": (
+            "horaire daté (26/12) : seuils d'heures des semaines, le forfait jours n'en "
+            "a pas (sa fiche du mois lit quand même la durée datée)"
+        ),
         "marquer_les_jours_payes": "mi-temps thérapeutique : jours payés comptés couverts contre l'« absence intégrale du mois », qui n'existe qu'aux heures (calcul_brut)",
         "ecarter_heures_sur_arret": "heures pointées sur un arrêt : le forfait ne paie pas d'heures",
         "alerte_heures_ecartees": "idem, l'alerte des heures écartées",

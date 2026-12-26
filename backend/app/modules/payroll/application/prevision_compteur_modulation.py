@@ -76,7 +76,10 @@ def prevoir_le_compteur(
     n'est pas au compteur reporté (autre règle, forfait jours, contrat sans
     durée). `fenetre` : la période des variables de la société, si elle est
     déjà lue (une fois pour tous les salariés)."""
-    from app.modules.employees.application.contrat_du_mois import fiche_du_mois
+    from app.modules.employees.application.contrat_du_mois import (
+        fiche_du_mois,
+        seuils_dates_du_mois,
+    )
     from app.modules.modulation.application.payroll_hook import (
         bilan_du_compteur_reporte,
         compteur_reporte_du_mois,
@@ -115,7 +118,8 @@ def prevoir_le_compteur(
     if is_forfait_jour(fiche.get("statut"), fiche.get("is_forfait_jour")):
         # Le forfait jours n'a pas de compteur d'heures (son générateur n'en tient pas).
         return None
-    # La fiche du mois et la date de sortie, comme au bulletin.
+    # La fiche du mois et la date de sortie, comme au bulletin (seuils datés compris).
+    seuils_dates = seuils_dates_du_mois(fiche, year, month, None)
     fiche = fiche_du_mois(fiche, year, month, None)
     fiche = {**fiche, "exit_last_working_day": resolve_date_sortie(fiche)}
     duree_hebdo = float(fiche.get("duree_hebdomadaire") or 0.0)
@@ -152,6 +156,7 @@ def prevoir_le_compteur(
             debut_du_contrat_en_cours(fiche), resolve_date_sortie(fiche)
         ),
         settings=reglages,
+        duree_par_lundi=seuils_dates,
     )
     if bilan is None:
         return None

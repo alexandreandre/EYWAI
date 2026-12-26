@@ -60,6 +60,8 @@ export const employeeProfileEditSchema = z
     is_forfait_jour: z.boolean(),
     is_temps_partiel: z.boolean(),
     duree_hebdomadaire: z.coerce.number().positive({ message: 'Durée hebdomadaire requise.' }),
+    // Horaire daté : la nouvelle durée vaut à partir de cette date (vide : le 1er du mois).
+    temps_travail_a_partir_du: z.string().optional().default(''),
     contract_end_date: z.string().optional(),
     date_debut_execution: z.string().optional(),
     date_conclusion_contrat: z.string().optional(),

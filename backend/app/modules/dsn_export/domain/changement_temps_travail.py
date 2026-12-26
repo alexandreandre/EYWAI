@@ -74,8 +74,14 @@ def appliquer_changement_temps_travail(
     periodes_declarees: AbstractSet[str],
     debut_contrat: Optional[str],
     quotite_forfait_jours: str = "",
+    date_effet: Optional[date] = None,
 ) -> Dict[str, Any]:
-    """La classification à écrire, avec le changement de temps de travail noté, gardé ou retiré."""
+    """La classification à écrire, avec le changement de temps de travail noté, gardé ou retiré.
+
+    `date_effet` (horaire daté, lot H1) : la date de l'avenant, déclarée telle quelle
+    (rubriques .001 et .028) ; la note garde aussi le mois de l'enregistrement
+    (`enregistre_le`) : la DSN de ce mois-là porte le bloc, même si un mois entre les
+    deux est déjà parti. Sans date, le premier du mois de l'enregistrement, comme avant."""
     classification_apres = _classification(fiche_apres) or _classification(fiche_avant)
     resultat = {k: v for k, v in classification_apres.items() if k != CLE}
     existante = _note(_classification(fiche_avant))
@@ -95,9 +101,12 @@ def appliquer_changement_temps_travail(
     originaux = {**avant, **(existante["anciens"] if attente else {})}
     differences = {r: originaux[r] for r in _ORDRE if originaux[r] != apres[r]}
     debut_du_mois = f"{aujourd_hui:%Y-%m}-01"
-    if not differences or (debut_contrat and str(debut_contrat)[:10] >= debut_du_mois and not attente):
+    date_note = date_effet.isoformat() if date_effet else debut_du_mois
+    if not differences or (debut_contrat and str(debut_contrat)[:10] >= date_note and not attente):
         return resultat
-    resultat[CLE] = {"date": debut_du_mois, "anciens": differences}
+    resultat[CLE] = {"date": date_note, "anciens": differences}
+    if date_note < debut_du_mois:
+        resultat[CLE]["enregistre_le"] = debut_du_mois
     return resultat
 
 
@@ -128,9 +137,14 @@ def blocs_changement_temps_travail(
         return []
     jour = str(note["date"])[:10]
     mois = jour[:7]
-    if any(mois <= p < period[:7] for p in periodes_declarees):
+    # Un avenant daté d'avant l'enregistrement : la DSN du mois de l'enregistrement
+    # porte le bloc (les mois d'avant sont partis sans lui).
+    mois_declare = max(mois, str(note.get("enregistre_le") or "")[:7])
+    if period[:7] < mois_declare:
         return []
-    if not debut_contrat or str(debut_contrat)[:10] >= f"{mois}-01":
+    if any(mois_declare <= p < period[:7] for p in periodes_declarees):
+        return []
+    if not debut_contrat or str(debut_contrat)[:10] >= jour:
         return []
     annee, m, j = jour.split("-")
     date_dsn = f"{j}{m}{annee}"

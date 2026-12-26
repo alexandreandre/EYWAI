@@ -54,6 +54,11 @@ from app.modules.dsn_export.domain.changement_temps_travail import (
 )
 from app.modules.dsn_export.domain.contract_map import debut_du_contrat, map_contract_nature_to_dsn
 from app.modules.employees.domain.contrat_en_cours import CHAMP_DATE_NATURE
+from app.modules.employees.domain.duree_datee import (
+    CHAMP_DATE_TEMPS_TRAVAIL,
+    CLE_DUREES,
+    noter_changement_de_duree,
+)
 from app.modules.dsn_export.infrastructure import settings_repository
 from app.modules.payroll.engine.forfait_individuel import CLE_FORFAIT_INDIVIDUEL
 from app.modules.pcs_ese.domain.changement import appliquer_changement_pcs
@@ -961,16 +966,51 @@ def _quotite_forfait_jours(company_id: str) -> str:
         return ""
 
 
+def _avec_durees_datees(
+    fiche_avant: Dict[str, Any], update_data: Dict[str, Any], date_effet: Optional[_date]
+) -> None:
+    """La liste des durées d'avant (horaire daté, `employees/domain/duree_datee`) :
+    gardée telle quelle à chaque enregistrement, complétée quand la durée ou le
+    temps partiel change. Sans date d'effet, le premier du mois."""
+    if "classification_conventionnelle" not in update_data and not any(
+        champ in update_data for champ in ("duree_hebdomadaire", "is_temps_partiel")
+    ):
+        return
+    debut = jour(debut_du_contrat(fiche_avant)) if fiche_avant else None
+    update_data["classification_conventionnelle"] = noter_changement_de_duree(
+        fiche_avant,
+        update_data.get(
+            "classification_conventionnelle", fiche_avant.get("classification_conventionnelle")
+        ),
+        duree_apres=update_data.get("duree_hebdomadaire", fiche_avant.get("duree_hebdomadaire")),
+        temps_partiel_apres=update_data.get(
+            "is_temps_partiel", fiche_avant.get("is_temps_partiel")
+        ),
+        a_partir_du=date_effet or _aujourd_hui().replace(day=1),
+        debut_contrat=debut,
+    )
+
+
 def _avec_changement_temps_travail(
-    employee_id: str, update_data: Dict[str, Any], depuis_import: bool
+    employee_id: str,
+    update_data: Dict[str, Any],
+    depuis_import: bool,
+    date_effet: Optional[_date] = None,
 ) -> None:
     """Temps de travail changé : les valeurs d'avant restent sur la fiche pour le bloc
-    S21.G00.41 de la DSN (R-462, comme le code PCS-ESE). Un import DSN ne note rien."""
+    S21.G00.41 de la DSN (R-462, comme le code PCS-ESE), et la durée d'avant pour les
+    bulletins des mois d'avant (horaire daté). Un import DSN ne note rien."""
     specificites = update_data.get("specificites_paie")
     forfait_touche = isinstance(specificites, dict) and CLE_FORFAIT_INDIVIDUEL in specificites
     if not forfait_touche and not any(champ in update_data for champ in _CHAMPS_TEMPS_TRAVAIL):
+        if "classification_conventionnelle" in update_data:
+            _avec_durees_datees(
+                _employee_repository.get_by_id_only(employee_id) or {}, update_data, None
+            )
         return
     fiche_avant = _employee_repository.get_by_id_only(employee_id) or {}
+    if not depuis_import:
+        _avec_durees_datees(fiche_avant, update_data, date_effet)
     fiche_apres = {
         **fiche_avant,
         **{c: update_data[c] for c in _CHAMPS_TEMPS_TRAVAIL if c in update_data},
@@ -992,7 +1032,13 @@ def _avec_changement_temps_travail(
         periodes_declarees=frozenset() if depuis_import else periodes_deposees(societe),
         debut_contrat=debut_du_contrat(fiche_avant),
         quotite_forfait_jours="" if depuis_import else _quotite_forfait_jours(societe),
+        date_effet=date_effet,
     )
+    if depuis_import:
+        # Un import ne date rien, mais garde la liste des durées d'avant.
+        stockees = (fiche_avant.get("classification_conventionnelle") or {})
+        if isinstance(stockees, dict) and stockees.get(CLE_DUREES):
+            update_data["classification_conventionnelle"][CLE_DUREES] = stockees[CLE_DUREES]
 
 
 def _avec_changement_nature(
@@ -1073,7 +1119,9 @@ def update_employee(
             _merge_json_dicts(current_spec, incoming_spec), incoming_spec, current_spec
         )
 
-    _avec_changement_temps_travail(employee_id, update_data, depuis_import)
+    # La date d'effet d'un changement de durée (horaire daté) : pas une colonne.
+    date_temps_travail = jour(update_data.pop(CHAMP_DATE_TEMPS_TRAVAIL, None))
+    _avec_changement_temps_travail(employee_id, update_data, depuis_import, date_temps_travail)
 
     if "coordonnees_bancaires" in update_data:
         try:

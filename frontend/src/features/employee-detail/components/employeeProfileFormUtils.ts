@@ -39,6 +39,18 @@ export function readSalaryValue(employee: Employee): number | undefined {
   return typeof n === 'number' && n > 0 ? n : undefined;
 }
 
+/** La durée ou le temps partiel change par rapport à la fiche enregistrée. */
+export function tempsDeTravailChange(
+  values: Pick<EmployeeProfileEditFormValues, 'duree_hebdomadaire' | 'is_temps_partiel'>,
+  employee: Employee,
+): boolean {
+  const partielAvant = Boolean((employee as Employee & { is_temps_partiel?: boolean }).is_temps_partiel);
+  return (
+    Math.abs(Number(values.duree_hebdomadaire) - readWeeklyHours(employee)) > 1e-9 ||
+    Boolean(values.is_temps_partiel) !== partielAvant
+  );
+}
+
 export function readWeeklyHours(employee: Employee): number {
   const raw = employee.duree_hebdomadaire ?? employee.weekly_hours;
   if (typeof raw === 'number' && raw > 0) return raw;
@@ -229,6 +241,7 @@ export function buildDefaultValues(employee: Employee): EmployeeProfileEditFormV
     is_forfait_jour: Boolean(employee.is_forfait_jour) || /forfait jour/i.test(employee.statut ?? ''),
     is_temps_partiel: Boolean((employee as Employee & { is_temps_partiel?: boolean }).is_temps_partiel),
     duree_hebdomadaire: readWeeklyHours(employee),
+    temps_travail_a_partir_du: '',
     contract_end_date: employee.contract_end_date?.slice(0, 10) ?? '',
     date_debut_execution: extended.date_debut_execution?.slice(0, 10) ?? '',
     date_conclusion_contrat: extended.date_conclusion_contrat?.slice(0, 10) ?? '',
@@ -433,6 +446,10 @@ export function buildUpdatePayload(
     is_forfait_jour: values.is_forfait_jour,
     is_temps_partiel: values.is_temps_partiel,
     duree_hebdomadaire: values.duree_hebdomadaire,
+    temps_travail_a_partir_du:
+      tempsDeTravailChange(values, employee) && values.temps_travail_a_partir_du?.trim()
+        ? values.temps_travail_a_partir_du.trim()
+        : undefined,
     contract_end_date: needsContractEndDate(values.contract_type)
       ? values.contract_end_date?.trim() || null
       : null,

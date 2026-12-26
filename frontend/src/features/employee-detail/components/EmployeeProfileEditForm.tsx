@@ -176,6 +176,13 @@ export function EmployeeProfileEditForm({
   const { defaultValues: valeursInitiales } = useFormState({ control });
   const salaireInitial = Number(valeursInitiales?.salaire_de_base?.valeur) || null;
   const dureeHebdo = useWatch({ control, name: 'duree_hebdomadaire' });
+  const tempsPartiel = useWatch({ control, name: 'is_temps_partiel' });
+  // Horaire daté : la durée ou le temps partiel change, la date d'effet s'affiche.
+  const dureeInitiale = Number(valeursInitiales?.duree_hebdomadaire) || null;
+  const tempsDeTravailModifie =
+    dureeInitiale !== null &&
+    (Math.abs(Number(dureeHebdo) - dureeInitiale) > 1e-9 ||
+      Boolean(tempsPartiel) !== Boolean(valeursInitiales?.is_temps_partiel));
   const salaireBaseA35h = useWatch({ control, name: 'specificites_paie.salaire_hors_hs_structurelles' });
   const selectedCcId = useWatch({ control, name: 'collective_agreement_id' });
   const isResidencePermit = useWatch({ control, name: 'is_subject_to_residence_permit' });
@@ -548,6 +555,31 @@ export function EmployeeProfileEditForm({
               </FormItem>
             )}
           />
+          {tempsDeTravailModifie ? (
+            <FormField
+              control={control}
+              name="temps_travail_a_partir_du"
+              render={({ field }) => (
+                <FormItem className="sm:col-span-2">
+                  <FormLabel>Nouvelle durée à partir du</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="date"
+                      value={field.value ?? ''}
+                      onChange={(e) => field.onChange(e.target.value)}
+                      className="sm:max-w-xs"
+                    />
+                  </FormControl>
+                  <p className="text-xs text-muted-foreground">
+                    Date de l'avenant. Avant cette date, les bulletins gardent l'ancienne
+                    durée ; une semaine coupée compte chaque jour avec sa durée. La DSN
+                    déclare le changement à cette date. Vide : le 1er du mois en cours.
+                  </p>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          ) : null}
         </div>
       </section>
 

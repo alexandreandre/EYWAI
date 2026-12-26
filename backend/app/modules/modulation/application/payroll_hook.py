@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from collections.abc import Mapping
 from typing import Any
 
 from app.core.database import supabase
@@ -208,6 +209,7 @@ def bilan_du_compteur_reporte(
     *,
     contrat: tuple[date | None, date | None] = (None, None),
     settings: ModulationSettings | None = None,
+    duree_par_lundi: Mapping[date, float] | None = None,
 ) -> dict[str, Any] | None:
     """Le bilan des semaines de la fenêtre pour le compteur de modulation
     reporté, sous la forme des saisies du mois ; None hors de ce mode (rien ne
@@ -230,9 +232,14 @@ def bilan_du_compteur_reporte(
     if not est_compteur_reporte(settings) or not s_applique_au_compteur_reporte(duree_hebdo):
         return None
     ecarts = ecarts_des_semaines(
-        planned_all, actual_all, fenetre, float(duree_hebdo), contrat=contrat
+        planned_all,
+        actual_all,
+        fenetre,
+        float(duree_hebdo),
+        contrat=contrat,
+        duree_par_lundi=duree_par_lundi,
     )
-    bilan = bilan_des_semaines(ecarts, float(duree_hebdo)).en_saisie()
+    bilan = bilan_des_semaines(ecarts, float(duree_hebdo), duree_par_lundi).en_saisie()
     sortie = contrat[1]
     if sortie is not None and (sortie.year, sortie.month) <= (fenetre[1].year, fenetre[1].month):
         # Dernier bulletin du contrat : le compteur positif est payé en entier
