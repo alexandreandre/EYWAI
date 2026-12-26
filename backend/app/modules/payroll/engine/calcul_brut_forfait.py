@@ -44,6 +44,7 @@ from .calcul_brut import (
 from .activite_partielle import heures_chomees_des_saisies
 from .forfait_individuel import jours_du_forfait_de_la_fiche
 from .temps_travail_mois import TempsDuMois, jours_ouvres_hors_feries, quotite_forfait
+from .legal_constants import DUREE_LEGALE_HEBDO
 from .methode_retenue_absence import METHODE_RETENUE_HORAIRE_REEL, methode_des_parametres
 
 #: Une journée de forfait vaut 7 h (fiche « forfaits jours » du ministère du
@@ -116,6 +117,25 @@ FAMILLES_RETENUES_FORFAIT = (
     "brut:retenue_absence_mois_complet",
     "brut:retenue_arret_reporte_periode",
 )
+
+
+def _aligner_le_maintien_sur_la_retenue(contexte: ContextePaie, salaire_journalier_absence: float) -> None:
+    """Retenue « réelle » (D4) : le maintien relit `coefficient_horaire_reel` (comme
+    aux heures) pour qu'une journée maintenue rende exactement la journée retenue
+    (salaire ÷ jours ouvrés du mois), et non la journée lissée (÷ 21,67). En
+    « lissée », rien n'est posé : le maintien reste celui d'avant."""
+    parametres = contexte.entreprise.get("parametres_paie", {}) or {}
+    if methode_des_parametres(parametres) != METHODE_RETENUE_HORAIRE_REEL:
+        return
+    from .calcul_brut import _get_salaire_horaire_base
+
+    try:
+        taux = _get_salaire_horaire_base(contexte, float(contexte.duree_hebdo_contrat or 0.0))
+    except Exception:  # noqa: BLE001 — taux illisible : le maintien signale déjà son repli
+        return
+    journee_lissee = float(taux or 0.0) * (DUREE_LEGALE_HEBDO / 5.0)
+    if journee_lissee > 0:
+        contexte.coefficient_horaire_reel = salaire_journalier_absence / journee_lissee
 
 
 def _construire_ligne_avantages_en_nature(
@@ -531,6 +551,7 @@ def calculer_salaire_brut_forfait(
     jours_ouvres_moyens_mois = JOURS_OUVRES_MOYENS_MOIS
     salaire_journalier = salaire_contractuel / jours_ouvres_moyens_mois
     salaire_journalier_absence = salaire_contractuel / _diviseur_jour_absence(contexte, date_fin_periode)
+    _aligner_le_maintien_sur_la_retenue(contexte, salaire_journalier_absence)
 
     # 1. Salaire de base (forfait mensuel)
     lignes_composants_brut.append(

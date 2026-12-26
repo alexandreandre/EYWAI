@@ -374,12 +374,14 @@ def _porte_un_conge_paye(calendriers: Mapping[str, Any], year: int, month: int) 
     )
 
 
-#: Types de jour retenus au taux d'absence (`calcul_brut.TYPES_RETENUS`).
-_TYPES_RETENUS = ("absence_injustifiee", "absence_non_remuneree", "arret")
+#: Types de jour retenus au taux d'absence (`calcul_brut.TYPES_RETENUS`), et le
+#: férié : non payé avant 3 mois d'ancienneté, il se retient aussi au taux réglé.
+#: Mieux vaut signaler un bulletin de trop qu'en laisser un faux sans signal.
+_TYPES_RETENUS = ("absence_injustifiee", "absence_non_remuneree", "arret", "ferie")
 
 
 def _porte_une_absence_retenue(calendriers: Mapping[str, Any], year: int, month: int) -> bool:
-    """Une absence retenue (arrêt, sans solde, injustifiée) au planning lu du mois."""
+    """Une absence retenue (arrêt, sans solde, injustifiée, férié) au planning lu du mois."""
     avant, courant, _ = mois_de_la_fenetre(year, month)
     return any(
         str(jour.get("type") or "").startswith(_TYPES_RETENUS)

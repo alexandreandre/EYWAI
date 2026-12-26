@@ -96,3 +96,66 @@ def test_empreinte_sans_absence_retenue_ne_change_pas():
     sans = {"2026-10": {"e1": [{"type": "travail_base"}, {"type": "conges_payes"}]}}
     assert _porte_une_absence_retenue(avec, 2026, 10) is True
     assert _porte_une_absence_retenue(sans, 2026, 10) is False
+    assert _porte_une_absence_retenue({"2026-11": {"e1": [{"type": "ferie"}]}}, 2026, 11) is True
+
+
+def _empreinte(company, prevu):
+    from app.modules.payroll.application.empreinte_entrees_service import (
+        empreinte_des_lectures,
+    )
+
+    calendriers = {
+        (2026, m): {"planned_calendar": {"calendrier_prevu": prevu if m == 11 else []}, "actual_hours": {"calendrier_reel": []}}
+        for m in (10, 11, 12)
+    }
+    return empreinte_des_lectures(
+        year=2026,
+        month=11,
+        calendriers=calendriers,
+        absences=[],
+        saisies=[],
+        employee={"salaire_de_base": {"montant": 3608}, "duree_hebdomadaire": 35, "statut": "Cadre", "is_forfait_jour": True},
+        company=company,
+        notes_de_frais=[],
+    )
+
+
+@pytest.mark.parametrize(
+    ("prevu", "change"),
+    [
+        ([{"jour": 2, "type": "travail", "heures": 7}], False),
+        ([{"jour": 3, "type": "arret_maladie", "heures": 0}], True),
+        # Férié non payé avant 3 mois : retenu au taux réglé (relecture du 26/12).
+        ([{"jour": 11, "type": "ferie", "heures": 0}], True),
+    ],
+)
+def test_empreinte_change_avec_le_reglage_seulement_si_une_absence_est_retenue(prevu, change):
+    sans = {"idcc": "292", "settings": {}}
+    reelle = {"idcc": "292", "settings": {CLE_METHODE_RETENUE: "horaire_reel"}}
+    assert (_empreinte(sans, prevu) != _empreinte(reelle, prevu)) is change
+
+
+def test_forfait_reelle_le_maintien_rend_la_retenue():
+    """Un jour d'arrêt maintenu en jours ouvrés vaut la journée retenue (relecture du 26/12)."""
+    from app.modules.payroll.engine.maintien_salaire_service import _base_des_jours
+
+    for mois, jour, fin in ((11, "2026-11-17", 30), (12, "2026-12-15", 31)):
+        ctx = _forfait()
+        ctx.entreprise.setdefault("parametres_paie", {})[CLE_METHODE_RETENUE] = "horaire_reel"
+        ctx.year, ctx.month = 2026, mois
+        res = calculer_salaire_brut_forfait(
+            ctx, [{"date_complete": jour, "type": "arret_maladie", "heures": 0.0}], date(2026, mois, 1), date(2026, mois, fin), []
+        )
+        retenue = next(l for l in res["lignes_composants_brut"] if l["libelle"].startswith("Absence maladie"))["perte"]
+        base = _base_des_jours({"maintien_base_ouvree": True, "mois_entier_en_arret": False}, ctx, date(2026, mois, 1), date(2026, mois, fin))
+        assert base.valeur(1) == pytest.approx(retenue, abs=0.01)
+
+
+def test_forfait_lissee_ne_pose_aucun_coefficient():
+    ctx = _forfait()
+    ctx.year, ctx.month = 2026, 11
+    calculer_salaire_brut_forfait(
+        ctx, [{"date_complete": "2026-11-17", "type": "arret_maladie", "heures": 0.0}], date(2026, 11, 1), date(2026, 11, 30), []
+    )
+    assert getattr(ctx, "coefficient_horaire_reel", None) is None
+

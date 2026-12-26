@@ -73,16 +73,34 @@ def mode() -> str:
     return MODE_REEL if identifiants_poses() else MODE_SIMULE
 
 
+#: Refus vu par cette instance du serveur, gardé même si la base n'a pas pu l'écrire.
+_refus_local: str | None = None
+
+MESSAGE_VERROU_ILLISIBLE = (
+    "Le verrou de l'essai réel n'a pas pu être lu : essai réel suspendu, réessayez plus tard."
+)
+
+
 def refus_en_cours() -> str | None:
-    """Message du refus qui verrouille l'essai réel, ou None."""
-    for config in repository.list_all_configs():
+    """Message du refus qui verrouille l'essai réel, ou None. Verrou illisible : fermé."""
+    if _refus_local:
+        return _refus_local
+    try:
+        configs = repository.list_all_configs_ou_erreur()
+    except Exception:  # noqa: BLE001 — base indisponible : on ne retente pas le compte commun
+        logger.exception("Verrou de l'essai API illisible")
+        return MESSAGE_VERROU_ILLISIBLE
+    for config in configs:
         if config.get("last_test_status") == STATUT_REFUS:
             return config.get("last_test_message") or "Connexion refusée lors d'un essai précédent."
     return None
 
 
 def autoriser_nouvel_essai() -> int:
-    """Lève le verrou après vérification du compte. Rend le nombre de marques levées."""
+    """Lève le verrou après vérification du compte (super-admin). Rend le nombre de
+    marques levées."""
+    global _refus_local
+    local, _refus_local = _refus_local, None
     levees = 0
     for config in repository.list_all_configs():
         if config.get("last_test_status") == STATUT_REFUS and config.get("company_id"):
@@ -92,7 +110,7 @@ def autoriser_nouvel_essai() -> int:
                 "Nouvel essai de l'API de test autorisé.",
             )
             levees += 1
-    return levees
+    return levees or (1 if local else 0)
 
 
 def etat() -> dict[str, Any]:
@@ -106,7 +124,8 @@ def etat() -> dict[str, Any]:
         "message_verrou": refus,
         "hotes": sorted(HOTES_DE_TEST),
         "message": (
-            "Essai réel possible : une seule tentative de connexion, puis verrou si elle échoue."
+            "Essai réel possible, réservé à l'administrateur de la plateforme (compte de test commun) : "
+            "une seule tentative de connexion, puis verrou si elle échoue."
             if ident and not refus
             else (refus or MESSAGE_SIMULE)
         ),
@@ -120,7 +139,7 @@ def _oublier_jeton() -> None:
 
 def _jeton_reel(company_id: str) -> Jeton:
     """Jeton gardé jusqu'à une minute avant son expiration ; une connexion sinon."""
-    global _jeton, _jeton_valable_jusqu
+    global _jeton, _jeton_valable_jusqu, _refus_local
     maintenant = datetime.now(UTC)
     if _jeton and _jeton_valable_jusqu and maintenant < _jeton_valable_jusqu:
         return _jeton
@@ -134,14 +153,18 @@ def _jeton_reel(company_id: str) -> Jeton:
     try:
         jeton = _client.authentifier(declarant, motdepasse)
     except AuthentificationRefusee as exc:
-        repository.upsert_config(
-            company_id,
-            {
-                "last_test_status": STATUT_REFUS,
-                "last_test_message": str(exc),
-                "last_test_at": maintenant.isoformat(),
-            },
-        )
+        _refus_local = str(exc) or "Connexion refusée lors d'un essai précédent."
+        try:
+            repository.upsert_config(
+                company_id,
+                {
+                    "last_test_status": STATUT_REFUS,
+                    "last_test_message": str(exc),
+                    "last_test_at": maintenant.isoformat(),
+                },
+            )
+        except Exception:  # noqa: BLE001 — le verrou local tient sur cette instance
+            logger.exception("Refus de connexion non enregistré en base")
         raise
     expire: datetime | None = None
     if jeton.expire_le:
@@ -283,7 +306,15 @@ def taux_pas_du_retour(company_id: str, url: str) -> dict[str, Any]:
     )
 
     try:
-        apercu = preparer_apercu(company_id, contenu, "retour-94-test.dsn", source="crm")
+        ident = identifiants_poses()
+        apercu = preparer_apercu(
+            company_id,
+            contenu,
+            "retour-94-test.dsn",
+            source="crm",
+            # Le retour porte le SIREN du compte de test, sous lequel la DSN est partie.
+            siren_permis=ident[0].siret[:9] if ident else None,
+        )
     except FichierInvalide as exc:
         return {"mode": MODE_REEL, "apercu": None, "message": f"Retour 94 illisible : {exc}"}
     return {

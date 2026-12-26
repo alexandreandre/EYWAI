@@ -26,11 +26,20 @@ DSN_ESSAI = (
 class FauxRepo:
     def __init__(self) -> None:
         self.configs: list[dict[str, Any]] = []
+        self.base_en_panne = False
+        self.ecriture_en_panne = False
 
     def list_all_configs(self):
         return list(self.configs)
 
+    def list_all_configs_ou_erreur(self):
+        if self.base_en_panne:
+            raise RuntimeError("base indisponible")
+        return list(self.configs)
+
     def upsert_config(self, company_id, fields):
+        if self.ecriture_en_panne:
+            raise RuntimeError("écriture impossible")
         for c in self.configs:
             if c["company_id"] == company_id:
                 c.update(fields)
@@ -70,6 +79,7 @@ def repo(monkeypatch):
     monkeypatch.setattr(essai, "repository", faux)
     monkeypatch.setattr(essai, "_jeton", None)
     monkeypatch.setattr(essai, "_jeton_valable_jusqu", None)
+    monkeypatch.setattr(essai, "_refus_local", None)
     return faux
 
 
@@ -164,3 +174,57 @@ def test_routes_essai_branchees():
     chemins = {r.path for r in router.routes}
     for fin in ("etat", "depot", "retours", "retours/{id_flux}", "taux-pas", "autoriser-nouvel-essai"):
         assert f"/api/net-entreprises/essai-test/{fin}" in chemins
+
+
+def test_verrou_illisible_ferme_l_essai_reel(repo, avec_secret, monkeypatch):
+    """Relecture du 26/12 : une base illisible ne rouvre pas le compte commun."""
+    client = FauxClient()
+    monkeypatch.setattr(essai, "_client", client)
+    repo.base_en_panne = True
+    with pytest.raises(AuthentificationRefusee) as exc:
+        essai.deposer("c1", "2026-11", DSN_ESSAI, "11122233300018")
+    assert "verrou" in str(exc.value).lower()
+    assert client.authentifications == 0
+
+
+def test_refus_non_enregistre_tient_sur_l_instance(repo, avec_secret, monkeypatch):
+    client = FauxClient(refuse=True)
+    monkeypatch.setattr(essai, "_client", client)
+    repo.ecriture_en_panne = True
+    with pytest.raises(AuthentificationRefusee):
+        essai.deposer("c1", "2026-11", DSN_ESSAI, "11122233300018")
+    with pytest.raises(AuthentificationRefusee):
+        essai.deposer("c2", "2026-11", DSN_ESSAI, "44455566600011")
+    assert client.authentifications == 1
+    assert essai.autoriser_nouvel_essai() == 1
+    assert essai.refus_en_cours() is None
+
+
+@pytest.mark.parametrize(("mode", "super_admin", "refuse"), [
+    ("simule", False, False),
+    ("reel", True, False),
+    ("reel", False, True),
+])
+def test_compte_commun_reserve_au_super_admin_en_reel(monkeypatch, mode, super_admin, refuse):
+    """Relecture du 26/12 : en réel, dépôts, retours et verrou du compte commun."""
+    from fastapi import HTTPException
+
+    from app.modules.net_entreprises.api import router
+
+    monkeypatch.setattr(router, "_require_rh", lambda user, cid: None)
+    monkeypatch.setattr(router.essai_api_test, "mode", lambda: mode)
+    appels = []
+
+    def exiger(user):
+        appels.append(user)
+        if not super_admin:
+            raise HTTPException(status_code=403, detail="non")
+
+    monkeypatch.setattr(router, "_exiger_super_admin", exiger)
+    if refuse:
+        with pytest.raises(HTTPException):
+            router._compte_commun(object(), "c1")
+    else:
+        router._compte_commun(object(), "c1")
+    assert bool(appels) is (mode == "reel")
+

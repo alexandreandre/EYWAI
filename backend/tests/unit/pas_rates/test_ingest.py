@@ -114,6 +114,15 @@ def test_fichier_d_un_autre_siren_est_refuse(base, monkeypatch):
     assert base["historique"] == []
 
 
+def test_siren_permis_accepte_le_retour_du_compte_de_test(base, monkeypatch):
+    """Retour 94 de l'environnement de test : déposé sous le SIRET du compte de test."""
+    monkeypatch.setattr(ingest, "_siren_societe", lambda cid: "751168337")
+    apercu = ingest.preparer_apercu("cid", FICHIER, "2026-05.dsn", "crm", siren_permis="991177304")
+    assert apercu is not None
+    with pytest.raises(ingest.FichierInvalide, match="991177304"):
+        ingest.preparer_apercu("cid", FICHIER, "2026-05.dsn", "crm", siren_permis="123456789")
+
+
 def test_fichier_sans_taux_est_refuse(base):
     sans_pas = (
         ENTETE

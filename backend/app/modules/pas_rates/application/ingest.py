@@ -42,7 +42,10 @@ def preparer_apercu(
     content: bytes,
     file_name: str,
     source: str = "dsn",
+    siren_permis: str | None = None,
 ) -> Apercu:
+    """`siren_permis` : un SIREN accepté en plus de celui de la société (retour de
+    l'environnement de test de net-entreprises, déposé sous le SIRET du compte de test)."""
     if source not in SOURCES:
         raise FichierInvalide(f"Source inconnue : {source}.")
     if not content:
@@ -62,7 +65,7 @@ def preparer_apercu(
 
     siren_fichier = extraction.siren_du_fichier(dsn_file) or ""
     siren_attendu = _siren_societe(company_id)
-    if siren_attendu and siren_fichier and siren_fichier != siren_attendu:
+    if siren_attendu and siren_fichier and siren_fichier not in {siren_attendu, siren_permis or siren_attendu}:
         raise FichierInvalide(
             f"Ce fichier concerne le SIREN {siren_fichier}, "
             f"la société sélectionnée est le {siren_attendu}."

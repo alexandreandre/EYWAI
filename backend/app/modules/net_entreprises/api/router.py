@@ -218,6 +218,30 @@ class EssaiTauxPasRequest(BaseModel):
     url: str
 
 
+def _exiger_super_admin(current_user: User) -> None:
+    from app.modules.super_admin.application.service import (
+        SuperAdminAccessError,
+        verify_super_admin_and_return_row,
+    )
+
+    try:
+        verify_super_admin_and_return_row(str(current_user.id))
+    except SuperAdminAccessError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e)) from e
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=f"Erreur lors de la vérification : {e}"
+        ) from e
+
+
+def _compte_commun(current_user: User, company_id: str) -> None:
+    """Essai réel : le compte de test est commun à toutes les sociétés (dépôts,
+    retours et verrou partagés). Seul un super-admin s'en sert ; en simulé, la RH."""
+    _require_rh(current_user, company_id)
+    if essai_api_test.mode() == essai_api_test.MODE_REEL:
+        _exiger_super_admin(current_user)
+
+
 def _essai(appel):
     from app.modules.net_entreprises.domain.dsn_de_test import DsnPasDEssai
     from app.modules.net_entreprises.infrastructure.api_dsn_test import (
@@ -255,7 +279,7 @@ def essai_test_depot(
     company_id: str = Depends(get_active_company_id),
 ):
     """Dépose la DSN du mois (fichier d'essai) sur l'environnement de test."""
-    _require_rh(current_user, company_id)
+    _compte_commun(current_user, company_id)
     return _essai(lambda: essai_api_test.deposer_la_dsn_du_mois(company_id, body.period))
 
 
@@ -266,7 +290,7 @@ def essai_test_retours_flux(
     company_id: str = Depends(get_active_company_id),
 ):
     """Retours publiés pour un flux déposé (accusé, conformité ou anomalies…)."""
-    _require_rh(current_user, company_id)
+    _compte_commun(current_user, company_id)
     return _essai(lambda: essai_api_test.retours_du_flux(company_id, id_flux))
 
 
@@ -277,7 +301,7 @@ def essai_test_retours_recents(
     company_id: str = Depends(get_active_company_id),
 ):
     """Retours publiés depuis `minutes` (24 h au plus)."""
-    _require_rh(current_user, company_id)
+    _compte_commun(current_user, company_id)
     return _essai(lambda: essai_api_test.retours_recents(company_id, minutes))
 
 
@@ -288,7 +312,7 @@ def essai_test_taux_pas(
     company_id: str = Depends(get_active_company_id),
 ):
     """Retour 94 : taux PAS lus et rapprochés des salariés, jamais appliqués."""
-    _require_rh(current_user, company_id)
+    _compte_commun(current_user, company_id)
     return _essai(lambda: essai_api_test.taux_pas_du_retour(company_id, body.url))
 
 
@@ -297,6 +321,8 @@ def essai_test_autoriser(
     current_user: User = Depends(get_current_user),
     company_id: str = Depends(get_active_company_id),
 ):
-    """Lève le verrou posé par une connexion refusée (après vérification du compte)."""
+    """Lève le verrou posé par une connexion refusée (après vérification du compte) :
+    super-admin seulement, le verrou protège le compte commun."""
     _require_rh(current_user, company_id)
+    _exiger_super_admin(current_user)
     return {"levees": _essai(essai_api_test.autoriser_nouvel_essai)}

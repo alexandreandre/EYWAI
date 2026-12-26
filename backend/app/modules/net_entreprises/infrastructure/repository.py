@@ -177,6 +177,14 @@ def list_all_transmissions(
         return []
 
 
+def list_all_configs_ou_erreur() -> List[Dict[str, Any]]:
+    """Comme `list_all_configs`, mais une erreur de base remonte (verrou de l'essai
+    API : illisible = fermé)."""
+    client = get_supabase_admin_client()
+    resp = client.table(CONFIG_TABLE).select("company_id, last_test_status, last_test_message").execute()
+    return resp.data or []
+
+
 def list_all_configs() -> List[Dict[str, Any]]:
     """Liste toutes les configs (super-admin) — secrets exclus côté application."""
     try:
