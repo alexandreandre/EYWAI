@@ -296,7 +296,6 @@ def test_un_jour_sans_pause_reglee():
     [
         (None, None, "sans_horaire"),
         (None, "12:00", "arrivee_manquante"),
-        ("03:52", None, "depart_manquant"),
         ("illisible", "12:00", "arrivee_manquante"),
         ("10:24", "18:49", "hors_debuts"),
     ],
@@ -359,7 +358,51 @@ def test_un_badge_oublie_la_sortie_est_le_dernier(debut, dernier, heures, retard
 )
 def test_un_badge_oublie_qui_ne_dit_pas_la_sortie_garde_le_releve(debut, dernier, kw, motif):
     r = _badge_oublie(debut, dernier, **kw)
-    assert r == {"motif": motif, "releve": 2.6, "heures": 2.6, "retard": 0}
+    attendu = {"motif": motif, "releve": 2.6, "heures": 2.6, "retard": 0}
+    if motif == "depart_manquant":
+        attendu["debut"] = "08:00"  # l'arrivée dit le poste, même sans sortie (S6)
+    assert r == attendu
+
+
+# ----- S6 : sans sortie lisible, le retard de l'arrivée reste -----
+
+
+def _sans_sortie(debut, **kw):
+    valeurs = {"heures_releve": 7.43, "heures_prevues": 7.5, "debut_prevu": None, **kw}
+    return arrondir_le_jour(
+        _reglage(MONT_BLANC, POSTES), jour=date(2026, 9, 23), debut=debut, fin=None, **valeurs
+    )
+
+
+@pytest.mark.parametrize(
+    ("debut", "kw", "debut_poste", "retard"),
+    [
+        pytest.param("03:52", {}, "04:00", 0, id="en-avance"),
+        pytest.param("04:05", {}, "04:00", 5, id="M.D.-23-09-arrivee-4h05"),
+        pytest.param("04:03", {}, "04:00", 0, id="sous-le-seuil"),
+        pytest.param("08:10", {"debut_prevu": "08:00"}, "08:00", 10, id="debut-prevu"),
+    ],
+)
+def test_sans_sortie_le_releve_reste_et_le_retard_aussi(debut, kw, debut_poste, retard):
+    r = _sans_sortie(debut, **kw)
+    assert r == {
+        "motif": "depart_manquant",
+        "releve": 7.43,
+        "heures": 7.43,
+        "retard": retard,
+        "debut": debut_poste,
+    }
+
+
+def test_sans_sortie_ni_debut_qui_l_explique_rien_n_est_ajoute():
+    r = _sans_sortie("10:24")
+    assert r == {"motif": "depart_manquant", "releve": 7.43, "heures": 7.43, "retard": 0}
+
+
+def test_un_badge_oublie_douteux_garde_le_retard_de_l_arrivee():
+    # 8 h 10 pour 8 h, dernier badge à 9 h : sortie douteuse, relevé gardé, retard gardé.
+    r = _badge_oublie("08:10", "09:00")
+    assert (r["motif"], r["heures"], r["retard"], r["debut"]) == ("depart_manquant", 2.6, 10, "08:00")
 
 
 def test_un_jour_complet_ne_change_pas():

@@ -309,6 +309,23 @@ def _releve_garde(motif: str, heures: float, **en_plus: Any) -> dict[str, Any]:
     return {"motif": motif, "releve": heures, "heures": heures, "retard": 0, **en_plus}
 
 
+def _retard_d_une_arrivee(
+    reglage: ReglageArrondi, jour: date, arrivee: int, debut_prevu: Any
+) -> dict[str, Any]:
+    """Sans sortie lisible, les heures du relevé restent, mais l'arrivée dit déjà
+    le début du poste et le retard (S6 : M.D., Mont Blanc, 23/09, arrivée 4 h 05,
+    retard perdu). Rien quand aucun début ne l'explique."""
+    semaine = jour.weekday()
+    prevu = en_minutes(debut_prevu)
+    retenu = debut_retenu(arrivee, reglage.debuts_du(semaine), prevu)
+    if retenu is None and reglage.avance_en_heures_sup:
+        retenu = debut_d_une_longue_avance(arrivee, reglage.debuts_du(semaine), prevu)
+    if retenu is None:
+        return {}
+    minutes = arrivee - retenu
+    return {"debut": _hhmm(retenu), "retard": minutes if minutes > reglage.seuil_retard else 0}
+
+
 def arrondir_le_jour(
     reglage: ReglageArrondi,
     *,
@@ -336,7 +353,11 @@ def arrondir_le_jour(
     if badge_oublie:
         depart = en_minutes(dernier_badge)
     if depart is None:
-        return _releve_garde(MOTIF_DEPART_MANQUANT, releve)
+        return _releve_garde(
+            MOTIF_DEPART_MANQUANT,
+            releve,
+            **_retard_d_une_arrivee(reglage, jour, arrivee, debut_prevu),
+        )
     if depart <= arrivee:
         depart += _JOURNEE
 
@@ -371,7 +392,7 @@ def arrondir_le_jour(
         and depart >= fin_attendue - TOLERANCE_SORTIE
         and depart - retenu <= AMPLITUDE_MAX
     ):
-        return _releve_garde(MOTIF_DEPART_MANQUANT, releve)
+        return _releve_garde(MOTIF_DEPART_MANQUANT, releve, debut=_hhmm(retenu), retard=retard)
     sortie = depart_arrondi(depart, fin_attendue, reglage.pas_depart)
     return {
         "debut": _hhmm(retenu),
