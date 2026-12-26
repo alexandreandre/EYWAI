@@ -123,10 +123,23 @@ export function messageHorsModePaie(state: unknown): string | null {
 }
 
 /** Le mode paie s'applique-t-il à cet utilisateur ? */
+/**
+ * Mode paie coupé pour tout le site : réglage de build `VITE_PAYROLL_FOCUS=off`
+ * (site de test, demande d'Elsa du 26/12 : « débloquer toutes les
+ * fonctionnalités »). Réversible sans code : variable GitHub `PAYROLL_FOCUS`
+ * du déploiement de test (`on` rétablit le menu réduit au déploiement suivant).
+ */
+export function modePaieCoupeSurCeSite(
+  env: Record<string, unknown> | undefined = import.meta.env,
+): boolean {
+  return String(env?.VITE_PAYROLL_FOCUS ?? '').trim().toLowerCase() === 'off';
+}
+
 export function isPayrollFocusActive(
   user: PayrollFocusUser | null | undefined,
 ): boolean {
   if (!user) return false;
+  if (modePaieCoupeSurCeSite()) return false;
   if (isPlatformAdmin(user)) return false;
   const email = user.email?.trim().toLowerCase();
   if (email && PAYROLL_FOCUS_BYPASS_EMAILS.includes(email)) return false;

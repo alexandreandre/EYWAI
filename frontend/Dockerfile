@@ -15,10 +15,13 @@ ARG VITE_APP_VERSION=""
 # "prod" (défaut) ou "test". Figé au build : l'indicateur d'environnement
 # de test est éliminé du bundle de production, pas masqué à l'exécution.
 ARG VITE_APP_ENV=prod
+# "off" coupe le mode paie (menu réduit) pour tout le site ; vide : actif.
+ARG VITE_PAYROLL_FOCUS=""
 ENV VITE_API_URL=${VITE_API_URL}
 ENV VITE_APP_BUILD_ID=${VITE_APP_BUILD_ID}
 ENV VITE_APP_VERSION=${VITE_APP_VERSION}
 ENV VITE_APP_ENV=${VITE_APP_ENV}
+ENV VITE_PAYROLL_FOCUS=${VITE_PAYROLL_FOCUS}
 RUN npm run build
 
 # --- ÉTAPE 2 : PRODUCTION ---

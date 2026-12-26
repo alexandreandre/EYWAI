@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   PAYROLL_FOCUS_NAV_URLS,
   isPayrollFocusActive,
   isPayrollFocusAllowed,
+  modePaieCoupeSurCeSite,
   messageHorsModePaie,
   restrictToPayrollFocus,
   etatHorsModePaie,
@@ -133,6 +134,25 @@ describe('isPayrollFocusActive', () => {
   it('est inactif sans utilisateur', () => {
     expect(isPayrollFocusActive(null)).toBe(false);
     expect(isPayrollFocusActive(undefined)).toBe(false);
+  });
+
+  it('est inactif pour tous quand le site le coupe (VITE_PAYROLL_FOCUS=off, 26/12)', () => {
+    vi.stubEnv('VITE_PAYROLL_FOCUS', 'off');
+    try {
+      expect(isPayrollFocusActive({ role: 'rh', email: 'gestionnaire.paie@exemple.fr' })).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(isPayrollFocusActive({ role: 'rh', email: 'gestionnaire.paie@exemple.fr' })).toBe(true);
+  });
+});
+
+describe('modePaieCoupeSurCeSite', () => {
+  it('ne coupe que sur « off »', () => {
+    expect(modePaieCoupeSurCeSite({ VITE_PAYROLL_FOCUS: 'off' })).toBe(true);
+    expect(modePaieCoupeSurCeSite({ VITE_PAYROLL_FOCUS: ' OFF ' })).toBe(true);
+    expect(modePaieCoupeSurCeSite({ VITE_PAYROLL_FOCUS: 'on' })).toBe(false);
+    expect(modePaieCoupeSurCeSite({})).toBe(false);
   });
 });
 

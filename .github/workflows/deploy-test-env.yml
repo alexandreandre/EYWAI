@@ -438,6 +438,7 @@ jobs:
           build-args: |
             VITE_API_URL=${{ steps.back.outputs.url }}
             VITE_APP_ENV=test
+            VITE_PAYROLL_FOCUS=${{ vars.PAYROLL_FOCUS || 'off' }}
             VITE_APP_BUILD_ID=${{ github.sha }}
             VITE_APP_VERSION=${{ env.VERSION }}
           tags: gcr.io/${{ vars.GCP_PROJECT_ID }}/sirh-frontend:test-${{ github.sha }}
