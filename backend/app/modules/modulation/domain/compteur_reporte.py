@@ -140,6 +140,21 @@ def solde_avant_la_paie_du_mois(
     )
 
 
+def variation_posee_par_la_paie_du_mois(
+    mouvements: list[dict[str, Any]], annee: int, mois: int
+) -> float:
+    """Ce que le bulletin du mois a posé au compteur, tel qu'il y est aujourd'hui
+    (0 sans mouvement) : à comparer à ce que le bulletin dit avoir posé."""
+    from app.modules.modulation.domain.hour_account_rules import (
+        compute_balance_from_movements,
+        pose_par_la_paie_du_mois,
+    )
+
+    return compute_balance_from_movements(
+        [m for m in mouvements if pose_par_la_paie_du_mois(m, annee, mois)]
+    )
+
+
 def _lundi(d: date) -> date:
     return d - timedelta(days=d.weekday())
 

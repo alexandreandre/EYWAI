@@ -35,8 +35,8 @@ def _bulletin(status="brouillon", origine="calcule", brut=2450.0, net=1932.0):
     }
 
 
-def _etat(cumuls_changes):
-    return SimpleNamespace(cumuls_precedents_changes=cumuls_changes)
+def _etat(cumuls_changes, parties=None):
+    return SimpleNamespace(cumuls_precedents_changes=cumuls_changes, parties_changees=parties)
 
 
 @pytest.fixture
@@ -72,9 +72,26 @@ def test_un_bulletin_valide_est_signale_pas_recalcule(lectures):
     assert mois is not None and mois.valide
 
 
+def test_le_compteur_de_modulation_seul_change_suit_aussi(lectures):
+    """27/12/2026 : octobre refait change le compteur sans toucher un cumul ;
+    novembre part de l'ancien solde, il suit dans le même geste."""
+    lectures["etat"] = _etat(False, ("compteur_modulation",))
+    mois = suite.mois_suivant_a_recalculer("e1", 2026, 9)
+    assert mois is not None and mois.compteur_seul
+    lectures["etat"] = _etat(True, ("compteur_modulation",))
+    assert not suite.mois_suivant_a_recalculer("e1", 2026, 9).compteur_seul
+
+
+def test_la_phrase_du_valide_dit_le_compteur():
+    phrase = suite.phrase_mois_suivant_valide(2026, 12, compteur_seul=True)
+    assert "12/2026" in phrase and "compteur de modulation" in phrase
+    assert "cumuls" not in phrase
+
+
 @pytest.mark.parametrize(
     "bulletin, etat",
     [
+        (_bulletin(), _etat(False, ("fiche",))),  # sa fiche a changé, pas ce dont il part
         (None, _etat(True)),  # pas de bulletin le mois suivant
         (_bulletin(origine="importe"), _etat(True)),  # repris de l'ancien logiciel
         (_bulletin(), _etat(False)),  # cumuls inchangés (ou premier mois d'un contrat)

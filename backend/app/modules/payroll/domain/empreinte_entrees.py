@@ -264,6 +264,10 @@ PARTIE_FICHE = "fiche"
 #: Le compteur de modulation reporté. Pas de hash : le bulletin garde le solde
 #: d'avant de son calcul (`solde_avant_du_bulletin`), comparé à celui d'aujourd'hui.
 PARTIE_COMPTEUR = "compteur_modulation"
+#: Le solde avec lequel un validé a été vérifié identique (`parametres` du bulletin).
+CLE_COMPTEUR_VERIFIE = "compteur_solde_verifie"
+#: Les réglages du compteur d'heures : ceux de la société, la règle du salarié.
+PARTIE_REGLAGES_COMPTEUR = "reglages_compteur"
 
 #: Phrase quand une seule partie a changé, et nom de la partie dans une liste.
 _PARTIES: dict[str, tuple[str, str]] = {
@@ -302,16 +306,42 @@ _PARTIES: dict[str, tuple[str, str]] = {
         "le réglage d'activité partielle",
     ),
     PARTIE_COMPTEUR: ("Le compteur de modulation a changé", "le compteur de modulation"),
+    PARTIE_REGLAGES_COMPTEUR: (
+        "Un réglage du compteur d'heures a changé",
+        "les réglages du compteur d'heures",
+    ),
 }
+
+
+def _solde_du_bulletin(payslip_data: Mapping[str, Any] | None, *chemin: str) -> float | None:
+    valeur: Any = payslip_data
+    for cle in chemin:
+        valeur = valeur.get(cle) if isinstance(valeur, Mapping) else None
+    return solde_lu(valeur)
 
 
 def solde_avant_du_bulletin(payslip_data: Mapping[str, Any] | None) -> float | None:
     """Le solde du compteur de modulation dont le bulletin est parti ; None s'il
     n'a pas de compteur reporté."""
-    valeur: Any = payslip_data
-    for cle in ("modulation_account", "compteur_reporte", "solde_avant"):
-        valeur = valeur.get(cle) if isinstance(valeur, Mapping) else None
-    return solde_lu(valeur)
+    return _solde_du_bulletin(payslip_data, "modulation_account", "compteur_reporte", "solde_avant")
+
+
+def soldes_du_compteur(payslip_data: Mapping[str, Any] | None) -> dict[str, float | None]:
+    """Les soldes que le bulletin garde, sous les noms de la liste des bulletins."""
+    return {
+        "compteur_solde_avant": solde_avant_du_bulletin(payslip_data),
+        "compteur_solde_apres": _solde_du_bulletin(
+            payslip_data, "modulation_account", "compteur_reporte", "solde_apres"
+        ),
+        "compteur_solde_verifie": _solde_du_bulletin(payslip_data, "parametres", CLE_COMPTEUR_VERIFIE),
+    }
+
+
+def variation_du_compteur(soldes: Mapping[str, Any]) -> float | None:
+    """Les heures que le bulletin dit avoir posées au compteur (`soldes_du_compteur`)."""
+    avant = solde_lu(soldes.get("compteur_solde_avant"))
+    apres = solde_lu(soldes.get("compteur_solde_apres"))
+    return None if avant is None or apres is None else round(apres - avant, 2)
 
 
 def solde_lu(valeur: Any) -> float | None:
@@ -512,6 +542,20 @@ def _euros(valeur: Decimal) -> str:
     return f"{'−' if valeur < 0 else ''}{texte} €"
 
 
+def _ecart_du_compteur(stocke: Mapping[str, Any], recalcule: Mapping[str, Any]) -> str | None:
+    """Les heures posées au compteur de modulation : le même net, mais un manque
+    effacé de 5 h au lieu de 3 h fausse le départ du mois suivant (27/12/2026)."""
+    avant = variation_du_compteur(soldes_du_compteur(stocke))
+    apres = variation_du_compteur(soldes_du_compteur(recalcule))
+    if avant is None or apres is None or abs(avant - apres) < 0.005:
+        return None
+    dites, justes = (f"{v:+.2f}".replace(".", ",").replace("-", "−") + " h" for v in (avant, apres))
+    return (
+        f"{_DEBUT_ECART}le bulletin poserait {justes} au compteur de modulation au lieu de "
+        f"{dites}, le brut et le net restent les mêmes."
+    )
+
+
 def ecart_au_centime(
     stocke: Mapping[str, Any],
     recalcule: Mapping[str, Any],
@@ -519,7 +563,8 @@ def ecart_au_centime(
     cumuls_stockes: Any = None,
     cumuls_recalcules: Any = None,
 ) -> str | None:
-    """None si le bulletin recalculé est identique au centime ; sinon ce qui change.
+    """None si le bulletin recalculé est identique au centime et pose les mêmes
+    heures au compteur de modulation ; sinon ce qui change.
 
     Les cumuls ne se comparent que si l'appelant donne les deux.
     """
@@ -530,7 +575,7 @@ def ecart_au_centime(
         or not _cumuls_differents(cumuls_stockes, cumuls_recalcules)
     )
     if memes_montants and memes_cumuls:
-        return None
+        return _ecart_du_compteur(stocke, recalcule)
     brut_avant, brut_apres = _centimes(stocke.get("salaire_brut")), _centimes(recalcule.get("salaire_brut"))
     if brut_avant is not None and brut_apres is not None and brut_avant != brut_apres:
         return f"{_DEBUT_ECART}le brut passerait de {_euros(brut_avant)} à {_euros(brut_apres)}."

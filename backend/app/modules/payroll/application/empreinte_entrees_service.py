@@ -36,9 +36,11 @@ from app.modules.payroll.application.monthly_specificites import (
     resolve_monthly_specificites,
 )
 from app.modules.payroll.domain.empreinte_entrees import (
+    CLE_COMPTEUR_VERIFIE,
     MESSAGE_A_REGENERER,
     PARTIE_COMPTEUR,
     PARTIE_FICHE,
+    PARTIE_REGLAGES_COMPTEUR,
     a_recalculer,
     construire_entrees,
     ecart_au_centime,
@@ -56,6 +58,7 @@ from app.modules.payroll.domain.empreinte_entrees import (
     poser_empreinte,
     poser_empreinte_complementaire,
     solde_lu,
+    variation_du_compteur,
 )
 from app.modules.payroll.infrastructure.empreinte_entrees_queries import (
     Complements,
@@ -666,6 +669,27 @@ def _reglages_societe_du_mois(
     return parties
 
 
+#: Ce que la paie lit des réglages du compteur d'heures. Le reste de la ligne
+#: (semaines hautes et basses, lissage, dates de saisie) ne change aucun bulletin.
+_CLES_REGLAGES_COMPTEUR = (
+    "hs_routing_policy",
+    "account_credit_source",
+    "max_account_balance_hours",
+    "hs_franchise_hours_per_period",
+    "hs_franchise_period",
+    "reference_period_months",
+    "cycle_start_week_iso",
+)
+
+
+def reglages_du_compteur(row: Mapping[str, Any] | None, regle_du_salarie: str | None) -> dict[str, Any]:
+    """Les réglages du compteur d'heures que le bulletin suit : ceux de la société
+    et la règle propre du salarié. Compteur éteint : rien d'autre ne compte."""
+    if not isinstance(row, Mapping) or row.get("hour_account_enabled") is not True:
+        return {"compteur": False}
+    return {"compteur": True, "regle_du_salarie": regle_du_salarie, **_extrait(row, _CLES_REGLAGES_COMPTEUR)}
+
+
 #: Partie `arrets_anterieurs` : les arrêts d'avant le mois, ceux que la limite
 #: annuelle du maintien légal additionne (D1226-4, `jours_legaux_des_12_mois`).
 PARTIE_ARRETS_ANTERIEURS = "arrets_anterieurs"
@@ -775,6 +799,9 @@ def complements_du_mois(
             bornes=bornes,
         ),
         "adresse_societe": _adresse_societe(company, year),
+        PARTIE_REGLAGES_COMPTEUR: reglages_du_compteur(
+            complements.reglages_compteur, complements.regle_heures_sup
+        ),
     }
 
 
@@ -981,6 +1008,9 @@ class EtatDuBulletin:
     #: Seuls le planning ou les absences hors du mois et de sa fenêtre ont changé
     #: (`planning_du_mois` identique) : un brouillon est vérifié au bac à sable.
     seulement_hors_du_mois: bool = False
+    #: Ce que le bulletin a posé au compteur de modulation n'y est plus : à
+    #: recalculer, même si ses montants sont justes (pas de bac à sable).
+    mouvement_perdu: bool = False
 
     @property
     def a_recalculer(self) -> bool | None:
@@ -1029,6 +1059,7 @@ _PARTIES_IGNOREES_SI_VALIDE = frozenset(
         "reglages_societe",
         "adresse_societe",
         PARTIE_ACTIVITE_PARTIELLE,
+        PARTIE_REGLAGES_COMPTEUR,
     }
 )
 
@@ -1071,8 +1102,26 @@ def _compteur_change(
     depuis le calcul : les heures payées ce mois-ci peuvent être fausses, sans
     qu'aucun planning, fiche ni cumul de ce bulletin n'ait bougé (27/12/2026)."""
     actuel = _solde_du_compteur(lectures, ligne, year, month)
-    garde = solde_lu(ligne.get("compteur_solde_avant"))
+    # Un validé vérifié au bac à sable avec un autre solde : c'est lui qui compte.
+    garde = solde_lu(ligne.get("compteur_solde_verifie"))
+    if garde is None:
+        garde = solde_lu(ligne.get("compteur_solde_avant"))
     return actuel is not None and garde is not None and abs(actuel - garde) >= 0.005
+
+
+def _mouvement_perdu(
+    lectures: LecturesEmpreinte, ligne: Mapping[str, Any], year: int, month: int
+) -> bool:
+    """Les heures que ce bulletin a posées au compteur n'y sont plus telles quelles :
+    un recalcul tombé en route les a défaites sans les remettre. Le mois suivant
+    partirait d'un solde faux."""
+    dites = variation_du_compteur(ligne)
+    if lectures.mouvements_compteur is None or dites is None:
+        return False
+    from app.modules.modulation.domain.compteur_reporte import variation_posee_par_la_paie_du_mois
+
+    posees = variation_posee_par_la_paie_du_mois(lectures.mouvements_compteur, year, month)
+    return abs(posees - dites) >= 0.005
 
 
 def _etats_par_mois(
@@ -1146,7 +1195,8 @@ def _etats_par_mois(
             if valide and entrees_changees:
                 # Le hash global ne dit pas si c'est la fiche : on ne sait pas.
                 entrees_changees = None
-        if _compteur_change(lectures, ligne, annee, mois):
+        perdu = _mouvement_perdu(lectures, ligne, annee, mois)
+        if perdu or _compteur_change(lectures, ligne, annee, mois):
             changees = (*(changees or ()), PARTIE_COMPTEUR)
             entrees_changees = True
             hors_du_mois = False
@@ -1157,6 +1207,7 @@ def _etats_par_mois(
             cascade_depuis=cascade,
             parties_changees=changees,
             seulement_hors_du_mois=hors_du_mois,
+            mouvement_perdu=perdu,
         )
     return etats
 
@@ -1353,6 +1404,7 @@ def _a_verifier(ligne: Mapping[str, Any], etat: EtatDuBulletin | None) -> bool:
         and str(ligne.get("origine") or "calcule") != "importe"
         and etat.entrees_changees is True
         and etat.cascade_depuis is None
+        and not etat.mouvement_perdu
     )
 
 
@@ -1428,6 +1480,7 @@ def _verifier_les_valides(
             "cumuls"
         )
         cumuls_du_mois = (lectures.calendriers.get(periode) or {}).get("cumuls")
+        solde_du_jour = _solde_du_compteur(lectures, ligne, annee, mois)
         cle = _cle_de_verdict(
             employee_id,
             periode,
@@ -1437,7 +1490,7 @@ def _verifier_les_valides(
             actuelles,
             empreinte_cumuls(cumuls_precedents),
             empreinte_cumuls(cumuls_du_mois),
-            _solde_du_compteur(lectures, ligne, annee, mois),
+            solde_du_jour,
         )
         with _VERROU_VERDICTS:
             connu = cle in _VERDICTS
@@ -1448,9 +1501,7 @@ def _verifier_les_valides(
         if not connu:
             if a_lancer:
                 ecriture = None
-                # Le seul compteur a changé : aucune empreinte n'est à reposer.
-                a_reposer = set(etat.parties_changees or ()) != {PARTIE_COMPTEUR}
-                if persister and a_reposer and ecritures_permises() and ligne.get("id"):
+                if persister and ecritures_permises() and ligne.get("id"):
                     # Les parties qu'un validé ignore (fiche, réglages société)
                     # gardent leur empreinte d'origine : rien n'est dit sur elles.
                     parties = {
@@ -1463,7 +1514,17 @@ def _verifier_les_valides(
                     }
                     ecriture = (
                         str(ligne["id"]),
-                        {"empreinte_entrees": etat.empreinte_actuelle, "empreinte_complementaire": parties},
+                        {
+                            "empreinte_entrees": etat.empreinte_actuelle,
+                            "empreinte_complementaire": parties,
+                            # Le solde d'avant du bulletin reste celui de son calcul ;
+                            # celui de la vérification se garde à part.
+                            **(
+                                {CLE_COMPTEUR_VERIFIE: solde_du_jour}
+                                if PARTIE_COMPTEUR in (etat.parties_changees or ())
+                                else {}
+                            ),
+                        },
                         _hash_ou_none(ligne.get("empreinte_entrees")),
                         str(ligne.get("status") or ""),
                     )
@@ -1548,7 +1609,8 @@ def annoter_a_recalculer(employee_id: str, lignes: list[dict[str, Any]]) -> list
         copie.pop("empreinte_entrees", None)
         copie.pop("empreinte_cumuls_precedents", None)
         copie.pop("empreinte_complementaire", None)
-        copie.pop("compteur_solde_avant", None)
+        for cle in ("compteur_solde_avant", "compteur_solde_apres", "compteur_solde_verifie"):
+            copie.pop(cle, None)
         try:
             periode = (int(copie["year"]), int(copie["month"]))
             etat = None if du_contrat_range(copie) else etats.get(periode)

@@ -9,6 +9,9 @@ Branche `feat/a2712-compteur-chaine`, du 27/12/2026.
 
 ### Corrigé
 - Compteur de modulation : un mois refait, ou un compteur corrigé à la main, met « À recalculer » les bulletins des mois suivants qui en dépendent. Avant, décembre pouvait payer un ancien solde sans le dire.
+- Compteur de modulation : « Recalculer » continue tout seul sur le mois suivant quand seul le compteur a changé ; un mois suivant validé est signalé, jamais recalculé.
+- Compteur de modulation : un bulletin validé est aussi comparé sur les heures qu'il pose au compteur, plus seulement sur ses montants. Un bulletin dont les heures ont disparu du compteur (recalcul interrompu) passe « À recalculer ».
+- Compteur d'heures : changer son réglage (plafond, période, règle de la société ou du salarié) met « À recalculer » les brouillons calculés après cette version ; les validés ne bougent pas.
 - Réglages DSN, « Contrats complémentaires » : recharger la page juste après « Enregistrer » ne montre plus l'ancienne liste.
 
 ## paie-2026-12-26.1

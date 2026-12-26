@@ -8,7 +8,7 @@ from app.modules.payroll.domain.empreinte_entrees import (
     empreinte_complementaire_stockee,
     empreinte_cumuls_stockee,
     empreinte_stockee,
-    solde_avant_du_bulletin,
+    soldes_du_compteur,
 )
 from app.modules.payroll.engine.controles_convention import (
     avertissements_de_generation,
@@ -88,7 +88,7 @@ def payslip_list_meta(payslip_data: Any) -> dict[str, Any]:
         "empreinte_entrees": None,
         "empreinte_cumuls_precedents": None,
         "empreinte_complementaire": None,
-        "compteur_solde_avant": None,
+        **soldes_du_compteur(None),
         "warnings": [],
         "alertes_critiques": [],
         "points_a_arbitrer": [],
@@ -125,7 +125,7 @@ def payslip_list_meta(payslip_data: Any) -> dict[str, Any]:
         "empreinte_entrees": empreinte_stockee(payslip_data),
         "empreinte_cumuls_precedents": empreinte_cumuls_stockee(payslip_data),
         "empreinte_complementaire": empreinte_complementaire_stockee(payslip_data),
-        "compteur_solde_avant": solde_avant_du_bulletin(payslip_data),
+        **soldes_du_compteur(payslip_data),
         "warnings": warnings,
         # Parmi les alertes, celles que le moteur dit critiques : elles écartent le
         # bulletin de « Valider les bulletins prêts » ; un avertissement, non.

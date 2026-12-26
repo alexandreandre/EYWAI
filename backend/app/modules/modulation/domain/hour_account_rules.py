@@ -339,23 +339,24 @@ def solde_au(movements: list[dict[str, Any]], annee: int, mois: int) -> float:
 TYPES_POSES_PAR_LA_PAIE = ("credit_hs", "adjustment")
 
 
+def pose_par_la_paie_du_mois(mouvement: dict[str, Any], annee: int, mois: int) -> bool:
+    """Ce mouvement vient-il du bulletin de ce mois ?"""
+    return (
+        str(mouvement.get("movement_type") or "") in TYPES_POSES_PAR_LA_PAIE
+        and str(mouvement.get("source") or "") == "payroll_auto"
+        and int(mouvement.get("year") or 0) == annee
+        and mouvement.get("month") is not None
+        and int(mouvement["month"]) == mois
+    )
+
+
 def mouvements_hors_paie_du_mois(
     movements: list[dict[str, Any]], annee: int, mois: int
 ) -> list[dict[str, Any]]:
     """Les mouvements sans les crédits que la paie du mois a déjà posés : un
     recalcul (ou le bac à sable) refait ce crédit, il ne doit pas compter deux
     fois dans le solde ni dans le plafond."""
-    return [
-        m
-        for m in movements
-        if not (
-            str(m.get("movement_type") or "") in TYPES_POSES_PAR_LA_PAIE
-            and str(m.get("source") or "") == "payroll_auto"
-            and int(m.get("year") or 0) == annee
-            and m.get("month") is not None
-            and int(m["month"]) == mois
-        )
-    ]
+    return [m for m in movements if not pose_par_la_paie_du_mois(m, annee, mois)]
 
 
 def etat_du_mois(

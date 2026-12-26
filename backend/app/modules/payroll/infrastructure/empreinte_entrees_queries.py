@@ -66,6 +66,9 @@ class Complements:
     #: Réglage d'activité partielle de la société (taux, plancher, plafond,
     #: dates) : `lignes_du_calendrier` en tire la retenue et l'indemnité.
     activite_partielle: dict[str, Any] | None = None
+    #: Réglages du compteur d'heures de la société, et la règle propre du salarié.
+    reglages_compteur: dict[str, Any] | None = None
+    regle_heures_sup: str | None = None
 
 
 @dataclass(frozen=True)
@@ -122,7 +125,7 @@ def _lignes(valeur: Any) -> list[dict[str, Any]]:
 #: Deux clés relient salarié et départs (`employee_exits.employee_id` et
 #: `employees.current_exit_id`) : on nomme celle des départs DU salarié.
 _SALARIE_JOINT = (
-    "id, "
+    "id, hs_routing_override, "
     "employee_exits!employee_exits_employee_id_fkey"
     "(exit_type, status, last_working_day, calculated_indemnities), "
     "employee_leave_adjustments(*), "
@@ -132,7 +135,7 @@ _SALARIE_JOINT = (
 _SOCIETE_JOINTE = (
     "id, company_leave_settings(*), company_cp_seniority_settings(*), "
     "company_maintenance_settings(*), company_jei_settings(*), "
-    "company_activite_partielle(*)"
+    "company_activite_partielle(*), company_modulation_settings(*)"
 )
 
 
@@ -173,6 +176,8 @@ def lire_complements(
         maintien=_une_ligne(societe.get("company_maintenance_settings")),
         jei=_une_ligne(societe.get("company_jei_settings")),
         activite_partielle=_une_ligne(societe.get("company_activite_partielle")),
+        reglages_compteur=_une_ligne(societe.get("company_modulation_settings")),
+        regle_heures_sup=salarie.get("hs_routing_override"),
     )
 
 
@@ -237,7 +242,9 @@ _EMPREINTES_DES_BULLETINS = (
     "empreinte_entrees:payslip_data->parametres->>empreinte_entrees, "
     "empreinte_cumuls_precedents:payslip_data->parametres->>empreinte_cumuls_precedents, "
     "empreinte_complementaire:payslip_data->parametres->empreinte_complementaire, "
-    "compteur_solde_avant:payslip_data->modulation_account->compteur_reporte->solde_avant"
+    "compteur_solde_avant:payslip_data->modulation_account->compteur_reporte->solde_avant, "
+    "compteur_solde_apres:payslip_data->modulation_account->compteur_reporte->solde_apres, "
+    "compteur_solde_verifie:payslip_data->parametres->compteur_solde_verifie"
 )
 
 

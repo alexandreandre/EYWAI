@@ -14,6 +14,8 @@ posée à sa génération) :
 - un brouillon qui en part est rendu à l'écran, qui le recalcule dans le même
   geste (et le suivant de proche en proche) ;
 - un bulletin validé n'est jamais recalculé sans la RH : il est signalé ;
+- le compteur de modulation reporté suit la même règle : octobre refait peut
+  changer le solde dont novembre part sans toucher un seul cumul (27/12/2026) ;
 - rien n'est dit d'un bulletin repris de l'ancien logiciel, du premier mois
   d'un contrat (il ne part pas du mois d'avant), ni d'un bulletin calculé avant
   l'empreinte (on ne sait pas).
@@ -28,6 +30,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.core.database import supabase
+from app.modules.payroll.domain.empreinte_entrees import PARTIE_COMPTEUR
 from app.modules.payslips.infrastructure.payslip_list_meta import montants_du_bulletin
 
 logger = logging.getLogger(__name__)
@@ -43,6 +46,8 @@ class MoisSuivant:
     valide: bool
     #: Heures sup, brut et net d'avant : le message de fin compare avant → après.
     montants: dict[str, Any] = field(default_factory=dict)
+    #: Ses cumuls de départ n'ont pas bougé, seul le compteur de modulation.
+    compteur_seul: bool = False
 
     def en_reponse(self) -> dict[str, Any]:
         return {"year": self.year, "month": self.month, **self.montants}
@@ -52,11 +57,15 @@ def _mois_suivant(year: int, month: int) -> tuple[int, int]:
     return (year + 1, 1) if int(month) == 12 else (int(year), int(month) + 1)
 
 
-def phrase_mois_suivant_valide(year: int, month: int) -> str:
+def phrase_mois_suivant_valide(year: int, month: int, *, compteur_seul: bool = False) -> str:
+    depart = (
+        "du compteur de modulation de ce bulletin, qui vient"
+        if compteur_seul
+        else "des cumuls de ce bulletin, qui viennent"
+    )
     return (
-        f"Le bulletin validé de {month:02d}/{year} part des cumuls de ce bulletin, qui "
-        "viennent de changer : il n'a pas été recalculé. Ouvrez-le pour décider s'il "
-        "faut le régénérer."
+        f"Le bulletin validé de {month:02d}/{year} part {depart} de changer : il n'a pas "
+        "été recalculé. Ouvrez-le pour décider s'il faut le régénérer."
     )
 
 
@@ -88,7 +97,8 @@ def _etat_du_mois(employee_id: str, year: int, month: int):
 
 
 def mois_suivant_a_recalculer(employee_id: str, year: int, month: int) -> MoisSuivant | None:
-    """Le bulletin de M+1 s'il part des cumuls de M et qu'ils ont changé depuis son calcul."""
+    """Le bulletin de M+1 s'il part des cumuls de M, ou du compteur de modulation
+    laissé par M, et qu'ils ont changé depuis son calcul."""
     annee, mois = _mois_suivant(year, month)
     try:
         bulletin = _lire_bulletin_du_mois(employee_id, annee, mois)
@@ -104,11 +114,16 @@ def mois_suivant_a_recalculer(employee_id: str, year: int, month: int) -> MoisSu
             exc_info=True,
         )
         return None
-    if etat is None or getattr(etat, "cumuls_precedents_changes", None) is not True:
+    if etat is None:
+        return None
+    cumuls = getattr(etat, "cumuls_precedents_changes", None) is True
+    compteur = PARTIE_COMPTEUR in (getattr(etat, "parties_changees", None) or ())
+    if not cumuls and not compteur:
         return None
     return MoisSuivant(
         year=annee,
         month=mois,
         valide=str(bulletin.get("status") or "") == "valide",
         montants=montants_du_bulletin(bulletin.get("payslip_data")),
+        compteur_seul=compteur and not cumuls,
     )

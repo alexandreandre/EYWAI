@@ -967,7 +967,9 @@ def _generer_sous_verrou(
                     "code": CODE_MOIS_SUIVANT_VALIDE,
                     "severity": "info",
                     "message": phrase_mois_suivant_valide(
-                        mois_suivant.year, mois_suivant.month
+                        mois_suivant.year,
+                        mois_suivant.month,
+                        compteur_seul=mois_suivant.compteur_seul,
                     ),
                 }
             )
