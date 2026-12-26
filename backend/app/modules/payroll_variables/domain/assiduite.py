@@ -24,6 +24,18 @@ La liste des types peut être remplacée par la règle (`types_qui_font_perdre`)
 Une règle peut aussi se perdre sur un retard (`retard_fait_perdre`, cliente du
 03/12/2026 : « si retard, la prime assiduité de 50 € saute ») : le jour travaillé
 que l'arrondi des pointages, ou la gestionnaire, a marqué en retard.
+
+Heures manquantes (`signaler_heures_manquantes`, Mont Blanc, 26/12/2026 :
+« absence injustifiée », un retard compte déjà) : un jour travaillé fait plus
+de `SEUIL_MINUTES_MANQUANTES` minutes de moins que prévu, sans absence validée.
+Ces jours rendent la prime « à vérifier », elle reste versée : le prévu ne suit
+pas toujours l'horaire réel. Preuve, fichier de variables de Mont Blanc
+d'octobre : sur 10 salariés à qui il manquait des heures au prévu, 5 avaient
+perdu la prime (départs plus tôt) et 5 l'avaient gardée (vendredi court, contrat
+de 36,67 h prévu à 7,5 h par jour). La gestionnaire la retire à la main.
+
+Au forfait jours (`au_forfait`), seules les absences comptent : ni retard ni
+heures manquantes (le jour vaut 1, pas des heures).
 """
 
 from __future__ import annotations
@@ -44,6 +56,14 @@ TYPES_QUI_FONT_PERDRE = frozenset(
 NATURES_PROTEGEES = ("maternite", "paternite", "adoption", "accueil_enfant")
 
 DUREE_LEGALE_HEBDO = 35.0
+#: Minutes en moins qui font un jour incomplet : comme le retard (plus de 4 min,
+#: seuil par défaut de l'arrondi des pointages).
+SEUIL_MINUTES_MANQUANTES = 4
+MENTION_HEURES_A_VERIFIER = (
+    "Prime gardée, à vérifier : des heures manquent au prévu ces jours-là "
+    "(départ plus tôt, badge incomplet ou planning prévu à corriger). "
+    "Retirer la prime à la main si c'est une absence."
+)
 
 
 def _heures(valeur: Any) -> float | None:
@@ -64,12 +84,31 @@ def _protege(entree: Mapping[str, Any] | None) -> bool:
     return any(n in texte for n in NATURES_PROTEGEES)
 
 
+def _heures_manquantes(
+    prevu: Mapping[str, Any] | None,
+    reel: Mapping[str, Any] | None,
+) -> bool:
+    """Un jour travaillé, fait en partie, plus court que prévu au-delà du seuil."""
+    prevues = _heures((prevu or {}).get("heures_prevues")) or 0
+    faites = _heures((reel or {}).get("heures_faites"))
+    return (
+        _type(prevu) in TYPES_TRAVAIL
+        and prevues > 0
+        and _type(reel) in TYPES_TRAVAIL | {""}
+        and faites is not None
+        and 0 < faites
+        # En minutes entières : les heures sont gardées au centième (36 s).
+        and round((prevues - faites) * 60) > SEUIL_MINUTES_MANQUANTES
+    )
+
+
 def motif_de_perte(
     prevu: Mapping[str, Any] | None,
     reel: Mapping[str, Any] | None,
     types: Iterable[str] | None = None,
     absence_validee: bool = False,
     retard_fait_perdre: bool = False,
+    au_forfait: bool = False,
 ) -> str | None:
     """Le motif qui fait perdre la prime ce jour-là, ou None."""
     choisis = {str(t).lower() for t in types} if types else None
@@ -92,9 +131,30 @@ def motif_de_perte(
         and _heures((reel or {}).get("heures_faites")) == 0
     ):
         return "journee_non_faite"
+    if au_forfait:
+        return None
     if retard_fait_perdre and en_retard(reel):
         return "retard"
     return None
+
+
+def jours_a_verifier(
+    prevu: Mapping[date, Mapping[str, Any]],
+    reel: Mapping[date, Mapping[str, Any]],
+    debut: date,
+    fin: date,
+    jours_absence_validee: set[date] | None = None,
+) -> list[date]:
+    """Les jours de [debut, fin] où des heures manquent au prévu, sans absence
+    validée : la prime n'est pas retirée, la gestionnaire tranche."""
+    validees = jours_absence_validee or set()
+    out: list[date] = []
+    jour = debut
+    while jour <= fin:
+        if jour not in validees and _heures_manquantes(prevu.get(jour), reel.get(jour)):
+            out.append(jour)
+        jour += timedelta(days=1)
+    return out
 
 
 def jours_qui_font_perdre(
@@ -106,6 +166,7 @@ def jours_qui_font_perdre(
     jours_absence_validee: set[date] | None = None,
     jours_demandes_qui_font_perdre: set[date] | None = None,
     retard_fait_perdre: bool = False,
+    au_forfait: bool = False,
 ) -> dict[date, str]:
     """Les jours de [debut, fin] qui font perdre la prime, avec leur motif :
     ceux du calendrier, et les demandes d'absence validées des types cochés."""
@@ -115,7 +176,12 @@ def jours_qui_font_perdre(
     jour = debut
     while jour <= fin:
         motif = motif_de_perte(
-            prevu.get(jour), reel.get(jour), types, jour in validees, retard_fait_perdre
+            prevu.get(jour),
+            reel.get(jour),
+            types,
+            jour in validees,
+            retard_fait_perdre,
+            au_forfait,
         )
         if motif:
             out[jour] = motif
@@ -155,6 +221,8 @@ def evaluer_assiduite_du_mois(
     types: Iterable[str] | None = None,
     jours_demandes_qui_font_perdre: set[date] | None = None,
     retard_fait_perdre: bool = False,
+    signaler_heures_manquantes: bool = False,
+    au_forfait: bool = False,
 ) -> dict[str, Any]:
     """`{amount, quantity, details}` pour la fenêtre [debut, fin].
 
@@ -165,7 +233,15 @@ def evaluer_assiduite_du_mois(
     À temps partiel, le montant suit la durée du contrat (17,5 h → la moitié).
     """
     perdus = jours_qui_font_perdre(
-        prevu, reel, debut, fin, types, jours_absence, jours_demandes_qui_font_perdre, retard_fait_perdre
+        prevu,
+        reel,
+        debut,
+        fin,
+        types,
+        jours_absence,
+        jours_demandes_qui_font_perdre,
+        retard_fait_perdre,
+        au_forfait,
     )
     details: dict[str, Any] = {"du": debut.isoformat(), "au": fin.isoformat()}
     if perdus:
@@ -176,6 +252,11 @@ def evaluer_assiduite_du_mois(
     if not _a_un_calendrier(prevu, reel, debut, fin):
         details["perdue"] = "aucun calendrier saisi"
         return {"amount": 0.0, "quantity": 0.0, "details": details}
+    if signaler_heures_manquantes and not au_forfait:
+        douteux = jours_a_verifier(prevu, reel, debut, fin, jours_absence)
+        if douteux:
+            details["a_verifier"] = MENTION_HEURES_A_VERIFIER
+            details["jours_a_verifier"] = [j.isoformat() for j in douteux]
     facteur = 1.0
     duree = _heures(duree_hebdomadaire)
     if proratiser_temps_partiel and duree and 0 < duree < DUREE_LEGALE_HEBDO:

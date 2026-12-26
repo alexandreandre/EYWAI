@@ -42,6 +42,7 @@ const CONDITIONS_PROPRES: Record<string, readonly string[]> = {
     'types_qui_font_perdre',
     'proratiser_temps_partiel',
     'retard_fait_perdre',
+    'signaler_heures_manquantes',
   ],
   per_shift_type: ['shift_type_codes'],
   per_worked_day: ['min_heures', 'plages_debut', 'heures_par_jour', 'retard_fait_perdre'],

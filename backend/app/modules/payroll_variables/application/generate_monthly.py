@@ -16,6 +16,7 @@ from app.modules.payroll.engine.baremes_loader import (
     assembler_baremes,
     charger_db_baremes,
 )
+from app.shared.domain.employment_rules import est_au_forfait_jours
 from app.modules.payroll_variables.domain.assiduite import (
     evaluer_assiduite_des_semaines,
     evaluer_assiduite_du_mois,
@@ -925,6 +926,8 @@ def generate_monthly_variables(
                         types=types,
                         jours_demandes_qui_font_perdre=jours_demandes,
                         retard_fait_perdre=conditions.get("retard_fait_perdre") is True,
+                        signaler_heures_manquantes=conditions.get("signaler_heures_manquantes") is True,
+                        au_forfait=est_au_forfait_jours(emp),
                     )
                 else:
                     resultat = evaluer_assiduite_des_semaines(
@@ -971,6 +974,9 @@ def generate_monthly_variables(
                     details=resultat["details"],
                     retirer_si_zero=True,
                 )
+                message = (resultat["details"] or {}).get("a_verifier")
+                if message and rule.get("generation_mode") == "auto":
+                    a_verifier.append({"employee_id": eid, "rule_code": rule.get("code"), "message": message})
                 continue
 
             if rule_type == "per_week_without_absence":

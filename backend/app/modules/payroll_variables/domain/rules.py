@@ -141,6 +141,7 @@ CONDITIONS_PROPRES: dict[str, frozenset[str]] = {
             "types_qui_font_perdre",
             "proratiser_temps_partiel",
             "retard_fait_perdre",
+            "signaler_heures_manquantes",
         }
     ),
     "per_shift_type": frozenset({"shift_type_codes"}),

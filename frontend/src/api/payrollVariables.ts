@@ -19,6 +19,8 @@ export interface PresenceWeekRuleConditions {
   types_qui_font_perdre?: string[];
   proratiser_temps_partiel?: boolean;
   retard_fait_perdre?: boolean;
+  /** Un jour travaillé plus court que prévu met la prime « à vérifier » (26/12). */
+  signaler_heures_manquantes?: boolean;
   amount_per_week?: number;
   absence_types?: string[];
   workflow_steps?: string[];
@@ -80,6 +82,8 @@ export interface PayrollVariablePreviewDetails {
   aucun_badge?: boolean;
   jours_travailles?: number;
   heures_par_jour?: number;
+  /** Assiduité : jours où des heures manquent au prévu (prime gardée, à vérifier). */
+  jours_a_verifier?: string[];
   /** Assiduité : jours qui ont fait perdre la prime, ou la raison. */
   perdue?: { jour: string; motif: string }[] | string;
   prorata_temps_partiel?: number;

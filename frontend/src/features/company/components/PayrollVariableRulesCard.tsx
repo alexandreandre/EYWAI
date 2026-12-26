@@ -26,6 +26,7 @@ import {
   PlagesDebut,
   ReglageAssiduite,
   RetardFaitPerdre,
+  SignalerHeuresManquantes,
   ReglageNuit,
 } from './ConditionsPointage';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -148,7 +149,10 @@ function formatPreviewDetail(item: PayrollVariablePreviewItem): string {
     return SKIP_REASON_LABELS[d.skip_reason] ?? d.skip_reason;
   }
   const parts: string[] = [];
-  if (d.a_verifier) parts.push(d.a_verifier);
+  if (d.a_verifier) {
+    const jours = (d.jours_a_verifier ?? []).map((j) => `${j.slice(8, 10)}/${j.slice(5, 7)}`).join(', ');
+    parts.push(jours ? `${d.a_verifier} (${jours})` : d.a_verifier);
+  }
   if (Array.isArray(d.perdue) && d.perdue.length) {
     parts.push(`prime perdue : ${d.perdue.map((p) => `${p.jour.slice(8, 10)}/${p.jour.slice(5, 7)} ${p.motif.replace(/_/g, ' ')}`).join(', ')}`);
   } else if (typeof d.perdue === 'string') {
@@ -892,8 +896,12 @@ export default function PayrollVariableRulesCard() {
                   conditions={draft.conditions ?? {}}
                   onChange={(conditions) => setDraft({ ...draft, conditions })}
                 />
-                <div className="mt-3">
+                <div className="mt-3 space-y-3">
                   <RetardFaitPerdre
+                    conditions={draft.conditions ?? {}}
+                    onChange={(conditions) => setDraft({ ...draft, conditions })}
+                  />
+                  <SignalerHeuresManquantes
                     conditions={draft.conditions ?? {}}
                     onChange={(conditions) => setDraft({ ...draft, conditions })}
                   />

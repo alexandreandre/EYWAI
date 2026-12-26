@@ -33,6 +33,11 @@ describe('conditionsDuType (Lyon, 17/11)', () => {
     expect(conditionsDuType('per_worked_day', conditions)).toEqual(conditions);
     expect(conditionsDuType('per_night_hour', conditions)).toEqual({});
   });
+  it('les heures manquantes signalées : assiduité seulement (26/12)', () => {
+    const conditions = { signaler_heures_manquantes: true };
+    expect(conditionsDuType('per_week_without_absence', conditions)).toEqual(conditions);
+    expect(conditionsDuType('per_worked_day', conditions)).toEqual({});
+  });
   it('une règle garde ses propres conditions', () => {
     expect(conditionsDuType('per_worked_day', { min_heures: 6, shift_type_codes: ['N'] })).toEqual({ min_heures: 6 });
   });

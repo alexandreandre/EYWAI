@@ -135,6 +135,33 @@ export function RetardFaitPerdre({ conditions, onChange }: Props) {
   );
 }
 
+/** Assiduité : un jour travaillé plus court que prévu met la prime « à vérifier ». */
+export function SignalerHeuresManquantes({ conditions, onChange }: Props) {
+  return (
+    <div className="space-y-1" data-testid="signaler-heures-manquantes">
+      <label className="flex items-center gap-2 text-sm cursor-pointer">
+        <Checkbox
+          checked={conditions.signaler_heures_manquantes === true}
+          onCheckedChange={(v) =>
+            onChange(
+              v
+                ? { ...conditions, signaler_heures_manquantes: true }
+                : sansCle(conditions, 'signaler_heures_manquantes'),
+            )
+          }
+        />
+        Signaler les heures manquantes (prime à vérifier)
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Un jour travaillé de plus de 4 min plus court que prévu, sans absence validée, met la prime « à vérifier »
+        avec ses jours. Elle reste versée : le planning prévu ne suit pas toujours l&apos;horaire réel (vendredi court,
+        contrat à 36,67 h). Retirez-la à la main si c&apos;est une absence. Au forfait jours, seules les absences
+        comptent.
+      </p>
+    </div>
+  );
+}
+
 const EXCLUSIONS: { cle: string; libelle: string }[] = [
   { cle: 'exclure_forfait_jours', libelle: 'Hors forfait jours' },
   { cle: 'exclure_cadres', libelle: 'Hors cadres' },
