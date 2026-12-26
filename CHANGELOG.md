@@ -5,7 +5,26 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
-(rien)
+Branches `feat/a2612-lot5-9` (lots 1 à 10) et `feat/a2612-lot11-15` (lots 11 à 15), du 26/12/2026.
+
+### Ajouté
+- Barre latérale : « Exporter la paie » juste sous « Lancer la paie » ; après une validation de bulletins, le message propose l'export.
+- Site de test : tous les onglets sont ouverts, plus seulement ceux de la paie.
+- Paramètres de la société, carte « Arrondi des pointages » : « Compter une arrivée en avance en heures sup ». De 20 min à 2 h avant le poste, les heures comptent depuis l'arrivée, montée au quart d'heure.
+- Prime d'assiduité : au forfait jours, seules les absences la font perdre. Case « Signaler les heures manquantes » : un jour plus court que prévu, sans absence, rend la prime « à vérifier » sans la retirer.
+- Compteur de modulation reporté : le dernier mois de la période paie tout le solde positif en heures sup et remet le compteur à 0 ; un manque est effacé sans retenue. La carte « Heures supplémentaires » dit la période et son mois de départ.
+- Fiche du salarié : « Nouvelle durée à partir du ». Une durée qui change en cours de mois vaut à partir de sa date, au bulletin, au compteur et dans la DSN.
+- Fiche du salarié : note jaune « Choix de la société », pour un choix hors cadre légal décidé par la société. Rien ne change au bulletin.
+- Réglages DSN : section « Contrats complémentaires », modifiable, et « Lire une fiche de paramétrage » de l'organisme (même scannée) ; rien n'est écrit avant « Enregistrer ».
+- Onglet DSN : carte « Essai de l'API net-entreprises », limitée à l'environnement de test de net-entreprises, avec un fichier d'essai seulement. Sans compte de test posé sur le serveur, tout est simulé, et l'écran le dit.
+- Onglet DSN : carte « Signalements d'amorçage » (changement de logiciel), un signalement par salarié, pour recevoir les taux d'impôt à la source.
+- Export « Charges sociales par caisse » : choix du modèle, « Comme Quadra » ou « Expert-comptable » (code DUCS, nombre de salariés, total par caisse, impôt à la source sur une ligne), en Excel et en PDF.
+- Paramètres de paie : « Retenue d'une absence » : « Lissée » (salaire ÷ 151,67 h, au forfait ÷ 21,67 j ; comme avant) ou « Réelle » (salaire ÷ heures ou jours ouvrés du mois).
+- Aperçu de la DSN : les salariés dont le bulletin n'est pas validé sont nommés.
+
+### Corrigé
+- Lecture par l'IA (relevés de pointage, fiches, règles de convention) : le modèle utilisé n'était plus servi, la lecture échouait.
+- Relevés de pointage : un jour sans sortie badgée garde le retard de l'arrivée (il était perdu, et la prime d'assiduité gardée à tort).
 
 ## paie-2026-12-25.1
 
