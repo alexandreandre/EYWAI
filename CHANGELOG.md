@@ -5,7 +5,18 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+(rien)
+
+## paie-2026-12-25.1
+
+En ligne le 25/12/2026 (commit 108e04655). Regroupe aussi ce qui est parti du 14/11 au 21/12 sans être reclassé ici.
+
 ### Ajouté
+- Menu Gestion : « Augmentations & Promotions » est ouvert à tous les comptes. Une hausse s'y applique à un salarié ou à plusieurs d'un coup, avec simulation avant de valider.
+- Paie du mois : « Régénérer » est toujours sur la ligne d'un brouillon, même quand Martine ne signale rien à recalculer. Un bulletin validé se débloque d'abord ; un bulletin retouché à la main se refait depuis « Modifier », qui prévient avant de remplacer.
+- Prime « Indemnités complémentaires de prévoyance (part soumise) » : pendant un arrêt, elle compte comme un maintien dans la réduction générale. Saisie en prime libre, une alerte le dit.
+- Paramètres de la société, Déclarations, carte « Réglages DSN » : l'émetteur et les contacts de la DSN se voient et se corrigent, et l'Urssaf qui encaisse se saisit (son SIRET à 14 chiffres, l'IBAN et le BIC du prélèvement ; un n° de compte cotisant à 18 chiffres est refusé avec l'explication). « Reprendre une DSN déposée » les remplit depuis un fichier déjà envoyé, refusé s'il est d'une autre société. Une société créée dans Martine peut enfin produire sa DSN.
+- Alertes du bulletin et revue du mois : une alerte mutuelle, prévoyance ou IBAN porte un lien « Corriger sur la fiche » qui ouvre la fiche du salarié en modification ; l'alerte d'effectif mène aux paramètres de paie de la société.
 - Forfait jours : la prime « Rachat de jours de repos » se calcule avec le nombre de jours et la majoration, et le bulletin applique l'allègement de cotisations et d'impôt au-delà de 218 jours. Un forfait dépassé se signale sur le bulletin.
 - Arrondi des arrivées et des départs des relevés de pointage, réglable par société ; retard affiché au calendrier, et prime perdue si la règle le dit. Sans réglage, rien ne change.
 - « Valider les bulletins prêts » : liste à cocher, un salarié décoché reste en brouillon.
@@ -15,8 +26,12 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Arrêts & IJ, détail d'un arrêt : « Modifier la nature ou la subrogation ». La nature (maladie, accident du travail…), le type d'arrêt et la subrogation se changent sans annuler l'arrêt : jours, pièces et IJ saisies restent, le bulletin du mois passe « À recalculer ».
 - Plannings permanents : « Appliquer modèle », « Ce mois et tous les suivants » assigne un modèle à des salariés sans le refaire chaque mois. Un plan sans date de fin se prolonge tout seul, un an d'avance ; « Générer » vaut pour toutes les années, et plus seulement 2026. Le planning s'arrête avec le contrat et reprend si le contrat est prolongé.
 - « Débloquer » sur la page d'un bulletin validé : il repasse en brouillon, se corrige, se régénère, puis se valide de nouveau. La version validée et le motif restent dans l'historique. Le salarié ne voit plus le bulletin jusqu'à la nouvelle validation. Une version déjà reçue par le salarié ne sort jamais de l'historique, et son bulletin ne se supprime plus.
+- Apprenti ou contrat de professionnalisation payé en pourcentage du SMIC : après une hausse, le bulletin dit que la fiche est restée au SMIC d'avant, donne le nouveau montant et où le changer. Sans bloquer.
 
 ### Corrigé
+- Bulletin imprimé : le motif d'une correction ou d'une régularisation saisie à la main ne s'imprime plus, ni l'astérisque, ni la valeur calculée par Martine. Le motif reste dans Martine, sur la ligne et dans l'historique.
+- Exports : le bouton des cartes dit « Préparer » (et non « Configurer »), et l'onglet « Déclarations » devient « Autres déclarations », pour ne plus le confondre avec la DSN.
+- Janvier 2027 : le plafond de la Sécurité sociale (4 075 € par mois) et les indemnités journalières maximales suivent l'année du bulletin et de l'arrêt, sans attendre la mise à jour des taux. Un bulletin de 2026 refait en 2027 garde 4 005 €.
 - Générer un planning n'efface plus l'activité partielle, l'école ni les congés repris de l'ancien logiciel : seuls les jours de travail, de repos et fériés se remplacent.
 - Mise à jour automatique des taux : une année à trois smic se lit juste (la hausse du 1er décembre 2026 avait été manquée).
 - Export comptable : « Remboursement frais de transport » va au compte des frais de transport.
@@ -28,6 +43,8 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Un arrêt posé avec « Subrogation : non » garde ce choix, même quand il est validé par un autre chemin que la fenêtre de saisie.
 - Congé supplémentaire de naissance : il n'acquiert plus de congés payés (la loi ne le compte comme du travail que pour l'ancienneté), et le dixième ne reconstitue aucun salaire pour lui. L'avis « à vérifier » du bulletin devient une phrase sûre.
 - Onglet « Détail » et état récapitulatif : un jour de congé retire ses heures (6,20 ou 7 h), et non 1 h.
+- Premier bulletin après la reprise d'une société : une absence non payée de la fin du mois précédent, que l'ancien logiciel n'avait pas retenue (il s'arrêtait vers le 20), est maintenant retenue. Celle qu'il avait déjà retenue ne revient pas.
+- Contrats à l'heure : une absence se retient au taux de base, comme au cabinet. Au-delà de la moitié du mois, jamais plus que les jours non travaillés.
 - Poser une récupération : « Journée », « Demi-journée » ou « Heures » se choisit à l'écran. Une journée retire les heures prévues ce jour-là. Les heures posées se voient au calendrier.
 - Congés d'ancienneté : ils s'ajoutent au N-1 le 1er juin, et ne comptent plus deux fois dans un solde repris de l'ancien logiciel (LEWIS, Cartol). Allumer ou éteindre le réglage ne change plus ces soldes.
 - Tableau des congés du bulletin : « Total pris » compte les jours pris avant Martine, lus sur le dernier bulletin de l'ancien logiciel, puis ceux posés dans Martine. Même chose pour les RTT.
@@ -40,6 +57,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Relevés de pointage arrondis : une sortie badgée 1 ou 2 minutes avant l'heure pile ou la fin du poste compte pour elle (11 h 59 compte 12 h, et non 11 h 45). 12 h 10 donne toujours 12 h.
 - Un arrêt remplace l'activité partielle, l'absence non payée ou l'école au calendrier ; l'annuler rend le jour d'avant.
 - Bulletin et onglet Détail : plus de « (import DSN) », classe de la métallurgie lisible, mutuelle nommée. Tableaux PDF : ni nom ni montant coupé.
+- DSN à partir de janvier 2027 : la retraite progressive se déclare comme la norme 2027 le demande, en heures comme au forfait jours (cotisations sur un temps plein, bloc « Aménagement du temps de travail »). Les signalements d'arrêt, de reprise et de fin de contrat suivent la norme du jour d'envoi : celle de 2026 tant que la date d'ouverture de la nouvelle n'est pas connue, et Martine le dit dès le 1er janvier. Rien ne change pour les DSN de 2026.
 
 ### Retiré
 - Création d'un salarié : le dépôt du questionnaire d'embauche, qui se lisait mal. Le contrat et le RIB se déposent toujours.

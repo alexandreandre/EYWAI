@@ -128,6 +128,18 @@ CATALOGUE = {
                 "(BOSS, allègements généraux, § 800 ; règle appliquée automatiquement en paie)."
             ),
         },
+        {
+            "id": "ij_complementaires_prevoyance",
+            "libelle": "Indemnités complémentaires de prévoyance (part soumise)",
+            "soumise_a_impot": True,
+            "soumise_a_cotisations": True,
+            "_commentaire": (
+                "Indemnités de l'organisme de prévoyance versées par la paie pendant un arrêt, "
+                "pour la part financée par l'employeur. Elles comptent comme un maintien dans "
+                "le SMIC de référence de la réduction générale (BOSS, allègements généraux, mise "
+                "à jour du 1er juillet 2024 ; règle appliquée automatiquement en paie)."
+            ),
+        },
     ],
     "_commentaire": (
         "Catalogue des primes, indemnités et gratifications les plus courantes "

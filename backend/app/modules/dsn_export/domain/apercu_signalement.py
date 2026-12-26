@@ -40,6 +40,7 @@ _PARTIES: Tuple[Tuple[str, str], ...] = (
     ("S21.G00.70", "contrat"),
     ("S21.G00.71", "contrat"),
     ("S21.G00.73", "contrat"),
+    ("S21.G00.75", "contrat"),
     ("S21.G00.85", "contrat"),
     ("S21.G00.86", "contrat"),
     ("S90.G00.90", "envoi"),

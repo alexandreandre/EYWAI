@@ -43,7 +43,9 @@ from app.modules.payroll.engine.corrections_manuelles import (
 from app.modules.payroll.engine.calcul_reduction_generale import (
     calculer_reduction_generale,
     heures_retablies_par_les_rappels_de_maintien,
+    ij_complementaires_de_prevoyance,
     signaler_ecart_d_ouverture_au_premier_mois,
+    signaler_ij_prevoyance_en_prime_libre,
     signaler_rappels_de_maintien_en_prime_libre,
 )
 from app.modules.payroll.engine.salaire_contractuel import salaire_du_mois_complet
@@ -827,9 +829,10 @@ def run_payslip_generation_heures(
     # Corrections faites à la main depuis le bulletin (théorème, étape 2) : le
     # moteur les pose ligne par ligne, là où chaque ligne naît.
     contexte.corrections_du_mois = JournalDesCorrections.depuis(saisie_du_mois)
-    # Barèmes d'une année antérieure au bulletin : refus ; d'une année
-    # suivante (décembre recalculé en janvier) : alerte sur le bulletin.
+    # Barèmes de l'année du bulletin (année figée, plafond de la Sécurité sociale) ;
+    # ceux qui restent d'une autre année : alerte sur le bulletin.
     contexte.baremes = baremes_de_l_annee(contexte.baremes, year)
+    contexte.reprendre_avantages_en_nature_figes(year)
     contexte.alertes_baremes.extend(controler_annee_des_baremes(contexte.baremes, year))
     contexte.alertes_baremes.extend(controler_baremes_sans_annee(contexte.baremes, year))
     contexte.alertes_baremes.extend(
@@ -1687,9 +1690,14 @@ def run_payslip_generation_heures(
     # un mois au salaire retenu en entier, au salaire du mois complet
     # (`heures_reduction_generale`, BOSS allègements § 750 à 790).
     # Le maintien des arrêts reportés répond à leurs heures, retenues ici aussi.
-    maintien_verse = float(
-        ((resultats_maintien or {}).get("maintien", {}) or {}).get("maintien_verse") or 0.0
-    ) + effet_du_report.maintien_verse
+    # Les indemnités complémentaires de prévoyance de la paie comptent comme lui (BOSS,
+    # allègements généraux, mise à jour du 1er juillet 2024).
+    maintien_verse = (
+        float(((resultats_maintien or {}).get("maintien", {}) or {}).get("maintien_verse") or 0.0)
+        + effet_du_report.maintien_verse
+        + ij_complementaires_de_prevoyance(primes_soumises)
+    )
+    signaler_ij_prevoyance_en_prime_libre(contexte, primes_soumises)
     # Le maintien d'arrêts passés, payé ce mois-ci, en rétablit les heures (BOSS § 800).
     heures_retablies_par_rappels = heures_retablies_par_les_rappels_de_maintien(
         primes_soumises, heures_contractuelles_mois, salaire_du_mois_complet(contexte)

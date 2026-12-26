@@ -103,7 +103,7 @@ export function DsnTab({ initialExportId }: { initialExportId?: string | null })
                   }}
                   className="w-full"
                 >
-                  Configurer
+                  Préparer
                 </Button>
               </CardContent>
             </Card>

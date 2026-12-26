@@ -23,6 +23,7 @@ from app.modules.collective_agreements.application.idcc_resolution import (
 from app.modules.payroll.application import simulation_commands
 from app.modules.payroll.engine.baremes_loader import (
     assembler_baremes,
+    baremes_de_l_annee,
     ensure_config_data,
 )
 from app.modules.payroll.infrastructure import simulation_repository
@@ -354,7 +355,7 @@ def run_reverse_calculation_for_company(
             soumise_a_impot=prime_soumise_a_impot,
         )
     company = load_company(company_id)
-    baremes = load_baremes()
+    baremes = baremes_de_l_annee(load_baremes(), year)
     options = _apply_cc_minimum_override(
         options or {},
         company=company,
@@ -547,7 +548,7 @@ def create_payslip_simulation_record(
         company=company,
         employee=employee,
     )
-    baremes = load_baremes()
+    baremes = baremes_de_l_annee(load_baremes(), year)
     employee_payload = (
         employee_to_payroll_payload(employee, company, _jours_neutralises(employee, month, year))
         if employee

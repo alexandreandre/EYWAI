@@ -251,7 +251,7 @@ export default function RegularisationsCotisationCard({
               <Input id="regul-ecart" inputMode="decimal" value={ecart} onChange={(e) => setEcart(e.target.value)} />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="regul-motif">Motif (obligatoire)</Label>
+              <Label htmlFor="regul-motif">Motif (obligatoire, reste dans Martine, pas sur le bulletin)</Label>
               <Input id="regul-motif" maxLength={300} value={motif} onChange={(e) => setMotif(e.target.value)} />
             </div>
             <div className="sm:col-span-2">

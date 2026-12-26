@@ -58,10 +58,12 @@ from app.modules.dsn_export.domain.regularisation_pas import (
     avis_versement_dgfip,
     blocs_regularisation_pas,
 )
+from app.modules.dsn_export.domain.amenagement_temps_travail import bloc_retraite_progressive
 from app.modules.dsn_export.domain.norme import (
     NORME_P26,
     norme_de_la_periode,
     porte_la_proratisation_du_plafond,
+    porte_les_amenagements,
     porte_les_codes_ape,
 )
 from app.modules.dsn_export.domain.versements_complementaires import (
@@ -88,6 +90,7 @@ from app.modules.dsn_export.domain.remuneration_map import (
 )
 from app.modules.dsn_import.domain.model import (
     AffiliationBlock,
+    AmenagementTempsTravailBlock,
     ArretTravailBlock,
     BordereauBlock,
     ContratBlock,
@@ -117,6 +120,7 @@ from app.modules.dsn_export.domain.situations_non_gerees import (
 # Parts patronales déclarées en autres éléments de revenu brut (S21.G00.54) :
 # 92 la santé, 93 la prévoyance ; même lecture que le montant net social.
 from app.modules.payroll.engine.forfait_individuel import jours_du_forfait_de_la_fiche
+from app.modules.payroll.engine.legal_constants import PSS_MENSUEL_PAR_ANNEE
 from app.modules.payroll.engine.protection_sociale import (
     COTI_PREVOYANCE_RETRAITE_SUP,
     COTI_SANTE,
@@ -449,12 +453,6 @@ def heures_cumulees_avant(
     return float(cumuls.get("heures_remunerees") or 0.0)
 
 
-#: Plafond mensuel de la Sécurité sociale, pour les bulletins qui ne portent
-#: pas encore leur plafond plein (`parametres.pss_mensuel_plein`, depuis le
-#: 04/10/2026).
-PSS_MENSUEL = {2024: 3864.0, 2025: 3925.0, 2026: 4005.0}
-
-
 def _jours_plafond(
     payslip_data: Dict[str, Any],
     period: str,
@@ -477,7 +475,7 @@ def _jours_plafond(
     pss = parametres.get("pss_mensuel") if isinstance(parametres, dict) else None
     plein = (
         parametres.get("pss_mensuel_plein") if isinstance(parametres, dict) else None
-    ) or PSS_MENSUEL.get(year)
+    ) or PSS_MENSUEL_PAR_ANNEE.get(year)  # bulletins d'avant le 04/10/2026
     if pss not in (None, "") and plein:
         return int(round(float(pss) / float(plein) * nb_jours))
     jours = jours_calendaires(period_start, period_end)
@@ -1054,8 +1052,11 @@ def build_individu_from_payroll(
     default_ops: str = "",
     settings: Optional[DsnSettings] = None,
     defauts_contrat: Optional[Dict[str, str]] = None,
+    norme: Optional[str] = None,
 ) -> Tuple[IndividuBlock, List[str]]:
+    """``norme`` : celle du fichier, quand ce n'est pas celle du mois (signalement)."""
     warnings: List[str] = []
+    norme = norme or norme_de_la_periode(period)
     defauts = defauts_contrat or {}
     nir = str(employee.get("nir") or "").replace(" ", "")
     if not nir:
@@ -1179,7 +1180,7 @@ def build_individu_from_payroll(
         ]
         or None,
         code_exoneration_apprenti=CODE_EXONERATION_APPRENTI_PAR_DISPOSITIF.get(dispositif),
-        norme=norme_de_la_periode(period),
+        norme=norme,
         periode=period,
     )
     warnings.extend(map_warnings)
@@ -1530,9 +1531,16 @@ def build_individu_from_payroll(
         "S21.G00.40.014": modalite,
         "S21.G00.40.019": company_siret.replace(" ", "")[:14],
     }
-    temps_plein = salarie_cotisant_a_temps_plein(employee.get("specificites_paie"), period, cot_lines)
+    temps_plein = salarie_cotisant_a_temps_plein(
+        employee.get("specificites_paie"),
+        period,
+        cot_lines,
+        norme=norme,
+        unite=unite,
+        modalite=modalite,
+    )
     if temps_plein.code:
-        rubriques_contrat["S21.G00.40.044"] = temps_plein.code
+        rubriques_contrat[temps_plein.rubrique] = temps_plein.code
     if temps_plein.avertissement:
         warnings.append(f"NIR {nir_dsn} : {temps_plein.avertissement}")
     # CDD et contrats à terme : la date de fin prévisionnelle est obligatoire
@@ -1608,6 +1616,19 @@ def build_individu_from_payroll(
     ctr.temps_partiels_therapeutiques = [
         TempsPartielTherapeutiqueBlock(rubriques=bloc) for bloc in blocs_66
     ]
+    if porte_les_amenagements(norme):
+        annee, mois = map(int, period.split("-"))
+        bloc_75, avertissement_75 = bloc_retraite_progressive(
+            employee.get("specificites_paie"),
+            annee=annee,
+            mois=mois,
+            debut_contrat=date_dsn(date_debut),
+            fin_contrat=fin_du_contrat,
+        )
+        if bloc_75:
+            ctr.amenagements = [AmenagementTempsTravailBlock(rubriques=bloc_75)]
+        if avertissement_75:
+            warnings.append(f"NIR {nir_dsn} : {avertissement_75}")
     if bloc_62:
         ctr.fin_contrat = FinContratBlock(rubriques=bloc_62)
     # Régime de retraite complémentaire : RUAA, le régime unifié AGIRC-ARRCO,
@@ -1631,7 +1652,7 @@ def build_individu_from_payroll(
     if boeth:
         ctr.rubriques["S21.G00.40.072"] = str(boeth)
 
-    if porte_la_proratisation_du_plafond(norme_de_la_periode(period)):
+    if porte_la_proratisation_du_plafond(norme):
         proratisation = proratisation_du_plafond(
             is_temps_partiel=employee.get("is_temps_partiel"),
             duree_hebdo=employee.get("duree_hebdomadaire"),
@@ -1911,6 +1932,7 @@ def build_parsed_dsn_from_payroll(
     cotisations_complementaires_avant: Optional[Dict[str, Decimal]] = None,
     periodes_declarees: AbstractSet[str] = frozenset(),
     remplace: Optional[DeclarationRemplacee] = None,
+    norme: Optional[str] = None,
 ) -> Tuple[DsnFile, List[str]]:
     """Construit un DsnFile P26 à partir de données déjà chargées (sans DB).
 
@@ -1920,10 +1942,12 @@ def build_parsed_dsn_from_payroll(
     changement de code PCS-ESE déjà déclaré un mois précédent n'est pas redéclaré.
     ``remplace`` : seulement sur demande explicite, fait de ce fichier un annule et
     remplace intégral de la déclaration désignée (R-174).
+    ``norme`` : seulement pour la matière d'un signalement, dont la norme suit la date
+    d'envoi ; sans elle, celle du mois déclaré.
     """
     warnings: List[str] = []
     parametres = settings or DsnSettings()
-    norme = norme_de_la_periode(period)
+    norme = norme or norme_de_la_periode(period)
     # Société de test : fichier d'essai, quel que soit le choix de l'appelant.
     essai = essai_impose(company, essai)
     envoi = build_envoi(dsn_type=dsn_type, essai=essai, settings=parametres, norme=norme)
@@ -1999,6 +2023,7 @@ def build_parsed_dsn_from_payroll(
             "default_ops": default_ops,
             "settings": parametres,
             "defauts_contrat": defauts_contrat,
+            "norme": norme,
         }
         try:
             ind, w = build_individu_from_payroll(employee, payslip_data, **options)

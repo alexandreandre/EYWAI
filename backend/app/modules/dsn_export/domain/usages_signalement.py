@@ -5,6 +5,10 @@ Tableau des usages du cahier technique DSN 2026.1 (fin du cahier,
 `docs/audit-maji-2026/sources/dsn-cahier-technique-2026.1.txt`) : seules les
 rubriques obligatoires ou conditionnelles de la nature s'écrivent ; les autres
 y sont interdites, et DSN-VAL refuse le fichier qui les porte.
+
+Tableau des usages 2027.1.3, comparé le 14/12/2026 : rien ne change pour le 04 et
+le 05. Pour le 07, les codes APE (06.003, 11.002) disparaissent et le bloc 75
+arrive ; chaque norme n'écrit que les siennes (`norme`), la liste porte les deux.
 """
 
 from __future__ import annotations
@@ -94,6 +98,7 @@ _FCTU = frozenset(
     S21.G00.73.001 S21.G00.73.002 S21.G00.73.003 S21.G00.73.004 S21.G00.73.005
     S21.G00.73.006 S21.G00.73.007 S21.G00.73.008 S21.G00.73.009 S21.G00.73.010
     S21.G00.73.011
+    S21.G00.75.001 S21.G00.75.002 S21.G00.75.003 S21.G00.75.004
     S21.G00.78.001 S21.G00.78.002 S21.G00.78.003 S21.G00.78.004
     S21.G00.81.001 S21.G00.81.002 S21.G00.81.003 S21.G00.81.004 S21.G00.81.005
     S21.G00.81.007

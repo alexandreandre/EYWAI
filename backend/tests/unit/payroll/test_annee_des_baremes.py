@@ -188,5 +188,6 @@ class TestLesDeuxCalculsSeFontAvecUneAlerte:
             baremes_override=_baremes(), persister=False,
         )
         assert bulletin["salaire_brut"] > 0
-        # SMIC, réduction générale, plafond de la Sécurité sociale (R-611).
-        assert len(_alertes_annee_passee(bulletin)) == 3
+        # SMIC et réduction générale. Le plafond de la Sécurité sociale est celui de
+        # 2027, pris dans le code (test_plafond_ss_de_l_annee) : rien à signaler.
+        assert len(_alertes_annee_passee(bulletin)) == 2

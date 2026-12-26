@@ -1,7 +1,9 @@
 import { AlertTriangle, Info } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { PayslipBulletinData } from '@/api/payslips';
 import { NET_SUPERIEUR_BRUT_LABEL } from '@/lib/payslipNetBrutAlert';
+import { lienDeLAlerte } from '@/features/payroll/utils/lienDeLAlerte';
 
 const PRIME_ANCIENNETE_ALERT_LABELS: Record<string, string> = {
   prime_anciennete_classification_manquante:
@@ -27,12 +29,13 @@ type EngineAlert = {
 
 function collectAlerts(data: PayslipBulletinData | null | undefined): Array<{
   id: string;
+  code?: string;
   message: string;
   critical: boolean;
 }> {
   if (!data) return [];
 
-  const out: Array<{ id: string; message: string; critical: boolean }> = [];
+  const out: Array<{ id: string; code?: string; message: string; critical: boolean }> = [];
 
   for (const raw of (data.alertes_baremes as EngineAlert[] | undefined) ?? []) {
     const code = String(raw.code ?? '').trim();
@@ -44,6 +47,7 @@ function collectAlerts(data: PayslipBulletinData | null | undefined): Array<{
     if (!message) continue;
     out.push({
       id: `bareme-${code || out.length}`,
+      code,
       message,
       critical: Boolean(raw.critique),
     });
@@ -74,8 +78,11 @@ function collectAlerts(data: PayslipBulletinData | null | undefined): Array<{
 
 export function PayslipAlertsBanner({
   data,
+  employeeId,
 }: {
   data: PayslipBulletinData | null | undefined;
+  /** Pour mener une alerte de fiche (mutuelle, IBAN…) à la fiche du salarié. */
+  employeeId?: string | null;
 }) {
   const alerts = collectAlerts(data);
   if (alerts.length === 0) return null;
@@ -103,9 +110,22 @@ export function PayslipAlertsBanner({
       </AlertTitle>
       <AlertDescription>
         <ul className="mt-2 list-disc space-y-1 pl-4 text-sm">
-          {alerts.map((alert) => (
-            <li key={alert.id}>{alert.message}</li>
-          ))}
+          {alerts.map((alert) => {
+            const lien = lienDeLAlerte(alert.code, employeeId);
+            return (
+              <li key={alert.id}>
+                {alert.message}
+                {lien ? (
+                  <>
+                    {' '}
+                    <Link to={lien.href} className="font-medium underline underline-offset-2">
+                      {lien.libelle} →
+                    </Link>
+                  </>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
         <p className="mt-3 text-xs opacity-80">
           Consultez aussi l&apos;onglet Comparaison pour les écarts N-1 et les

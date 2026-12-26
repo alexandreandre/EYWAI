@@ -232,11 +232,23 @@ COMPOSANTS_SUR_SALAIRE = {"10", "11", "12", "13", "14", "15", "16", "17", "19", 
 COMPOSANTS_FORFAITAIRES = {"18", "20", "21"}
 #: Tranches au-delà de la tranche A (B, C, D, D1, tranche 2) : seulement en prévoyance.
 COMPOSANTS_TRANCHES_HAUTES = {"12", "13", "14", "15", "16", "24"}
-PSS_MENSUELS_CONNUS = tuple(PSS_MENSUEL_PAR_ANNEE.values())
 #: Un forfait de santé reste sous ce montant (Cartol 29,64 à 158,25 ; Colorplast 29,24, 98,12).
 SEUIL_BASE_DE_SALAIRE = 400.0
 CODE_MUTUELLE_RE = re.compile(r"^\d{9}$")
 CODE_INSTITUTION_PREVOYANCE_RE = re.compile(r"^P\d{4}$", re.IGNORECASE)
+
+
+def _plafonds_du_contrat(contrat: ContratBlock) -> tuple[float, ...]:
+    """Les plafonds mensuels qu'une DSN peut porter : celui de son année et celui de
+    l'année d'avant (base de santé pas encore relevée). Celui d'une année à venir se
+    prendrait pour un salaire du même montant. Sans période lisible, tous."""
+    try:
+        annee = int(str(contrat.periode_dsn or "")[:4])
+    except ValueError:
+        return tuple(PSS_MENSUEL_PAR_ANNEE.values())
+    return tuple(
+        PSS_MENSUEL_PAR_ANNEE[a] for a in (annee, annee - 1) if a in PSS_MENSUEL_PAR_ANNEE
+    )
 
 
 def _kind_par_composants(aff: AffiliationBlock, contrat: Optional[ContratBlock]) -> Optional[str]:
@@ -267,7 +279,7 @@ def _kind_par_composants(aff: AffiliationBlock, contrat: Optional[ContratBlock])
     brut = _brut_from_contrat(contrat)
     code, principal = max(utiles, key=lambda x: x[1])
     egal_au_brut = brut > 0 and abs(principal - brut) <= max(1.0, 0.01 * brut)
-    egal_au_plafond = any(abs(principal - pss) < 1.0 for pss in PSS_MENSUELS_CONNUS)
+    egal_au_plafond = any(abs(principal - pss) < 1.0 for pss in _plafonds_du_contrat(contrat))
     if code in COMPOSANTS_FORFAITAIRES:
         # Forfait : santé (petit forfait, pourcentage du plafond) ; une base de l'ordre d'un salaire
         # qui n'est pas le plafond est une prévoyance (Colorplast y déclare sa base de prévoyance).

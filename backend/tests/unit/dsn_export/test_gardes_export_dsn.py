@@ -249,3 +249,15 @@ def test_le_signalement_de_fin_de_contrat_reste_hors_de_la_garde(export):
         assert export_dsn.generate_dsn_file(
             "soc", "2026-09", "dsn_mensuelle_normale", essai=True, pour_signalement=True
         )
+
+
+@pytest.mark.parametrize("norme, codes_ape", [("P26V01", True), ("P27V01", False)])
+def test_le_signalement_impose_sa_norme_a_la_dsn_du_mois(export, norme, codes_ape):
+    """Sortie de janvier 2027 envoyée avant ou après l'ouverture de la P27V01."""
+    donnees = [_salarie("e1", [MALADIE])]
+    with patch.object(export_dsn, "get_dsn_employees_data", return_value=(donnees, {})):
+        texte = export_dsn.generate_dsn_file(
+            "soc", "2027-01", "dsn_mensuelle_normale", essai=True, pour_signalement=True, norme=norme
+        ).decode("latin-1")
+    assert f"S10.G00.00.006,'{norme}'" in texte
+    assert ("S21.G00.06.003," in texte) is codes_ape and ("S21.G00.11.002," in texte) is codes_ape

@@ -92,7 +92,7 @@ export function DeclarationsTab() {
                   disabled={exportItem.disabled}
                   className="w-full"
                 >
-                  Configurer
+                  Préparer
                 </Button>
               </CardContent>
             </Card>

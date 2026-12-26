@@ -440,7 +440,7 @@ def test_ce_que_le_moteur_sait_du_bulletin_precedent(monkeypatch):
 
     monkeypatch.setattr(pg, "supabase", BaseEnMemoire({"payslips": [bulletin([])]}))
     assert pg.bulletin_precedent_pour_le_moteur("e-1", 2026, 12) == {
-        "existe": True, "fin_variables": "2026-11-22", "mois_entier": False}
+        "existe": True, "fin_variables": "2026-11-22", "mois_entier": False, "jours_retenus": None}
     monkeypatch.setattr(pg, "supabase", BaseEnMemoire({"payslips": [bulletin(
         [{"libelle": "Retenue absence intégrale du mois limitée au salaire mensuel"}])]}))
     assert pg.bulletin_precedent_pour_le_moteur("e-1", 2026, 12)["mois_entier"] is True

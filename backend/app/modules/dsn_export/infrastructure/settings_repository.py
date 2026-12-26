@@ -58,3 +58,12 @@ def enregistrer(
         ligne["updated_by"] = updated_by
     reponse = supabase.table(TABLE).upsert(ligne, on_conflict="company_id").execute()
     return (reponse.data or [{}])[0]
+
+
+def charger_societe(company_id: str) -> Optional[Dict[str, Any]]:
+    """La fiche de la société (SIRET, N° URSSAF), None si elle n'existe pas."""
+    reponse = (
+        supabase.table("companies").select("*").eq("id", company_id).limit(1).execute()
+    )
+    lignes = reponse.data or []
+    return lignes[0] if lignes else None

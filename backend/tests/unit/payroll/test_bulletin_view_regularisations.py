@@ -1,4 +1,8 @@
-"""Le PDF dit chaque régularisation saisie à la main."""
+"""Une régularisation saisie à la main s'imprime sans son motif.
+
+Retour de l'expert-comptable du 16/12/2026 : le motif est une note de la
+gestionnaire, pas une information du salarié. Il reste dans Martine.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +14,7 @@ from app.modules.payroll.engine.corrections_manuelles import RegularisationCotis
 pytestmark = pytest.mark.unit
 
 
-def test_le_pdf_porte_une_note_par_regularisation():
+def test_le_pdf_n_imprime_pas_le_motif_de_la_regularisation():
     ligne = RegularisationCotisation(
         coti_id="mutuelle",
         libelle="Mutuelle",
@@ -20,5 +24,6 @@ def test_le_pdf_porte_une_note_par_regularisation():
     ).ligne_de_cotisation()
     bulletin = {"cotisations_officielles": [{"code": "sante", "libelle": "Santé", "lignes": [ligne]}]}
     lignes = bulletin_view.construire_lignes(bulletin)
-    notes = [l["libelle"] for l in lignes if l["type"] == "note"]
-    assert "Régularisation saisie à la main — Mutuelle : Tarif 2026" in notes
+    libelles = [l["libelle"] for l in lignes]
+    assert not any("Tarif 2026" in l for l in libelles)
+    assert not [l for l in lignes if l["type"] == "note"]

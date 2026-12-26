@@ -16,8 +16,6 @@ from typing import Any, Dict, List, Optional
 from app.modules.payroll.domain.report_nap_negatif import (
     CLE_BULLETIN as CLE_REPORTS_NAP_NEGATIF,
 )
-from app.modules.payroll.engine.corrections_manuelles import mentions_des_regularisations
-from app.modules.payroll.engine.corrections_du_bulletin import mentions_des_corrections
 from app.modules.payroll.domain.ijss_deduites import mention_ijss_deduites
 from app.modules.payroll.domain.net_avant_impot_imprime import net_avant_impot_imprime
 from app.modules.payroll.domain.libelle_affiche import classification_lisible, libelle_sans_origine
@@ -557,9 +555,15 @@ def _ligne(
 
 
 def _libelle_marque(source: Dict[str, Any]) -> str:
-    """Une ligne corrigée à la main porte un astérisque ; sa note suit les cotisations."""
-    libelle = libelle_sans_origine(source.get("libelle"))
-    return f"{libelle} *" if isinstance(source.get("correction"), dict) else libelle
+    """Le libellé imprimé, sans marque de correction.
+
+    Le bulletin est remis au salarié : il ne porte ni astérisque ni motif de
+    correction (« erreur de saisie », valeur calculée par Martine). Le motif reste
+    dans Martine, sur la ligne et dans l'historique du bulletin (retour de
+    l'expert-comptable, 16/12/2026). Une régularisation garde son libellé, qui dit
+    le mois d'origine.
+    """
+    return libelle_sans_origine(source.get("libelle"))
 
 
 def _ligne_brut(source: Dict[str, Any]) -> Dict[str, Any]:
@@ -676,10 +680,6 @@ def _lignes_modele_definitif(
             )
             lignes.extend(_ligne_cotisation(ligne) for ligne in gardees)
 
-    for mention in mentions_des_regularisations(bulletin):
-        lignes.append(_ligne("note", mention))
-    for mention in mentions_des_corrections(bulletin):
-        lignes.append(_ligne("note", mention))
 
     lignes.append(
         _ligne(
@@ -1158,10 +1158,6 @@ def construire_lignes(bulletin: Dict[str, Any]) -> List[Dict[str, Any]]:
     for rubrique in rubriques_principales:
         lignes.extend(_lignes_rubrique(rubrique))
 
-    for mention in mentions_des_regularisations(bulletin):
-        lignes.append(_ligne("note", mention))
-    for mention in mentions_des_corrections(bulletin):
-        lignes.append(_ligne("note", mention))
 
     total_salarial = round(
         sum(float(r.get("total_salarial") or 0.0) for r in rubriques_principales), 2

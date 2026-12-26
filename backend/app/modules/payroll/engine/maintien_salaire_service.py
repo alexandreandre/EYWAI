@@ -212,6 +212,55 @@ def plafonds_ij_au(
     return {**ij_plafonds, **{k: v for k, v in applicable.items() if k != "date_debut"}}
 
 
+def plafonds_ij_deduits(contexte: ContextePaie, jour: date) -> dict[str, float]:
+    """Les montants maximaux d'IJ d'un arrêt (ou d'un accident) du `jour`, déduits
+    des règles du code de la Sécurité sociale, au centime comme la CNAM les publie.
+
+    AT/MP : la fraction du plafond annuel de l'année (R433-2), à 60 % puis 80 %.
+    Maternité, paternité, adoption : le plafond mensuel du mois d'avant sur trois
+    mois ÷ 91,25, moins 21 % (R331-5). Maladie : la moitié de 1,4 Smic du mois
+    d'avant sur trois mois ÷ 91,25 (R323-4). Une donnée manque : pas de montant.
+    """
+    baremes = getattr(contexte, "baremes", None) or {}
+    pss = baremes.get("pss")
+    deduits: dict[str, float] = {}
+    pass_annuel = lc.plafond_ss_annuel(jour.year) or _extraire_pss_annuel(pss)
+    if pass_annuel:
+        base = _plafond_sjb_at_mp(pass_annuel, jour)
+        deduits["at_mp"] = round(base * lc.TAUX_IJSS_AT_MP_J1_28, 2)
+        deduits["at_mp_majoree"] = round(base * lc.TAUX_IJSS_AT_MP_J29, 2)
+    mois_d_avant = jour.replace(day=1) - timedelta(days=1)
+    pss_mensuel = lc.PSS_MENSUEL_PAR_ANNEE.get(mois_d_avant.year) or _extraire_pss_mensuel(pss)
+    if pss_mensuel:
+        deduits["maternite_paternite"] = round(
+            pss_mensuel * 3 / lc.DIVISEUR_SJB_TROIS_MOIS * (1.0 - lc.TAUX_FORFAITAIRE_IJ_MATERNITE), 2
+        )
+    paie_plafonnee = _plafond_mensuel_sjb_maladie(contexte, jour)
+    if paie_plafonnee:
+        deduits["maladie"] = round(
+            paie_plafonnee * 3 / lc.DIVISEUR_SJB_TROIS_MOIS * lc.TAUX_IJSS_MALADIE, 2
+        )
+    return deduits
+
+
+def _plafonds_ij_de_l_arret(contexte: ContextePaie, jour: date) -> dict[str, Any] | None:
+    """Les montants maximaux d'IJ d'un arrêt du `jour` : les paliers du barème
+    jusqu'aux arrêts de 2026, ceux qui se déduisent de la loi ensuite. La synchro des
+    taux garde les paliers sans en créer : lu en 2027, le barème plafonnait les IJ
+    au montant de 2026."""
+    bareme = plafonds_ij_au(
+        (
+            contexte.get_bareme_value("ij_plafonds")
+            if hasattr(contexte, "get_bareme_value")
+            else contexte.baremes.get("ij_plafonds")
+        ),
+        jour,
+    )
+    if jour < lc.DEBUT_PLAFONDS_IJ_DEDUITS:
+        return bareme
+    return {**(bareme or {}), **plafonds_ij_deduits(contexte, jour)}
+
+
 def date_de_reference_des_plafonds(
     arret: Dict[str, Any], est_at_mp: bool, debut_arret: date
 ) -> date:
@@ -875,8 +924,13 @@ def _calculer_ijss(
         plafond_ss_journalier = 0.0
         base_plafonnee = 0.0
     elif qualification.get("est_at_mp"):
+        # Le plafond annuel de l'année de l'accident : en janvier 2027, un accident
+        # de décembre 2026 garde celui de 2026.
         base_plafonnee = min(
-            salaire_journalier_base, _plafond_sjb_at_mp(pss_annuel, date_plafonds)
+            salaire_journalier_base,
+            _plafond_sjb_at_mp(
+                lc.plafond_ss_annuel(date_plafonds.year) or pss_annuel, date_plafonds
+            ),
         )
     else:
         plafond_ss_journalier = pss_annuel / 365.0
@@ -891,14 +945,7 @@ def _calculer_ijss(
         lc.TAUX_FORFAITAIRE_IJ_MATERNITE if est_parentalite and base_plafonnee > 0 else 0.0
     )
 
-    ij_plafonds = plafonds_ij_au(
-        (
-            contexte.get_bareme_value("ij_plafonds")
-            if hasattr(contexte, "get_bareme_value")
-            else contexte.baremes.get("ij_plafonds")
-        ),
-        date_plafonds,
-    )
+    ij_plafonds = _plafonds_ij_de_l_arret(contexte, date_plafonds)
 
     carence_ss = int(carence.get("carence_ss_jours") or 0)
     # Accident du travail : le jour de l'accident est payé par l'employeur, les
@@ -1469,8 +1516,7 @@ def _calculer_maintien_employeur(
             logger.warning("Taux horaire du maintien illisible : maintien en jours ouvrés à 0 €", exc_info=True)
             signaler_repli(contexte, CODE_REPLI_TAUX_MAINTIEN)
             taux_horaire_base = 0.0
-        # L'absence est retenue à l'horaire réel du mois (R-381) : la journée
-        # maintenue se valorise au même taux.
+        # La journée maintenue se valorise au taux de la retenue d'absence.
         taux_horaire_base *= float(getattr(contexte, "coefficient_horaire_reel", 1.0) or 1.0)
         # Une journée maintenue restitue ce que l'absence a retiré : la base
         # légale ET la quote-part d'heures sup structurelles de la journée. Sans
@@ -2174,7 +2220,7 @@ def _base_des_jours(
         mois_entier=bool(mois_entier),
         jours_du_mois=jours_du_mois,
         salaire_du_mois=salaire,
-        # Même taux que la retenue d'absence (horaire réel du mois, R-381).
+        # Même taux que la retenue d'absence.
         taux_horaire_base=taux_horaire_base
         * float(getattr(contexte, "coefficient_horaire_reel", 1.0) or 1.0),
         duree_hebdo=duree_hebdo,
@@ -3266,12 +3312,8 @@ def _calculer_maintien(
             else 0.0
         ),
         base_plafonnee=float(ijss.get("base_plafonnee") or 0.0),
-        ij_plafonds=plafonds_ij_au(
-            (
-                contexte.get_bareme_value("ij_plafonds")
-                if hasattr(contexte, "get_bareme_value")
-                else contexte.baremes.get("ij_plafonds")
-            ),
+        ij_plafonds=_plafonds_ij_de_l_arret(
+            contexte,
             date_de_reference_des_plafonds(
                 arret, bool(qualification.get("est_at_mp")), date_debut_arret
             ),

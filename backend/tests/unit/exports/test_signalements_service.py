@@ -42,7 +42,8 @@ def test_le_fichier_reel_se_genere_et_dit_la_date_limite(base):
          patch(f"{MODULE}.upload_export_file", return_value="exports/c1/x.dsn"), \
          patch(f"{MODULE}.create_signed_url", return_value="https://lien"), \
          patch(f"{MODULE}.commands.record_export_history", return_value="x1") as historique:
-        resultat = service.generer("c1", "u1", employee_id="e1", nature="04", debut="2026-10-05", essai=False)
+        resultat = service.generer("c1", "u1", employee_id="e1", nature="04", debut="2026-10-05", essai=False,
+                                   aujourd_hui=date(2026, 10, 7))
     assert historique.call_args.args[0]["parameters"]["essai"] is False
     assert resultat["message"] == "Déposez-le sur net-entreprises.fr avant le 11/10/2026."
 

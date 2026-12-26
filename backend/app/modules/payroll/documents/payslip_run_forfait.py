@@ -52,7 +52,9 @@ from app.modules.payroll.engine.calcul_reduction_generale import (
     calculer_reduction_generale,
     heures_reduction_forfait_jours,
     heures_retablies_par_les_rappels_de_maintien,
+    ij_complementaires_de_prevoyance,
     signaler_ecart_d_ouverture_au_premier_mois,
+    signaler_ij_prevoyance_en_prime_libre,
     signaler_rappels_de_maintien_en_prime_libre,
     rapport_salaires_forfait_jours,
 )
@@ -113,6 +115,7 @@ from .payslip_run_heures import (
     jours_prevus_autour_du_mois,
 )
 from app.modules.payroll.engine.calcul_brut import _est_une_absence
+from app.shared.domain.absences_de_la_reprise import absence_laissee_par_la_reprise
 from app.shared.reprise_paie import fin_de_la_reprise_au_premier_mois
 from app.modules.payroll.infrastructure.salaires_de_reference import (
     poser_salaires_de_reference,
@@ -139,9 +142,12 @@ def poser_le_depart_du_forfait(contexte, employee_id: str, year: int, month: int
 
 
 def absences_hors_reprise(
-    evenements: List[Dict[str, Any]], fin_de_la_reprise: date | None
+    evenements: List[Dict[str, Any]],
+    fin_de_la_reprise: date | None,
+    bulletin_precedent: Any = None,
 ) -> List[Dict[str, Any]]:
-    """Retire les absences datées jusqu'à la fin de la reprise (déjà traitées).
+    """Retire les absences datées jusqu'à la fin de la reprise (déjà traitées),
+    sauf l'absence non payée que le dernier bulletin repris ne retient pas.
 
     Un arrêt à cheval sur la bascule garde son vrai début : sans dates réelles
     au calendrier (anciens calendriers), son premier jour gardé recevrait la
@@ -162,6 +168,7 @@ def absences_hors_reprise(
             jour <= fin_de_la_reprise
             and _est_une_absence(type_ev)
             and not ev.get("is_regularisation_anterieure")
+            and not absence_laissee_par_la_reprise(ev, jour, bulletin_precedent)
         ):
             if type_ev.startswith("arret"):
                 arrets_retires.append(jour)
@@ -255,6 +262,8 @@ def heures_reduction_du_mois(
     resultats_maintien: Dict[str, Any] | None,
     jours_du_forfait: float,
     maintien_des_arrets_reportes: float = 0.0,
+    *,
+    ij_prevoyance: float = 0.0,
 ) -> float:
     """Heures du SMIC de référence de la réduction générale pour ce bulletin forfait.
 
@@ -267,6 +276,8 @@ def heures_reduction_du_mois(
     maintien_verse = float(
         ((resultats_maintien or {}).get("maintien", {}) or {}).get("maintien_verse") or 0.0
     ) + float(maintien_des_arrets_reportes or 0.0)
+    # Les indemnités complémentaires de prévoyance de la paie comptent comme lui.
+    maintien_verse += float(ij_prevoyance or 0.0)
     rapport = rapport_salaires_forfait_jours(
         float(resultat_brut.get("salaire_forfait_mois") or 0.0),
         float(resultat_brut.get("retenues_absence_mois") or 0.0),
@@ -365,9 +376,10 @@ def run_payslip_generation_forfait(
     # Corrections faites à la main depuis le bulletin (théorème, étape 2) : le
     # moteur les pose ligne par ligne, là où chaque ligne naît.
     contexte.corrections_du_mois = JournalDesCorrections.depuis(saisie_du_mois)
-    # Barèmes d'une année antérieure au bulletin : refus ; d'une année
-    # suivante (décembre recalculé en janvier) : alerte sur le bulletin.
+    # Barèmes de l'année du bulletin (année figée, plafond de la Sécurité sociale) ;
+    # ceux qui restent d'une autre année : alerte sur le bulletin.
     contexte.baremes = baremes_de_l_annee(contexte.baremes, year)
+    contexte.reprendre_avantages_en_nature_figes(year)
     contexte.alertes_baremes.extend(controler_annee_des_baremes(contexte.baremes, year))
     contexte.alertes_baremes.extend(controler_baremes_sans_annee(contexte.baremes, year))
     contexte.alertes_baremes.extend(
@@ -544,7 +556,9 @@ def run_payslip_generation_forfait(
     # La trace des arrêts voit aussi les jours que l'ancien logiciel a traités :
     # le bulletin suivant ne doit pas les reprendre.
     calendrier_de_la_trace = list(calendrier_etendu)
-    calendrier_etendu = absences_hors_reprise(calendrier_etendu, contexte.fin_de_la_reprise)
+    calendrier_etendu = absences_hors_reprise(
+        calendrier_etendu, contexte.fin_de_la_reprise, saisie_du_mois.get("bulletin_precedent")
+    )
     debut_maintien = debut_sous_contrat(
         contexte, debut_apres_la_reprise(date_debut_periode, contexte.fin_de_la_reprise)
     )
@@ -1007,8 +1021,13 @@ def run_payslip_generation_forfait(
     # 150,28 h pour 216 jours). Aussi le « Cumul heures » des cumuls, que relit
     # la régularisation du mois suivant.
     heures_reduction = heures_reduction_du_mois(
-        resultat_brut, resultats_maintien, jours_du_forfait, effet_du_report.maintien_verse
+        resultat_brut,
+        resultats_maintien,
+        jours_du_forfait,
+        effet_du_report.maintien_verse,
+        ij_prevoyance=ij_complementaires_de_prevoyance(primes_soumises),
     )
+    signaler_ij_prevoyance_en_prime_libre(contexte, primes_soumises)
     # Le maintien d'arrêts passés, payé ce mois-ci, en rétablit les heures (BOSS § 800).
     heures_reduction = max(
         0.0,

@@ -566,7 +566,7 @@ export default function PayslipEdit() {
   return (
     <div className="container mx-auto space-y-6">
       {fenetre}
-      <PayslipAlertsBanner data={payslip.payslip_data} />
+      <PayslipAlertsBanner data={payslip.payslip_data} employeeId={payslip.employee_id} />
       <CorrectionsPerimeesAlerte
         payslipId={payslip.id}
         companyId={companyId}

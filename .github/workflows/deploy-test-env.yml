@@ -13,6 +13,17 @@
 # - chaque déploiement réussi pose l'étiquette `paie-AAAA-MM-JJ.N` (date de
 #   Paris), gravée aussi dans les images : /health et le bas du menu la montrent.
 #
+# Deux façons de lancer (21/12/2026) :
+# - à la main (Actions → Run workflow) : seule façon d'appliquer une migration
+#   ou de revenir volontairement à une version plus ancienne ;
+# - en poussant une branche `deploy/…` : code seul, sans migration. Le
+#   déploiement attend alors l'accord d'un relecteur de l'environnement
+#   `paie-reelle`, et il est refusé si cet environnement n'en a aucun.
+#
+# Le commit déployé doit contenir la dernière version en ligne (`paie-*`) :
+# sinon on retirerait du site ce qu'elle apportait, comme le 21/12/2026 où un
+# lancement depuis une branche ancienne a remis la version du 9 novembre.
+#
 # L'ordre des étapes est imposé : VITE_API_URL est figé au build du frontend,
 # il faut donc connaître l'URL du backend de test avant de construire l'image
 # frontend — d'où le déploiement backend en premier.
@@ -25,6 +36,13 @@ on:
         description: "Migration à appliquer d'abord (nom du fichier dans supabase/migrations, vide = aucune)"
         required: false
         type: string
+      retour_arriere:
+        description: "Revenir volontairement à une version qui ne contient pas celle en ligne"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches: ["deploy/**"]
 
 concurrency:
   group: deploy-test-env
@@ -67,6 +85,15 @@ jobs:
         run: |
           set -eu
           ref=""; run=""
+          # Lancé par un push sur `deploy/…`, la CI de ce commit part en même
+          # temps : on laisse à GitHub jusqu'à 3 minutes pour l'inscrire.
+          if [ "${{ github.event_name }}" = "push" ]; then
+            for i in $(seq 1 18); do
+              n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=50" --jq '.total_count')
+              [ "${n:-0}" -gt 0 ] && break
+              sleep 10
+            done
+          fi
           for c in $(git rev-list --first-parent --max-count=40 "$GITHUB_SHA"); do
             run=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$c&per_page=50" \
               --jq '[.workflow_runs[]] | sort_by(.created_at) | last | .id // empty')
@@ -97,8 +124,25 @@ jobs:
           echo "::error::CI toujours en cours après 25 minutes (run $run)."
           exit 1
 
+      - name: Exiger un relecteur pour un déploiement par push
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          n=$(gh api "repos/$REPO/environments/paie-reelle" \
+            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | (.reviewers | length)] | add // 0')
+          if [ "${n:-0}" -lt 1 ]; then
+            echo "::error::Déploiement par push refusé : l'environnement paie-reelle n'a aucun relecteur obligatoire (Settings → Environments → paie-reelle → Required reviewers)."
+            exit 1
+          fi
+          echo "Relecteurs obligatoires sur paie-reelle : $n"
+
       - name: Calculer la version
         id: version
+        env:
+          RETOUR_ARRIERE: ${{ github.event_name == 'workflow_dispatch' && inputs.retour_arriere }}
         run: |
           set -eu
           jour=$(TZ=Europe/Paris date +%Y-%m-%d)
@@ -107,8 +151,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Version de ce déploiement : $version"
           # Un déploiement qui ne contient pas la version déjà en ligne la retire
-          # du site : on le dit, sans bloquer (retour arrière volontaire possible).
+          # du site : refusé, sauf retour arrière demandé à la main.
           en_ligne=$(git tag -l 'paie-*' --sort=-creatordate | head -1)
+          if [ -n "$en_ligne" ] && ! git merge-base --is-ancestor "$en_ligne" "$GITHUB_SHA" && [ "$RETOUR_ARRIERE" != "true" ]; then
+            echo "::error::Ce commit ne contient pas $en_ligne, la version en ligne : le déployer la retirerait du site. Partir d'une branche qui la contient, ou cocher « retour_arriere » dans un lancement manuel."
+            exit 1
+          fi
           {
             echo "### Déploiement $version"
             echo ""
@@ -142,7 +190,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [garde]
-    if: inputs.migration != ''
+    # Jamais sur un push `deploy/…` : une migration se lance à la main, nommée.
+    if: github.event_name == 'workflow_dispatch' && inputs.migration != ''
     environment: paie-reelle
     steps:
       - uses: actions/checkout@v4

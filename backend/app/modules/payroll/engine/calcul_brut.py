@@ -5,7 +5,7 @@ from .contexte import ContextePaie
 from . import legal_constants as lc
 import unicodedata
 from datetime import date, timedelta
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Iterable, List, Optional
 from .calcul_conges import calculer_indemnite_conges
 from .iccp_fin_contrat import (
     PeriodeConges,
@@ -38,6 +38,7 @@ from app.modules.payroll.engine.temps_travail_mois import (
     reference_heures_du_contrat,
 )
 from app.shared.domain.absence_calendar import ABSENCE_TYPE_TO_CALENDAR_TYPE
+from app.shared.domain.absences_de_la_reprise import absence_laissee_par_la_reprise
 from app.modules.payroll.engine.codes_des_lignes import BLOC_BRUT
 from app.modules.payroll.engine.conge_parental import RetenuesDuCongeParental
 from app.shared.domain.conge_parental import est_jour_de_conge_parental
@@ -188,34 +189,63 @@ def _libelle_periode_d_arret(periode: Dict[str, Any]) -> str:
     return f"Absence {nature} du {debut:%d/%m} au {fin:%d/%m}"
 
 
-#: Réglage de société (`parametres_paie`) : une convention peut imposer une autre
-#: méthode de retenue d'absence. Sans réglage, l'horaire réel du mois.
+#: Réglage de société (`parametres_paie.methode_retenue_absence`) : sans lui, une
+#: absence se retient au taux de base.
+METHODE_RETENUE_TAUX_DE_BASE = "taux_de_base"
 METHODE_RETENUE_HORAIRE_REEL = "horaire_reel"
+#: Début du type d'un jour retenu au taux d'absence.
+TYPES_RETENUS = ("absence_injustifiee", "absence_non_remuneree", "arret")
 
 
-def coefficient_horaire_reel(contexte: ContextePaie, jour: date) -> float:
-    """Rapport du taux de retenue à l'horaire réel au taux moyen mensuel (R-381).
-
-    Une absence se retient au salaire du mois divisé par les heures de travail de
-    ce mois-là (Cass. soc. 11/02/1982, 80-40.359, lu via Human Avocats, Payfit et
-    Fiche-paie : Légifrance ne s'ouvre pas), en jours ouvrés du mois, fériés
-    compris : un mois entier d'absence retient alors exactement le salaire. Le
-    taux moyen (151,67 h) reste accessible par `methode_retenue_absence`.
-    """
-    parametres = (getattr(contexte, "entreprise", None) or {}).get("parametres_paie", {}) or {}
-    methode = parametres.get("methode_retenue_absence") or METHODE_RETENUE_HORAIRE_REEL
-    if methode != METHODE_RETENUE_HORAIRE_REEL:
-        return 1.0
+def _jours_ouvres_du_mois(jour: date) -> int:
+    """Du lundi au vendredi, fériés compris."""
     premier = jour.replace(day=1)
     suivant = (premier + timedelta(days=32)).replace(day=1)
-    jours_ouvres = sum(
-        1
-        for k in range((suivant - premier).days)
-        if (premier + timedelta(days=k)).weekday() < 5
+    return sum(
+        1 for k in range((suivant - premier).days) if (premier + timedelta(days=k)).weekday() < 5
     )
-    if jours_ouvres <= 0:
-        return 1.0
-    return heures_mensuelles_legales() / (lc.DUREE_LEGALE_HEBDO / 5.0) / jours_ouvres
+
+
+def coefficient_horaire_reel(
+    contexte: ContextePaie,
+    jour: date,
+    evenements: Iterable[Dict[str, Any]] = (),
+    mois_sans_travail: bool = False,
+) -> float:
+    """Rapport du taux de retenue d'une absence au taux de base du salarié.
+
+    1 : le taux de base (salaire ÷ 151,67 h), règle du groupe et du cabinet (retour
+    du 08/12/2026). L'horaire réel (salaire du mois divisé par les heures de ce
+    mois-là, en jours ouvrés, fériés compris : Cass. soc. 11/02/1982, 80-40.359,
+    R-381) reste la règle :
+    - d'une société réglée sur `horaire_reel` (celle de tous du 09/11 au 09/12/2026) ;
+    - d'un mi-temps thérapeutique : la moitié du mois vaut la moitié du salaire ;
+    - s'il retient moins, d'une absence de plus de la moitié du mois. 22 jours sur 23
+      au taux de base dépasseraient le salaire, et le jour travaillé ne serait pas
+      payé. Un mois sans aucun travail a déjà sa limite, le salaire.
+    """
+    parametres = (getattr(contexte, "entreprise", None) or {}).get("parametres_paie", {}) or {}
+    methode = parametres.get("methode_retenue_absence") or METHODE_RETENUE_TAUX_DE_BASE
+    jours_ouvres = _jours_ouvres_du_mois(jour)
+    reel = heures_mensuelles_legales() / (lc.DUREE_LEGALE_HEBDO / 5.0) / jours_ouvres
+    if methode == METHODE_RETENUE_HORAIRE_REEL:
+        return reel
+    absents: set[date] = set()
+    for evenement in evenements:
+        jour_absent = date.fromisoformat(evenement["date_complete"])
+        if (jour_absent.year, jour_absent.month) != (jour.year, jour.month):
+            continue
+        if evenement.get("arret_type") == "mi_temps_therapeutique":
+            return reel
+        if (
+            str(evenement.get("type") or "").startswith(TYPES_RETENUS)
+            and jour_absent.weekday() < 5
+            and _quotite_absence(evenement) >= 1.0
+        ):
+            absents.add(jour_absent)
+    if len(absents) * 2 > jours_ouvres and not mois_sans_travail:
+        return min(1.0, reel)
+    return 1.0
 
 
 def _repartir_absence_au_prorata_du_contrat(
@@ -1619,9 +1649,9 @@ def _jours_repousses_non_retenus(
     """Le bulletin du mois précédent a-t-il laissé ces jours sans retenue ?
 
     Sur le bulletin lui-même quand il existe : non s'il retenait le mois entier
-    (complément ou plafond de l'absence intégrale), ni s'il vient de l'ancien
-    logiciel (sans fenêtre : il couvrait son mois) ou que sa fenêtre allait
-    au-delà de ces jours ; oui sinon. Sans bulletin du mois précédent, le
+    (complément ou plafond de l'absence intégrale), ni que sa fenêtre allait
+    au-delà de ces jours ; venu de l'ancien logiciel (sans fenêtre), ses retenues
+    datées tranchent, et non si elles ne se lisent pas ; oui sinon. Sans bulletin du mois précédent, le
     planning tranche : un mois payé n'aura pas ces jours dans sa fenêtre."""
     if not jours:
         return False
@@ -1631,7 +1661,8 @@ def _jours_repousses_non_retenus(
         try:
             fin = date.fromisoformat(str(bulletin_precedent.get("fin_variables") or "")[:10])
         except ValueError:
-            return False
+            retenus = bulletin_precedent.get("jours_retenus")
+            return isinstance(retenus, list) and all(j.isoformat() not in retenus for j in jours)
         return all(jour > fin for jour in jours)
     if isinstance(bulletin_precedent, dict):
         return _mois_precedent_paye(jours_prevus, debut_du_mois) is True
@@ -1989,15 +2020,6 @@ def calculer_salaire_brut(
         else round(salaire_base_35h + remuneration_hs_structurelles, 2)
     )
 
-    # Retenue d'absence à l'horaire réel du mois (R-381). Le mois d'entrée ou de
-    # sortie garde sa proratisation propre.
-    def coef_retenue(jour: date) -> float:
-        return coefficient_horaire_reel(contexte, jour) if facteur_prorata >= 1.0 else 1.0
-
-    coef_retenue_du_mois = coef_retenue(date_debut_periode)
-    #: Lu par le maintien : une journée maintenue restitue ce que l'absence a retiré.
-    contexte.coefficient_horaire_reel = coef_retenue_du_mois
-
     # 2. Préparation des taux et des accumulateurs
     taux_hs25 = taux_majore(taux_horaire_de_base, majoration_hs25)
     taux_hs50 = taux_majore(taux_horaire_de_base, majoration_hs50)
@@ -2089,12 +2111,17 @@ def calculer_salaire_brut(
             continue
         # Premier mois après une reprise : une absence datée jusqu'à la bascule a
         # été traitée par l'ancien logiciel sur son dernier bulletin (Quadra, août :
-        # congés sans solde du 24 et du 28/08). Les heures de ces jours restent.
+        # congés sans solde du 24 et du 28/08). Les heures de ces jours restent, et
+        # l'absence non payée que ce bulletin ne retient pas à sa date aussi : elle
+        # était pour le suivant (`absence_laissee_par_la_reprise`).
         if (
             fin_de_la_reprise
             and date_evenement <= fin_de_la_reprise
             and _est_une_absence(evenement.get("type", ""))
             and not evenement.get("is_regularisation_anterieure")
+            and not absence_laissee_par_la_reprise(
+                evenement, date_evenement, getattr(contexte, "bulletin_precedent", None)
+            )
         ):
             continue
         jours_dans_periode.append(evenement)
@@ -2115,6 +2142,19 @@ def calculer_salaire_brut(
     jours_dans_periode, mois_entierement_absent = feries_retenus_avec_leur_absence(
         contexte, jours_dans_periode, mois_sans_travail=nb_jours_travail_planifies == 0
     )
+
+    # Retenue d'absence : au taux de base, sauf exceptions (`coefficient_horaire_reel`).
+    # Le mois d'entrée ou de sortie garde sa proratisation propre.
+    def coef_retenue(jour: date) -> float:
+        if facteur_prorata < 1.0:
+            return 1.0
+        return coefficient_horaire_reel(
+            contexte, jour, jours_dans_periode, nb_jours_travail_planifies == 0
+        )
+
+    coef_retenue_du_mois = coef_retenue(date_debut_periode)
+    #: Lu par le maintien : une journée maintenue restitue ce que l'absence a retiré.
+    contexte.coefficient_horaire_reel = coef_retenue_du_mois
 
     # 3. Traitement de tous les événements de la période
     jours_conges_dans_periode = []

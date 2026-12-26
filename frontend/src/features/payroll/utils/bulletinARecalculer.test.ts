@@ -4,6 +4,7 @@ import {
   MESSAGE_A_RECALCULER,
   MESSAGE_COMPARAISON_INDISPONIBLE,
   estPerime,
+  peutSeRegenererDepuisLaListe,
   jobsDesBulletinsPerimes,
   jobsDesLignesPerimes,
   libelleBoutonRecalculerTout,
@@ -23,6 +24,20 @@ import {
   jobsARecalculerMaintenant,
   etapeDuRecalculDemande,
 } from './bulletinARecalculer';
+
+describe('peutSeRegenererDepuisLaListe', () => {
+  it('un brouillon se refait toujours, même sans badge « À recalculer »', () => {
+    expect(peutSeRegenererDepuisLaListe({ status: 'brouillon', origine: 'calcule' })).toBe(true);
+    expect(peutSeRegenererDepuisLaListe({ status: null })).toBe(true);
+  });
+
+  it('ni le validé, ni le repris de l’ancien logiciel, ni les retouches à la main', () => {
+    expect(peutSeRegenererDepuisLaListe({ status: 'valide' })).toBe(false);
+    expect(peutSeRegenererDepuisLaListe({ status: 'brouillon', origine: 'importe' })).toBe(false);
+    expect(peutSeRegenererDepuisLaListe({ status: 'brouillon', manually_edited: true })).toBe(false);
+    expect(peutSeRegenererDepuisLaListe(null)).toBe(false);
+  });
+});
 
 describe('estPerime', () => {
   it('seul true est à recalculer', () => {

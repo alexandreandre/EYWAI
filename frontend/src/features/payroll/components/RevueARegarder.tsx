@@ -10,6 +10,7 @@ import { libelleNiveau, regleAcquittable } from '@/features/payroll/utils/revueA
 import { useActiveCompanyId } from '@/hooks/queries/useCompanyId';
 import { queryKeys } from '@/lib/queryKeys';
 import { cn } from '@/lib/utils';
+import { lienDeLAlerte } from '@/features/payroll/utils/lienDeLAlerte';
 
 /** Écarts relus sur les bulletins du mois, à côté de la liste. */
 export function RevueARegarder({ year, month }: { year: number; month: number }) {
@@ -87,6 +88,17 @@ function Salarie({
                   {libelleNiveau(alerte.level)}
                 </span>
                 {alerte.message}
+                {(() => {
+                  const lien = lienDeLAlerte(alerte.rule_id, salarie.identifiant);
+                  return lien ? (
+                    <>
+                      {' '}
+                      <Link to={lien.href} className="font-medium text-primary underline-offset-2 hover:underline">
+                        {lien.libelle} →
+                      </Link>
+                    </>
+                  ) : null;
+                })()}
               </p>
               {montrerAcquit && (
                 <Acquitter
