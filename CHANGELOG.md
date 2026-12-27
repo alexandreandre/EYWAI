@@ -5,6 +5,10 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+## paie-2026-12-27.1
+
+En ligne le 27/12/2026 (commit 725000272).
+
 ### Ajouté
 - Fiche d'un CDD commencé une année d'avant : « Brut de ce contrat payé avant Martine ». Ce montant s'ajoute à la base de la prime de précarité (10 % de tout le brut du contrat, art. L1243-8). Sans lui, la prime ne comptait que l'année reprise ; le bulletin de fin de contrat le demande.
 
