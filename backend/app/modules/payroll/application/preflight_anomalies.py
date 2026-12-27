@@ -688,7 +688,7 @@ def build_preflight_anomalies(
         # comme au garde-fou de génération. Le reste : la fiche que lira la DSN.
         .select(
             "id, first_name, last_name, statut, is_forfait_jour, team_id, "
-            "hire_date, employment_status, duree_hebdomadaire, "
+            "employment_status, duree_hebdomadaire, "
             f"{', '.join(COLONNES_DE_LA_FICHE)}"
         )
         .eq("company_id", company_id)

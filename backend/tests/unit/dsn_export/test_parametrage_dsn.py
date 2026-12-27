@@ -35,10 +35,12 @@ BLOCS_DU_CABINET = DsnSettings(
     emetteur_siren="123456789",
     emetteur_nic="00011",
     emetteur_raison_sociale="ACME INDUSTRIE",
+    emetteur_code_postal="69001",
+    emetteur_ville="LYON",
     contact_emetteur_nom="MARTIN",
     contact_emetteur_email="rh@acme.example",
     contact_emetteur_telephone="0102030405",
-    contacts_declaration=[ContactDeclaration(nom="MARTIN", email="rh@acme.example")],
+    contacts_declaration=[ContactDeclaration(nom="MARTIN", telephone="0102030405", email="rh@acme.example")],
     versements=[{"organisme": "78861779300013", "urssaf": "1", "iban": "FR76X"}],
     organismes_complementaires=[{"reference": "P1", "organisme": "P0942", "ordre": "1"}],
     quotite_forfait_jours="21,67",
@@ -121,14 +123,30 @@ def test_resume_dit_d_ou_vient_l_urssaf():
     assert "SIREN de l'émetteur" in vide["manques"]
 
 
+def test_ce_que_la_norme_exige_de_l_entete_est_nomme():
+    """Sans eux, le fichier entier est refusé (S10.G00.01.005, 01.006 ; S20.G00.07.001 à 003)."""
+    champs = {**BLOCS_DU_CABINET.__dict__, "emetteur_code_postal": "", "emetteur_ville": "",
+              "contacts_declaration": [ContactDeclaration()]}
+    assert DsnSettings(**champs).manques() == [
+        "code postal de l'émetteur",
+        "ville de l'émetteur",
+        "nom du contact de la déclaration",
+        "téléphone du contact de la déclaration",
+        "adresse électronique du contact de la déclaration",
+    ]
+    assert BLOCS_DU_CABINET.est_complet()
+
+
 IBAN_VALIDE = "FR7630006000011234567890189"
 SANS_URSSAF = DsnSettings(
     emetteur_siren="123456789", emetteur_nic="00011",
     emetteur_raison_sociale="CABINET TEST",
+    emetteur_code_postal="69001",
+    emetteur_ville="LYON",
     contact_emetteur_nom="MARTIN",
     contact_emetteur_email="paie@cabinet.example",
     contact_emetteur_telephone="0102030405",
-    contacts_declaration=[ContactDeclaration(nom="MARTIN", email="paie@cabinet.example")],
+    contacts_declaration=[ContactDeclaration(nom="MARTIN", telephone="0102030405", email="paie@cabinet.example")],
     versements=[{"organisme": "A0123", "iban": "FR76Y"}],
 )
 

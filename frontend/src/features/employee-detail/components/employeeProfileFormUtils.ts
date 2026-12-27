@@ -17,6 +17,7 @@ import {
   isApprentissageContract,
   isCddContract,
   needsContractEndDate,
+  porteUneDateDeFin,
   normalizeContractType,
 } from '@/constants/contracts';
 import { isEmployeeCadre } from '@/lib/mutuelleUtils';
@@ -142,21 +143,25 @@ function dateIsoDeLaReprise(valeur: unknown): string {
  * La reprise DSN enregistrée part de celle de la fiche (type et identifiant du
  * taux PAS, SMIC retenu… posés par le chargeur) : seuls les champs affichés
  * pour ce contrat s'y écrivent — le motif pour un CDD, le diplôme préparé et la
- * date de fin prévue pour un apprenti (sa fiche n'a pas de date de fin de
- * contrat). Un champ vidé part à null (le serveur fusionne, une clé omise
- * resterait). Rien à dire : pas de clé `dsn_reprise` ajoutée. Une date du
- * cabinet que la saisie n'a pas changée reste à son format.
+ * date de fin prévue pour un apprenti. Un champ vidé part à null (le serveur
+ * fusionne, une clé omise resterait). Rien à dire : pas de clé `dsn_reprise`
+ * ajoutée. Une date du cabinet que la saisie n'a pas changée reste à son format ;
+ * une date déjà sur le contrat (`finDeLaFiche`) ne s'y recopie pas.
  */
 export function fusionnerRepriseDsn(
   origine: unknown,
   saisie: EmployeeProfileEditFormValues['specificites_paie']['dsn_reprise'],
   contractType: string,
+  finDeLaFiche?: string | null,
 ): Record<string, unknown> | undefined {
   const avant = lireRepriseDsn(origine);
   const fusion: Record<string, unknown> = { ...avant };
   const ecrire = (cle: 'motif_recours' | 'niveau_diplome_prepare' | 'date_fin_contrat') => {
     const valeur = (saisie[cle] ?? '').trim();
-    if (cle === 'date_fin_contrat' && valeur && valeur === dateIsoDeLaReprise(avant[cle])) return;
+    if (cle === 'date_fin_contrat' && valeur) {
+      if (valeur === dateIsoDeLaReprise(avant[cle])) return;
+      if (!avant[cle] && valeur === finDeLaFiche?.slice(0, 10)) return;
+    }
     if (valeur) fusion[cle] = valeur;
     else if (avant[cle] != null && avant[cle] !== '') fusion[cle] = null;
   };
@@ -281,7 +286,10 @@ export function buildDefaultValues(employee: Employee): EmployeeProfileEditFormV
       dsn_reprise: {
         motif_recours: texte(reprise.motif_recours),
         niveau_diplome_prepare: texte(reprise.niveau_diplome_prepare),
-        date_fin_contrat: dateIsoDeLaReprise(reprise.date_fin_contrat),
+        // Un apprenti repris du cabinet la porte aussi sur le contrat, que la paie lit.
+        date_fin_contrat:
+          (isApprentissageContract(employee.contract_type) && employee.contract_end_date?.slice(0, 10)) ||
+          dateIsoDeLaReprise(reprise.date_fin_contrat),
       },
       maintien_regime_apprenti: Boolean(spec.maintien_regime_apprenti),
       personnel_rd_eligible_jei: Boolean(spec.personnel_rd_eligible_jei),
@@ -420,6 +428,18 @@ function brutAvantReprisePourEnvoi(
   return existant === null || existant === undefined || existant === '' ? undefined : null;
 }
 
+/**
+ * La fin du contrat enregistrée. Celle d'un apprenti se saisit avec ses données DSN
+ * et vaut aussi pour la paie (prorata du dernier mois) : la fiche l'effaçait à
+ * chaque enregistrement, faute de champ « Date de fin de contrat » (27/12/2026).
+ */
+function finDuContrat(values: EmployeeProfileEditFormValues): string | null {
+  if (isApprentissageContract(values.contract_type)) {
+    return values.specificites_paie.dsn_reprise.date_fin_contrat?.trim() || null;
+  }
+  return porteUneDateDeFin(values.contract_type) ? values.contract_end_date?.trim() || null : null;
+}
+
 export function buildUpdatePayload(
   values: EmployeeProfileEditFormValues,
   employee: Employee,
@@ -464,9 +484,7 @@ export function buildUpdatePayload(
       tempsDeTravailChange(values, employee) && values.temps_travail_a_partir_du?.trim()
         ? values.temps_travail_a_partir_du.trim()
         : undefined,
-    contract_end_date: needsContractEndDate(values.contract_type)
-      ? values.contract_end_date?.trim() || null
-      : null,
+    contract_end_date: finDuContrat(values),
     date_debut_execution: values.date_debut_execution?.trim() || null,
     date_conclusion_contrat: values.date_conclusion_contrat?.trim() || null,
     salaire_de_base: { valeur: values.salaire_de_base.valeur },
@@ -549,6 +567,7 @@ export function buildUpdatePayload(
     existingSpec.dsn_reprise,
     values.specificites_paie.dsn_reprise,
     normalizeContractType(values.contract_type),
+    employee.contract_end_date,
   );
   if (repriseDsn) {
     payload.specificites_paie = { ...payload.specificites_paie, dsn_reprise: repriseDsn };

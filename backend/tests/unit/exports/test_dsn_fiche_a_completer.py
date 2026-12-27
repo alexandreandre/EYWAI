@@ -221,6 +221,7 @@ def test_ces_controles_ne_lisent_que_les_colonnes_annoncees():
 
     for contrat in ("CDI", "CDD", "Apprentissage", "Stage"):
         manques_fiche_dsn(Fiche(contract_type=contrat))
+        manques_fiche_dsn(Fiche(contract_type=contrat, date_naissance="1980-08-14"))
     # Les autres noms : ceux des jeux de conformité, sans colonne en base.
     hors_base = {
         "address", "birth_date", "date_fin_contrat", "dsn_reprise",

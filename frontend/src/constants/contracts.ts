@@ -107,6 +107,10 @@ export function isAlternanceContract(contractType: string | null | undefined): b
   return t.includes('apprentissage') || t.includes('professionnalisation');
 }
 
+export function isProfessionnalisationContract(contractType: string | null | undefined): boolean {
+  return (contractType ?? '').toLowerCase().includes('professionnalisation');
+}
+
 export function isStageContract(contractType: string | null | undefined): boolean {
   return (contractType ?? '').toLowerCase().includes('stage');
 }
@@ -118,6 +122,15 @@ export function isCddContract(contractType: string | null | undefined): boolean 
 
 export function needsContractEndDate(contractType: string | null | undefined): boolean {
   return isCddContract(contractType) || isStageContract(contractType);
+}
+
+/**
+ * Les contrats dont la fiche porte la date de fin. Un contrat de
+ * professionnalisation en a une quand il est à terme : demandée, jamais exigée
+ * ici (la DSN, elle, la réclame).
+ */
+export function porteUneDateDeFin(contractType: string | null | undefined): boolean {
+  return needsContractEndDate(contractType) || isProfessionnalisationContract(contractType);
 }
 
 export function validateEmployeeContractConfig(
@@ -133,7 +146,16 @@ export function validateEmployeeContractConfig(
 }
 
 /** Aide sous le champ de fin de contrat : la prime de précarité ne concerne que le CDD. */
+export function libelleDateFinContrat(contractType: string | null | undefined): string {
+  return isProfessionnalisationContract(contractType)
+    ? 'Date de fin de contrat'
+    : 'Date de fin de contrat (CDD / stage)';
+}
+
 export function aideDateFinContrat(contractType: string | null | undefined): string {
+  if (isProfessionnalisationContract(contractType)) {
+    return 'Déclarée en DSN, et prorata de sortie au dernier mois. Pas de prime de précarité.';
+  }
   if (isStageContract(contractType)) {
     return "Déclenche le prorata de sortie au dernier mois et le rappel d'échéance. Un stage ne donne pas de prime de précarité.";
   }

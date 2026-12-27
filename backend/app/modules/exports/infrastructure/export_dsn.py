@@ -1209,7 +1209,10 @@ def _avis_de_l_embauche(
         avis.append(f"contrat « {type_contrat} » déclaré en CDI")
     if not str(declaree.get("nationality") or declaree.get("nationalite") or "").strip():
         avis.append("nationalité vide, déclarée hors Union européenne")
-    if declaree.get("affiliations_psc_deduites"):
+    if "S21.G00.15.001," in texte and "S21.G00.70.013," not in texte:
+        # Le signalement ne garde que les affiliations qui citent un contrat.
+        avis.append("ni mutuelle ni prévoyance dans son signalement")
+    elif declaree.get("affiliations_psc_deduites"):
         # Un non-adhérent reçoit d'ordinaire la prévoyance seule (domain/affiliations.py).
         adherent = _collegue(declaree, entree.year, entree.month).adherent_mutuelle
         avis.append(
@@ -1218,8 +1221,6 @@ def _avis_de_l_embauche(
             else "pas de mutuelle sur sa fiche : mêmes contrats que ses collègues sans mutuelle, "
             "à vérifier"
         )
-    elif not _affiliations(declaree) and "S21.G00.15.001," in texte:
-        avis.append("ni mutuelle ni prévoyance dans son signalement")
     passe = lecteur_contrats.contrat_passe_du_mois(
         str(declaree.get("id") or ""), entree.year, entree.month
     )

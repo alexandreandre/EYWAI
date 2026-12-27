@@ -32,6 +32,8 @@ REGLAGES = DsnSettings(
     emetteur_siren="732829320",
     emetteur_nic="00074",
     emetteur_raison_sociale="SOCIETE",
+    emetteur_code_postal="69001",
+    emetteur_ville="LYON",
     contact_emetteur_nom="CONTACT",
     contact_emetteur_email="paie@exemple.fr",
     contact_emetteur_telephone="0102030405",
@@ -131,6 +133,10 @@ SANS_AFFILIATION = "ni mutuelle ni prévoyance dans son signalement"
         ({"adresse": None}, "code postal"),
         ({"contract_type": "Stage"}, "date de fin"),
         ({"contract_type": "Contrat de professionnalisation"}, "date de fin"),
+        ({"date_naissance": "1981-06-15"}, "date de naissance de 1981"),
+        ({"date_naissance": "1980-02-31"}, "impossible"),
+        ({"contract_type": "CDD", "contract_end_date": "2026-11-30"}, "avant son début"),
+        ({"adresse": {"rue": "1 RUE X", "code_postal": "1500", "ville": "Y"}}, "5 chiffres"),
         ({"last_name": "SMOŁA"}, "Caractère « Ł »"),
         ({"job_title": "a<b"}, "Caractère interdit"),
         ({"last_name": "a<b"}, "à corriger sur la fiche"),
@@ -167,12 +173,42 @@ def test_nature_et_dispositif_du_contrat(signaler, contrat, nature, dispositif):
         ("180019881812345", "NOUMEA", ("98", "NC")),
         ("180019881812345", "NOUMEA (988)", ("98", "NC")),
         ("180019873512345", "PAPEETE", ("98", "PF")),
+        ("180012a00412345", "AJACCIO (2A)", ("2A", "FR")),
+        ("180012A00412345", "AJACCIO (20)", ("2A", "FR")),
+        ("180019851112345", "MAMOUDZOU", ("97", "FR")),
+        ("180019913812345", "MONACO (98)", ("99", "MC")),
+        ("180019860712345", "NOUMEA", ("98", "NC")),
+        ("180019860112345", "PAPEETE (986)", ("98", "PF")),
     ],
 )
 def test_lieu_de_naissance_declare(signaler, nir, lieu, attendu):
     rendu, texte = signaler([_fiche(nir=nir, lieu_naissance=lieu)])
     assert rendu["exclus"] == []
     assert (*_valeurs(texte, "S21.G00.30.014"), *_valeurs(texte, "S21.G00.30.015")) == attendu
+
+
+def test_nir_corse_en_minuscules_part_en_majuscules(signaler):
+    _, texte = signaler([_fiche(nir="180012a00412345", lieu_naissance="AJACCIO (2A)")])
+    assert _valeurs(texte, "S21.G00.30.001") == ["180012A004123"]
+    assert _valeurs(texte, "S21.G00.30.007") == ["AJACCIO"]
+
+
+def test_signes_colles_nettoyes_comme_les_signes_droits(signaler):
+    adresse = {"rue": "12 rue de l’Église", "code_postal": "79240", "ville": "L’ABSIE – BOURG…"}
+    _, texte = signaler([_fiche(adresse=adresse, lieu_naissance="SAINT PAUL – BOURG… (75)")])
+    assert _valeurs(texte, "S21.G00.30.008") == ["12 rue de l'Église"]
+    assert _valeurs(texte, "S21.G00.30.010") == ["L ABSIE BOURG"]
+    assert _valeurs(texte, "S21.G00.30.007") == ["SAINT PAUL BOURG"]
+
+
+def test_affiliation_sans_contrat_dite(signaler):
+    sans_contrat = {
+        "mutuelle": {"adhesion": True},
+        "affiliations_psc": [{"id_affiliation": "1", "option": "A"}],
+    }
+    rendu, texte = signaler([_fiche(specificites_paie=sans_contrat)])
+    assert _valeurs(texte, "S21.G00.70.013") == []
+    assert _raisons(rendu["avis"]) == {"DUPONT": SANS_AFFILIATION}
 
 
 def test_ce_qui_part_quand_meme_est_dit(signaler):

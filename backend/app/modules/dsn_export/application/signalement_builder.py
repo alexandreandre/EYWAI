@@ -43,7 +43,7 @@ def _manque(champ: str) -> DsnBuildError:
 
 
 def _individu(employee: Dict[str, Any]) -> Dict[str, str]:
-    nir = str(employee.get("nir") or "").replace(" ", "")[:13]
+    nir = str(employee.get("nir") or "").replace(" ", "").upper()[:13]
     ntt = str(employee.get("ntt") or "")
     if not nir and not ntt:
         raise _manque("numéro de sécurité sociale")

@@ -100,6 +100,39 @@ describe('motif de recours et niveau de diplôme sur la fiche', () => {
     });
   });
 
+  it("enregistrer la fiche d'un apprenti garde la fin de son contrat, que la paie lit", () => {
+    const employe = fiche({
+      contract_type: 'Apprentissage',
+      contract_end_date: '2027-01-08',
+      specificites_paie: { dsn_reprise: { ...repriseChargee, date_fin_contrat: '08012027' } },
+    });
+    const valeurs = buildDefaultValues(employe);
+    const payload = buildUpdatePayload(valeurs, employe);
+    expect(payload.contract_end_date).toBe('2027-01-08');
+    expect(payload.specificites_paie?.dsn_reprise).toEqual({ ...repriseChargee, date_fin_contrat: '08012027' });
+
+    valeurs.specificites_paie.dsn_reprise.date_fin_contrat = '2027-02-28';
+    const corrige = buildUpdatePayload(valeurs, employe);
+    expect(corrige.contract_end_date).toBe('2027-02-28');
+    expect(corrige.specificites_paie?.dsn_reprise).toMatchObject({ date_fin_contrat: '2027-02-28' });
+  });
+
+  it("la fin d'un apprenti connue du seul contrat s'affiche, sans se recopier dans la reprise", () => {
+    const employe = fiche({ contract_type: 'Apprentissage' });
+    const valeurs = buildDefaultValues(employe);
+    expect(valeurs.specificites_paie.dsn_reprise.date_fin_contrat).toBe('2027-02-28');
+    const payload = buildUpdatePayload(valeurs, employe);
+    expect(payload.contract_end_date).toBe('2027-02-28');
+    expect(payload.specificites_paie?.dsn_reprise).toEqual(repriseChargee);
+  });
+
+  it('un contrat de professionnalisation garde sa date de fin, un CDI la perd', () => {
+    const pro = fiche({ contract_type: 'Contrat de professionnalisation' });
+    expect(buildUpdatePayload(buildDefaultValues(pro), pro).contract_end_date).toBe('2027-02-28');
+    const cdi = fiche({ contract_type: 'CDI' });
+    expect(buildUpdatePayload(buildDefaultValues(cdi), cdi).contract_end_date).toBeNull();
+  });
+
   it('un CDD ne range pas de date de fin dans la reprise : la sienne est sur le contrat', () => {
     const employe = fiche({
       specificites_paie: { dsn_reprise: { ...repriseChargee, date_fin_contrat: '18122026' } },

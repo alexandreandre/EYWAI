@@ -3,6 +3,17 @@
 Chaque déploiement du site de paie porte une étiquette `paie-AAAA-MM-JJ.N`, affichée en bas du menu.
 Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
+## Pas encore déployé
+
+### Corrigé
+- Fiche d'un apprenti : l'enregistrer n'efface plus la date de fin de son contrat. Avant, elle disparaissait à chaque enregistrement, et le bulletin de son dernier mois pouvait compter le mois entier.
+- Fiche d'un contrat de professionnalisation : la date de fin du contrat s'y saisit, à la création comme à la modification. La DSN la réclame.
+- DSN : une apostrophe ou un tiret collés dans une ville ou un lieu de naissance sont retirés comme les signes droits. Le fichier sortait, puis aurait été refusé.
+- DSN : naissances à Ajaccio ou Bastia écrites « (2A) » ou « (2B) », à Mayotte avant 2007, en Polynésie ou en Nouvelle-Calédonie sous leurs anciens codes, à Monaco : le département et le pays sont justes.
+- Avant la paie : une date de naissance impossible ou d'une autre année que le numéro de sécurité sociale, un code postal qui n'a pas 5 chiffres, une fin de contrat avant son début sont signalés.
+- Réglages DSN : le code postal et la ville de l'émetteur, le nom, le téléphone et l'e-mail du contact comptent dans ce qui manque.
+- Signalement d'un nouvel embauché : une mutuelle sans numéro de contrat n'y part pas, et c'est dit.
+
 ## paie-2026-12-27.2
 
 En ligne le 27/12/2026 (commit 6d8d79a4e).
