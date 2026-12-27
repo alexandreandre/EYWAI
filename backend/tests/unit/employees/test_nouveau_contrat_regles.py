@@ -355,7 +355,7 @@ class TestEcritures:
 
     def test_le_brut_paye_avant_la_reprise_reste_au_contrat_range(self):
         """Base de la prime de précarité du contrat rangé, pas du suivant."""
-        fiche = {**FICHE, "specificites_paie": {"brut_contrat_avant_reprise": 8241.69, "mutuelle": {"adhesion": True}}}
+        fiche = {**FICHE, "specificites_paie": {"brut_contrat_avant_reprise": 8000.5, "mutuelle": {"adhesion": True}}}
         _, nouvelle, _ = ecritures(fiche, PRECEDENT, _demande())
         assert nouvelle["specificites_paie"] == {
             "brut_contrat_avant_reprise": None, "mutuelle": {"adhesion": True},

@@ -7,14 +7,14 @@ import { isCddContract } from '@/constants/contracts';
  * de la prime de précarité (10 % de tout le brut du contrat, Code du travail,
  * art. L1243-8). Vide : le bulletin de fin de contrat le demande.
  */
-export const MESSAGE_BRUT_AVANT_REPRISE = 'Un montant en euros (ex. 8001,36), ou la case vide.';
+export const MESSAGE_BRUT_AVANT_REPRISE = 'Un montant en euros (ex. 8000,50), ou la case vide.';
 
 /** Montant saisi : un nombre, null pour une case vide, NaN pour une saisie à reprendre. */
 export function brutAvantRepriseSaisi(texte: string | null | undefined): number | null {
   const brut = (texte ?? '').replace(/[\s\u00a0\u202f€]/g, '');
   if (!brut) return null;
-  const montant = Number(brut.replace(',', '.'));
-  return Number.isFinite(montant) && montant >= 0 ? montant : Number.NaN;
+  // Deux décimales au plus : « 8.000 » se lirait 8 €.
+  return /^\d+([.,]\d{1,2})?$/.test(brut) ? Number(brut.replace(',', '.')) : Number.NaN;
 }
 
 /** Le champ ne concerne qu'un CDD qui finit une autre année que celle de son début. */

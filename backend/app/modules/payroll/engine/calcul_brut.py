@@ -1,6 +1,5 @@
 # moteur_paie/calcul_brut.py
 
-import math
 import re
 from .contexte import ContextePaie
 from . import legal_constants as lc
@@ -30,6 +29,10 @@ from .salaire_contractuel import (
     taux_horaire_base_hors_hs_structurelles,
 )
 from app.modules.payroll.engine.lien_saisie import lier_a_la_saisie
+from app.modules.payroll.engine.reference_remuneration import (
+    brut_du_contrat_dans_le_cumul,
+    brut_saisi_avant_la_reprise,
+)
 from app.modules.payroll.engine.activite_partielle import heures_chomees_des_saisies
 from app.modules.payroll.engine.temps_travail_mois import (
     HEURES_MOIS_DUREE_LEGALE,
@@ -555,16 +558,6 @@ def _euros_fr(montant: float) -> str:
     return f"{montant:,.2f}".replace(",", " ").replace(".", ",") + " €"
 
 
-def _brut_avant_la_reprise(spec: Dict[str, Any]) -> float | None:
-    """Le brut du contrat payé les années d'avant par l'ancien logiciel, saisi
-    sur la fiche (`brut_contrat_avant_reprise`) ; None si rien n'est saisi."""
-    try:
-        montant = float(spec.get("brut_contrat_avant_reprise"))
-    except (TypeError, ValueError):
-        return None
-    return montant if math.isfinite(montant) and montant >= 0 else None
-
-
 def _calculer_prime_precarite_cdd(
     contexte: ContextePaie,
     salaire_brut_hors_precarite: float,
@@ -610,24 +603,14 @@ def _calculer_prime_precarite_cdd(
     brut_avant = float(cumuls.get("brut_total", 0.0))
     explication: str | None = None
     avant_le_contrat = (contexte.contrat.get("contrat", {}) or {}).get("cumul_avant_le_contrat")
-    if isinstance(avant_le_contrat, dict):
-        deja = float(avant_le_contrat.get("brut_total_avant") or 0.0)
-        au_debut = avant_le_contrat.get("brut_total_au_debut")
-        # Un cumul reparti de zéro au premier mois du contrat [D3] ne porte pas
-        # le contrat d'avant : rien à retirer.
-        repart_de_zero = au_debut is not None and float(au_debut) < deja
-        if deja > 0 and not repart_de_zero:
-            brut_avant = max(0.0, brut_avant - deja)
-    # Commencé une année d'avant : le cumul repris ne compte que l'année civile,
-    # sauf si Martine le suit depuis le premier mois du contrat.
     lu = avant_le_contrat if isinstance(avant_le_contrat, dict) else {}
+    brut_avant = brut_du_contrat_dans_le_cumul(brut_avant, lu)
+    # Commencé une année d'avant : le cumul repris ne compte que l'année civile,
+    # sauf si le compte commence l'année du contrat (`compte_depuis`).
     debut = str(lu.get("debut") or contexte.date_entree or "")[:4]
-    incomplet = (
-        debut.isdigit()
-        and int(debut) < date_fin_periode.year
-        and not lu.get("suivi_depuis_le_debut")
-    )
-    deja_paye = _brut_avant_la_reprise(spec)
+    depuis = lu.get("compte_depuis") or date_fin_periode.year
+    incomplet = debut.isdigit() and int(debut) < depuis
+    deja_paye = brut_saisi_avant_la_reprise(spec)
     alerte: tuple[str, str] | None = None
     if incomplet and deja_paye is not None:
         brut_avant += deja_paye
@@ -641,9 +624,9 @@ def _calculer_prime_precarite_cdd(
             "precarite_base_annee_precedente",
             f"Indemnité de fin de contrat : le contrat a commencé en {debut}, et le cumul repris "
             "ne compte que l'année civile. Base prise : "
-            f"{_euros_fr(brut_avant + salaire_brut_hors_precarite)}. Ajoutez le brut payé en "
-            f"{debut} sur la fiche du salarié, « Brut de ce contrat payé avant Martine » "
-            "(article L1243-8 du Code du travail).",
+            f"{_euros_fr(brut_avant + salaire_brut_hors_precarite)}. Ajoutez le brut payé avant "
+            f"le 1er janvier {depuis} sur la fiche du salarié, « Brut de ce contrat payé avant "
+            "Martine » (article L1243-8 du Code du travail).",
         )
     elif deja_paye:
         alerte = (

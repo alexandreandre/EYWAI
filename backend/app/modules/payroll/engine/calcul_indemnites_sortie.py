@@ -75,6 +75,7 @@ from app.modules.payroll.engine.precarite_non_due import (
     motif_precarite_non_due,
 )
 from app.modules.payroll.engine.reference_remuneration import (
+    brut_saisi_avant_la_reprise,
     bruts_du_contrat,
     calculer_base_reference_dixieme,
     estimer_extras_fin_contrat,
@@ -867,6 +868,7 @@ def calculer_indemnite_conges_restants(
             supabase_client,
             salaire_contractuel_fallback=salaire_habituel,
             estimer_le_mois_de_sortie=True,
+            brut_avant_reprise=brut_saisi_avant_la_reprise(employee_data.get("specificites_paie")),
         )
         alertes.extend(alertes_contrat)
         montant_precarite, montant_ifm = estimer_extras_fin_contrat(

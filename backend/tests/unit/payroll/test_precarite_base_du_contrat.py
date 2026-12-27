@@ -27,6 +27,7 @@ from app.modules.payroll.engine.calcul_brut import _calculer_prime_precarite_cdd
 from app.modules.payroll.engine.reference_remuneration import (
     base_precarite_du_bulletin,
     cumul_avant_le_contrat,
+    lire_brut_total_contrat,
 )
 from tests.unit.base_en_memoire import BaseEnMemoire
 from tests.unit.payroll.helpers import build_test_contexte
@@ -120,78 +121,162 @@ def test_le_bulletin_lit_le_cumul_seulement_au_dernier_mois_d_un_cdd():
 # --- Contrat commencé avant la reprise : le brut des années d'avant (27/12/2026) ---
 
 
-def _cdd_de_decembre(*, saisi=None, avant_le_contrat=None, brut_total=21627.90, debut="2025-08-25"):
-    """25/08/2025 → 18/12/2026, cumul repris de 2026 seulement ; 3 371,23 € de brut en décembre."""
+def _cdd_de_decembre(*, saisi=None, avant_le_contrat=None, brut_total=21600.0, debut="2025-09-01"):
+    """01/09/2025 → 11/12/2026, cumul repris de 2026 seulement ; 3 400 € de brut en décembre."""
     ctx = _cdd_de_septembre(
         {"debut": debut, "brut_total_avant": 0.0, "brut_total_au_debut": None}
         if avant_le_contrat is None
         else avant_le_contrat,
         brut_total=brut_total, debut=debut,
     )
-    ctx.contrat["contrat"]["date_fin_contrat"] = "2026-12-18"
+    ctx.contrat["contrat"]["date_fin_contrat"] = "2026-12-11"
     if saisi is not None:
         ctx.contrat["specificites_paie"] = {
             **(ctx.contrat.get("specificites_paie") or {}), "brut_contrat_avant_reprise": saisi
         }
-    ligne = _calculer_prime_precarite_cdd(ctx, 3371.23, date(2026, 12, 1), date(2026, 12, 31))
+    ligne = _calculer_prime_precarite_cdd(ctx, 3400.0, date(2026, 12, 1), date(2026, 12, 31))
     codes = [a["code"] for a in ctx.alertes_baremes if str(a.get("code", "")).startswith("precarite")]
     return ligne, codes
 
 
 def test_le_brut_saisi_sur_la_fiche_complete_la_base():
     ligne, codes = _cdd_de_decembre()
-    assert (ligne["gain"], codes) == (2499.91, ["precarite_base_annee_precedente"])
+    assert (ligne["gain"], codes) == (2500.0, ["precarite_base_annee_precedente"])
     assert "explication" not in ligne
 
-    ligne, codes = _cdd_de_decembre(saisi=8241.69)
-    assert (ligne["gain"], codes) == (3324.08, [])
-    assert "33 240,82 €" in ligne["explication"] and "8 241,69 €" in ligne["explication"]
+    ligne, codes = _cdd_de_decembre(saisi=8000.0)
+    assert (ligne["gain"], codes) == (3300.0, [])
+    assert "33 000,00 €" in ligne["explication"] and "8 000,00 €" in ligne["explication"]
 
 
 def test_zero_saisi_dit_qu_il_n_y_a_rien_a_ajouter():
     ligne, codes = _cdd_de_decembre(saisi=0)
-    assert (ligne["gain"], codes) == (2499.91, [])
+    assert (ligne["gain"], codes) == (2500.0, [])
 
 
 @pytest.mark.parametrize("illisible", ["", "abc", -5, float("nan"), None])
 def test_une_saisie_illisible_laisse_l_alerte(illisible):
     ligne, codes = _cdd_de_decembre(saisi=illisible)
-    assert (ligne["gain"], codes) == (2499.91, ["precarite_base_annee_precedente"])
+    assert (ligne["gain"], codes) == (2500.0, ["precarite_base_annee_precedente"])
 
 
 def test_un_contrat_suivi_depuis_son_debut_n_ajoute_rien_et_le_dit():
-    suivi = {"debut": "2025-08-25", "brut_total_avant": 0.0, "brut_total_au_debut": 480.0, "suivi_depuis_le_debut": True}
+    suivi = {"debut": "2025-09-01", "brut_total_avant": 0.0, "brut_total_au_debut": 480.0, "compte_depuis": 2025}
     assert _cdd_de_decembre(avant_le_contrat=suivi)[1] == []
-    ligne, codes = _cdd_de_decembre(avant_le_contrat=suivi, saisi=8241.69)
-    assert (ligne["gain"], codes) == (2499.91, ["precarite_brut_saisi_non_compte"])
+    ligne, codes = _cdd_de_decembre(avant_le_contrat=suivi, saisi=8000.0)
+    assert (ligne["gain"], codes) == (2500.0, ["precarite_brut_saisi_non_compte"])
 
 
 def test_un_contrat_de_l_annee_n_ajoute_pas_la_saisie():
     ligne, codes = _cdd_de_decembre(debut="2026-03-02", saisi=1000)
-    assert (ligne["gain"], codes) == (2499.91, ["precarite_brut_saisi_non_compte"])
+    assert (ligne["gain"], codes) == (2500.0, ["precarite_brut_saisi_non_compte"])
 
 
 _CDD = {"id": "emp-1", "contract_type": "CDD", "hire_date": "2026-09-07", "contract_end_date": "2027-02-28"}
 
 
 @pytest.mark.parametrize(
-    ("cumuls", "suivi"),
+    ("cumuls", "depuis"),
     [
         # Martine suit tout le contrat, le cumul passe le 1er janvier.
-        ([(2026, 9, 2480.0), (2026, 12, 11780.0), (2027, 1, 14880.0)], True),
+        ([(2026, 9, 2480.0), (2026, 12, 11780.0), (2027, 1, 14880.0)], 2026),
         # Le cumul repart de zéro en janvier (repris de l'ancien logiciel).
-        ([(2026, 9, 2480.0), (2026, 12, 11780.0), (2027, 1, 3100.0)], False),
-        # Rien pour le premier mois du contrat.
-        ([(2026, 12, 11780.0), (2027, 1, 14880.0)], False),
-        ([(2027, 1, 3100.0)], False),
+        ([(2026, 9, 2480.0), (2026, 12, 11780.0), (2027, 1, 3100.0)], 2027),
+        # Reprise en cours d'année : une seule ligne, qui compte l'année civile.
+        ([(2026, 11, 8680.0), (2026, 12, 11780.0), (2027, 1, 14880.0)], 2026),
+        ([(2027, 1, 3100.0)], 2027),
+        ([], 2027),
     ],
 )
-def test_le_cumul_suit_il_le_contrat_depuis_son_debut(cumuls, suivi):
+def test_l_annee_ou_commence_le_compte(cumuls, depuis):
     base = BaseEnMemoire({"employee_schedules": [_cumul(*c) for c in cumuls]})
-    assert base_precarite_du_bulletin(_CDD, 2027, 2, base)["suivi_depuis_le_debut"] is suivi
+    assert base_precarite_du_bulletin(_CDD, 2027, 2, base)["compte_depuis"] == depuis
 
 
-def test_fin_en_janvier_le_mois_du_bulletin_ne_compte_pas():
-    base = BaseEnMemoire({"employee_schedules": [_cumul(2026, 9, 2480.0), _cumul(2026, 12, 11780.0)]})
+@pytest.mark.parametrize(
+    ("cumuls", "depuis"),
+    [
+        ([(2026, 9, 2480.0), (2026, 12, 11780.0)], 2026),
+        # Décembre pas encore calculé : aperçu de janvier.
+        ([(2026, 9, 2480.0), (2026, 11, 8680.0)], 2026),
+        ([], 2027),
+    ],
+)
+def test_fin_en_janvier_le_bulletin_part_du_cumul_de_l_annee_d_avant(cumuls, depuis):
+    base = BaseEnMemoire({"employee_schedules": [_cumul(*c) for c in cumuls]})
     lu = base_precarite_du_bulletin({**_CDD, "contract_end_date": "2027-01-31"}, 2027, 1, base)
-    assert lu["suivi_depuis_le_debut"] is True
+    assert lu["compte_depuis"] == depuis
+
+
+def _fini_en_janvier(cumuls, debut, *, saisi=None, contrat_range=False):
+    """CDD fini le 31/01/2027, 2 000 € en janvier, cumuls lus en base."""
+    base = BaseEnMemoire({"employee_schedules": [_cumul(*c) for c in cumuls]})
+    fiche = {**_CDD, "hire_date": debut, "contract_end_date": "2027-01-31"}
+    ctx = _cdd_de_septembre(
+        base_precarite_du_bulletin(fiche, 2027, 1, base, contrat_range=contrat_range),
+        brut_total=cumuls[-1][2], debut=debut,
+    )
+    ctx.contrat["contrat"]["date_fin_contrat"] = "2027-01-31"
+    if saisi is not None:
+        ctx.contrat["specificites_paie"] = {"brut_contrat_avant_reprise": saisi}
+    ligne = _calculer_prime_precarite_cdd(ctx, 2000.0, date(2027, 1, 1), date(2027, 1, 31))
+    alertes = [a for a in ctx.alertes_baremes if str(a.get("code", "")).startswith("precarite")]
+    return ligne["gain"], alertes
+
+
+def test_un_cdd_commence_l_annee_de_la_reprise_ne_demande_rien():
+    # 02/03/2026, repris au 30/09/2026 (14 000 € depuis mars), puis 2 000 € par mois.
+    cumuls = [(2026, 9, 14000.0), (2026, 10, 16000.0), (2026, 11, 18000.0), (2026, 12, 20000.0)]
+    assert _fini_en_janvier(cumuls, "2026-03-02") == (2200.0, [])
+    gain, alertes = _fini_en_janvier(cumuls, "2026-03-02", saisi=14000.0)
+    assert (gain, [a["code"] for a in alertes]) == (2200.0, ["precarite_brut_saisi_non_compte"])
+
+
+def test_l_alerte_dit_jusqu_a_quand_remonter():
+    cumuls = [(2026, 9, 18000.0), (2026, 12, 24000.0)]
+    gain, alertes = _fini_en_janvier(cumuls, "2025-11-03")
+    assert gain == 2600.0 and "avant le 1er janvier 2026" in alertes[0]["message"]
+    assert _fini_en_janvier(cumuls, "2025-11-03", saisi=4000.0) == (3000.0, [])
+
+
+def test_un_contrat_range_se_calcule_comme_la_premiere_fois():
+    cumuls = [(2025, 12, 8000.0), (2026, 1, 10000.0), (2026, 12, 32000.0)]
+    for contrat_range in (False, True):
+        gain, alertes = _fini_en_janvier(cumuls, "2025-09-01", saisi=8000.0, contrat_range=contrat_range)
+        assert (gain, [a["code"] for a in alertes]) == (3400.0, ["precarite_brut_saisi_non_compte"])
+
+
+# --- Le dossier de sortie prend la même base que le bulletin (27/12/2026) ---
+
+
+def _dossier(*, debut="2025-09-01", saisi=None, cumuls=((2026, 9, 22000.0), (2026, 11, 27000.0)), bulletins=(10, 11)):
+    base = BaseEnMemoire({
+        "employee_schedules": [_cumul(*c) for c in cumuls],
+        "payslips": [
+            {"employee_id": "emp-1", "year": 2026, "month": m, "contract_period_id": None,
+             "payslip_data": {"salaire_brut": 2500.0}}
+            for m in bulletins
+        ],
+    })
+    return lire_brut_total_contrat(
+        "emp-1", date.fromisoformat(debut), date(2026, 12, 31), base,
+        salaire_contractuel_fallback=2000.0, estimer_le_mois_de_sortie=True, brut_avant_reprise=saisi,
+    )
+
+
+def test_le_dossier_lit_les_cumuls_quand_des_bulletins_manquent():
+    # 10 000 € en 2025 (fiche), 27 000 € au cumul de novembre, décembre estimé à 2 000 €.
+    assert _dossier(saisi=10000.0) == (39000.0, [])
+    # Contrat commencé l'année de la reprise : le cumul suffit.
+    assert _dossier(debut="2026-01-05") == (29000.0, [])
+
+
+def test_le_dossier_reste_estime_sans_les_annees_d_avant_ou_sans_le_cumul():
+    total, alertes = _dossier()
+    assert total == 33000.0 and len(alertes) == 13
+    total, alertes = _dossier(saisi=10000.0, cumuls=((2026, 9, 22000.0),))
+    assert total == 33000.0 and len(alertes) == 13
+
+
+def test_le_dossier_garde_les_bulletins_quand_ils_sont_tous_la():
+    assert _dossier(debut="2026-10-01", cumuls=((2026, 11, 99999.0),)) == (7000.0, [])

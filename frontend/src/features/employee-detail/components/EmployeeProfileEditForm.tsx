@@ -454,8 +454,8 @@ export function EmployeeProfileEditForm({
                   <Input {...field} value={field.value ?? ''} inputMode="decimal" placeholder="Rien à ajouter" />
                 </FormControl>
                 <p className="text-xs text-muted-foreground">
-                  Total des bruts de l&apos;ancien logiciel, de l&apos;entrée au 31 décembre d&apos;avant la
-                  reprise. Ajouté à la base de la prime de précarité (10 % de tout le brut du contrat).
+                  Bruts de l&apos;ancien logiciel, de l&apos;entrée au 31 décembre d&apos;avant la reprise, ajoutés
+                  à la base de la prime de précarité. Contrat commencé l&apos;année de la reprise : laisser vide.
                 </p>
                 <FormMessage />
               </FormItem>

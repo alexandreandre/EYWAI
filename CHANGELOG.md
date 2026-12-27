@@ -17,7 +17,8 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Compteur de modulation : corriger directement la quantité d'une ligne d'heures sup ou complémentaires affiche que le compteur ne suit pas, et renvoie vers « Heures du mois ».
 
 ### Corrigé
-- Prime de précarité : un CDD entièrement payé dans Martine et fini l'année d'après n'affiche plus l'alerte « base à vérifier ».
+- Prime de précarité : un CDD commencé l'année de la reprise ou après, et fini l'année d'après, n'affiche plus l'alerte « base à vérifier ».
+- Solde de tout compte d'un CDD : le rappel de la prime de précarité prend la même base que le bulletin (cumuls repris compris), au lieu d'estimer au salaire les mois payés par l'ancien logiciel.
 - Prime d'ancienneté de la métallurgie : elle compte aussi les heures complémentaires du mois (art. 142, « varie avec l'horaire de travail »).
 - Compteur de modulation : un mois refait, ou un compteur corrigé à la main, met « À recalculer » les bulletins des mois suivants qui en dépendent. Avant, décembre pouvait payer un ancien solde sans le dire.
 - Compteur de modulation : « Recalculer » continue tout seul sur le mois suivant quand seul le compteur a changé ; un mois suivant validé est signalé, jamais recalculé.
