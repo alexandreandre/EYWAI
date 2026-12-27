@@ -22,6 +22,8 @@ class ManqueFiche:
     champ: str
     #: Le détail, rubrique DSN comprise, sans nom de salarié.
     message: str
+    #: Faux : DSN-VAL le signale sans refuser la déclaration (SIG).
+    bloquant: bool = True
 
 
 def _dict(valeur: Any) -> Dict[str, Any]:
@@ -99,6 +101,7 @@ def manques_fiche_dsn(employee: Dict[str, Any]) -> List[ManqueFiche]:
         manques.append(ManqueFiche(
             "motif de recours du CDD",
             "Motif de recours au CDD (S21.G00.40.021) manquant : attendu par DSN-VAL",
+            bloquant=False,
         ))
     return manques
 

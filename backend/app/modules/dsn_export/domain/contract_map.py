@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from app.modules.dsn_import.domain.rubriques import CONTRACT_NATURE_MAP, STATUT_CADRE_CODES
 from app.modules.employees.domain.rules import (
@@ -305,3 +305,30 @@ def proratisation_du_plafond(
     if not temps_partiel:
         return None
     return PLAFOND_PRORATISE if duree < DUREE_LEGALE_HEBDO else PLAFOND_NON_PRORATISE
+
+
+def anciennete_entreprise(
+    date_debut_dsn: str, fin_periode: str
+) -> Optional[Tuple[str, str]]:
+    """(unité, valeur) de l'ancienneté entreprise (S21.G00.86.002/003).
+
+    Les deux dates arrivent au format DSN `JJMMAAAA`. Contrôlé sur les DSN du
+    cabinet : une entrée au 01/12/2022 déclarée sur mai 2026 donne 41 mois
+    (unité 02). Moins d'un mois révolu, la valeur 0 est refusée (CCH-12) : le
+    cabinet passe en jours (unité 01), comptés du premier jour inclus — une
+    entrée au 04/05 déclarée fin mai donne 28 jours.
+    """
+    try:
+        debut = datetime.strptime(date_debut_dsn, "%d%m%Y")
+        fin = datetime.strptime(fin_periode, "%d%m%Y")
+    except (TypeError, ValueError):
+        return None
+    mois = (fin.year - debut.year) * 12 + (fin.month - debut.month)
+    if fin.day < debut.day:
+        mois -= 1
+    if mois >= 1:
+        return "02", str(mois)
+    jours = (fin - debut).days + 1
+    if jours < 0:
+        return None
+    return "01", str(jours)

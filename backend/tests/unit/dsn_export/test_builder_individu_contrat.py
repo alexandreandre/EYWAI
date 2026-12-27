@@ -83,7 +83,12 @@ def test_naissance_a_l_etranger_ne_declare_pas_la_france():
         "lieu_naissance": "PORTO",
     }
     individu, _contrat, avertissements = construire(salarie)
-    assert individu.get("S21.G00.30.015") != "FR"
+    assert (individu["S21.G00.30.014"], individu["S21.G00.30.015"]) == ("99", "PT")
+    assert not any("pays de naissance" in a for a in avertissements)
+
+    # Un code de pays que l'INSEE ne connaît pas : rien ne s'invente.
+    individu, _contrat, avertissements = construire({**salarie, "nir": "163089999913944"})
+    assert "S21.G00.30.015" not in individu
     assert any("pays de naissance" in a for a in avertissements)
 
 

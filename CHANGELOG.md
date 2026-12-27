@@ -5,6 +5,13 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+### Ajouté
+- Exports, DSN, « Signalements d'amorçage » : « Nouveaux embauchés ». Un signalement par salarié entré dans le mois, avec son contrat et sa mutuelle, sans aucun montant. Il rend son taux d'impôt sous 5 jours. Un salarié dont la fiche est incomplète est nommé, avec ce qui manque.
+
+### Corrigé
+- DSN : le pays de naissance d'un salarié né à l'étranger se lit dans son numéro de sécurité sociale (table de l'INSEE). Avant, un salarié embauché depuis la reprise n'en avait pas, la fiche n'a pas de case pour le saisir, et net-entreprises aurait refusé la DSN.
+- Avant la paie : une augmentation datée d'après le mois ne met plus son brouillon « À recalculer ». Le bulletin est recalculé à part ; s'il est identique, il reste à jour.
+
 ## paie-2026-12-27.1
 
 En ligne le 27/12/2026 (commit 725000272).

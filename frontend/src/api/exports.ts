@@ -297,12 +297,24 @@ export async function apercuSignalement(params: {
   return response.data;
 }
 
-/** Signalements d'amorçage au changement de logiciel (nature 08, motif 07). */
+/** Motif du signalement d'amorçage (nature 08) : embauche, ou changement de logiciel. */
+export type MotifAmorcage = '01' | '07';
+
+/** Un salarié que le signalement écarte ou commente, et pourquoi. */
+export interface RemarqueAmorcage {
+  nom: string;
+  prenom: string;
+  raison: string;
+}
+
+/** Signalements d'amorçage. Sans signalement possible, `contenu_base64` est vide. */
 export interface AmorcageGenere {
   nom_fichier: string;
   contenu_base64: string;
   essai: boolean;
   salaries: { nom: string; prenom: string }[];
+  exclus: RemarqueAmorcage[];
+  avis: RemarqueAmorcage[];
   message: string;
 }
 
@@ -314,8 +326,12 @@ export function fichierAmorcage(amorcage: AmorcageGenere): Blob {
   return new Blob([octets], { type: 'text/plain;charset=iso-8859-15' });
 }
 
-export async function genererAmorcage(period: string, essai = true): Promise<AmorcageGenere> {
-  const response = await apiClient.post('/api/exports/dsn-amorcage', { period, essai });
+export async function genererAmorcage(
+  period: string,
+  motif: MotifAmorcage,
+  essai = true,
+): Promise<AmorcageGenere> {
+  const response = await apiClient.post('/api/exports/dsn-amorcage', { period, motif, essai });
   return response.data;
 }
 

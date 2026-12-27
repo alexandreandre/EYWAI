@@ -3,6 +3,7 @@ from app.modules.dsn_export.domain.fiche_a_completer import (
     CODE_A_VOIR_SUR_LA_FICHE,
     avertissements_de_la_fiche,
     fiche_a_completer,
+    manques_fiche_dsn,
 )
 from datetime import date, datetime
 from decimal import Decimal
@@ -48,7 +49,7 @@ from app.modules.dsn_export.domain.versements_complementaires import (
     est_fin_de_trimestre,
     mois_precedents_du_trimestre,
 )
-from app.modules.dsn_export.domain.writer import encode_dsn_bytes
+from app.modules.dsn_export.domain.writer import DSN_ENCODING, encode_dsn_bytes
 from app.modules.dsn_export.domain.changement_convention import avis_changements_convention
 from app.modules.dsn_export.domain.changement_nature import avis_changements_nature
 from app.modules.dsn_export.domain.changement_temps_travail import avis_changements_temps_travail
@@ -1162,6 +1163,86 @@ def generate_dsn_file(
         messages = "; ".join(a.get("message", "") for a in blocking[:5])
         raise ValueError(f"DSN générée invalide : {messages}")
     return content
+
+
+def fichiers_des_embauches(
+    company_id: str, period: str, *, essai: bool, norme: str, aujourd_hui: date
+) -> List[Dict[str, Any]]:
+    """Un fichier au format mensuel par salarié dont le contrat commence dans le
+    mois, sans bulletin : la matière du signalement d'embauche, qui n'en garde
+    aucun montant. Rien n'est écrit.
+
+    Chaque ligne : ``fiche``, puis ``texte`` (et ``avis``, ce que net-entreprises
+    signalera sans refuser), ou ``raison`` si le salarié ne peut pas être signalé.
+    """
+    year, month = map(int, period.split("-"))
+    company_data = get_company_data(company_id)
+    essai = essai_impose(company_data, essai)
+    lignes = supabase.table("employees").select("*").eq("company_id", company_id).execute()
+    fiches = [fiche_du_mois(e, year, month) for e in lignes.data or []]
+    entrees = []
+    for fiche in fiches:
+        debut = debut_du_contrat(fiche)
+        if debut is not None and (debut.year, debut.month) == (year, month):
+            entrees.append((debut, fiche))
+    entrees.sort(key=lambda e: (e[0], str(e[1].get("last_name")), str(e[1].get("first_name"))))
+    if not entrees:
+        return []
+    parametres = settings_repository.charger(company_id)
+    collegues = _collegues_affilies(company_id, fiches, None, year, month)
+    sortie: List[Dict[str, Any]] = []
+    for debut, fiche in entrees:
+        if debut > aujourd_hui:
+            # « Au moment de l'entrée effective » (fiche net-entreprises 2117).
+            sortie.append({"fiche": fiche, "raison": f"entrée prévue le {debut:%d/%m/%Y}"})
+            continue
+        declaree = _fiche_dsn(dict(fiche), period)
+        if declaree.get("boeth_illisible"):
+            sortie.append({"fiche": fiche, "raison": _anomalie_boeth(declaree)})
+            continue
+        manques = manques_fiche_dsn(declaree)
+        bloquants = [m.champ for m in manques if m.bloquant]
+        if not str(declaree.get("nir") or "").strip():
+            bloquants.insert(0, "numéro de sécurité sociale")
+        if bloquants:
+            sortie.append(
+                {"fiche": fiche, "raison": f"à compléter sur sa fiche : {', '.join(bloquants)}"}
+            )
+            continue
+        if not _affiliations(declaree):
+            declaree = _avec_affiliations_deduites(declaree, collegues, year, month)
+        # Un brut de 1 € : sans bulletin, le générateur écarte le salarié. Aucun
+        # montant ne passe le filtre du signalement.
+        bulletin = {"salaire_brut": 1.0}
+        ligne = {"employee": declaree, "payslip": {}, "payslip_data": bulletin, **_montants(bulletin)}
+        try:
+            fichier, _avis = build_parsed_dsn_from_payroll(
+                company_data,
+                [ligne],
+                period,
+                dsn_type="dsn_mensuelle_normale",
+                essai=essai,
+                file_name="signalement_embauche.dsn",
+                require_cotisation_codes=False,
+                settings=parametres,
+                cotisations_complementaires_avant=None,
+                periodes_declarees=set(),
+                norme=norme,
+            )
+        except DsnBuildError as exc:
+            if not exc.refus:
+                # Il manque quelque chose à la société : aucun salarié ne passerait.
+                raise
+            sortie.append({"fiche": fiche, "raison": " ; ".join(exc.refus)})
+            continue
+        sortie.append(
+            {
+                "fiche": fiche,
+                "texte": encode_dsn_bytes(fichier).decode(DSN_ENCODING),
+                "avis": [m.champ for m in manques],
+            }
+        )
+    return sortie
 
 
 def generate_dsn_xml(

@@ -377,10 +377,12 @@ def generer_signalement(
 
 
 class AmorcageRequest(BaseModel):
-    """Signalements d'amorçage au changement de logiciel : le mois dont la DSN sert de source."""
+    """Signalements d'amorçage : ``motif`` 07, tous les salariés de la DSN du mois
+    (changement de logiciel) ; 01, les salariés entrés dans le mois (embauche)."""
 
     period: str
     essai: bool = True
+    motif: str = "07"
 
 
 @router.post("/dsn-amorcage")
@@ -389,13 +391,13 @@ def generer_amorcage(
     current_user: User = Depends(get_current_user),
     company_id: str = Depends(get_active_company_id),
 ):
-    """Un signalement d'amorçage (motif 07) par salarié, dans un seul fichier. Rien n'est déposé."""
+    """Un signalement d'amorçage par salarié, dans un seul fichier. Rien n'est déposé."""
     from app.modules.exports.application import amorcage as amorcage_service
 
     try:
         _require_exports_company_access(current_user, company_id)
-        return amorcage_service.changement_de_logiciel(
-            company_id, request.period, essai=request.essai
+        return amorcage_service.signalements(
+            company_id, request.period, motif=request.motif, essai=request.essai
         )
     except HTTPException:
         raise

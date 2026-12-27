@@ -29,6 +29,7 @@ from app.modules.dsn_export.domain.settings import (
     normaliser_naf,
 )
 from app.modules.dsn_export.domain.contract_map import (
+    anciennete_entreprise,
     debut_du_contrat,
     iso_to_dsn_date,
     map_codification_ue,
@@ -42,6 +43,7 @@ from app.modules.dsn_export.domain.contract_map import (
     period_bounds,
     period_to_mois_principal,
 )
+from app.modules.dsn_export.domain.pays_naissance import pays_de_naissance_du_nir
 from app.modules.dsn_export.domain.agregats import (
     CODES_PRIME_PARTAGE_VALEUR,
     bordereau_urssaf,
@@ -160,7 +162,14 @@ CONSTANTES_CONTRAT = {
 
 
 class DsnBuildError(ValueError):
-    """Donnée obligatoire manquante pour générer la DSN."""
+    """Donnée obligatoire manquante pour générer la DSN.
+
+    ``refus`` : pour un fichier sans aucun salarié, ce qui a écarté chacun d'eux.
+    """
+
+    def __init__(self, message: str, refus: Tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.refus = refus
 
 
 MESSAGE_TAUX_SANS_IDENTIFIANT = (
@@ -732,13 +741,15 @@ def _naissance(employee: Dict[str, Any], nir: str) -> Tuple[str, str, str, List[
     if departement in DEPARTEMENTS_METROPOLE_ET_DOM:
         pays = "FR"
     elif departement:
-        # Né à l'étranger ou dans les DOM : ni le département déclarable ni le
-        # pays ne se déduisent du NIR. Ils viennent de la fiche ou de la
-        # reprise des DSN du cabinet — qui déclare '99' + pays (souvent 'FR')
-        # pour l'étranger, '97' + 'FR' pour les DOM, Mayotte comprise.
+        # Né à l'étranger ou dans les DOM : la fiche ou la reprise des DSN du
+        # cabinet d'abord — qui déclare '99' + pays (souvent 'FR') pour
+        # l'étranger, '97' + 'FR' pour les DOM, Mayotte comprise. Sans elles
+        # (embauché depuis la reprise), le pays que porte un NIR en 99.
         reprise = _reprise_dsn(employee)
         pays = str(
-            employee.get("pays_naissance") or reprise.get("pays_naissance") or ""
+            employee.get("pays_naissance")
+            or reprise.get("pays_naissance")
+            or pays_de_naissance_du_nir(nir)
         ).strip().upper()
         if pays:
             departement = str(
@@ -1638,7 +1649,7 @@ def build_individu_from_payroll(
 
     # Ancienneté dans l'entreprise depuis la date d'entrée : en mois révolus,
     # ou en jours pour un embauché du mois (zéro mois est refusé, CCH-12).
-    anciennete = _anciennete_entreprise(date_debut, period_end)
+    anciennete = anciennete_entreprise(date_debut, period_end)
     if anciennete is not None:
         unite_anciennete, valeur_anciennete = anciennete
         ctr.rubriques["_anciennete_entreprise"] = {
@@ -1736,33 +1747,6 @@ def build_individu_from_payroll(
     ind.rubriques["_cot_sal"] = f"{cot_sal:.2f}"
     ind.rubriques["_cot_pat"] = f"{cot_pat:.2f}"
     return ind, warnings
-
-
-def _anciennete_entreprise(
-    date_debut_dsn: str, fin_periode: str
-) -> Optional[Tuple[str, str]]:
-    """(unité, valeur) de l'ancienneté entreprise (S21.G00.86.002/003).
-
-    Les deux dates arrivent au format DSN `JJMMAAAA`. Contrôlé sur les DSN du
-    cabinet : une entrée au 01/12/2022 déclarée sur mai 2026 donne 41 mois
-    (unité 02). Moins d'un mois révolu, la valeur 0 est refusée (CCH-12) : le
-    cabinet passe en jours (unité 01), comptés du premier jour inclus — une
-    entrée au 04/05 déclarée fin mai donne 28 jours.
-    """
-    try:
-        debut = datetime.strptime(date_debut_dsn, "%d%m%Y")
-        fin = datetime.strptime(fin_periode, "%d%m%Y")
-    except (TypeError, ValueError):
-        return None
-    mois = (fin.year - debut.year) * 12 + (fin.month - debut.month)
-    if fin.day < debut.day:
-        mois -= 1
-    if mois >= 1:
-        return "02", str(mois)
-    jours = (fin - debut).days + 1
-    if jours < 0:
-        return None
-    return "01", str(jours)
 
 
 def _cotisations_du_salarie(ind: IndividuBlock) -> List[Dict[str, Any]]:
@@ -1961,6 +1945,7 @@ def build_parsed_dsn_from_payroll(
     if require_cotisation_codes and not default_ops:
         raise DsnBuildError(MESSAGE_URSSAF_MANQUANT)
     defauts_contrat = _defauts_contrat(company, employees_data, parametres, int(period[:4]))
+    refus: List[str] = []
 
     for row in employees_data:
         employee = row.get("employee") or row
@@ -2077,10 +2062,11 @@ def build_parsed_dsn_from_payroll(
         except DsnBuildError as exc:
             # Erreurs bloquantes individuelles (NIR, embauche…) : skip + warning
             warnings.append(str(exc))
+            refus.append(str(exc))
             continue
 
     if not etab.individus:
-        raise DsnBuildError("Aucun salarié avec bulletin pour la période")
+        raise DsnBuildError("Aucun salarié avec bulletin pour la période", tuple(refus))
 
     warnings.append(AVERTISSEMENT_EMPLOYEURS_MULTIPLES)
     hors_bulletin = avertissement_cotisations_hors_bulletin(period)
