@@ -3,7 +3,9 @@
 Chaque déploiement du site de paie porte une étiquette `paie-AAAA-MM-JJ.N`, affichée en bas du menu.
 Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
-## Pas encore déployé
+## paie-2026-12-27.2
+
+En ligne le 27/12/2026 (commit 6d8d79a4e).
 
 ### Ajouté
 - Exports, DSN, « Signalements d'amorçage » : « Nouveaux embauchés ». Un signalement par salarié entré dans le mois, avec son contrat et sa mutuelle, sans aucun montant. Il rend son taux d'impôt sous 5 jours. Un salarié dont la fiche est incomplète est nommé, avec ce qui manque ; les autres partent quand même. Ce qui reste à vérifier est dit aussi : mutuelle reprise des collègues, nationalité vide, second contrat du mois.
