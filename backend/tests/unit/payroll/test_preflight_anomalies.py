@@ -99,6 +99,8 @@ def _employee():
         "hire_date": "2020-01-06",
         "contract_type": "CDI",
         "date_naissance": "1980-08-14",
+        "lieu_naissance": "ALBERTVILLE (73)",
+        "adresse": {"rue": "1 rue du Test", "code_postal": "73200", "ville": "ALBERTVILLE"},
         "classification_conventionnelle": {"pcs": "674a"},
     }
 

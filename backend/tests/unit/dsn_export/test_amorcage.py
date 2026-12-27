@@ -15,8 +15,16 @@ from app.modules.dsn_export.domain.amorcage import (
     fichier_de_tous,
 )
 from app.modules.dsn_export.domain.fctu import _blocs
+from app.modules.dsn_export.domain.settings import ContactDeclaration, DsnSettings
 
 SIRET = "11122233300018"
+REGLAGES = DsnSettings(
+    emetteur_siren="111222333",
+    emetteur_raison_sociale="SOCIETE",
+    contact_emetteur_nom="CONTACT",
+    contact_emetteur_email="paie@exemple.fr",
+    contacts_declaration=[ContactDeclaration("CONTACT", "0102030405", "paie@exemple.fr", "01")],
+)
 JOUR = date(2026, 12, 26)
 
 
@@ -176,6 +184,7 @@ def test_service_rend_l_essai_en_iso_8859_15(monkeypatch):
         return MENSUELLE.replace("DUPONT", "DUPONT-LÉO").encode("iso-8859-15")
 
     monkeypatch.setattr(service, "generate_dsn_file", faux_generer)
+    monkeypatch.setattr(service.settings_repository, "charger", lambda cid: REGLAGES)
     monkeypatch.setattr(service, "get_company_data", lambda cid: {"siret": SIRET})
     monkeypatch.setattr(service.etat_conformite, "DEPOSABLE", False)
     r = service.changement_de_logiciel("c1", "2026-10", essai=False)
@@ -253,6 +262,12 @@ def test_embauche_seulement_les_adhesions_citees():
     assert adhesions == ["2"]
 
 
+def test_embauche_affiliation_sans_adhesion_ecartee():
+    """70.013 est « O » en colonne 08 : l'ancien chemin de la fiche ne la porte pas."""
+    amorcage = _embauche(EMBAUCHE.replace("S21.G00.70.013,'2'\n", ""))
+    assert not any(code.startswith(("S21.G00.70", "S21.G00.15")) for b in amorcage.blocs for code in b)
+
+
 def test_embauche_anciennete_au_jour_du_signalement():
     assert _bloc(_embauche(), "S21.G00.86.002") == {
         "S21.G00.86.001": "07",
@@ -264,13 +279,13 @@ def test_embauche_anciennete_au_jour_du_signalement():
     assert (premier_jour["S21.G00.86.002"], premier_jour["S21.G00.86.003"]) == ("01", "1")
 
 
-def test_embauche_numero_d_ordre_unique_a_la_minute():
+def test_embauche_numero_d_ordre_unique_a_la_seconde():
     numeros = {
         _bloc(_embauche(constitue_a=h, rang=r), "S20.G00.05.004")["S20.G00.05.004"]
-        for h in (A_L_HEURE, datetime(2026, 12, 26, 9, 6))
+        for h in (A_L_HEURE, datetime(2026, 12, 26, 9, 5, 1))
         for r in (1, 2)
     }
-    assert numeros == {"2612260905001", "2612260905002", "2612260906001", "2612260906002"}
+    assert numeros == {"261226090500001", "261226090500002", "261226090501001", "261226090501002"}
     assert all(len(n) <= 15 for n in numeros)
 
 
@@ -302,6 +317,7 @@ def _service_embauches(monkeypatch, lignes):
         return lignes
 
     monkeypatch.setattr(service, "fichiers_des_embauches", faux_fichiers)
+    monkeypatch.setattr(service.settings_repository, "charger", lambda cid: REGLAGES)
     monkeypatch.setattr(service, "get_company_data", lambda cid: {"siret": SIRET})
     monkeypatch.setattr(service.etat_conformite, "DEPOSABLE", False)
     return service.signalements("c1", "2026-10", motif="01", essai=False), appels
@@ -396,6 +412,8 @@ def _fiche(nom, entree, **champs):
         "first_name": "A",
         "nir": "180017500000123",
         "date_naissance": "1980-01-01",
+        "lieu_naissance": "PARIS (75)",
+        "adresse": {"rue": "1 rue du Test", "code_postal": "75001", "ville": "PARIS"},
         "contract_type": "CDI",
         "hire_date": entree,
         "classification_conventionnelle": {"pcs": "623e"},

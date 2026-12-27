@@ -12,14 +12,20 @@ def _clean_digits(value: Optional[str]) -> str:
     return value.replace(" ", "").replace("-", "").replace(".", "")
 
 
+def _corse_en_chiffres(nir: str) -> str:
+    """Le département 2A ou 2B d'un NIR, en chiffres comme dans le calcul de sa clé."""
+    departement = {"2A": "19", "2B": "18"}.get(nir[5:7].upper())
+    return f"{nir[:5]}{departement}{nir[7:]}" if departement else nir
+
+
 def validate_nir(nir: Optional[str]) -> Tuple[bool, Optional[str]]:
     """Valide un NIR complet (15 chiffres avec clé).
 
-    Clé officielle : ``97 - (int(NIR_13) % 97)``.
+    Clé officielle : ``97 - (int(NIR_13) % 97)``, 2A et 2B (Corse) comptés 19 et 18.
     """
     if not nir:
         return False, "NIR manquant"
-    nir_clean = _clean_digits(nir)
+    nir_clean = _corse_en_chiffres(_clean_digits(nir))
     if len(nir_clean) != 15:
         return (
             False,
@@ -45,7 +51,7 @@ def validate_nir_dsn(nir: Optional[str]) -> Tuple[bool, Optional[str]]:
     """
     if not nir:
         return False, "NIR manquant"
-    nir_clean = _clean_digits(nir)
+    nir_clean = _corse_en_chiffres(_clean_digits(nir))
     if not nir_clean.isdigit():
         return False, "NIR invalide : doit contenir uniquement des chiffres"
     if len(nir_clean) == 15:

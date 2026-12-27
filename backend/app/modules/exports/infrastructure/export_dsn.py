@@ -21,7 +21,11 @@ from app.modules.dsn_export.application.builder import (
 from app.modules.dsn_export.domain.changement_pcs import avis_changements_pcs
 from app.modules.pcs_ese.infrastructure.transmissions import periodes_deposees
 from app.modules.dsn_export.domain.affiliations import Collegue, deduire_affiliations
-from app.modules.dsn_export.domain.contract_map import numero_du_contrat
+from app.modules.dsn_export.domain.contract_map import (
+    debut_du_contrat as debut_declare_du_contrat,
+    nature_connue,
+    numero_du_contrat,
+)
 from app.modules.dsn_export.domain.cotisation_mapping import (
     cotisations_sans_code_dsn,
     message_cotisation_sans_code,
@@ -49,11 +53,16 @@ from app.modules.dsn_export.domain.versements_complementaires import (
     est_fin_de_trimestre,
     mois_precedents_du_trimestre,
 )
-from app.modules.dsn_export.domain.writer import DSN_ENCODING, encode_dsn_bytes
+from app.modules.dsn_export.domain.writer import (
+    DSN_ENCODING,
+    DsnWriterError,
+    encode_dsn_bytes,
+)
 from app.modules.dsn_export.domain.changement_convention import avis_changements_convention
 from app.modules.dsn_export.domain.changement_nature import avis_changements_nature
 from app.modules.dsn_export.domain.changement_temps_travail import avis_changements_temps_travail
 from app.modules.dsn_export.infrastructure import settings_repository
+from app.modules.dsn_import.domain.model import ParsedDsnSet
 from app.modules.dsn_import.domain.parser import parse_dsn_content
 from app.modules.dsn_import.domain.validation import validate_parsed_dsn
 from app.modules.exports.infrastructure.payslip_accounting_extract import (
@@ -1155,14 +1164,65 @@ def generate_dsn_file(
     parsed = parse_dsn_content(content, file_name=file_name)
     if parsed.envoi.norme != norme:
         raise ValueError(f"Norme DSN inattendue après génération : {parsed.envoi.norme}")
-    from app.modules.dsn_import.domain.model import ParsedDsnSet
-
     anomalies = validate_parsed_dsn(ParsedDsnSet(files=[parsed], warnings=list(build_warnings)))
     blocking = [a for a in anomalies if a.get("severity") == "blocking"]
     if blocking:
         messages = "; ".join(a.get("message", "") for a in blocking[:5])
         raise ValueError(f"DSN générée invalide : {messages}")
     return content
+
+
+def _entree_effective(fiche: Dict[str, Any]) -> Optional[date]:
+    """Le premier jour du contrat en cours : le début que la DSN déclare (celui d'un
+    second contrat repris du cabinet compris), ou l'exécution si elle vient après."""
+    debuts = [debut_du_contrat(fiche)]
+    try:
+        debuts.append(date.fromisoformat(debut_declare_du_contrat(fiche)))
+    except ValueError:
+        pass
+    return max((d for d in debuts if d), default=None)
+
+
+def _refus_a_la_relecture(contenu: bytes) -> List[str]:
+    """Les refus de ce salarié au contrôle passé à la DSN mensuelle (numéro de
+    sécurité sociale…). Un refus de la société (SIRET…) arrête tout le fichier."""
+    relu = parse_dsn_content(contenu, file_name="signalement_embauche.dsn")
+    refus = [
+        a
+        for a in validate_parsed_dsn(ParsedDsnSet(files=[relu], warnings=[]))
+        if a.get("severity") == "blocking"
+    ]
+    societe = [a["message"] for a in refus if not a["source_ref"].startswith("emp:")]
+    if societe:
+        raise ValueError(f"Société : {' ; '.join(societe)}")
+    # « Prénom Nom : … » : la ligne rendue nomme déjà le salarié.
+    return [a["message"].split(" : ", 1)[-1] for a in refus]
+
+
+def _avis_de_l_embauche(
+    declaree: Dict[str, Any], manques: List[str], texte: str, entree: date
+) -> List[str]:
+    """Ce que la RH doit savoir d'un signalement qui part quand même."""
+    avis = [f"à compléter sur sa fiche ({', '.join(manques)})"] if manques else []
+    type_contrat = str(declaree.get("contract_type") or "").strip()
+    if not nature_connue(type_contrat):
+        avis.append(f"contrat « {type_contrat} » déclaré en CDI")
+    if not str(declaree.get("nationality") or declaree.get("nationalite") or "").strip():
+        avis.append("nationalité vide, déclarée hors Union européenne")
+    if declaree.get("affiliations_psc_deduites"):
+        avis.append("mutuelle et prévoyance reprises de ses collègues, à vérifier")
+    elif not _affiliations(declaree) and "S21.G00.15.001," in texte:
+        avis.append("ni mutuelle ni prévoyance dans son signalement")
+    passe = lecteur_contrats.contrat_passe_du_mois(
+        str(declaree.get("id") or ""), entree.year, entree.month
+    )
+    premier = str((passe or {}).get("date_debut") or "")[:10]
+    if f"{entree:%Y-%m}-01" <= premier < entree.isoformat():
+        avis.append(
+            f"son premier contrat du mois, du {date.fromisoformat(premier):%d/%m/%Y}, "
+            "n'est pas signalé"
+        )
+    return avis
 
 
 def fichiers_des_embauches(
@@ -1172,8 +1232,8 @@ def fichiers_des_embauches(
     mois, sans bulletin : la matière du signalement d'embauche, qui n'en garde
     aucun montant. Rien n'est écrit.
 
-    Chaque ligne : ``fiche``, puis ``texte`` (et ``avis``, ce que net-entreprises
-    signalera sans refuser), ou ``raison`` si le salarié ne peut pas être signalé.
+    Chaque ligne : ``fiche``, puis ``texte`` (et ``avis``, ce qui reste à vérifier),
+    ou ``raison`` si le salarié ne peut pas être signalé.
     """
     year, month = map(int, period.split("-"))
     company_data = get_company_data(company_id)
@@ -1182,7 +1242,7 @@ def fichiers_des_embauches(
     fiches = [fiche_du_mois(e, year, month) for e in lignes.data or []]
     entrees = []
     for fiche in fiches:
-        debut = debut_du_contrat(fiche)
+        debut = _entree_effective(fiche)
         if debut is not None and (debut.year, debut.month) == (year, month):
             entrees.append((debut, fiche))
     entrees.sort(key=lambda e: (e[0], str(e[1].get("last_name")), str(e[1].get("first_name"))))
@@ -1229,17 +1289,27 @@ def fichiers_des_embauches(
                 periodes_declarees=set(),
                 norme=norme,
             )
+            contenu = encode_dsn_bytes(fichier)
         except DsnBuildError as exc:
             if not exc.refus:
                 # Il manque quelque chose à la société : aucun salarié ne passerait.
                 raise
             sortie.append({"fiche": fiche, "raison": " ; ".join(exc.refus)})
             continue
+        except DsnWriterError as exc:
+            sortie.append({"fiche": fiche, "raison": str(exc)})
+            continue
+        # Un salarié refusé ne doit pas emporter le fichier des autres.
+        refus = _refus_a_la_relecture(contenu)
+        if refus:
+            sortie.append({"fiche": fiche, "raison": " ; ".join(refus)})
+            continue
+        texte = contenu.decode(DSN_ENCODING)
         sortie.append(
             {
                 "fiche": fiche,
-                "texte": encode_dsn_bytes(fichier).decode(DSN_ENCODING),
-                "avis": [m.champ for m in manques],
+                "texte": texte,
+                "avis": _avis_de_l_embauche(declaree, [m.champ for m in manques], texte, debut),
             }
         )
     return sortie

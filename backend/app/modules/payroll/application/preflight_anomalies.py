@@ -12,7 +12,10 @@ from app.shared.reprise_paie import ORIGINE_IMPORTE, lire_bascule, rang_du_mois
 from app.core.database import supabase
 from app.core.logging import get_logger
 from app.modules.badgeuse.application import punch_service as badgeuse_service
-from app.modules.dsn_export.domain.fiche_a_completer import manques_fiche_dsn
+from app.modules.dsn_export.domain.fiche_a_completer import (
+    COLONNES_DE_LA_FICHE,
+    manques_fiche_dsn,
+)
 from app.modules.payroll.application.periode_variables_service import (
     bulletins_sur_une_autre_fenetre,
     resoudre_fenetre_variables,
@@ -682,13 +685,11 @@ def build_preflight_anomalies(
     emp_res = (
         supabase.table("employees")
         # Entrée et fin de contrat : la période à saisir s'arrête à la sortie,
-        # comme au garde-fou de génération. Type de contrat, naissance,
-        # classification et reprise : la fiche que lira la DSN.
+        # comme au garde-fou de génération. Le reste : la fiche que lira la DSN.
         .select(
             "id, first_name, last_name, statut, is_forfait_jour, team_id, "
-            "hire_date, contract_end_date, employment_status, contract_type, "
-            "date_naissance, classification_conventionnelle, specificites_paie, "
-            "duree_hebdomadaire"
+            "hire_date, employment_status, duree_hebdomadaire, "
+            f"{', '.join(COLONNES_DE_LA_FICHE)}"
         )
         .eq("company_id", company_id)
         # En sortie : départ créé, dernier bulletin encore à faire ; ses heures

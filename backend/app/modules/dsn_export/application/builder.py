@@ -698,15 +698,9 @@ def _classification(employee: Dict[str, Any]) -> Dict[str, Any]:
 
 
 DEPARTEMENT_DANS_LIBELLE = re.compile(r"\s*\((\d{2}[AB]?|\d{3})\)\s*$")
-DEPARTEMENTS_METROPOLE_ET_DOM = set(f"{n:02d}" for n in range(1, 96)) | {
-    "2A",
-    "2B",
-    "971",
-    "972",
-    "973",
-    "974",
-    "976",
-}
+DEPARTEMENTS_METROPOLE = set(f"{n:02d}" for n in range(1, 96)) | {"2A", "2B"}
+#: Le code des départements d'outre-mer (S21.G00.30.014) tient sur deux caractères.
+DEPARTEMENT_OUTRE_MER = "97"
 
 
 def _reprise_dsn(employee: Dict[str, Any]) -> Dict[str, Any]:
@@ -738,14 +732,21 @@ def _naissance(employee: Dict[str, Any], nir: str) -> Tuple[str, str, str, List[
         departement = nir[5:7]
     libelle = _texte_dsn(libelle)
     pays = ""
-    if departement in DEPARTEMENTS_METROPOLE_ET_DOM:
+    reprise = _reprise_dsn(employee)
+    if departement in DEPARTEMENTS_METROPOLE:
         pays = "FR"
+    elif departement.startswith(DEPARTEMENT_OUTRE_MER):
+        # 971 à 976, ou 97 lu dans le NIR : '97' + 'FR', comme le cabinet, dont
+        # la déclaration reste prioritaire.
+        departement = str(reprise.get("departement_naissance") or "").strip()
+        departement = departement or DEPARTEMENT_OUTRE_MER
+        pays = str(
+            employee.get("pays_naissance") or reprise.get("pays_naissance") or "FR"
+        ).strip().upper()
     elif departement:
-        # Né à l'étranger ou dans les DOM : la fiche ou la reprise des DSN du
-        # cabinet d'abord — qui déclare '99' + pays (souvent 'FR') pour
-        # l'étranger, '97' + 'FR' pour les DOM, Mayotte comprise. Sans elles
-        # (embauché depuis la reprise), le pays que porte un NIR en 99.
-        reprise = _reprise_dsn(employee)
+        # Né à l'étranger : la fiche ou la reprise des DSN du cabinet d'abord,
+        # qui déclare '99' + pays (souvent 'FR'). Sans elles (embauché depuis la
+        # reprise), le pays que porte un NIR en 99.
         pays = str(
             employee.get("pays_naissance")
             or reprise.get("pays_naissance")
@@ -1035,6 +1036,10 @@ def _fin_reprise_du_contrat(reprise: Dict[str, Any], date_debut: str) -> str:
     return fin
 
 
+#: « 61 - Contrat de Professionnalisation » (S21.G00.40.008).
+DISPOSITIF_PROFESSIONNALISATION = "61"
+
+
 def _dispositif_du_contrat(employee: Dict[str, Any], defauts: Dict[str, str]) -> str:
     """Dispositif de politique publique du contrat (S21.G00.40.008)."""
     classification = _classification(employee)
@@ -1050,6 +1055,10 @@ def _dispositif_du_contrat(employee: Dict[str, Any], defauts: Dict[str, str]) ->
         # Un apprenti déclaré « sans dispositif » perd ses exonérations et
         # son contrat se lit comme un CDD ordinaire.
         dispositif = defauts["dispositif_apprentissage"]
+    if dispositif == "99" and "professionnalisation" in str(
+        employee.get("contract_type") or ""
+    ).lower():
+        dispositif = DISPOSITIF_PROFESSIONNALISATION
     return dispositif
 
 

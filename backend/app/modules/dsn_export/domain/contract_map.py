@@ -75,7 +75,8 @@ _NATURE_FROM_MARTINE.update(
         "apprentissage": "02",
         "professionnalisation": "02",
         "contrat de professionnalisation": "02",
-        "stage": "50",
+        # « 29 - Convention de stage » ; 50 est une nomination dans la fonction publique.
+        "stage": "29",
         "alternance": "02",
     }
 )
@@ -125,6 +126,12 @@ def period_bounds(period: str) -> tuple[str, str]:
     )
     end = last.strftime("%d%m%Y")
     return start, end
+
+
+def nature_connue(contract_type: Optional[str]) -> bool:
+    """Faux pour un type de contrat que la DSN déclarerait en CDI faute de mieux."""
+    key = str(contract_type or "").strip().lower()
+    return key.isdigit() or key in _NATURE_FROM_MARTINE
 
 
 def map_contract_nature_to_dsn(contract_type: Optional[str]) -> str:

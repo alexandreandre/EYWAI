@@ -15,6 +15,8 @@ def _cdi(**extra):
     base = {
         "contract_type": "CDI",
         "date_naissance": "1980-08-14",
+        "lieu_naissance": "ALBERTVILLE (73)",
+        "adresse": {"rue": "1 rue du Test", "code_postal": "73200", "ville": "ALBERTVILLE"},
         "classification_conventionnelle": {"pcs": "674a"},
     }
     base.update(extra)
@@ -113,17 +115,17 @@ def test_les_champs_manquants_se_disent_en_mots_simples():
     assert [m.champ for m in manques_fiche_dsn(emp)] == [
         "code PCS-ESE",
         "date de naissance",
+        "lieu de naissance",
+        "code postal de l'adresse",
         "date de fin prévue du contrat",
         "motif de recours du CDD",
     ]
-    apprenti = {"contract_type": "Apprentissage", "date_naissance": "2007-01-20",
-                "classification_conventionnelle": {"pcs": "674a"}}
+    apprenti = _cdi(contract_type="Apprentissage")
     assert [m.champ for m in manques_fiche_dsn(apprenti)] == [
         "date de fin prévue du contrat",
         "niveau de diplôme préparé",
     ]
-    assert [m.champ for m in manques_fiche_dsn({"date_naissance": "1980-01-01",
-            "classification_conventionnelle": {"pcs": "674a"}})] == ["type de contrat"]
+    assert [m.champ for m in manques_fiche_dsn(_cdi(contract_type=None))] == ["type de contrat"]
 
 
 def test_l_apercu_reprend_ces_manques_dans_ses_avertissements():
@@ -177,3 +179,45 @@ def test_nir_incomplet_ou_absent_bloque_la_dsn_et_dit_ou_corriger(nir):
 )
 def test_nir_qui_donne_13_caracteres_conformes_passe(nir):
     assert _anomalies_nir(nir) == []
+
+
+@pytest.mark.parametrize("lieu", [None, "", "  ", "(73)"])
+def test_lieu_de_naissance_vide(lieu):
+    # CCH-11 de S21.G00.30.007 : la DSN serait refusée.
+    assert [m.champ for m in manques_fiche_dsn(_cdi(lieu_naissance=lieu))] == ["lieu de naissance"]
+
+
+@pytest.mark.parametrize("adresse", [None, {}, {"rue": "1 rue du Test", "ville": "ALBERTVILLE"}])
+def test_adresse_sans_code_postal(adresse):
+    assert [m.champ for m in manques_fiche_dsn(_cdi(adresse=adresse))] == ["code postal de l'adresse"]
+
+
+@pytest.mark.parametrize("contrat", ["Contrat de professionnalisation", "Stage"])
+def test_professionnalisation_et_stage_ont_une_date_de_fin(contrat):
+    # Natures 02 et 29 : S21.G00.40.010 obligatoire (CCH-12).
+    assert [m.champ for m in manques_fiche_dsn(_cdi(contract_type=contrat))] == [
+        "date de fin prévue du contrat"
+    ]
+    assert fiche_a_completer(_cdi(contract_type=contrat, contract_end_date="2027-08-31")) == []
+
+
+def test_ces_controles_ne_lisent_que_les_colonnes_annoncees():
+    """« Avant la paie » ne demande que COLONNES_DE_LA_FICHE : une colonne lue sans y
+    être ferait passer tous les salariés pour incomplets."""
+    from app.modules.dsn_export.domain.fiche_a_completer import COLONNES_DE_LA_FICHE
+
+    class Fiche(dict):
+        lues: set[str] = set()
+
+        def get(self, cle, defaut=None):
+            self.lues.add(cle)
+            return super().get(cle, defaut)
+
+    for contrat in ("CDI", "CDD", "Apprentissage", "Stage"):
+        manques_fiche_dsn(Fiche(contract_type=contrat))
+    # Les autres noms : ceux des jeux de conformité, sans colonne en base.
+    hors_base = {
+        "address", "birth_date", "date_fin_contrat", "dsn_reprise",
+        "motif_recours_cdd", "niveau_diplome_prepare", "pcs",
+    }
+    assert Fiche.lues - hors_base == set(COLONNES_DE_LA_FICHE)

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import base64
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -22,8 +22,9 @@ from app.modules.dsn_export.domain.amorcage import (
     amorcages_depuis_mensuelle,
     fichier_de_tous,
 )
-from app.modules.dsn_export.domain.norme import norme_du_signalement
+from app.modules.dsn_export.domain.norme import avis_norme_du_signalement, norme_du_signalement
 from app.modules.dsn_export.domain.societe_de_test import essai_impose
+from app.modules.dsn_export.infrastructure import settings_repository
 from app.modules.exports.infrastructure.export_dsn import (
     fichiers_des_embauches,
     generate_dsn_file,
@@ -52,6 +53,7 @@ def changement_de_logiciel(company_id: str, periode: str, *, essai: bool = True)
     """Un signalement par salarié de la DSN du mois `periode`, dans un seul envoi."""
     societe = get_company_data(company_id)
     essai = _essai(societe, essai)
+    _exiger_l_emetteur(company_id)
     aujourd_hui = datetime.now(_PARIS).date()
     mensuelle = generate_dsn_file(
         company_id,
@@ -68,6 +70,7 @@ def changement_de_logiciel(company_id: str, periode: str, *, essai: bool = True)
         amorcages,
         nom=f"adv_changement_logiciel_{periode.replace('-', '_')}",
         essai=essai,
+        aujourd_hui=aujourd_hui,
         message=(
             f"{len(amorcages)} signalements d'amorçage (changement de logiciel) dans un seul "
             f"fichier. {_RETOUR}"
@@ -87,6 +90,8 @@ def embauches_du_mois(company_id: str, periode: str, *, essai: bool = True) -> d
         norme=norme_du_signalement(maintenant.date()),
         aujourd_hui=maintenant.date(),
     )
+    if lignes:
+        _exiger_l_emetteur(company_id)
     amorcages: list[Amorcage] = []
     avis: list[dict[str, str]] = []
     exclus: list[dict[str, str]] = []
@@ -105,8 +110,7 @@ def embauches_du_mois(company_id: str, periode: str, *, essai: bool = True) -> d
                     )
                 )
                 if ligne.get("avis"):
-                    texte = f"signalé, mais à compléter sur sa fiche : {', '.join(ligne['avis'])}"
-                    avis.append({**qui, "raison": texte})
+                    avis.append({**qui, "raison": " ; ".join(ligne["avis"])})
                 continue
             except ValueError as exc:
                 raison = str(exc)
@@ -122,6 +126,7 @@ def embauches_du_mois(company_id: str, periode: str, *, essai: bool = True) -> d
         amorcages,
         nom=f"adv_embauche_{periode.replace('-', '_')}",
         essai=essai,
+        aujourd_hui=maintenant.date(),
         message=message,
         exclus=exclus,
         avis=avis,
@@ -134,6 +139,14 @@ _RETOUR = (
 )
 
 
+def _exiger_l_emetteur(company_id: str) -> None:
+    """Sans émetteur ni contacts (S10.G00.01, S10.G00.02, S20.G00.07), tout le
+    fichier serait refusé."""
+    manques = settings_repository.charger(company_id).manques()
+    if manques:
+        raise ValueError(f"Réglages DSN de la société à compléter : {', '.join(manques)}.")
+
+
 def _essai(societe: dict[str, Any], essai: bool) -> bool:
     return essai_impose(societe, essai) or not etat_conformite.DEPOSABLE
 
@@ -143,6 +156,7 @@ def _rendu(
     *,
     nom: str,
     essai: bool,
+    aujourd_hui: date,
     message: str,
     exclus: list[dict[str, str]] | None = None,
     avis: list[dict[str, str]] | None = None,
@@ -150,6 +164,10 @@ def _rendu(
     """La réponse de la route ; sans signalement, pas de fichier."""
     contenu = fichier_de_tous(amorcages).encode(ENCODAGE) if amorcages else b""
     suffixe = "_essai" if essai else ""
+    phrases = [message]
+    if amorcages:
+        phrases.append("Fichier d'essai : à déposer en mode test." if essai else "")
+        phrases.append(avis_norme_du_signalement(aujourd_hui) or "")
     return {
         "nom_fichier": f"{nom}{suffixe}.dsn",
         # Le fichier en octets ISO-8859-15, comme la DSN mensuelle : le texte seul
@@ -159,6 +177,5 @@ def _rendu(
         "salaries": [{"nom": a.nom, "prenom": a.prenom} for a in amorcages],
         "exclus": exclus or [],
         "avis": avis or [],
-        "message": message
-        + (" Fichier d'essai : à déposer en mode test." if essai and amorcages else ""),
+        "message": " ".join(filter(None, phrases)),
     }

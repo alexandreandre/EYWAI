@@ -326,9 +326,7 @@ CONTRACT_NATURE_MAP = {
     "02": "CDD",
     "03": "CDD",
     "04": "CDD",
-    "29": "apprentissage",
-    "32": "professionnalisation",
-    "50": "stage",
+    "29": "stage",  # convention de stage ; l'apprentissage est un CDD (02) au dispositif 64/65
     "70": "CDI",
     "80": "CDD",
     "81": "CDD",

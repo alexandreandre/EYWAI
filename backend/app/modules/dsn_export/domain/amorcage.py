@@ -78,6 +78,8 @@ OBLIGATOIRES_DU_CONTRAT = tuple(
 
 #: Ce qui se complète sur la fiche du salarié, en mots simples.
 _EN_CLAIR = {
+    "S21.G00.30.002": "nom",
+    "S21.G00.30.004": "prénom",
     "S21.G00.30.006": "date de naissance",
     "S21.G00.30.014": "département de naissance",
     "S21.G00.30.015": "pays de naissance",
@@ -112,10 +114,10 @@ def _numero_d_ordre(constitue_le: date, rang: int) -> str:
 
 
 def _numero_d_ordre_embauche(constitue_a: datetime, rang: int) -> str:
-    """Treize chiffres, l'heure comprise : des embauches se signalent au fil du mois,
-    plusieurs fois le même jour, sans reprendre un numéro (ni ceux du motif 07, qui
-    en ont dix)."""
-    return f"{constitue_a:%y%m%d%H%M}{rang:03d}"
+    """Quinze chiffres, le maximum, l'heure à la seconde comprise : des embauches se
+    signalent au fil du mois, plusieurs fois le même jour, sans reprendre un numéro
+    (ni ceux du motif 07, qui en ont dix)."""
+    return f"{constitue_a:%y%m%d%H%M%S}{rang:03d}"
 
 
 def _siret_lisible(siret: str) -> str:
@@ -207,7 +209,12 @@ def amorcages_depuis_mensuelle(
 
 def amorcage_d_embauche(texte_mensuelle: str, *, constitue_a: datetime, rang: int) -> Amorcage:
     """Le signalement motif 01 du seul salarié de ce fichier au format mensuel."""
-    blocs = _sans_contacts_en_trop(_blocs(texte_mensuelle))
+    blocs = [
+        # Une affiliation qui ne cite aucune adhésion (70.013, « O ») serait refusée.
+        b
+        for b in _sans_contacts_en_trop(_blocs(texte_mensuelle))
+        if _tete(b) != "S21.G00.70" or b.get("S21.G00.70.013")
+    ]
     individus = [b for b in blocs if _tete(b) == "S21.G00.30"]
     contrats = [b for b in blocs if _tete(b) == "S21.G00.40"]
     if len(individus) != 1 or len(contrats) != 1:

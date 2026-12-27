@@ -8,10 +8,25 @@ lisent les mêmes sources que le constructeur, dans le même ordre.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, List
 
 from app.modules.pcs_ese.domain.referentiel import code_valide
+
+#: « (73) » à la fin du lieu de naissance : le département, pas la commune.
+_DEPARTEMENT_SEUL = re.compile(r"\((\d{2}[AB]?|\d{3})\)\s*$")
+#: Les colonnes de `employees` que ces contrôles lisent : un écran qui les lance
+#: les demande toutes, sinon une colonne pas lue passerait pour vide.
+COLONNES_DE_LA_FICHE = (
+    "contract_type",
+    "contract_end_date",
+    "date_naissance",
+    "lieu_naissance",
+    "adresse",
+    "classification_conventionnelle",
+    "specificites_paie",
+)
 
 _DISPOSITIFS_APPRENTISSAGE = {"64", "65", "66", "81"}
 
@@ -41,6 +56,9 @@ def manques_fiche_dsn(employee: Dict[str, Any]) -> List[ManqueFiche]:
         in _DISPOSITIFS_APPRENTISSAGE
     )
     cdd = type_contrat.upper() == "CDD"
+    # Déclarés en CDD (nature 02) et en convention de stage (nature 29).
+    professionnalisation = "professionnalisation" in type_contrat.lower()
+    stage = type_contrat.lower() == "stage"
     manques: List[ManqueFiche] = []
 
     pcs = str(classification.get("pcs") or employee.get("pcs") or "").strip()
@@ -65,6 +83,22 @@ def manques_fiche_dsn(employee: Dict[str, Any]) -> List[ManqueFiche]:
             "Date de naissance (S21.G00.30.006) manquante : rubrique obligatoire",
         ))
 
+    if not _DEPARTEMENT_SEUL.sub("", str(employee.get("lieu_naissance") or "")).strip(" .,'/-"):
+        # Né en France : commune obligatoire ; à l'étranger : elle, ou le pays en
+        # toutes lettres (S21.G00.30.029), que la fiche ne porte pas.
+        manques.append(ManqueFiche(
+            "lieu de naissance",
+            "Lieu de naissance (S21.G00.30.007) manquant : rubrique obligatoire "
+            "(CCH-11), commune à saisir sur la fiche",
+        ))
+    adresse = _dict(employee.get("adresse") or employee.get("address"))
+    if not str(adresse.get("code_postal") or adresse.get("postal_code") or "").strip():
+        manques.append(ManqueFiche(
+            "code postal de l'adresse",
+            "Code postal du salarié (S21.G00.30.009) manquant : attendu avec "
+            "l'adresse (CCH-12)",
+        ))
+
     if not type_contrat:
         # Sans type, le constructeur déclarerait un CDI (nature 01).
         manques.append(ManqueFiche(
@@ -73,7 +107,7 @@ def manques_fiche_dsn(employee: Dict[str, Any]) -> List[ManqueFiche]:
             "serait déclarée en CDI",
         ))
 
-    if cdd or apprenti:
+    if cdd or apprenti or professionnalisation or stage:
         fin = (
             employee.get("contract_end_date")
             or employee.get("date_fin_contrat")
@@ -83,7 +117,8 @@ def manques_fiche_dsn(employee: Dict[str, Any]) -> List[ManqueFiche]:
             manques.append(ManqueFiche(
                 "date de fin prévue du contrat",
                 "Date de fin prévisionnelle (S21.G00.40.010) manquante : "
-                "obligatoire pour un CDD ou un contrat d'apprentissage à terme",
+                "obligatoire pour un CDD, un contrat d'apprentissage ou de "
+                "professionnalisation à terme et un stage",
             ))
     if apprenti and not (
         employee.get("niveau_diplome_prepare") or reprise.get("niveau_diplome_prepare")

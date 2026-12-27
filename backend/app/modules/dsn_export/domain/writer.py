@@ -152,6 +152,11 @@ FORBIDDEN_CHARS = ("<", ">")
 # NEODeS sépare les lignes en CRLF ; c'est ce que contiennent les fichiers
 # déposés et acceptés.
 FIN_DE_LIGNE = "\r\n"
+#: Ponctuation d'un texte collé ou saisi au téléphone, absente de l'ISO-8859-15 :
+#: le même signe, tel que la norme l'écrit.
+_PONCTUATION = str.maketrans(
+    {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...", "\u202f": " "}
+)
 RUB_TOTAL_LIGNES = "S90.G00.90.001"
 RUB_TOTAL_DECLARATIONS = "S90.G00.90.002"
 
@@ -168,7 +173,7 @@ def quote_value(value: str) -> str:
     que la déclarent les fichiers acceptés par net-entreprises. Doubler
     l'apostrophe fabriquerait une valeur fausse.
     """
-    text = "" if value is None else str(value)
+    text = "" if value is None else str(value).translate(_PONCTUATION)
     for ch in FORBIDDEN_CHARS:
         if ch in text:
             raise DsnWriterError(
@@ -763,8 +768,11 @@ def encode_dsn_bytes(dsn_file: DsnFile, *, encoding: str = DSN_ENCODING) -> byte
     try:
         return text.encode(encoding)
     except UnicodeEncodeError as exc:
+        debut = text.rfind("\n", 0, exc.start) + 1
+        ligne = text[debut:].splitlines()[0]
         raise DsnWriterError(
-            f"Encodage {encoding} impossible pour le fichier DSN : {exc}"
+            f"Caractère « {text[exc.start]} » inconnu de la DSN dans {ligne.split(',', 1)[-1]} : "
+            "à remplacer sur la fiche"
         ) from exc
 
 

@@ -144,7 +144,7 @@ export function AmorcageCard() {
               </p>
             )}
             <Remarques titre="Pas dans le fichier" lignes={resultat.exclus} />
-            <Remarques titre="À compléter" lignes={resultat.avis} />
+            <Remarques titre="Dans le fichier, à vérifier" lignes={resultat.avis} />
             {resultat.salaries.length > 0 && (
               <Button
                 variant="link"

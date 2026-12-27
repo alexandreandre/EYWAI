@@ -6,9 +6,13 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 ## Pas encore déployé
 
 ### Ajouté
-- Exports, DSN, « Signalements d'amorçage » : « Nouveaux embauchés ». Un signalement par salarié entré dans le mois, avec son contrat et sa mutuelle, sans aucun montant. Il rend son taux d'impôt sous 5 jours. Un salarié dont la fiche est incomplète est nommé, avec ce qui manque.
+- Exports, DSN, « Signalements d'amorçage » : « Nouveaux embauchés ». Un signalement par salarié entré dans le mois, avec son contrat et sa mutuelle, sans aucun montant. Il rend son taux d'impôt sous 5 jours. Un salarié dont la fiche est incomplète est nommé, avec ce qui manque ; les autres partent quand même. Ce qui reste à vérifier est dit aussi : mutuelle reprise des collègues, nationalité vide, second contrat du mois.
 
 ### Corrigé
+- DSN : un salarié né outre-mer part en « 97 », France, même si son lieu de naissance porte « (974) ». Un numéro de sécurité sociale corse (2A, 2B) est accepté. Avant, l'un et l'autre faisaient refuser toute la DSN.
+- DSN : un contrat de professionnalisation porte son dispositif (61), un stage sa nature (29). Leur date de fin est demandée sur la fiche, comme pour un CDD.
+- Avant la paie : un lieu de naissance ou un code postal vide sur la fiche est signalé, car la DSN serait refusée.
+- DSN : une apostrophe ou un tiret collés depuis un autre logiciel ne bloquent plus le fichier. Un caractère que la DSN ne connaît pas est nommé, avec la valeur à corriger.
 - DSN : le pays de naissance d'un salarié né à l'étranger se lit dans son numéro de sécurité sociale (table de l'INSEE). Avant, un salarié embauché depuis la reprise n'en avait pas, la fiche n'a pas de case pour le saisir, et net-entreprises aurait refusé la DSN.
 - Avant la paie : une augmentation datée d'après le mois ne met plus son brouillon « À recalculer ». Le bulletin est recalculé à part ; s'il est identique, il reste à jour.
 
