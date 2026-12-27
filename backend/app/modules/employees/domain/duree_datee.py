@@ -195,7 +195,8 @@ def temps_partiel_au_fil_des_mois(
       ({"2026-10-01": "partiel"}, {"2026-11-01": "plein"}) ; vide s'il est à temps
       partiel depuis le début du contrat ;
     - `dixiemes` : par mois ({"2026-10": 12.1333}), le dixième des heures du
-      contrat, sur les seuls jours à temps partiel entre l'entrée et la sortie."""
+      contrat, sur les seuls jours à temps partiel entre l'entrée et la sortie ;
+    - `en_cours` : « partiel » ou « plein », au dernier jour du mois."""
     if not isinstance(fiche, Mapping):
         return None
     fin = date(annee, mois, calendar.monthrange(annee, mois)[1])
@@ -226,7 +227,10 @@ def temps_partiel_au_fil_des_mois(
         if entree is not None and entree >= jours[0]:
             break
         a, m = (a, m - 1) if m > 1 else (a - 1, 12)
-    return {"regimes": regimes, "dixiemes": dixiemes} if dixiemes else None
+    if not dixiemes:
+        return None
+    en_cours = "partiel" if _est_partielle(duree_au(fiche, fin)) else "plein"
+    return {"regimes": regimes, "dixiemes": dixiemes, "en_cours": en_cours}
 
 
 def noter_changement_de_duree(

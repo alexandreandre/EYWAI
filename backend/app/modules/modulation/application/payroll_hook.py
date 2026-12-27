@@ -371,6 +371,8 @@ def _au_nom_des_heures_complementaires(
             for cle, heures in (temps_partiel.get("dixiemes") or {}).items()
             if cle in periode
         },
+        "periode": min(periode),
+        "en_cours": temps_partiel.get("en_cours"),
     }
     partage = partager_les_heures_payees(
         {

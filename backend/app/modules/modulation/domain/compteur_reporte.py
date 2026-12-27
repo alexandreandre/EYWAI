@@ -437,7 +437,7 @@ def alerte_fin_de_periode(detail: Mapping[str, Any] | None) -> dict[str, Any] | 
                 "salarié réglé « toujours au compteur ». À régler : "
                 + (
                     "heures complémentaires payées (« Heures du mois » du bulletin)"
-                    if detail.get("temps_partiel")
+                    if (detail.get("temps_partiel") or {}).get("en_cours") == "partiel"
                     else "heures sup payées (saisie du mois)"
                 )
                 + " ou repos à prendre."

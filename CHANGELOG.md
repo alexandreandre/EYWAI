@@ -10,7 +10,6 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Compteur de modulation, passage de temps plein à temps partiel, ou l'inverse : chaque heure garde le nom du contrat où elle a été faite (heure sup à temps plein, complémentaire à temps partiel). Celles du contrat en cours sont payées d'abord.
 - Compteur de modulation, temps partiel : des heures complémentaires tapées au bulletin sont retirées du compteur, comme les heures sup. Les heures sup que le compteur devait payer restent payées.
 - Avant la paie : le message du compteur dit « heures complémentaires » pour un temps partiel, avec la part à 25 %.
-
 - Compteur de modulation, fin de période ou départ : si des heures tapées à la main laissent un reste au compteur, une alerte du bulletin le dit. Avant, ce reste n'était ni payé ni signalé.
 - Compteur de modulation : corriger directement la quantité d'une ligne d'heures sup ou complémentaires affiche que le compteur ne suit pas, et renvoie vers « Heures du mois ».
 

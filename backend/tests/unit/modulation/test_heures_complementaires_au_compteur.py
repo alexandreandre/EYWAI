@@ -112,6 +112,7 @@ def test_le_passage_a_temps_partiel_ouvre_le_compte():
     assert lu == {
         "regimes": {"2026-10-01": "partiel"},
         "dixiemes": {"2026-11": DIXIEME_28, "2026-10": DIXIEME_28},
+        "en_cours": "partiel",
     }
     # Le mois d'avant, il était à temps plein.
     assert temps_partiel_au_fil_des_mois(_passe_a_28_h(), 2026, 9) is None
@@ -356,21 +357,30 @@ def test_le_bilan_porte_le_temps_partiel():
 # --- Plusieurs mois de suite (relecture du 27/12/2026) ------------------------------
 
 
-def _jouer(fiche, solde, mois, regle_propre=None):
+def _jouer(fiche, solde, mois, regle_propre=None, mouvement=None, sortie=None):
     """`mois` : {(année, mois): (écarts des semaines, saisies)} ; les détails du
-    compteur, chaque mois lisant ceux d'avant comme en vraie paie."""
+    compteur, chaque mois lisant ceux d'avant comme en vraie paie. `mouvement` :
+    ((année, mois), heures) posées par la RH ; `sortie` : dernier jour du contrat."""
     mouvements = [
         {"movement_type": "adjustment", "hours": solde, "year": 2026, "month": 9,
          "status": "validated", "source": "manual_rh"}
     ]
+    if mouvement is not None:
+        (annee_rh, mois_rh), heures = mouvement
+        mouvements.append(
+            {"movement_type": "adjustment", "hours": heures, "year": annee_rh, "month": mois_rh,
+             "status": "validated", "source": "manual_rh"}
+        )
     details = {}
     for (annee, numero), (ecarts, saisies) in mois.items():
         semaines = _semaines(**ecarts)
         total = round(sum(s["ecart"] for s in semaines), 2)
         bilan = {"semaines": semaines, "heures_25": total, "heures_50": 0.0}
-        partiel = temps_partiel_au_fil_des_mois(fiche, annee, numero)
+        partiel = temps_partiel_au_fil_des_mois(fiche, annee, numero, sortie=sortie)
         if partiel is not None:
             bilan["temps_partiel"] = partiel
+        if sortie is not None and (sortie.year, sortie.month) == (annee, numero):
+            bilan["sortie"] = sortie.isoformat()
         with (
             patch(f"{HOOK}.repo.get_modulation_settings", return_value=CARTOL),
             patch(f"{HOOK}.repo.get_hs_routing_override", return_value=regle_propre),
@@ -519,3 +529,55 @@ def test_toujours_au_compteur_l_alerte_d_un_temps_partiel_parle_de_complementair
     )[DEC]
     message = alerte_fin_de_periode(detail)["message"]
     assert "heures complémentaires payées" in message and "heures sup" not in message
+
+
+def test_un_mouvement_de_la_rh_est_du_regime_en_cours():
+    """+8 h posées en décembre : heures sup pour un salarié revenu à 35 h,
+    complémentaires pour un salarié passé à 28 h."""
+    vide = {OCT: ({}, {}), NOV: ({}, {}), DEC: ({}, {})}
+    assert _payees(_jouer(_revenu_a_35_h(), 0.0, vide, mouvement=(DEC, 8.0))[DEC]) == (8.0, 0.0, 0.0)
+    assert _payees(_jouer(_passe_a_28_h(), 0.0, vide, mouvement=(DEC, 8.0))[DEC]) == (0.0, 8.0, 0.0)
+
+
+def test_un_manque_de_temps_plein_suit_d_un_mois_a_l_autre():
+    mois = _jouer(
+        _passe_a_28_h("2026-11-01"), 0.0,
+        {OCT: ({"_2026_10_05": -5.0}, {}), NOV: ({"_2026_10_26": 8.0, "_2026_11_09": 4.0}, {}), DEC: ({}, {})},
+    )
+    assert mois[OCT]["solde_apres"] == -5.0
+    assert _payees(mois[DEC]) == (3.0, 4.0, 0.0)
+
+
+def test_toujours_au_compteur_revenu_a_35_h_l_alerte_parle_d_heures_sup():
+    detail = _jouer(_revenu_a_35_h(), 0.0, {DEC: ({"_2026_11_23": 9.0}, {})}, regle_propre="account_all")[DEC]
+    message = alerte_fin_de_periode(detail)["message"]
+    assert "heures sup payées" in message and "complémentaires" not in message
+
+
+def test_des_heures_sup_saisies_a_50_entament_aussi_le_temps_plein():
+    mois = _jouer(
+        _passe_a_28_h(), 10.0,
+        {OCT: ({"_2026_10_05": 8.0}, {"heures_declarees": (0.0, 5.0)}), NOV: ({}, {}), DEC: ({}, {})},
+    )
+    assert mois[OCT]["paye_50"] == 5.0
+    assert _payees(mois[DEC]) == (5.0, 8.0, 0.0)
+
+
+@pytest.mark.parametrize("fin", [date(2027, 9, 30), date(2027, 10, 31)])
+def test_les_heures_de_temps_plein_gardent_leur_nom_apres_un_an(fin):
+    """« Toujours au compteur » : rien n'est payé en décembre, tout l'est au départ."""
+    ordre = [(2026, m) for m in (10, 11, 12)] + [(2027, m) for m in range(1, fin.month + 1)]
+    mois = _jouer(
+        _passe_a_28_h(), 10.0, {cle: ({}, {}) for cle in ordre}, regle_propre="account_all", sortie=fin
+    )
+    assert _payees(mois[(2027, fin.month)]) == (10.0, 0.0, 0.0)
+
+
+def test_revenu_a_temps_plein_avant_le_premier_bulletin_garde_un_dixieme():
+    fiche = _revenu_a_35_h()
+    fiche["classification_conventionnelle"]["durees_precedentes"][0]["a_partir_du"] = "2026-10-01"
+    mois = _jouer(fiche, 15.0, {OCT: ({}, {}), NOV: ({}, {}), DEC: ({}, {})})
+    # 1 h payée en octobre au-delà de 14 h, le reste en décembre : 12,13 h à 10 % en tout.
+    assert _payees(mois[OCT]) == (0.0, 1.0, 0.0)
+    assert _payees(mois[DEC]) == (0.0, 11.13, 2.87)
+    assert mois[DEC]["temps_partiel"]["dixieme"] == 12.13

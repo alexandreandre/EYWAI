@@ -119,68 +119,90 @@ def _lecteur_de_regime(partiel: Mapping[str, Any]) -> Callable[[date], bool]:
 
 @dataclass(frozen=True)
 class _Reserves:
-    """Ce que le compteur porte avant de payer le mois, par régime."""
+    """Ce que le compteur porte avant de payer le mois, par régime. Du même signe
+    toutes les deux : le manque de l'une se comble d'abord sur l'autre."""
 
     temps_plein: float
     temps_partiel: float
     #: Heures à 50 % du mois faites dans une semaine à temps plein.
     a_50_temps_plein: float
 
+    @property
+    def compteur(self) -> float:
+        return round(self.temps_plein + self.temps_partiel, 2)
+
+
+def _part_du_temps_plein(heures: float, compteur: float) -> float:
+    return round(max(min(compteur, 0.0), min(heures, max(compteur, 0.0))), 2)
+
 
 def _reserves_du_mois(
-    temps_plein_avant: float | None,
+    veille: tuple[float, float] | None,
     detail: Mapping[str, Any],
     mois: Mois,
     a_temps_plein: Callable[[date], bool],
 ) -> _Reserves:
-    """`temps_plein_avant` : heures de temps plein laissées par le mois d'avant ;
-    None au premier bulletin connu, où le solde repris est du régime de la
-    semaine d'avant sa première semaine."""
+    """`veille` : (heures de temps plein, solde) laissés par le bulletin d'avant ;
+    None au premier bulletin lu, où le solde repris est du régime de la semaine
+    d'avant sa première semaine. Ce qui a bougé entre les deux (mouvement de la
+    RH, bulletin manquant) est du régime en cours."""
     avant = _h(detail.get("solde_avant"))
     semaines = [
         (lundi, s)
         for s in detail.get("semaines") or []
         if isinstance(s, Mapping) and (lundi := _date(s.get("lundi"))) is not None
     ]
-    if temps_plein_avant is None:
+    if veille is None:
         premiere = min((lundi for lundi, _ in semaines), default=date(*mois, 1))
-        temps_plein_avant = avant if a_temps_plein(premiere - timedelta(days=7)) else 0.0
+        plein = avant if a_temps_plein(premiere - timedelta(days=7)) else 0.0
+    else:
+        plein, solde = veille
+        if a_temps_plein(_dernier_jour(mois)):
+            plein += avant - solde
     pleines = [s for lundi, s in semaines if a_temps_plein(lundi)]
     compteur = round(avant + _h(detail.get("heures_du_mois")), 2)
-    plein = min(temps_plein_avant, max(avant, 0.0)) + sum(_h(s.get("ecart")) for s in pleines)
-    plein = round(max(0.0, min(plein, compteur)), 2)
+    plein = _part_du_temps_plein(
+        _part_du_temps_plein(plein, avant) + sum(_h(s.get("ecart")) for s in pleines), compteur
+    )
     return _Reserves(
         temps_plein=plein,
-        temps_partiel=round(max(compteur - plein, 0.0), 2),
+        temps_partiel=round(compteur - plein, 2),
         a_50_temps_plein=round(sum(_h(s.get("h50")) for s in pleines), 2),
     )
 
 
-def _temps_plein_apres(reserves: _Reserves, detail: Mapping[str, Any]) -> float:
-    """Les heures de temps plein encore au compteur une fois le mois payé, chaque
-    heure sous le nom que le bulletin lui a donné."""
-    sup = _h(detail.get("paye_25")) + min(
-        _h(detail.get("paye_50")), reserves.a_50_temps_plein
-    )
-    reste = reserves.temps_plein + reserves.temps_partiel - heures_payees(detail)
-    return round(max(0.0, min(reserves.temps_plein - sup, reste)), 2)
+def _apres_la_paie(reserves: _Reserves, detail: Mapping[str, Any]) -> tuple[float, float]:
+    """(heures de temps plein, solde) encore au compteur une fois le mois payé,
+    chaque heure sous le nom que le bulletin lui a donné."""
+    a_50 = _h(detail.get("paye_50"))
+    if (detail.get(CLE_TEMPS_PARTIEL) or {}).get("saisies") != SAISIES_TOUTES:
+        # D'office, le 50 % d'une semaine à temps partiel n'est pas du temps plein.
+        a_50 = min(a_50, reserves.a_50_temps_plein)
+    solde = detail.get("solde_apres")
+    # Le solde du bulletin : en fin de période, un manque y est effacé.
+    solde = reserves.compteur - heures_payees(detail) if solde is None else _h(solde)
+    plein = reserves.temps_plein - _h(detail.get("paye_25")) - a_50
+    return _part_du_temps_plein(plein, solde), round(solde, 2)
 
 
-def _mois_plus_tot(mois: Mois, n: int) -> Mois:
-    rang = mois[0] * 12 + mois[1] - 1 - n
-    return rang // 12, rang % 12 + 1
+def _dernier_jour(mois: Mois) -> date:
+    return date(*mois, calendar.monthrange(*mois)[1])
 
 
-def _bulletins_d_avant(mois: Mois, details: Details) -> list[tuple[Mois, Mapping[str, Any]]]:
-    """Les compteurs des onze mois d'avant, du plus ancien au plus récent."""
-    return sorted(
-        (
-            (m, d)
-            for m, d in details
-            if isinstance(d, Mapping) and _mois_plus_tot(mois, 11) <= m < mois
-        ),
-        key=lambda ligne: ligne[0],
-    )
+def _depuis_le_dernier_zero(
+    avant: list[tuple[Mois, Mapping[str, Any]]], detail: Mapping[str, Any], partiel: Mapping[str, Any]
+) -> list[tuple[Mois, Mapping[str, Any]]]:
+    """Les bulletins à relire pour séparer les réserves : depuis le premier
+    changement de régime, ou depuis le dernier mois ouvert sur un compteur à 0."""
+    passages = [jour for cle in partiel.get("regimes") or {} if (jour := _date(cle)) is not None]
+    if not passages or abs(_h(detail.get("solde_avant"))) < 0.005:
+        return []
+    premier = min(passages)
+    utiles = [(m, d) for m, d in avant if m >= (premier.year, premier.month)]
+    for rang in range(len(utiles) - 1, -1, -1):
+        if abs(_h(utiles[rang][1].get("solde_avant"))) < 0.005:
+            return utiles[rang:]
+    return utiles
 
 
 def partager_les_heures_payees(
@@ -190,33 +212,43 @@ def partager_les_heures_payees(
     complémentaires (10 %, 25 %).
 
     `detail` : le compteur du mois (solde d'avant, heures, heures payées, semaines)
-    et, sous `temps_partiel`, `dixiemes` ({"2026-10": 12.1333} : les mois du
-    compte) et `regimes` (les passages de l'un à l'autre). `details_d_avant` : le
-    même détail des bulletins d'avant, chaque heure payée sous son nom."""
+    et, sous `temps_partiel`, `dixiemes` ({"2026-10": 12.1333} : les mois à temps
+    partiel de la période), `regimes` (les passages de l'un à l'autre) et `periode`
+    (son premier mois). `details_d_avant` : le même détail des bulletins d'avant,
+    chaque heure payée sous son nom."""
     partiel = detail.get(CLE_TEMPS_PARTIEL) or {}
     dixiemes = {str(k): _h(v) for k, v in (partiel.get("dixiemes") or {}).items()}
-    avant = _bulletins_d_avant(mois, details_d_avant)
+    avant = sorted(
+        ((m, d) for m, d in details_d_avant if isinstance(d, Mapping) and m < mois),
+        key=lambda ligne: ligne[0],
+    )
 
-    du_compte = [(m, d) for m, d in avant if _cle(m) in dixiemes]
+    debut = str(partiel.get("periode") or min(dixiemes, default=_cle(mois)))
+    du_compte = [(m, d) for m, d in avant if _cle(m) >= debut]
     premier = _cle(du_compte[0][0]) if du_compte else _cle(mois)
-    dixieme = round(sum(h for cle, h in dixiemes.items() if cle >= premier), 2)
+    ouverts = [h for cle, h in dixiemes.items() if cle >= premier]
+    if not ouverts and dixiemes:
+        # Revenu à temps plein avant le premier bulletin tenu ici : ses heures
+        # reprises ont au moins le dixième de son dernier mois à temps partiel.
+        ouverts = [dixiemes[max(dixiemes)]]
+    dixieme = round(sum(ouverts), 2)
     deja_a_10 = round(sum(_h(d.get("complementaires_10")) for _, d in du_compte), 2)
     deja_payees = round(
         deja_a_10 + sum(_h(d.get("complementaires_25")) for _, d in du_compte), 2
     )
 
     a_temps_plein = _lecteur_de_regime(partiel)
-    plein: float | None = None
-    for m, d in avant:
-        plein = _temps_plein_apres(_reserves_du_mois(plein, d, m, a_temps_plein), d)
-    reserves = _reserves_du_mois(plein, detail, mois, a_temps_plein)
+    relus = _depuis_le_dernier_zero(avant, detail, partiel)
+    veille: tuple[float, float] | None = None
+    for m, d in relus:
+        veille = _apres_la_paie(_reserves_du_mois(veille, d, m, a_temps_plein), d)
+    reserves = _reserves_du_mois(veille, detail, mois, a_temps_plein)
 
     payees = heures_payees(detail)
-    dernier_jour = date(*mois, calendar.monthrange(*mois)[1])
-    if a_temps_plein(dernier_jour):
-        sup = min(payees, reserves.temps_plein)
+    if a_temps_plein(_dernier_jour(mois)):
+        sup = min(payees, max(reserves.temps_plein, 0.0))
     else:
-        sup = min(max(payees - reserves.temps_partiel, 0.0), reserves.temps_plein)
+        sup = min(max(payees - reserves.temps_partiel, 0.0), max(reserves.temps_plein, 0.0))
     # Au-delà de 43 h dans une semaine, le compteur paie à 50 % : il le garde,
     # et n'entame les heures de temps plein que si la semaine l'était.
     sup_50 = round(min(_h(detail.get("paye_50")), payees), 2)
@@ -233,11 +265,11 @@ def partager_les_heures_payees(
         dixieme=dixieme,
         deja_a_10=deja_a_10,
         deja_payees=deja_payees,
-        temps_plein_restant=_temps_plein_apres(
-            reserves, {**detail, "paye_25": sup_25, "paye_50": sup_50,
-                       "complementaires_10": complementaires, "complementaires_25": 0.0}
-        ),
-        mois_lus=[_cle(m) for m, _ in avant],
+        temps_plein_restant=_apres_la_paie(
+            reserves,
+            {"paye_25": sup_25, "paye_50": sup_50, "complementaires_10": complementaires},
+        )[0],
+        mois_lus=sorted({_cle(m) for m, _ in (*du_compte, *relus)}),
     )
 
 
