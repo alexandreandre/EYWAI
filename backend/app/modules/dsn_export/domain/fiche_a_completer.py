@@ -98,6 +98,12 @@ def manques_fiche_dsn(employee: Dict[str, Any]) -> List[ManqueFiche]:
             "Code postal du salarié (S21.G00.30.009) manquant : attendu avec "
             "l'adresse (CCH-12)",
         ))
+    elif not str(adresse.get("ville") or adresse.get("city") or "").strip():
+        manques.append(ManqueFiche(
+            "ville de l'adresse",
+            "Ville du salarié (S21.G00.30.010) manquante : obligatoire avec le code "
+            "postal (CCH-11)",
+        ))
 
     if not type_contrat:
         # Sans type, le constructeur déclarerait un CDI (nature 01).

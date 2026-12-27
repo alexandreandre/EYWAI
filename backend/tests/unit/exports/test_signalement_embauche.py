@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import copy
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -33,6 +34,7 @@ REGLAGES = DsnSettings(
     emetteur_raison_sociale="SOCIETE",
     contact_emetteur_nom="CONTACT",
     contact_emetteur_email="paie@exemple.fr",
+    contact_emetteur_telephone="0102030405",
     contacts_declaration=[CONTACT],
     naf="2229A",
     idcc="0292",
@@ -131,6 +133,9 @@ SANS_AFFILIATION = "ni mutuelle ni prévoyance dans son signalement"
         ({"contract_type": "Contrat de professionnalisation"}, "date de fin"),
         ({"last_name": "SMOŁA"}, "Caractère « Ł »"),
         ({"job_title": "a<b"}, "Caractère interdit"),
+        ({"last_name": "a<b"}, "à corriger sur la fiche"),
+        # Kosovo : pas de code ISO dans la table de l'INSEE.
+        ({"nir": "180019915712345", "lieu_naissance": "PRISTINA"}, "prévenez l'équipe Martine"),
     ],
 )
 def test_une_fiche_refusee_est_nommee_et_n_emporte_pas_les_autres(signaler, champs, raison):
@@ -159,6 +164,9 @@ def test_nature_et_dispositif_du_contrat(signaler, contrat, nature, dispositif):
         ("180019741112345", "SAINT DENIS (974)", ("97", "FR")),
         ("180012A00412345", "AJACCIO", ("2A", "FR")),
         ("180019913912345", "PORTO", ("99", "PT")),
+        ("180019881812345", "NOUMEA", ("98", "NC")),
+        ("180019881812345", "NOUMEA (988)", ("98", "NC")),
+        ("180019873512345", "PAPEETE", ("98", "PF")),
     ],
 )
 def test_lieu_de_naissance_declare(signaler, nir, lieu, attendu):
@@ -186,25 +194,56 @@ def test_ce_qui_part_quand_meme_est_dit(signaler):
         "CDD": f"à compléter sur sa fiche (motif de recours du CDD) ; {SANS_AFFILIATION}",
         "NAT": f"nationalité vide, déclarée hors Union européenne ; {SANS_AFFILIATION}",
         "PORTAGE": f"contrat « Portage salarial » déclaré en CDI ; {SANS_AFFILIATION}",
-        "DEUX": f"{SANS_AFFILIATION} ; son premier contrat du mois, du 01/12/2026, n'est pas signalé",
+        "DEUX": f"{SANS_AFFILIATION} ; son premier contrat du mois, du 01/12/2026, n'est pas dans ce fichier",
         "SEUL": SANS_AFFILIATION,
     }
 
 
 def test_affiliations_reprises_des_collegues_dites(signaler):
-    collegue = _fiche(
-        "COLLEGUE",
-        hire_date="2020-01-01",
-        specificites_paie={
-            "mutuelle": {"adhesion": True},
-            "affiliations_psc": [{"id_affiliation": "7", "id_contrat": "1", "option": "A"}],
-        },
+    """Un adhérent reçoit la prévoyance et la mutuelle, un autre la prévoyance seule."""
+
+    def collegue(nom, adhesion, contrats):
+        return _fiche(
+            nom,
+            hire_date="2020-01-01",
+            specificites_paie={
+                "mutuelle": {"adhesion": adhesion},
+                "affiliations_psc": [
+                    {"id_affiliation": str(rang), "id_contrat": contrat, "option": "A"}
+                    for rang, contrat in enumerate(contrats, 1)
+                ],
+            },
+        )
+
+    rendu, texte = signaler(
+        [
+            collegue("AVEC", True, ["1", "2"]),
+            collegue("SANS", False, ["1"]),
+            _fiche("ADHERENT", specificites_paie={"mutuelle": {"adhesion": True}}),
+            _fiche("NONADHERENT"),
+        ]
     )
-    rendu, texte = signaler([collegue, _fiche(specificites_paie={"mutuelle": {"adhesion": True}})])
     assert _raisons(rendu["avis"]) == {
-        "DUPONT": "mutuelle et prévoyance reprises de ses collègues, à vérifier"
+        "ADHERENT": (
+            "mêmes contrats de mutuelle et de prévoyance que ses collègues adhérents, à vérifier"
+        ),
+        "NONADHERENT": (
+            "pas de mutuelle sur sa fiche : mêmes contrats que ses collègues sans mutuelle, à vérifier"
+        ),
     }
-    assert _valeurs(texte, "S21.G00.70.013") == ["1"]
+    assert _valeurs(texte, "S21.G00.70.013") == ["1", "2", "1"]
+
+
+def test_affiliation_a_un_contrat_absent_des_reglages(signaler):
+    inconnue = {"affiliations_psc": [{"id_affiliation": "1", "id_contrat": "9", "option": "A"}]}
+    rendu, _ = signaler([_fiche(specificites_paie=inconnue)])
+    assert "pas dans les réglages DSN" in _raisons(rendu["exclus"])["DUPONT"]
+
+
+def test_caractere_des_reglages_impute_a_la_societe(signaler):
+    for champs in ({"contact_emetteur_nom": "SMOŁA"}, {"emetteur_raison_sociale": "A<B"}):
+        with pytest.raises(ValueError, match="à corriger dans les réglages de la société"):
+            signaler([_fiche()], reglages=replace(REGLAGES, **champs))
 
 
 def test_second_contrat_repris_du_cabinet_compte_a_sa_date(signaler):

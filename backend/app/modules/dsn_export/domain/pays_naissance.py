@@ -232,6 +232,16 @@ _CODES_PAR_PAYS = {
 _PAYS_PAR_CODE = {code: iso for iso, codes in _CODES_PAR_PAYS.items() for code in codes.split()}
 
 
+#: Collectivités du Pacifique, par les trois premiers chiffres du code INSEE de la
+#: commune : Wallis-et-Futuna, Polynésie française, Nouvelle-Calédonie.
+_PAYS_PAR_COLLECTIVITE = {"986": "WF", "987": "PF", "988": "NC"}
+
+
+def pays_de_la_collectivite(code: str) -> str:
+    """Le code ISO d'une collectivité du Pacifique, ou vide."""
+    return _PAYS_PAR_COLLECTIVITE.get(code, "")
+
+
 def pays_de_naissance_du_nir(nir: str) -> str:
     """Le code ISO du pays de naissance, ou vide : né en France, NIR trop court,
     code inconnu."""

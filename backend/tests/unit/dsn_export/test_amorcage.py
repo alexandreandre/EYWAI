@@ -20,9 +20,11 @@ from app.modules.dsn_export.domain.settings import ContactDeclaration, DsnSettin
 SIRET = "11122233300018"
 REGLAGES = DsnSettings(
     emetteur_siren="111222333",
+    emetteur_nic="00018",
     emetteur_raison_sociale="SOCIETE",
     contact_emetteur_nom="CONTACT",
     contact_emetteur_email="paie@exemple.fr",
+    contact_emetteur_telephone="0102030405",
     contacts_declaration=[ContactDeclaration("CONTACT", "0102030405", "paie@exemple.fr", "01")],
 )
 JOUR = date(2026, 12, 26)
@@ -293,7 +295,8 @@ def test_embauche_numero_d_ordre_unique_a_la_seconde():
     ("ligne", "attendu"),
     [
         ("S21.G00.40.004,'623e'\n", "code PCS-ESE"),
-        ("S21.G00.30.015,'FR'\n", "pays de naissance"),
+        ("S21.G00.30.015,'FR'\n", "prévenez l'équipe Martine"),
+        ("S21.G00.15.005,'2'\n", "pas dans les réglages DSN"),
         ("S21.G00.40.036,'01'\n", "rubrique S21.G00.40.036"),
     ],
 )

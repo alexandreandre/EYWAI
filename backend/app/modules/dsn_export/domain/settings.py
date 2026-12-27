@@ -99,20 +99,16 @@ class DsnSettings:
 
     def est_complet(self) -> bool:
         """Vrai si les rubriques obligatoires de l'en-tête sont renseignées."""
-        return bool(
-            self.emetteur_siren
-            and self.emetteur_raison_sociale
-            and self.contact_emetteur_nom
-            and self.contact_emetteur_email
-            and self.contacts_declaration
-        )
+        return not self.manques()
 
     def manques(self) -> List[str]:
         attendus = {
             "SIREN de l'émetteur": self.emetteur_siren,
+            "NIC de l'émetteur": self.emetteur_nic,
             "raison sociale de l'émetteur": self.emetteur_raison_sociale,
             "nom du contact émetteur": self.contact_emetteur_nom,
             "adresse électronique du contact émetteur": self.contact_emetteur_email,
+            "téléphone du contact émetteur": self.contact_emetteur_telephone,
         }
         absents = [libelle for libelle, valeur in attendus.items() if not valeur]
         if not self.contacts_declaration:

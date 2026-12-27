@@ -1210,7 +1210,14 @@ def _avis_de_l_embauche(
     if not str(declaree.get("nationality") or declaree.get("nationalite") or "").strip():
         avis.append("nationalité vide, déclarée hors Union européenne")
     if declaree.get("affiliations_psc_deduites"):
-        avis.append("mutuelle et prévoyance reprises de ses collègues, à vérifier")
+        # Un non-adhérent reçoit d'ordinaire la prévoyance seule (domain/affiliations.py).
+        adherent = _collegue(declaree, entree.year, entree.month).adherent_mutuelle
+        avis.append(
+            "mêmes contrats de mutuelle et de prévoyance que ses collègues adhérents, à vérifier"
+            if adherent
+            else "pas de mutuelle sur sa fiche : mêmes contrats que ses collègues sans mutuelle, "
+            "à vérifier"
+        )
     elif not _affiliations(declaree) and "S21.G00.15.001," in texte:
         avis.append("ni mutuelle ni prévoyance dans son signalement")
     passe = lecteur_contrats.contrat_passe_du_mois(
@@ -1220,7 +1227,7 @@ def _avis_de_l_embauche(
     if f"{entree:%Y-%m}-01" <= premier < entree.isoformat():
         avis.append(
             f"son premier contrat du mois, du {date.fromisoformat(premier):%d/%m/%Y}, "
-            "n'est pas signalé"
+            "n'est pas dans ce fichier"
         )
     return avis
 
@@ -1297,6 +1304,8 @@ def fichiers_des_embauches(
             sortie.append({"fiche": fiche, "raison": " ; ".join(exc.refus)})
             continue
         except DsnWriterError as exc:
+            if exc.de_la_societe:
+                raise
             sortie.append({"fiche": fiche, "raison": str(exc)})
             continue
         # Un salarié refusé ne doit pas emporter le fichier des autres.

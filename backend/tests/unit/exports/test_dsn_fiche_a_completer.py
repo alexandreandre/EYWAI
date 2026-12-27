@@ -192,6 +192,12 @@ def test_adresse_sans_code_postal(adresse):
     assert [m.champ for m in manques_fiche_dsn(_cdi(adresse=adresse))] == ["code postal de l'adresse"]
 
 
+def test_adresse_sans_ville():
+    # CCH-11 de S21.G00.30.010 : obligatoire avec le code postal.
+    manques = manques_fiche_dsn(_cdi(adresse={"code_postal": "73200"}))
+    assert [m.champ for m in manques] == ["ville de l'adresse"]
+
+
 @pytest.mark.parametrize("contrat", ["Contrat de professionnalisation", "Stage"])
 def test_professionnalisation_et_stage_ont_une_date_de_fin(contrat):
     # Natures 02 et 29 : S21.G00.40.010 obligatoire (CCH-12).

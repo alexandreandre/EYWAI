@@ -76,13 +76,15 @@ OBLIGATOIRES_DU_CONTRAT = tuple(
     )
 )
 
+#: Département et pays de naissance : lus dans le numéro de sécurité sociale, la fiche
+#: n'a pas de case pour eux.
+_NAISSANCE = ("S21.G00.30.014", "S21.G00.30.015")
+
 #: Ce qui se complète sur la fiche du salarié, en mots simples.
 _EN_CLAIR = {
     "S21.G00.30.002": "nom",
     "S21.G00.30.004": "prénom",
     "S21.G00.30.006": "date de naissance",
-    "S21.G00.30.014": "département de naissance",
-    "S21.G00.30.015": "pays de naissance",
     "S21.G00.40.001": "date de début du contrat",
     "S21.G00.40.004": "code PCS-ESE",
     "S21.G00.40.006": "emploi",
@@ -226,12 +228,23 @@ def amorcage_d_embauche(texte_mensuelle: str, *, constitue_a: datetime, rang: in
             (contrats[0], OBLIGATOIRES_DU_CONTRAT),
         )
         for code in codes
-        if not bloc.get(code)
+        if not bloc.get(code) and code not in _NAISSANCE
     ]
-    if vides:
-        raise ValueError(f"à compléter sur sa fiche : {', '.join(vides)}")
+    raisons = [f"à compléter sur sa fiche : {', '.join(vides)}"] if vides else []
+    if not all(individus[0].get(code) for code in _NAISSANCE):
+        raisons.append(
+            "son pays de naissance ne se lit pas dans son numéro de sécurité sociale : "
+            "prévenez l'équipe Martine"
+        )
+    if raisons:
+        raise ValueError(" ; ".join(raisons))
     constitue_le = constitue_a.date()
     adhesions = {b.get("S21.G00.70.013") for b in blocs if _tete(b) == "S21.G00.70"}
+    if adhesions - {b.get("S21.G00.15.005") for b in blocs if _tete(b) == "S21.G00.15"}:
+        # 70.013, CCH-11 : l'affiliation cite un contrat déclaré par l'établissement.
+        raise ValueError(
+            "son contrat de mutuelle ou de prévoyance n'est pas dans les réglages DSN de la société"
+        )
     anciennete = anciennete_entreprise(contrats[0]["S21.G00.40.001"], dsn(constitue_le))
     if anciennete is None:
         raise ValueError("date de début du contrat illisible ou après le jour du signalement")

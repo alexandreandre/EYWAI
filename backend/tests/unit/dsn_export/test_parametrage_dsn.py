@@ -33,9 +33,11 @@ SOCIETE = {"id": SOCIETE_ID, "siret": "12345678900015", "urssaf_number": None}
 
 BLOCS_DU_CABINET = DsnSettings(
     emetteur_siren="123456789",
+    emetteur_nic="00011",
     emetteur_raison_sociale="ACME INDUSTRIE",
     contact_emetteur_nom="MARTIN",
     contact_emetteur_email="rh@acme.example",
+    contact_emetteur_telephone="0102030405",
     contacts_declaration=[ContactDeclaration(nom="MARTIN", email="rh@acme.example")],
     versements=[{"organisme": "78861779300013", "urssaf": "1", "iban": "FR76X"}],
     organismes_complementaires=[{"reference": "P1", "organisme": "P0942", "ordre": "1"}],
@@ -121,10 +123,11 @@ def test_resume_dit_d_ou_vient_l_urssaf():
 
 IBAN_VALIDE = "FR7630006000011234567890189"
 SANS_URSSAF = DsnSettings(
-    emetteur_siren="123456789",
+    emetteur_siren="123456789", emetteur_nic="00011",
     emetteur_raison_sociale="CABINET TEST",
     contact_emetteur_nom="MARTIN",
     contact_emetteur_email="paie@cabinet.example",
+    contact_emetteur_telephone="0102030405",
     contacts_declaration=[ContactDeclaration(nom="MARTIN", email="paie@cabinet.example")],
     versements=[{"organisme": "A0123", "iban": "FR76Y"}],
 )

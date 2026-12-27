@@ -161,8 +161,19 @@ RUB_TOTAL_LIGNES = "S90.G00.90.001"
 RUB_TOTAL_DECLARATIONS = "S90.G00.90.002"
 
 
+#: Les blocs du salarié ; ce qui précède vient des réglages de la société.
+_BLOCS_DU_SALARIE = tuple(f"S21.G00.{n}" for n in range(30, 90) if n not in (44, 55))
+
+
 class DsnWriterError(ValueError):
     """Valeur incompatible avec la sérialisation NEODeS plate."""
+
+    def __init__(self, message: str, *, rubrique: str = "") -> None:
+        self.de_la_societe = bool(rubrique) and not rubrique.startswith(_BLOCS_DU_SALARIE)
+        if rubrique:
+            ou = "dans les réglages de la société" if self.de_la_societe else "sur la fiche"
+            message = f"{message} ({rubrique}) : à corriger {ou}"
+        super().__init__(message)
 
 
 def quote_value(value: str) -> str:
@@ -187,7 +198,10 @@ def quote_value(value: str) -> str:
 
 
 def format_rubrique_line(rubrique: str, valeur: str) -> str:
-    return f"{rubrique},{quote_value(valeur)}"
+    try:
+        return f"{rubrique},{quote_value(valeur)}"
+    except DsnWriterError as exc:
+        raise DsnWriterError(str(exc), rubrique=rubrique) from exc
 
 
 def _emit(rubrique: str, valeur: Optional[str], out: List[str]) -> None:
@@ -769,10 +783,9 @@ def encode_dsn_bytes(dsn_file: DsnFile, *, encoding: str = DSN_ENCODING) -> byte
         return text.encode(encoding)
     except UnicodeEncodeError as exc:
         debut = text.rfind("\n", 0, exc.start) + 1
-        ligne = text[debut:].splitlines()[0]
+        rubrique, _, valeur = text[debut:].splitlines()[0].partition(",")
         raise DsnWriterError(
-            f"Caractère « {text[exc.start]} » inconnu de la DSN dans {ligne.split(',', 1)[-1]} : "
-            "à remplacer sur la fiche"
+            f"Caractère « {text[exc.start]} » inconnu de la DSN dans {valeur}", rubrique=rubrique
         ) from exc
 
 

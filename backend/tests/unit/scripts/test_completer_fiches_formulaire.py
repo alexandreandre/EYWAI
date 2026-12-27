@@ -26,7 +26,7 @@ def _cdd_sans_pcs_ni_motif():
     return {
         "id": "e1", "company_id": "s1", "contract_type": "CDD",
         "contract_end_date": "2026-12-18", "date_naissance": "1990-01-01",
-        "lieu_naissance": "ALBERTVILLE (73)", "adresse": {"code_postal": "73200"},
+        "lieu_naissance": "ALBERTVILLE (73)", "adresse": {"code_postal": "73200", "ville": "X"},
         "classification_conventionnelle": {"coefficient": "700"},
         "specificites_paie": None,
     }

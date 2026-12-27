@@ -43,7 +43,10 @@ from app.modules.dsn_export.domain.contract_map import (
     period_bounds,
     period_to_mois_principal,
 )
-from app.modules.dsn_export.domain.pays_naissance import pays_de_naissance_du_nir
+from app.modules.dsn_export.domain.pays_naissance import (
+    pays_de_la_collectivite,
+    pays_de_naissance_du_nir,
+)
 from app.modules.dsn_export.domain.agregats import (
     CODES_PRIME_PARTAGE_VALEUR,
     bordereau_urssaf,
@@ -699,8 +702,11 @@ def _classification(employee: Dict[str, Any]) -> Dict[str, Any]:
 
 DEPARTEMENT_DANS_LIBELLE = re.compile(r"\s*\((\d{2}[AB]?|\d{3})\)\s*$")
 DEPARTEMENTS_METROPOLE = set(f"{n:02d}" for n in range(1, 96)) | {"2A", "2B"}
-#: Le code des départements d'outre-mer (S21.G00.30.014) tient sur deux caractères.
+# S21.G00.30.014 tient sur deux caractères : 97 outre-mer, 98 dans les collectivités
+# du Pacifique, 99 à l'étranger.
 DEPARTEMENT_OUTRE_MER = "97"
+DEPARTEMENT_PACIFIQUE = "98"
+DEPARTEMENT_ETRANGER = "99"
 
 
 def _reprise_dsn(employee: Dict[str, Any]) -> Dict[str, Any]:
@@ -735,27 +741,25 @@ def _naissance(employee: Dict[str, Any], nir: str) -> Tuple[str, str, str, List[
     reprise = _reprise_dsn(employee)
     if departement in DEPARTEMENTS_METROPOLE:
         pays = "FR"
-    elif departement.startswith(DEPARTEMENT_OUTRE_MER):
-        # 971 à 976, ou 97 lu dans le NIR : '97' + 'FR', comme le cabinet, dont
-        # la déclaration reste prioritaire.
-        departement = str(reprise.get("departement_naissance") or "").strip()
-        departement = departement or DEPARTEMENT_OUTRE_MER
-        pays = str(
-            employee.get("pays_naissance") or reprise.get("pays_naissance") or "FR"
-        ).strip().upper()
     elif departement:
-        # Né à l'étranger : la fiche ou la reprise des DSN du cabinet d'abord,
-        # qui déclare '99' + pays (souvent 'FR'). Sans elles (embauché depuis la
-        # reprise), le pays que porte un NIR en 99.
+        # Né hors de métropole : la fiche ou la reprise des DSN du cabinet d'abord,
+        # qui déclare '99' + pays (souvent 'FR') pour l'étranger, '97' + 'FR' pour
+        # les DOM, Mayotte comprise. Sans elles (embauché depuis la reprise), le
+        # lieu (« (974) », « (988) ») ou le NIR.
+        if departement.startswith(DEPARTEMENT_OUTRE_MER):
+            code, deduit = DEPARTEMENT_OUTRE_MER, "FR"
+        elif departement.startswith(DEPARTEMENT_PACIFIQUE):
+            code = DEPARTEMENT_PACIFIQUE
+            deduit = pays_de_la_collectivite(
+                departement if len(departement) == 3 else nir[5:8]
+            )
+        else:
+            code, deduit = DEPARTEMENT_ETRANGER, pays_de_naissance_du_nir(nir)
         pays = str(
-            employee.get("pays_naissance")
-            or reprise.get("pays_naissance")
-            or pays_de_naissance_du_nir(nir)
+            employee.get("pays_naissance") or reprise.get("pays_naissance") or deduit
         ).strip().upper()
         if pays:
-            departement = str(
-                reprise.get("departement_naissance") or ""
-            ).strip() or "99"
+            departement = str(reprise.get("departement_naissance") or "").strip() or code
         else:
             avertissements.append(
                 f"Code pays de naissance inconnu pour le NIR {nir[:13]} "
