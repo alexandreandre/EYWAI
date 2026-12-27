@@ -224,7 +224,10 @@ DRAPEAUX_FIN_DE_CONTRAT = {
     "exclure_iccp": False,
 }
 
-DRAPEAUX_DU_CONTRAT = (DRAPEAUX_ALTERNANCE, DRAPEAUX_FIN_DE_CONTRAT)
+#: Le brut du contrat rangé payé avant la reprise (base de sa prime de précarité).
+BRUT_AVANT_REPRISE = {"brut_contrat_avant_reprise": None}
+
+DRAPEAUX_DU_CONTRAT = (DRAPEAUX_ALTERNANCE, DRAPEAUX_FIN_DE_CONTRAT, BRUT_AVANT_REPRISE)
 
 
 #: Reprise DSN du cabinet propre au contrat rangé : sa fin prévue, et son

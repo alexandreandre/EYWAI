@@ -1,4 +1,9 @@
 import { MESSAGE_FORFAIT_REDUIT, joursDuForfaitSaisis } from './forfaitReduit';
+import {
+  MESSAGE_BRUT_AVANT_REPRISE,
+  brutAvantRepriseSaisi,
+  brutAvantRepriseUtile,
+} from './brutAvantReprise';
 import { RETRAITE_PROGRESSIVE_VIDE, erreursRetraiteProgressive } from './retraiteProgressive';
 import { z } from 'zod';
 import { classificationSaisieSchema } from '@/features/employees/utils/classificationConventionnelle';
@@ -118,6 +123,8 @@ export const employeeProfileEditSchema = z
       salaire_hors_hs_structurelles: z.boolean().optional(),
       // Forfait jours réduit (jours par an) ; vide : le forfait de la société.
       forfait_annual_days: z.string().optional().default(''),
+      // CDD commencé avant la reprise : brut des années d'avant (prime de précarité).
+      brut_contrat_avant_reprise: z.string().optional().default(''),
       // Retraite progressive et cotisations vieillesse sur un temps plein.
       retraite_progressive: z
         .object({
@@ -210,6 +217,16 @@ export const employeeProfileEditSchema = z
         code: z.ZodIssueCode.custom,
         message: MESSAGE_FORFAIT_REDUIT,
         path: ['specificites_paie', 'forfait_annual_days'],
+      });
+    }
+    if (
+      brutAvantRepriseUtile(data.contract_type, data.hire_date, data.contract_end_date) &&
+      Number.isNaN(brutAvantRepriseSaisi(data.specificites_paie.brut_contrat_avant_reprise))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: MESSAGE_BRUT_AVANT_REPRISE,
+        path: ['specificites_paie', 'brut_contrat_avant_reprise'],
       });
     }
     const erreursRp = erreursRetraiteProgressive(data.specificites_paie.retraite_progressive);

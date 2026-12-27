@@ -4,6 +4,7 @@ import type { ChangementPcs } from '@/features/pcs-ese/pcsEse';
 import { Loader2 } from 'lucide-react';
 import { libelleClassification, valeurDuChoix } from '@/features/employees/utils/classificationConventionnelle';
 import { aideCodeDsn } from './aideCodesDsn';
+import { brutAvantRepriseUtile } from './brutAvantReprise';
 import type { Control } from 'react-hook-form';
 import { useFormState, useWatch } from 'react-hook-form';
 import { avertissementNaissanceDsn } from '@/features/employees/utils/avertissementNaissanceDsn';
@@ -168,6 +169,8 @@ export function EmployeeProfileEditForm({
   const avertissementNaissance = avertissementNaissanceDsn({ lieu_naissance: lieuNaissance, nationalite });
   const contractType = useWatch({ control, name: 'contract_type' });
   const diplomePrepare = useWatch({ control, name: 'specificites_paie.dsn_reprise.niveau_diplome_prepare' });
+  const dateEntree = useWatch({ control, name: 'hire_date' });
+  const dateFinContrat = useWatch({ control, name: 'contract_end_date' });
   const isForfaitJour = useWatch({ control, name: 'is_forfait_jour' });
   const joursForfaitSaisis = useWatch({ control, name: 'specificites_paie.forfait_annual_days' });
   const salaireBase = useWatch({ control, name: 'salaire_de_base.valeur' });
@@ -440,6 +443,25 @@ export function EmployeeProfileEditForm({
           />
         </div>
         <EmployeeContractConfigFormFields control={control} />
+        {brutAvantRepriseUtile(contractType, dateEntree, dateFinContrat) && (
+          <FormField
+            control={control}
+            name="specificites_paie.brut_contrat_avant_reprise"
+            render={({ field }) => (
+              <FormItem className="sm:max-w-sm">
+                <FormLabel>Brut de ce contrat payé avant Martine (€)</FormLabel>
+                <FormControl>
+                  <Input {...field} value={field.value ?? ''} inputMode="decimal" placeholder="Rien à ajouter" />
+                </FormControl>
+                <p className="text-xs text-muted-foreground">
+                  Total des bruts de l&apos;ancien logiciel, de l&apos;entrée au 31 décembre d&apos;avant la
+                  reprise. Ajouté à la base de la prime de précarité (10 % de tout le brut du contrat).
+                </p>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        )}
         {isForfaitJour && (
           <FormField
             control={control}

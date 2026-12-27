@@ -108,6 +108,8 @@ export interface Employee {
     salaire_hors_hs_structurelles?: boolean;
     /** Forfait jours réduit : jours par an du contrat ; absent, le forfait de la société. */
     forfait_annual_days?: number | string | null;
+    /** CDD commencé avant la reprise : brut des années d'avant (prime de précarité). */
+    brut_contrat_avant_reprise?: number | string | null;
     prelevement_a_la_source?: {
       is_personnalise?: boolean;
       taux?: number | null;

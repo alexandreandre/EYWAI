@@ -133,6 +133,9 @@ _SPECIFICITES_DSN_SEULE = frozenset(
         "choix_societe",
     }
 )
+#: Brut du contrat payé avant la reprise (27/12/2026) : lu au seul bulletin de fin
+#: de CDD ; le saisir ne met « À recalculer » que ce mois-là.
+_BRUT_AVANT_REPRISE = "brut_contrat_avant_reprise"
 #: Clés de la prévoyance de la fiche qu'aucun calcul ne lit (le moteur ne lit que
 #: `adhesion` et `lignes_specifiques`) : la formule de société d'où viennent les lignes
 #: (02/11/2026) et la marque « attribuée d'office » (04/12/2026, envoyée à faux par
@@ -185,6 +188,12 @@ def _fiche(
             if cle not in _SPECIFICITES_DSN_SEULE
         }
         fiche["specificites_paie"] = specificites
+    if isinstance(specificites, Mapping) and _BRUT_AVANT_REPRISE in specificites:
+        fin = str(fiche.get("contract_end_date") or "")[:7]
+        dernier_mois = year is None or month is None or fin == f"{year:04d}-{month:02d}"
+        if specificites[_BRUT_AVANT_REPRISE] is None or not dernier_mois:
+            specificites = {c: v for c, v in specificites.items() if c != _BRUT_AVANT_REPRISE}
+            fiche["specificites_paie"] = specificites
     prevoyance = specificites.get("prevoyance") if isinstance(specificites, Mapping) else None
     if isinstance(prevoyance, Mapping) and _CLES_PREVOYANCE_SANS_CALCUL & prevoyance.keys():
         fiche["specificites_paie"] = {

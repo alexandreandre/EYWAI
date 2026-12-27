@@ -390,7 +390,51 @@ def base_precarite_du_bulletin(
     employee_id = employee_data.get("id")
     if not employee_id:
         return None
-    return cumul_avant_le_contrat(str(employee_id), debut, supabase_client)
+    base = cumul_avant_le_contrat(str(employee_id), debut, supabase_client)
+    if base is not None and debut.year < annee:
+        base["suivi_depuis_le_debut"] = _cumul_suivi_depuis_le_debut(
+            str(employee_id), debut, (annee, mois), supabase_client
+        )
+    return base
+
+
+def _cumul_suivi_depuis_le_debut(
+    employee_id: str, debut: date, bulletin: tuple[int, int], supabase_client: Any
+) -> bool:
+    """Vrai si le cumul `brut_total` va du premier mois du contrat au mois d'avant
+    le bulletin sans repartir de zéro un 1er janvier. Les cumuls repris de
+    l'ancien logiciel sont ceux de l'année civile : ils repartent de zéro, ou
+    leurs mois manquent."""
+    try:
+        lignes = (
+            supabase_client.table("employee_schedules")
+            .select("year, month, cumuls")
+            .eq("employee_id", employee_id)
+            .gte("year", debut.year)
+            .lte("year", bulletin[0])
+            .execute()
+            .data
+            or []
+        )
+    except Exception:  # noqa: BLE001 — dans le doute, le bulletin demande de vérifier
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "Cumuls illisibles depuis le début du contrat de %s", employee_id, exc_info=True
+        )
+        return False
+    bruts = {
+        (int(l["year"]), int(l["month"])): _safe_float(cumuls["brut_total"])
+        for l in lignes
+        if (cumuls := (l.get("cumuls") or {}).get("cumuls") or {}).get("brut_total") is not None
+    }
+    if (debut.year, debut.month) not in bruts:
+        return False
+    return all(
+        (an - 1, 12) in bruts and (an, 1) in bruts and bruts[(an, 1)] >= bruts[(an - 1, 12)]
+        for an in range(debut.year + 1, bulletin[0] + 1)
+        if (an, 1) < bulletin
+    )
 
 
 def estimer_extras_fin_contrat(

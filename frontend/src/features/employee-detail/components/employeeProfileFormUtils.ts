@@ -1,3 +1,4 @@
+import { brutAvantRepriseSaisi, brutAvantRepriseUtile } from './brutAvantReprise';
 import { joursDuForfaitSaisis } from './forfaitReduit';
 import { retraiteProgressiveDuFormulaire, retraiteProgressivePourEnvoi } from './retraiteProgressive';
 import { titresPourEnvoi } from '@/lib/titresRestaurant';
@@ -289,6 +290,7 @@ export function buildDefaultValues(employee: Employee): EmployeeProfileEditFormV
         spec.forfait_annual_days === null || spec.forfait_annual_days === undefined
           ? ''
           : String(spec.forfait_annual_days),
+      brut_contrat_avant_reprise: String(spec.brut_contrat_avant_reprise ?? '').replace('.', ','),
       retraite_progressive: retraiteProgressiveDuFormulaire(spec.retraite_progressive),
       deplacement_astreinte: {
         enabled: Boolean(deplacementAstreinte?.enabled),
@@ -406,6 +408,18 @@ function forfaitReduitPourEnvoi(
   return existant === null || existant === undefined || existant === '' ? undefined : null;
 }
 
+/** Même règle que le forfait réduit : le montant, null pour l'effacer, sinon rien. */
+function brutAvantReprisePourEnvoi(
+  values: EmployeeProfileEditFormValues,
+  existant: unknown,
+): number | null | undefined {
+  const montant = brutAvantRepriseUtile(values.contract_type, values.hire_date, values.contract_end_date)
+    ? brutAvantRepriseSaisi(values.specificites_paie.brut_contrat_avant_reprise)
+    : null;
+  if (montant !== null && !Number.isNaN(montant)) return montant;
+  return existant === null || existant === undefined || existant === '' ? undefined : null;
+}
+
 export function buildUpdatePayload(
   values: EmployeeProfileEditFormValues,
   employee: Employee,
@@ -505,6 +519,7 @@ export function buildUpdatePayload(
       personnel_rd_eligible_jei: Boolean(values.specificites_paie.personnel_rd_eligible_jei),
       salaire_hors_hs_structurelles: Boolean(values.specificites_paie.salaire_hors_hs_structurelles),
       forfait_annual_days: forfaitReduitPourEnvoi(values, existingSpec.forfait_annual_days),
+      brut_contrat_avant_reprise: brutAvantReprisePourEnvoi(values, existingSpec.brut_contrat_avant_reprise),
       retraite_progressive: retraiteProgressivePourEnvoi(
         values.specificites_paie.retraite_progressive,
         existingSpec.retraite_progressive,

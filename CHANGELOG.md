@@ -5,6 +5,9 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+### Ajouté
+- Fiche d'un CDD commencé une année d'avant : « Brut de ce contrat payé avant Martine ». Ce montant s'ajoute à la base de la prime de précarité (10 % de tout le brut du contrat, art. L1243-8). Sans lui, la prime ne comptait que l'année reprise ; le bulletin de fin de contrat le demande.
+
 ### Modifié
 - Compteur de modulation, temps partiel : les heures que le compteur paie sortent en « Heures complémentaires », à 10 % jusqu'au dixième du contrat compté sur la période de modulation, à 25 % au-delà (convention de la métallurgie, art. 117.2). Avant, elles sortaient en heures sup à 25 %, avec une réduction patronale qui n'est pas due.
 - Compteur de modulation, passage de temps plein à temps partiel, ou l'inverse : chaque heure garde le nom du contrat où elle a été faite (heure sup à temps plein, complémentaire à temps partiel). Celles du contrat en cours sont payées d'abord.
@@ -14,6 +17,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Compteur de modulation : corriger directement la quantité d'une ligne d'heures sup ou complémentaires affiche que le compteur ne suit pas, et renvoie vers « Heures du mois ».
 
 ### Corrigé
+- Prime de précarité : un CDD entièrement payé dans Martine et fini l'année d'après n'affiche plus l'alerte « base à vérifier ».
 - Prime d'ancienneté de la métallurgie : elle compte aussi les heures complémentaires du mois (art. 142, « varie avec l'horaire de travail »).
 - Compteur de modulation : un mois refait, ou un compteur corrigé à la main, met « À recalculer » les bulletins des mois suivants qui en dépendent. Avant, décembre pouvait payer un ancien solde sans le dire.
 - Compteur de modulation : « Recalculer » continue tout seul sur le mois suivant quand seul le compteur a changé ; un mois suivant validé est signalé, jamais recalculé.

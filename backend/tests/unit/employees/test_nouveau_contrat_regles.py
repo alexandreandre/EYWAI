@@ -353,6 +353,14 @@ class TestEcritures:
         }
         assert fiche["specificites_paie"]["cdd_sans_iccp"] is True  # la fiche lue n'est pas modifiée
 
+    def test_le_brut_paye_avant_la_reprise_reste_au_contrat_range(self):
+        """Base de la prime de précarité du contrat rangé, pas du suivant."""
+        fiche = {**FICHE, "specificites_paie": {"brut_contrat_avant_reprise": 8241.69, "mutuelle": {"adhesion": True}}}
+        _, nouvelle, _ = ecritures(fiche, PRECEDENT, _demande())
+        assert nouvelle["specificites_paie"] == {
+            "brut_contrat_avant_reprise": None, "mutuelle": {"adhesion": True},
+        }
+
     def test_l_historique_et_la_note_de_nature_restent_au_contrat_range(self):
         """Renouvellements et passage en CDI (09/12/2026) : propres au contrat rangé."""
         historique = [{"evenement": "renouvellement", "rang": 1}]

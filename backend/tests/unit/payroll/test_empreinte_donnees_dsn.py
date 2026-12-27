@@ -147,3 +147,15 @@ def test_le_marqueur_atelier_des_jtc_ne_change_pas_l_empreinte(valeur):
     salarie = _avec_specificites(jtc_atelier=valeur)
     assert _globale(salarie) == EMPREINTE_GLOBALE_FIGEE
     assert _partie_fiche(salarie) == EMPREINTE_FICHE_FIGEE
+
+
+def test_le_brut_paye_avant_la_reprise_ne_compte_qu_au_dernier_mois_du_cdd():
+    """Base de la prime de précarité (27/12/2026) : le saisir en octobre ne met pas
+    le bulletin d'octobre « À recalculer », seulement celui de la fin du contrat."""
+    salarie = _avec_specificites(brut_contrat_avant_reprise=8241.69)
+    assert _globale(salarie) == EMPREINTE_GLOBALE_FIGEE
+    fin_en_mai = {**EMPLOYEE, "contract_end_date": "2026-05-29"}
+    avec = {**salarie, "contract_end_date": "2026-05-29"}
+    assert _partie_fiche(avec) != _partie_fiche(fin_en_mai)
+    vide = _avec_specificites(brut_contrat_avant_reprise=None)
+    assert _partie_fiche({**vide, "contract_end_date": "2026-05-29"}) == _partie_fiche(fin_en_mai)
