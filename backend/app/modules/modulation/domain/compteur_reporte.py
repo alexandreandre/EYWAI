@@ -419,8 +419,13 @@ CODE_ALERTE_FIN_DE_PERIODE = "modulation_fin_de_periode"
 def alerte_fin_de_periode(detail: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """L'alerte du bulletin du dernier mois de la période de modulation : ce qui
     a été payé et effacé, ou le solde à régler d'un salarié « toujours au
-    compteur ». None hors fin de période."""
-    if not isinstance(detail, Mapping) or not detail.get("fin_de_periode"):
+    compteur ». Aussi, ce mois-là ou au départ, ce que des heures saisies à la
+    main ont laissé au compteur (`reste_a_regler`). None hors de ces cas."""
+    if not isinstance(detail, Mapping):
+        return None
+    if detail.get("reste_a_regler"):
+        return _alerte_reste_a_regler(detail)
+    if not detail.get("fin_de_periode"):
         return None
     if detail.get("plafond") is None:
         solde = float(detail.get("solde_apres") or 0.0)
@@ -429,8 +434,13 @@ def alerte_fin_de_periode(detail: Mapping[str, Any] | None) -> dict[str, Any] | 
         if solde > 0:
             message = (
                 f"Fin de la période de modulation : {_heures(solde)} restent au compteur de ce "
-                "salarié réglé « toujours au compteur ». À régler : heures sup payées "
-                "(saisie du mois) ou repos à prendre."
+                "salarié réglé « toujours au compteur ». À régler : "
+                + (
+                    "heures complémentaires payées (« Heures du mois » du bulletin)"
+                    if detail.get("temps_partiel")
+                    else "heures sup payées (saisie du mois)"
+                )
+                + " ou repos à prendre."
             )
         else:
             message = (
@@ -462,6 +472,35 @@ def alerte_fin_de_periode(detail: Mapping[str, Any] | None) -> dict[str, Any] | 
         "code": CODE_ALERTE_FIN_DE_PERIODE,
         "critique": False,
         "severity": "info",
+        "message": message,
+        "donnee_non_officielle": False,
+    }
+
+
+def _alerte_reste_a_regler(detail: Mapping[str, Any]) -> dict[str, Any] | None:
+    solde = float(detail.get("solde_apres") or 0.0)
+    moment = (
+        "Départ du salarié"
+        if detail.get("reste_a_regler") == "depart"
+        else "Fin de la période de modulation"
+    )
+    if solde > 0:
+        message = (
+            f"{moment} : {_heures(solde)} au compteur ne sont pas payées, à cause des heures "
+            "saisies à la main ce mois-ci. À régler : retirer la saisie (tout le compteur est "
+            "alors payé) ou y ajouter ces heures."
+        )
+    elif solde < 0:
+        message = (
+            f"{moment} : un manque de {_heures(-solde)} reste au compteur, à cause des heures "
+            "saisies à la main ce mois-ci. À régler : retirer la saisie ou la réduire."
+        )
+    else:
+        return None
+    return {
+        "code": CODE_ALERTE_FIN_DE_PERIODE,
+        "critique": False,
+        "severity": "warning",
         "message": message,
         "donnee_non_officielle": False,
     }

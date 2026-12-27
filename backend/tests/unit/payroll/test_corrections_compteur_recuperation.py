@@ -62,3 +62,22 @@ def test_le_paiement_du_solde_se_corrige_depuis_la_carte():
 def test_les_autres_lignes_ne_changent_pas():
     data = {"calcul_du_brut": [BASE], "modulation_account": {"hs_credited": 4.0}}
     assert _ligne(data, BASE["libelle"]).mode is not None
+
+
+@pytest.mark.parametrize("libelle", ["Heures suppl. majorées à 25%", "Heures complémentaires majorées à 10%"])
+def test_au_compteur_reporte_la_correction_previent_sans_bloquer(libelle):
+    """Le compteur a déjà payé ces heures : corriger la ligne ne lui rend rien."""
+    code = "brut:heures_sup:25" if "suppl" in libelle else "brut:heures_complementaires:10"
+    corrigee = {**HS, "libelle": libelle, "correction": {"ligne": code, "saisie_id": "s1", "base": 3.0}}
+    data = {
+        "calcul_du_brut": [corrigee],
+        "modulation_account": {"hs_credited": 0.0, "compteur_reporte": {"solde_apres": 14.0}},
+    }
+    ligne = _ligne(data, libelle)
+    assert ligne.mode is not None
+    assert "Heures du mois" in ligne.alerte
+    # Taux corrigé, ligne non corrigée, société sans compteur : rien à dire.
+    au_taux = {**corrigee, "correction": {"ligne": code, "saisie_id": "s1", "taux": 16.0}}
+    assert _ligne({**data, "calcul_du_brut": [au_taux]}, libelle).alerte is None
+    assert _ligne({**data, "calcul_du_brut": [{**HS, "libelle": libelle}]}, libelle).alerte is None
+    assert _ligne({"calcul_du_brut": [corrigee]}, libelle).alerte is None

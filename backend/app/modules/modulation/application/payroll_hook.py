@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from app.core.database import supabase
@@ -287,9 +287,11 @@ def compteur_reporte_du_mois(
     s'en sert pour dire ce qui sera payé (une seule fonction pour les deux).
 
     Temps partiel : les heures payées portent leur nom, heures complémentaires à
-    10 % puis 25 % (`domain/heures_complementaires.py`). Saisies à la main
-    (heures sup, ou `complementaires_declarees`), elles sont payées telles
-    quelles et le compteur garde le reste."""
+    10 % puis 25 % (`domain/heures_complementaires.py`). Des heures sup saisies à
+    la main sont payées telles quelles et le compteur garde le reste ; des heures
+    complémentaires saisies (`complementaires_declarees`) ne remplacent qu'elles :
+    les heures sup que le compteur devait payer le restent (la carte « Heures du
+    mois » d'un temps partiel ne montre que les complémentaires)."""
     from app.modules.modulation.domain.compteur_reporte import (
         compteur_du_mois,
         fin_de_periode_de_modulation,
@@ -309,55 +311,61 @@ def compteur_reporte_du_mois(
         plafond = None
     else:
         plafond = float(settings.max_account_balance_hours or 0.0)
+
+    def compteur_du(paye_impose: tuple[float, float] | None) -> Any:
+        return compteur_du_mois(
+            solde_avant,
+            float(bilan.get("heures_25") or 0.0),
+            float(bilan.get("heures_50") or 0.0),
+            plafond,
+            paye_impose=paye_impose,
+            semaines=list(bilan.get("semaines") or []),
+            # Au départ, le plafond à 0 paie déjà tout : la fin de période n'y change rien.
+            fin_de_periode=fin_de_periode_de_modulation(year, month, settings),
+        )
+
     temps_partiel = bilan.get("temps_partiel")
-    impose = heures_declarees
-    if temps_partiel is not None and complementaires_declarees is not None:
-        sup = heures_declarees or (0.0, 0.0)
-        impose = (sup[0] + sum(complementaires_declarees), sup[1])
-    compteur = compteur_du_mois(
-        solde_avant,
-        float(bilan.get("heures_25") or 0.0),
-        float(bilan.get("heures_50") or 0.0),
-        plafond,
-        paye_impose=impose,
-        semaines=list(bilan.get("semaines") or []),
-        # Au départ, le plafond à 0 paie déjà tout : la fin de période n'y change rien.
-        fin_de_periode=fin_de_periode_de_modulation(year, month, settings),
-    )
-    if temps_partiel is not None:
-        compteur = _au_nom_des_heures_complementaires(
-            compteur,
+    if temps_partiel is None:
+        return compteur_du(heures_declarees), plafond
+    return (
+        _au_nom_des_heures_complementaires(
+            compteur_du,
             employee_id,
             (year, month),
             settings,
             temps_partiel,
-            saisies=impose is not None,
+            heures_declarees=heures_declarees,
             complementaires_declarees=complementaires_declarees,
-        )
-    return compteur, plafond
+        ),
+        plafond,
+    )
 
 
 def _au_nom_des_heures_complementaires(
-    compteur: Any,
+    compteur_du: Callable[[tuple[float, float] | None], Any],
     employee_id: str,
     mois: tuple[int, int],
     settings: ModulationSettings,
     temps_partiel: Mapping[str, Any],
     *,
-    saisies: bool,
+    heures_declarees: tuple[float, float] | None,
     complementaires_declarees: tuple[float, float] | None,
 ) -> Any:
     """Le compteur d'un temps partiel, ses heures payées partagées entre heures
-    sup et heures complémentaires ; `temps_partiel` garde de quoi le refaire."""
+    sup et heures complémentaires ; `temps_partiel` garde de quoi le refaire.
+    `compteur_du` : le compteur du mois, d'office ou pour des heures imposées."""
     from app.modules.modulation.domain.heures_complementaires import (
         CLE_TEMPS_PARTIEL,
+        SAISIES_COMPLEMENTAIRES,
+        SAISIES_TOUTES,
         mois_de_la_periode,
         partager_les_heures_payees,
     )
 
+    d_office = compteur_du(None)
     periode = mois_de_la_periode(*mois, settings)
     compte = {
-        "passage": temps_partiel.get("passage"),
+        "regimes": dict(temps_partiel.get("regimes") or {}),
         "dixiemes": {
             cle: heures
             for cle, heures in (temps_partiel.get("dixiemes") or {}).items()
@@ -366,11 +374,11 @@ def _au_nom_des_heures_complementaires(
     }
     partage = partager_les_heures_payees(
         {
-            "solde_avant": compteur.solde_avant,
-            "heures_du_mois": compteur.heures_du_mois,
-            "paye_25": compteur.paye_25,
-            "paye_50": compteur.paye_50,
-            "semaines": compteur.semaines,
+            "solde_avant": d_office.solde_avant,
+            "heures_du_mois": d_office.heures_du_mois,
+            "paye_25": d_office.paye_25,
+            "paye_50": d_office.paye_50,
+            "semaines": d_office.semaines,
             CLE_TEMPS_PARTIEL: compte,
         },
         mois,
@@ -381,24 +389,32 @@ def _au_nom_des_heures_complementaires(
             "dixieme": partage.dixieme,
             "deja_a_10": partage.deja_a_10,
             "deja_payees": partage.deja_payees,
-            "temps_plein_restant": partage.temps_plein_restant,
+            "mois_lus": partage.mois_lus,
         }
     )
-    if saisies:
-        a_10, a_25 = complementaires_declarees or (0.0, 0.0)
+    if heures_declarees is None and complementaires_declarees is None:
         return replace(
-            compteur,
-            paye_25=round(compteur.paye_25 - a_10 - a_25, 2),
-            complementaires_10=round(a_10, 2),
-            complementaires_25=round(a_25, 2),
-            temps_partiel={**compte, "saisies": True},
+            d_office,
+            paye_25=partage.heures_sup_25,
+            paye_50=partage.heures_sup_50,
+            complementaires_10=partage.complementaires_10,
+            complementaires_25=partage.complementaires_25,
+            temps_partiel=compte,
         )
+    a_10, a_25 = complementaires_declarees or (0.0, 0.0)
+    if heures_declarees is not None:
+        sup = heures_declarees
+        compte["saisies"] = SAISIES_TOUTES
+    else:
+        sup = (partage.heures_sup_25, partage.heures_sup_50)
+        compte["saisies"] = SAISIES_COMPLEMENTAIRES
+        compte["d_office"] = [d_office.paye_25, d_office.paye_50]
+    compteur = compteur_du((sup[0] + a_10 + a_25, sup[1]))
     return replace(
         compteur,
-        paye_25=partage.heures_sup_25,
-        paye_50=partage.heures_sup_50,
-        complementaires_10=partage.complementaires_10,
-        complementaires_25=partage.complementaires_25,
+        paye_25=round(compteur.paye_25 - a_10 - a_25, 2),
+        complementaires_10=round(a_10, 2),
+        complementaires_25=round(a_25, 2),
         temps_partiel=compte,
     )
 
@@ -490,9 +506,20 @@ def _appliquer_le_compteur_reporte(
         }
     from app.modules.modulation.domain.compteur_reporte import fin_de_periode_de_modulation
 
-    if plafond is None and fin_de_periode_de_modulation(year, month, settings):
-        # « Toujours au compteur » : rien n'est payé d'office, l'alerte le dit.
-        detail["fin_de_periode"] = True
+    if plafond is None:
+        if fin_de_periode_de_modulation(year, month, settings):
+            # « Toujours au compteur » : rien n'est payé d'office, l'alerte le dit.
+            detail["fin_de_periode"] = True
+    elif heures_declarees is not None or (
+        compteur.temps_partiel is not None and complementaires_declarees is not None
+    ):
+        # Des heures saisies à la main ont remplacé le paiement de tout le
+        # compteur : ce qui reste n'est ni payé ni effacé, l'alerte le dit.
+        if bilan.get("sortie"):
+            if compteur.solde_apres > 0:
+                detail["reste_a_regler"] = "depart"
+        elif compteur.solde_apres and fin_de_periode_de_modulation(year, month, settings):
+            detail["reste_a_regler"] = "fin_de_periode"
     movement_ids: list[str] = []
     variation = compteur.mouvement
     if persister and variation != 0:

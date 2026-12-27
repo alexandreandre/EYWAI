@@ -50,6 +50,9 @@ class PrevisionCompteur:
     #: Temps partiel : payées en heures complémentaires (à 10 %, à 25 %).
     complementaires_10: float = 0.0
     complementaires_25: float = 0.0
+    #: Seules les heures complémentaires sont saisies à la main : les heures sup du
+    #: compteur restent payées d'office.
+    seules_complementaires_saisies: bool = False
 
     @property
     def heures_sup(self) -> float:
@@ -197,12 +200,14 @@ def prevoir_le_compteur(
         solde_apres=compteur.solde_apres,
         plafond=plafond,
         sortie=bool(bilan.get("sortie")),
-        heures_saisies=heures_declarees is not None
-        or (compteur.temps_partiel is not None and complementaires_declarees is not None),
+        heures_saisies=heures_declarees is not None,
         fin_de_periode=compteur.fin_de_periode,
         manque_efface=compteur.manque_efface,
         complementaires_10=compteur.complementaires_10,
         complementaires_25=compteur.complementaires_25,
+        seules_complementaires_saisies=heures_declarees is None
+        and compteur.temps_partiel is not None
+        and complementaires_declarees is not None,
     )
 
 
@@ -291,6 +296,12 @@ def phrase_du_compteur(prevision: PrevisionCompteur) -> str:
     )
     if prevision.heures_saisies:
         paye = _payees_en(prevision, " saisies à la main, payées")
+    elif prevision.seules_complementaires_saisies:
+        paye = f"{_h(prevision.complementaires)} saisies à la main, payées en heures complémentaires"
+        if prevision.complementaires_25 > 0:
+            paye += f" (dont {_h(prevision.complementaires_25)} à 25 %)"
+        if prevision.heures_sup > 0:
+            paye += f", et {_h(prevision.heures_sup)} à payer en heures sup"
     elif prevision.paye > 0:
         paye = _payees_en(prevision, " à payer")
         if prevision.sortie:

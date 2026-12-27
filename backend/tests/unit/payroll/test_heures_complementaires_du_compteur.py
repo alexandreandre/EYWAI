@@ -149,6 +149,19 @@ def test_la_phrase_dit_heures_complementaires():
     )
 
 
+def test_la_phrase_dit_quand_seules_les_complementaires_sont_saisies():
+    phrase = phrase_du_compteur(
+        _prevision(
+            paye_25=10.0, complementaires_10=6.0, complementaires_25=1.0,
+            seules_complementaires_saisies=True, solde_apres=1.0,
+        )
+    )
+    assert phrase.endswith(
+        "7 h saisies à la main, payées en heures complémentaires (dont 1 h à 25 %), "
+        "et 10 h à payer en heures sup."
+    )
+
+
 def test_les_heures_tapees_au_bulletin_sont_lues_par_la_prevision():
     saisie = HeuresComplementairesDeclarees(hc1=3.0, hc2=1.0).saisie_du_mois({"employee_id": "e"})
     assert complementaires_saisies([{"name": "Prime"}, saisie]) == (3.0, 1.0)
@@ -166,7 +179,7 @@ def _compteur(mois_a_10, mois_a_25=0.0, **plus):
     return {
         "solde_avant": 16.0, "heures_du_mois": 3.0, "paye_25": 0.0, "paye_50": 0.0,
         "complementaires_10": mois_a_10, "complementaires_25": mois_a_25, "semaines": [],
-        "temps_partiel": {"passage": None, "dixiemes": DIXIEMES, **plus},
+        "temps_partiel": {"regimes": {}, "dixiemes": DIXIEMES, **plus},
     }
 
 
@@ -197,7 +210,7 @@ def test_un_mois_d_avant_qui_a_paye_plus_a_10_perime_celui_ci(arriere_plan):
     assert perime["a_recalculer"] is True
     assert perime["raison_a_recalculer"].startswith("Le compteur de modulation a changé")
     # Saisies à la main : payées comme saisies, un mois d'avant n'y change rien.
-    assert _liste(_compteur(10.0), _compteur(20.0, saisies=True))["a_recalculer"] is False
+    assert _liste(_compteur(10.0), _compteur(20.0, saisies="toutes"))["a_recalculer"] is False
 
 
 def test_un_temps_plein_ne_change_pas(arriere_plan):

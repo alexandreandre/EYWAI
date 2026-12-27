@@ -7,9 +7,12 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ### Modifié
 - Compteur de modulation, temps partiel : les heures que le compteur paie sortent en « Heures complémentaires », à 10 % jusqu'au dixième du contrat compté sur la période de modulation, à 25 % au-delà (convention de la métallurgie, art. 117.2). Avant, elles sortaient en heures sup à 25 %, avec une réduction patronale qui n'est pas due.
-- Compteur de modulation, passage de temps plein à temps partiel : les heures faites à temps plein restent des heures sup à 25 %. Elles sont payées après les heures complémentaires.
-- Compteur de modulation, temps partiel : des heures complémentaires tapées au bulletin sont retirées du compteur, comme les heures sup.
+- Compteur de modulation, passage de temps plein à temps partiel, ou l'inverse : chaque heure garde le nom du contrat où elle a été faite (heure sup à temps plein, complémentaire à temps partiel). Celles du contrat en cours sont payées d'abord.
+- Compteur de modulation, temps partiel : des heures complémentaires tapées au bulletin sont retirées du compteur, comme les heures sup. Les heures sup que le compteur devait payer restent payées.
 - Avant la paie : le message du compteur dit « heures complémentaires » pour un temps partiel, avec la part à 25 %.
+
+- Compteur de modulation, fin de période ou départ : si des heures tapées à la main laissent un reste au compteur, une alerte du bulletin le dit. Avant, ce reste n'était ni payé ni signalé.
+- Compteur de modulation : corriger directement la quantité d'une ligne d'heures sup ou complémentaires affiche que le compteur ne suit pas, et renvoie vers « Heures du mois ».
 
 ### Corrigé
 - Prime d'ancienneté de la métallurgie : elle compte aussi les heures complémentaires du mois (art. 142, « varie avec l'horaire de travail »).

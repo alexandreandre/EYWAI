@@ -186,6 +186,25 @@ def _raison_du_compteur(ligne: Mapping[str, Any], code: str | None, compteur: bo
     return None
 
 
+#: Le compteur de modulation reporté paie ces lignes : les corriger une à une ne
+#: lui rend ni ne lui prend rien.
+ALERTE_COMPTEUR_NON_DEBITE = (
+    "Le compteur de modulation ne suit pas cette correction : les heures retirées ici n'y "
+    "reviennent pas, celles ajoutées n'en sortent pas. Pour qu'il suive, retirez la "
+    "correction et changez les « Heures du mois »."
+)
+_FAMILLES_DU_COMPTEUR = ("brut:heures_sup", "brut:heures_complementaires")
+
+
+def _alerte_du_compteur(data: Mapping[str, Any], ligne: Mapping[str, Any], code: str | None) -> str | None:
+    """Un avertissement, pas un blocage : la correction reste permise."""
+    correction = _dict(ligne.get("correction")) or {}
+    compte = _dict(data.get("modulation_account")) or {}
+    if correction.get("base") is None or not _dict(compte.get("compteur_reporte")):
+        return None
+    return ALERTE_COMPTEUR_NON_DEBITE if famille_du_code(code) in _FAMILLES_DU_COMPTEUR else None
+
+
 def lignes_corrigeables(payslip_data: Any) -> list[LigneCorrigeable]:
     """Chaque ligne du bulletin, son code, par quoi elle se corrige, et sa correction."""
     data = _donnees(payslip_data)
@@ -211,7 +230,8 @@ def lignes_corrigeables(payslip_data: Any) -> list[LigneCorrigeable]:
                 montant=_nombre(ligne.get(champ)),
                 correction=_dict(ligne.get("correction")),
                 valeur_calculee=_dict(ligne.get("valeur_calculee")),
-                alerte=alerte_valeur_de_martine(BLOC_BRUT, ligne.get("correction"), ligne.get("valeur_calculee")),
+                alerte=alerte_valeur_de_martine(BLOC_BRUT, ligne.get("correction"), ligne.get("valeur_calculee"))
+                or _alerte_du_compteur(data, ligne, code),
             )
         )
     cotisations = _lignes_de_cotisation(data)

@@ -176,6 +176,10 @@ def seuils_du_bulletin(fiche: Any, annee: int, mois: int) -> dict[date, float]:
 _TEMPS_PLEIN = 35.0
 
 
+def _est_partielle(duree: Optional[float]) -> bool:
+    return duree is not None and duree < _TEMPS_PLEIN - 0.01
+
+
 def temps_partiel_au_fil_des_mois(
     fiche: Any,
     annee: int,
@@ -184,43 +188,45 @@ def temps_partiel_au_fil_des_mois(
     entree: Optional[date] = None,
     sortie: Optional[date] = None,
 ) -> Optional[dict[str, Any]]:
-    """Le temps partiel du mois et des onze mois d'avant ; None à temps plein.
+    """Le temps partiel du mois et des onze mois d'avant ; None si le contrat est
+    resté à temps plein tout ce temps.
 
-    - `passage` : le jour du dernier passage de temps plein à temps partiel (texte
-      ISO), None s'il l'est depuis le début du contrat ;
+    - `regimes` : les passages d'un régime à l'autre depuis l'entrée
+      ({"2026-10-01": "partiel"}, {"2026-11-01": "plein"}) ; vide s'il est à temps
+      partiel depuis le début du contrat ;
     - `dixiemes` : par mois ({"2026-10": 12.1333}), le dixième des heures du
-      contrat, au prorata des jours entre l'entrée ou le passage et la sortie."""
+      contrat, sur les seuls jours à temps partiel entre l'entrée et la sortie."""
     if not isinstance(fiche, Mapping):
         return None
     fin = date(annee, mois, calendar.monthrange(annee, mois)[1])
-    duree = duree_au(fiche, fin)
-    if duree is None or duree >= _TEMPS_PLEIN - 0.01:
-        return None
-    passage = None
-    for entree_datee in durees_precedentes(_classification(fiche)):
+    regimes: dict[str, str] = {}
+    for entree_datee in reversed(durees_precedentes(_classification(fiche))):
         jour = date.fromisoformat(entree_datee["a_partir_du"])
-        if jour <= fin and entree_datee["duree_avant"] >= _TEMPS_PLEIN - 0.01:
-            passage = jour
-            break
-    if passage is not None and entree is not None and passage <= entree:
-        passage = None
-    debut = max((d for d in (passage, entree) if d is not None), default=None)
+        if jour > fin or (entree is not None and jour <= entree):
+            continue
+        partiel = _est_partielle(duree_au(fiche, jour))
+        if partiel != _est_partielle(entree_datee["duree_avant"]):
+            regimes[jour.isoformat()] = "partiel" if partiel else "plein"
+    if not regimes and not _est_partielle(duree_au(fiche, fin)):
+        return None
 
     dixiemes: dict[str, float] = {}
     a, m = annee, mois
     for _ in range(12):
         nb_jours = calendar.monthrange(a, m)[1]
         jours = [date(a, m, j) for j in range(1, nb_jours + 1)]
-        couverts = [
-            j for j in jours if (debut is None or j >= debut) and (sortie is None or j <= sortie)
+        durees = [
+            duree_au(fiche, j)
+            for j in jours
+            if (entree is None or j >= entree) and (sortie is None or j <= sortie)
         ]
-        if couverts:
-            heures_hebdo = sum(duree_au(fiche, j) or 0.0 for j in couverts) / nb_jours
-            dixiemes[f"{a:04d}-{m:02d}"] = round(heures_hebdo * 52 / 12 / 10, 4)
-        if debut is not None and debut >= jours[0]:
+        partielles = [d for d in durees if _est_partielle(d)]
+        if partielles:
+            dixiemes[f"{a:04d}-{m:02d}"] = round(sum(partielles) / nb_jours * 52 / 12 / 10, 4)
+        if entree is not None and entree >= jours[0]:
             break
         a, m = (a, m - 1) if m > 1 else (a - 1, 12)
-    return {"passage": passage.isoformat() if passage else None, "dixiemes": dixiemes}
+    return {"regimes": regimes, "dixiemes": dixiemes} if dixiemes else None
 
 
 def noter_changement_de_duree(
