@@ -372,7 +372,11 @@ def _au_nom_des_heures_complementaires(
             if cle in periode
         },
         "periode": min(periode),
-        "en_cours": temps_partiel.get("en_cours"),
+        **{
+            cle: temps_partiel.get(cle)
+            for cle in ("en_cours", "entree", "dernier_dixieme")
+            if temps_partiel.get(cle) is not None
+        },
     }
     partage = partager_les_heures_payees(
         {

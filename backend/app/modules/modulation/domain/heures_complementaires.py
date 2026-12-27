@@ -192,17 +192,33 @@ def _dernier_jour(mois: Mois) -> date:
 def _depuis_le_dernier_zero(
     avant: list[tuple[Mois, Mapping[str, Any]]], detail: Mapping[str, Any], partiel: Mapping[str, Any]
 ) -> list[tuple[Mois, Mapping[str, Any]]]:
-    """Les bulletins à relire pour séparer les réserves : depuis le premier
-    changement de régime, ou depuis le dernier mois ouvert sur un compteur à 0."""
+    """Les bulletins à relire pour séparer les réserves : depuis celui d'avant le
+    premier changement de régime (ce qui a bougé après lui est du nouveau régime),
+    ou depuis le dernier mois ouvert sur un compteur à 0."""
     passages = [jour for cle in partiel.get("regimes") or {} if (jour := _date(cle)) is not None]
     if not passages or abs(_h(detail.get("solde_avant"))) < 0.005:
         return []
     premier = min(passages)
-    utiles = [(m, d) for m, d in avant if m >= (premier.year, premier.month)]
+    depuis = sum(1 for m, _ in avant if m < (premier.year, premier.month))
+    utiles = avant[max(depuis - 1, 0):]
     for rang in range(len(utiles) - 1, -1, -1):
         if abs(_h(utiles[rang][1].get("solde_avant"))) < 0.005:
             return utiles[rang:]
     return utiles
+
+
+def _dixieme_des_heures_reprises(partiel: Mapping[str, Any], premier: str) -> float:
+    """Revenu à temps plein, un salarié peut avoir au compteur des heures faites à
+    temps partiel avant `premier`, le premier bulletin lu : elles ont au moins le
+    dixième d'un mois de cet horaire. 0 quand il n'y en a pas."""
+    if partiel.get("en_cours") != "plein":
+        return 0.0
+    passages = sorted((str(jour), regime) for jour, regime in (partiel.get("regimes") or {}).items())
+    if passages and passages[0][1] == "partiel":
+        depuis = passages[0][0][:7]
+    else:
+        depuis = str(partiel.get("entree") or "")
+    return _h(partiel.get("dernier_dixieme")) if depuis < premier else 0.0
 
 
 def partager_les_heures_payees(
@@ -213,25 +229,31 @@ def partager_les_heures_payees(
 
     `detail` : le compteur du mois (solde d'avant, heures, heures payées, semaines)
     et, sous `temps_partiel`, `dixiemes` ({"2026-10": 12.1333} : les mois à temps
-    partiel de la période), `regimes` (les passages de l'un à l'autre) et `periode`
-    (son premier mois). `details_d_avant` : le même détail des bulletins d'avant,
-    chaque heure payée sous son nom."""
+    partiel de la période), `regimes` (les passages de l'un à l'autre), `periode`
+    (son premier mois), `entree` (celui du contrat), `en_cours` et
+    `dernier_dixieme`. `details_d_avant` : le même détail des bulletins d'avant,
+    chaque heure payée sous son nom ; ceux d'un contrat d'avant ne comptent pas."""
     partiel = detail.get(CLE_TEMPS_PARTIEL) or {}
     dixiemes = {str(k): _h(v) for k, v in (partiel.get("dixiemes") or {}).items()}
     avant = sorted(
-        ((m, d) for m, d in details_d_avant if isinstance(d, Mapping) and m < mois),
+        (
+            (m, d)
+            for m, d in details_d_avant
+            if isinstance(d, Mapping) and m < mois and _cle(m) >= str(partiel.get("entree") or "")
+        ),
         key=lambda ligne: ligne[0],
     )
 
     debut = str(partiel.get("periode") or min(dixiemes, default=_cle(mois)))
     du_compte = [(m, d) for m, d in avant if _cle(m) >= debut]
     premier = _cle(du_compte[0][0]) if du_compte else _cle(mois)
-    ouverts = [h for cle, h in dixiemes.items() if cle >= premier]
-    if not ouverts and dixiemes:
-        # Revenu à temps plein avant le premier bulletin tenu ici : ses heures
-        # reprises ont au moins le dixième de son dernier mois à temps partiel.
-        ouverts = [dixiemes[max(dixiemes)]]
-    dixieme = round(sum(ouverts), 2)
+    dixieme = round(
+        max(
+            sum(h for cle, h in dixiemes.items() if cle >= premier),
+            _dixieme_des_heures_reprises(partiel, premier),
+        ),
+        2,
+    )
     deja_a_10 = round(sum(_h(d.get("complementaires_10")) for _, d in du_compte), 2)
     deja_payees = round(
         deja_a_10 + sum(_h(d.get("complementaires_25")) for _, d in du_compte), 2

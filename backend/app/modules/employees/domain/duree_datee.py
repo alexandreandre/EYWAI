@@ -188,14 +188,17 @@ def temps_partiel_au_fil_des_mois(
     entree: Optional[date] = None,
     sortie: Optional[date] = None,
 ) -> Optional[dict[str, Any]]:
-    """Le temps partiel du mois et des onze mois d'avant ; None si le contrat est
-    resté à temps plein tout ce temps.
+    """Le temps partiel du mois et des mois d'avant ; None si le contrat est à
+    temps plein depuis son début.
 
     - `regimes` : les passages d'un régime à l'autre depuis l'entrée
       ({"2026-10-01": "partiel"}, {"2026-11-01": "plein"}) ; vide s'il est à temps
       partiel depuis le début du contrat ;
-    - `dixiemes` : par mois ({"2026-10": 12.1333}), le dixième des heures du
-      contrat, sur les seuls jours à temps partiel entre l'entrée et la sortie ;
+    - `dixiemes` : par mois ({"2026-10": 12.1333}), sur ce mois et les onze d'avant,
+      le dixième des heures du contrat, sur les seuls jours à temps partiel entre
+      l'entrée et la sortie ;
+    - `dernier_dixieme` : celui d'un mois entier au dernier horaire à temps partiel ;
+    - `entree` : le mois d'entrée ("2026-09"), absent s'il n'est pas connu ;
     - `en_cours` : « partiel » ou « plein », au dernier jour du mois."""
     if not isinstance(fiche, Mapping):
         return None
@@ -227,10 +230,17 @@ def temps_partiel_au_fil_des_mois(
         if entree is not None and entree >= jours[0]:
             break
         a, m = (a, m - 1) if m > 1 else (a - 1, 12)
-    if not dixiemes:
-        return None
-    en_cours = "partiel" if _est_partielle(duree_au(fiche, fin)) else "plein"
-    return {"regimes": regimes, "dixiemes": dixiemes, "en_cours": en_cours}
+    derniere = duree_au(fiche, fin)
+    en_cours = "partiel" if _est_partielle(derniere) else "plein"
+    if en_cours == "plein":
+        derniere = duree_au(fiche, date.fromisoformat(max(regimes)) - timedelta(days=1))
+    return {
+        "regimes": regimes,
+        "dixiemes": dixiemes,
+        "dernier_dixieme": round(float(derniere or 0.0) * 52 / 12 / 10, 4),
+        "en_cours": en_cours,
+        **({"entree": f"{entree.year:04d}-{entree.month:02d}"} if entree is not None else {}),
+    }
 
 
 def noter_changement_de_duree(
