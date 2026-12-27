@@ -168,7 +168,9 @@ def _anomalies_fiche_dsn(
             emp.get("hire_date") and str(emp["hire_date"])[:10] <= fin
         ):
             continue
-        if emp.get("contract_end_date") and str(emp["contract_end_date"])[:10] < debut:
+        # Une fin avant l'entrée est une faute de frappe, pas un contrat fini : à dire.
+        entree, terme = (str(emp.get(c) or "")[:10] for c in ("hire_date", "contract_end_date"))
+        if terme and terme < debut and terme >= entree:
             continue
         manques = manques_fiche_dsn(emp)
         if not manques:

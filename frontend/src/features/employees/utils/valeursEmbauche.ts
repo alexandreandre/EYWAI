@@ -10,6 +10,7 @@
  */
 import type { ValeursEmbauche } from '@/api/employees';
 import type { CreateEmployeeFormValues } from '@/features/employees/components/createEmployeeFormSchema';
+import { porteUneDateDeFin } from '@/constants/contracts';
 import { nirAvecCle } from '@/lib/nir';
 
 export function mutuellesPourStatut(valeurs: ValeursEmbauche | null | undefined, statut: string): string[] {
@@ -129,6 +130,7 @@ export function libelleDErreur({ chemin, message }: ErreurDeChamp): string {
 }
 
 type Envoi = Record<string, unknown> & {
+  contract_type?: string;
   adresse?: { rue?: string; code_postal?: string; ville?: string } | null;
   coordonnees_bancaires?: { iban?: string; bic?: string } | null;
 };
@@ -148,6 +150,8 @@ export function champsFacultatifsPourEnvoi<T extends Envoi>(valeurs: T): T {
     date_naissance: texte(valeurs.date_naissance),
     lieu_naissance: texte(valeurs.lieu_naissance),
     nationalite: texte(valeurs.nationalite),
+    // Une date saisie pour un CDD, puis le type repassé en CDI : le champ n'est plus à l'écran.
+    contract_end_date: porteUneDateDeFin(valeurs.contract_type) ? texte(valeurs.contract_end_date) : null,
     adresse: adresseRemplie
       ? { rue: adresse!.rue!.trim(), code_postal: adresse!.code_postal!.trim(), ville: adresse!.ville!.trim() }
       : null,

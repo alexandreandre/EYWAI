@@ -88,7 +88,7 @@ export function normalizeContractType(value: string | null | undefined): string 
     return 'Apprentissage';
   }
   if (v.includes('convention de stage') || v === 'convention stage') return 'Stage';
-  if (v.includes('apprentissage')) return 'Apprentissage';
+  if (v.includes('apprenti')) return 'Apprentissage';
   if (v.includes('professionnalisation')) return 'Contrat de professionnalisation';
   if (v.includes('stage')) return 'Stage';
   if (v.includes('portage')) return 'Portage salarial';

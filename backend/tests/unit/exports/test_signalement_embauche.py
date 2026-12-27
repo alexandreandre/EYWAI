@@ -211,6 +211,22 @@ def test_affiliation_sans_contrat_dite(signaler):
     assert _raisons(rendu["avis"]) == {"DUPONT": SANS_AFFILIATION}
 
 
+def test_mutuelle_sans_contrat_dite_meme_quand_la_prevoyance_part(signaler):
+    une_seule = {
+        "mutuelle": {"adhesion": True},
+        "affiliations_psc": [
+            {"id_affiliation": "1", "id_contrat": "1", "option": "A"},
+            {"id_affiliation": "2", "option": "ISO"},
+        ],
+    }
+    rendu, texte = signaler([_fiche(specificites_paie=une_seule)])
+    assert _valeurs(texte, "S21.G00.70.013") == ["1"]
+    assert _raisons(rendu["avis"]) == {
+        "DUPONT": "une mutuelle ou une prévoyance sans numéro de contrat "
+        "n'est pas dans son signalement"
+    }
+
+
 def test_ce_qui_part_quand_meme_est_dit(signaler):
     rendu, _ = signaler(
         [
@@ -302,8 +318,12 @@ def test_siret_faux_arrete_le_fichier(signaler, monkeypatch):
         signaler([_fiche()])
 
 
-def test_ponctuation_collee_ecrite_comme_la_norme(signaler):
-    rendu, texte = signaler([_fiche(job_title="Chef d’équipe", lieu_naissance="L’ISLE (84)")])
+@pytest.mark.parametrize("apostrophe", ["’", "‘", "´", "`"])
+def test_ponctuation_collee_ecrite_comme_la_norme(signaler, apostrophe):
+    fiche = _fiche(
+        job_title=f"Chef d{apostrophe}équipe", lieu_naissance=f"L{apostrophe}ISLE (84)"
+    )
+    rendu, texte = signaler([fiche])
     assert rendu["exclus"] == []
     assert _valeurs(texte, "S21.G00.40.006") == ["Chef d'équipe"]
     assert _valeurs(texte, "S21.G00.30.007") == ["L'ISLE"]

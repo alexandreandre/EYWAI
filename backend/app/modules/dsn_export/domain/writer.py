@@ -155,7 +155,7 @@ FIN_DE_LIGNE = "\r\n"
 #: Ponctuation d'un texte collé ou saisi au téléphone, absente de l'ISO-8859-15 :
 #: le même signe, tel que la norme l'écrit.
 _PONCTUATION = str.maketrans(
-    {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...", "\u202f": " "}
+    {"’": "'", "‘": "'", "´": "'", "`": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...", "\u202f": " "}
 )
 RUB_TOTAL_LIGNES = "S90.G00.90.001"
 RUB_TOTAL_DECLARATIONS = "S90.G00.90.002"

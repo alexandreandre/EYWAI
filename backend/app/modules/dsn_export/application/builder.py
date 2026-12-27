@@ -31,6 +31,7 @@ from app.modules.dsn_export.domain.settings import (
 from app.modules.dsn_export.domain.contract_map import (
     anciennete_entreprise,
     debut_du_contrat,
+    fin_reprise_du_contrat,
     iso_to_dsn_date,
     map_codification_ue,
     map_contract_nature_to_dsn,
@@ -1012,18 +1013,6 @@ def build_etablissement(
     return etab
 
 
-def _fin_reprise_du_contrat(reprise: Dict[str, Any], date_debut: str) -> str:
-    """La date de fin reprise du cabinet, si elle ne précède pas le début du
-    contrat (JJMMAAAA) ; vide sinon."""
-    fin = iso_to_dsn_date(reprise.get("date_fin_contrat"))
-    try:
-        if fin and datetime.strptime(fin, "%d%m%Y") < datetime.strptime(date_debut, "%d%m%Y"):
-            return ""
-    except ValueError:
-        pass
-    return fin
-
-
 #: « 61 - Contrat de Professionnalisation » (S21.G00.40.008).
 DISPOSITIF_PROFESSIONNALISATION = "61"
 
@@ -1560,7 +1549,7 @@ def build_individu_from_payroll(
     # contrat », pas celui-ci (CCH-11 : la fin ne précède pas le début).
     date_fin_prev = iso_to_dsn_date(
         employee.get("contract_end_date") or employee.get("date_fin_contrat")
-    ) or _fin_reprise_du_contrat(reprise, date_debut)
+    ) or fin_reprise_du_contrat(reprise, date_debut)
     motif_recours = str(
         classification.get("motif_recours")
         or employee.get("motif_recours_cdd")

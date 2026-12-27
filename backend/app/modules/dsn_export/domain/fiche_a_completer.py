@@ -13,6 +13,11 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Dict, List, Optional
 
+from app.modules.dsn_export.domain.contract_map import (
+    debut_du_contrat,
+    fin_reprise_du_contrat,
+    iso_to_dsn_date,
+)
 from app.modules.dsn_export.domain.pays_naissance import commune_et_departement
 from app.modules.pcs_ese.domain.referentiel import code_valide
 
@@ -153,7 +158,7 @@ def manques_fiche_dsn(employee: Dict[str, Any]) -> List[ManqueFiche]:
         fin = (
             employee.get("contract_end_date")
             or employee.get("date_fin_contrat")
-            or reprise.get("date_fin_contrat")
+            or fin_reprise_du_contrat(reprise, iso_to_dsn_date(debut_du_contrat(employee)))
         )
         if not fin:
             manques.append(ManqueFiche(

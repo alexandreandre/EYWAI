@@ -1212,6 +1212,10 @@ def _avis_de_l_embauche(
     if "S21.G00.15.001," in texte and "S21.G00.70.013," not in texte:
         # Le signalement ne garde que les affiliations qui citent un contrat.
         avis.append("ni mutuelle ni prévoyance dans son signalement")
+    elif any(not str(a.get("id_contrat") or "").strip() for a in _affiliations(declaree)):
+        avis.append(
+            "une mutuelle ou une prévoyance sans numéro de contrat n'est pas dans son signalement"
+        )
     elif declaree.get("affiliations_psc_deduites"):
         # Un non-adhérent reçoit d'ordinaire la prévoyance seule (domain/affiliations.py).
         adherent = _collegue(declaree, entree.year, entree.month).adherent_mutuelle

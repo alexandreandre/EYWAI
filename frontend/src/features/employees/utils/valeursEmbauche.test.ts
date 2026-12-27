@@ -142,6 +142,14 @@ describe('champsFacultatifsPourEnvoi', () => {
     expect(envoi.adresse).toEqual({ rue: '1 rue de l’Essai', code_postal: '01300', ville: 'Belley' });
     expect(envoi.coordonnees_bancaires).toEqual({ iban: 'FR7630006000011234567890189', bic: 'AGRIFRPP' });
   });
+  it("n'envoie une date de fin que pour un contrat qui en a une à l'écran", () => {
+    const envoi = (contract_type: string, contract_end_date = '2027-02-28') =>
+      champsFacultatifsPourEnvoi({ contract_type, contract_end_date }).contract_end_date;
+    expect(envoi('CDD')).toBe('2027-02-28');
+    expect(envoi('Contrat de professionnalisation')).toBe('2027-02-28');
+    expect(envoi('CDI')).toBeNull();
+    expect(envoi('CDD', '')).toBeNull();
+  });
   it('complète de sa clé le NIR à 13 caractères repris de la DSN', () => {
     expect(champsFacultatifsPourEnvoi({ nir: '1 84 12 76 451 089' }).nir).toBe('184127645108946');
   });

@@ -105,6 +105,18 @@ def iso_to_dsn_date(value: Any) -> str:
     return ""
 
 
+def fin_reprise_du_contrat(reprise: Dict[str, Any], date_debut: str) -> str:
+    """La date de fin reprise du cabinet, si elle ne précède pas le début du
+    contrat ; vide sinon. Le début et le résultat sont en JJMMAAAA."""
+    fin = iso_to_dsn_date(reprise.get("date_fin_contrat"))
+    try:
+        if fin and datetime.strptime(fin, "%d%m%Y") < datetime.strptime(date_debut, "%d%m%Y"):
+            return ""
+    except ValueError:
+        pass
+    return fin
+
+
 def period_to_mois_principal(period: str) -> str:
     """YYYY-MM → 01mmaaaa."""
     year, month = period.split("-")

@@ -34,6 +34,7 @@ import {
 import {
   EMPTY_EMPLOYEE_CONTRACT_CONFIG,
   normalizeContractType,
+  porteUneDateDeFin,
   type EmployeeContractConfigValues,
 } from "@/constants/contracts";
 
@@ -372,7 +373,8 @@ export function useRecruitmentPageModel() {
         contract_type: data.contract_type,
         statut: data.statut,
         is_forfait_jour: Boolean(data.is_forfait_jour),
-        contract_end_date: data.contract_end_date?.trim() || undefined,
+        contract_end_date:
+          (porteUneDateDeFin(data.contract_type) && data.contract_end_date?.trim()) || undefined,
         date_debut_execution: data.date_debut_execution?.trim() || undefined,
         date_conclusion_contrat: data.date_conclusion_contrat?.trim() || undefined,
         maintien_regime_apprenti: Boolean(data.maintien_regime_apprenti),

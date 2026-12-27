@@ -45,7 +45,8 @@ describe('motif de recours et niveau de diplôme sur la fiche', () => {
     expect(valeurs.specificites_paie.dsn_reprise).toEqual({
       motif_recours: '02',
       niveau_diplome_prepare: '05',
-      date_fin_contrat: '',
+      // Celle du contrat : passer la fiche en apprentissage ne la fait pas disparaître.
+      date_fin_contrat: '2027-02-28',
     });
   });
 
@@ -124,6 +125,38 @@ describe('motif de recours et niveau de diplôme sur la fiche', () => {
     const payload = buildUpdatePayload(valeurs, employe);
     expect(payload.contract_end_date).toBe('2027-02-28');
     expect(payload.specificites_paie?.dsn_reprise).toEqual(repriseChargee);
+  });
+
+  it("une fin reprise d'un contrat d'avant l'entrée ne va pas sur le contrat", () => {
+    const perimee = { ...repriseChargee, date_fin_contrat: '31082025' };
+    for (const contract_type of ['Apprentissage', 'Contrat de professionnalisation']) {
+      const employe = fiche({
+        contract_type,
+        contract_end_date: null,
+        specificites_paie: { dsn_reprise: perimee },
+      });
+      const valeurs = buildDefaultValues(employe);
+      expect(valeurs.contract_end_date).toBe('');
+      expect(valeurs.specificites_paie.dsn_reprise.date_fin_contrat).toBe('');
+      const payload = buildUpdatePayload(valeurs, employe);
+      expect(payload.contract_end_date).toBeNull();
+      expect(payload.specificites_paie?.dsn_reprise).toEqual(perimee);
+    }
+  });
+
+  it("un CDD qui devient un apprentissage garde sa date de fin", () => {
+    const employe = fiche();
+    const valeurs = buildDefaultValues(employe);
+    valeurs.contract_type = 'Apprentissage';
+    expect(buildUpdatePayload(valeurs, employe).contract_end_date).toBe('2027-02-28');
+  });
+
+  it("un type sans champ de fin à l'écran garde la date enregistrée, sauf s'il change", () => {
+    const employe = fiche({ contract_type: 'Portage salarial' });
+    const valeurs = buildDefaultValues(employe);
+    expect(buildUpdatePayload(valeurs, employe).contract_end_date).toBe('2027-02-28');
+    valeurs.contract_type = 'CDI';
+    expect(buildUpdatePayload(valeurs, employe).contract_end_date).toBeNull();
   });
 
   it('un contrat de professionnalisation garde sa date de fin, un CDI la perd', () => {
