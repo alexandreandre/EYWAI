@@ -24,6 +24,7 @@ le mois suivant) : le bac à sable, lui, calcule exactement.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -33,9 +34,13 @@ from app.modules.payroll.application.empreinte_entrees_service import (
     EtatDuBulletin,
     VerdictBacASable,
 )
+from app.modules.payroll.domain.empreinte_entrees import empreinte_complementaire_stockee
 from tests.unit.payroll.test_valides_au_bac_a_sable import (  # noqa: F401 — fixtures
     CALENDRIERS,
+    COMPLEMENTS,
+    EMPLOYEE,
     JUIN_POSE,
+    _kwargs,
     _lectures,
     _lire,
     _lire_puis_verifier,
@@ -318,3 +323,147 @@ def test_un_brouillon_n_est_jamais_verifie_pour_sa_fiche():
     )[(2026, 5)]
     assert etat.a_recalculer is True
     assert etat.seulement_hors_du_mois is False
+
+
+# --- Une augmentation datée d'après le mois (27/12/2026) ---------------------------
+
+
+def _augmentation(jour, avant, apres):
+    return {"effective_date": jour, "ancien_salaire": {"valeur": avant}, "nouveau_salaire": {"valeur": apres}}
+
+
+def _brouillon_calcule_avec(historique):
+    complements = replace(COMPLEMENTS, historique_salaire=historique)
+    with patch.object(service, "lire_complements", return_value=complements):
+        data = service.poser_empreinte_complementaire_depuis_lectures({}, **_kwargs())
+    return {**_brouillon(), "empreinte_complementaire": empreinte_complementaire_stockee(data)}
+
+
+def _augmente(historique, salaire=2100, **fiche):
+    return _lectures(
+        employee={**EMPLOYEE, "salaire_de_base": {"valeur": salaire}, **fiche},
+        complements=replace(COMPLEMENTS, historique_salaire=historique),
+    )
+
+
+JANVIER = _augmentation("2026-01-01", 1900, 2000)
+JUIN = _augmentation("2026-06-01", 2000, 2100)
+
+
+@pytest.mark.parametrize("deja", [[], [JANVIER]], ids=["premiere-augmentation", "historique-existant"])
+def test_une_augmentation_datee_du_mois_suivant_est_verifiee_au_bac_a_sable(arriere_plan, deja):
+    """L'apprenti dont le salaire change au 01/12 : son brouillon d'octobre n'est
+    plus « À recalculer » à tort, et ses empreintes (fiche comprise) sont reposées."""
+    lectures = _augmente([*deja, JUIN])
+    avant, apres, _, poser = _lire_puis_verifier(
+        arriere_plan, lectures, _brouillon_calcule_avec(deja), verdict=VerdictBacASable(identique=True)
+    )
+    assert avant["a_verifier"] is True
+    assert apres["a_recalculer"] is False
+    reposees = poser.call_args.args[1]["empreinte_complementaire"]
+    a_jour, _, _ = _lire(
+        lectures,
+        {
+            **_brouillon(),
+            "empreinte_entrees": poser.call_args.args[1]["empreinte_entrees"],
+            "empreinte_complementaire": reposees,
+        },
+        verdict=None,
+    )
+    # Relu après un redémarrage du serveur : à jour, sans nouvelle vérification.
+    assert (a_jour["a_recalculer"], a_jour["a_verifier"]) == (False, False)
+    assert arriere_plan.taches == []
+
+
+def test_deux_augmentations_d_apres_le_mois(arriere_plan):
+    lectures = _augmente([JUIN, _augmentation("2026-07-01", 2100, 2200)], salaire=2200)
+    ligne, _, _ = _lire(lectures, _brouillon_calcule_avec([]), verdict=None)
+    assert ligne["a_verifier"] is True
+
+
+@pytest.mark.parametrize(
+    "lectures",
+    [
+        # La fiche a aussi changé d'autre chose que le salaire.
+        _augmente([JUIN], duree_hebdomadaire=30),
+        # Le salaire du mois lui-même est corrigé, une augmentation suit.
+        _augmente([_augmentation("2026-05-01", 1950, 2000), JUIN]),
+        # Augmentation datée du mois.
+        _augmente([_augmentation("2026-05-15", 2000, 2100)]),
+        # Salaire changé sans date connue.
+        _augmente([], salaire=2100),
+    ],
+    ids=["autre-changement", "salaire-du-mois-corrige", "datee-du-mois", "sans-historique"],
+)
+def test_ce_qui_touche_le_mois_reste_a_recalculer_tout_de_suite(arriere_plan, lectures):
+    ligne, _, _ = _lire(lectures, _brouillon_calcule_avec([]), verdict=None)
+    assert (ligne["a_recalculer"], ligne["a_verifier"]) == (True, False)
+    assert arriere_plan.taches == []
+
+
+def test_l_augmentation_et_le_planning_du_mois_changent_a_recalculer(arriere_plan):
+    lectures = replace(
+        _augmente([JUIN]),
+        calendriers=_avec((2026, 5), reel=[{"jour": 13, "type": "travail", "heures_faites": 8}]),
+    )
+    ligne, _, _ = _lire(lectures, _brouillon_calcule_avec([]), verdict=None)
+    assert ligne["a_recalculer"] is True
+    assert arriere_plan.taches == []
+
+
+def test_l_augmentation_et_le_planning_du_mois_suivant_changent_verifie(arriere_plan):
+    lectures = replace(_augmente([JUIN]), calendriers=JUIN_POSE)
+    ligne, _, _ = _lire(lectures, _brouillon_calcule_avec([]), verdict=None)
+    assert ligne["a_verifier"] is True
+
+
+def test_un_horaire_et_un_salaire_dates_d_apres_le_mois(arriere_plan):
+    """35 h puis 28 h au 01/06, salaire compris : mai garde ses 35 h, vérifié."""
+    trace = {"date": "2026-06-01", "anciens": {"S21.G00.41.007": "151.67"}}
+    durees = [{"a_partir_du": "2026-06-01", "duree_avant": 35.0, "temps_partiel_avant": False}]
+    classification = {"temps_travail_changement": trace, "durees_precedentes": durees}
+    avec = {
+        **EMPLOYEE,
+        "classification_conventionnelle": {"position": "200"},
+        "duree_hebdomadaire": 35.0,
+        "is_temps_partiel": False,
+    }
+    with patch.object(service, "lire_complements", return_value=COMPLEMENTS):
+        data = service.poser_empreinte_complementaire_depuis_lectures({}, **_kwargs(employee=avec))
+    ligne = {**_brouillon(), "empreinte_complementaire": empreinte_complementaire_stockee(data)}
+    fiche = {
+        **avec,
+        "classification_conventionnelle": {"position": "200", **classification},
+        "salaire_de_base": {"valeur": 1600},
+        "duree_hebdomadaire": 28,
+        "is_temps_partiel": True,
+    }
+    historique = replace(COMPLEMENTS, historique_salaire=[_augmentation("2026-06-01", 2000, 1600)])
+    lue, _, _ = _lire(_lectures(employee=fiche, complements=historique), ligne, verdict=None)
+    assert (lue["a_verifier"], lue["a_recalculer"]) == (True, None)
+
+
+def test_une_fiche_avec_des_lignes_numerotees(arriere_plan):
+    """L'empreinte de la fiche se prend mise en forme (sans les `id` des lignes) :
+    presque toutes les vraies fiches portent une ligne de prévoyance numérotée."""
+    prevoyance = {"adhesion": True, "lignes_specifiques": [{"id": "prev_1", "salarial": 0.0073}]}
+    avec = {**EMPLOYEE, "specificites_paie": {"prevoyance": prevoyance}}
+    with patch.object(service, "lire_complements", return_value=COMPLEMENTS):
+        data = service.poser_empreinte_complementaire_depuis_lectures({}, **_kwargs(employee=avec))
+    ligne = {**_brouillon(), "empreinte_complementaire": empreinte_complementaire_stockee(data)}
+    lectures = _augmente([JUIN], specificites_paie={"prevoyance": prevoyance})
+    lue, _, _ = _lire(lectures, ligne, verdict=None)
+    assert lue["a_verifier"] is True
+
+
+def test_l_augmentation_apres_un_horaire_date_deja_connu_du_calcul(arriere_plan):
+    """La trace de l'horaire daté était déjà sur la fiche au calcul."""
+    classification = {"temps_travail_changement": {"date": "2026-06-01", "anciens": {}}}
+    avec = {**EMPLOYEE, "classification_conventionnelle": classification}
+    with patch.object(service, "lire_complements", return_value=COMPLEMENTS):
+        data = service.poser_empreinte_complementaire_depuis_lectures({}, **_kwargs(employee=avec))
+    ligne = {**_brouillon(), "empreinte_complementaire": empreinte_complementaire_stockee(data)}
+    lue, _, _ = _lire(
+        _augmente([JUIN], classification_conventionnelle=classification), ligne, verdict=None
+    )
+    assert lue["a_verifier"] is True

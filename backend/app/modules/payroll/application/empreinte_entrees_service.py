@@ -23,6 +23,9 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 from app.modules.payroll.engine.valorisation_conges import CLE_VALORISATION_CONGES, parametres_de_valorisation
 from app.modules.payroll.engine.methode_retenue_absence import CLE_METHODE_RETENUE, parametres_de_retenue
 from app.modules.collective_agreements.domain.convention_datee import classification_du_mois
+from app.modules.dsn_export.domain.changement_temps_travail import (
+    CLE as CLE_CHANGEMENT_TEMPS_TRAVAIL,
+)
 from app.modules.employees.domain.duree_datee import (
     CLE_DUREES,
     fiche_du_mois as duree_du_mois_sur_la_fiche,
@@ -799,7 +802,7 @@ def complements_du_mois(
             "anciennete": _sans(complements.conges_anciennete),
         },
         "depart": _depart_du_mois(complements.sorties, bornes),
-        "salaire": _salaire_du_mois(complements.historique_salaire, year, month),
+        PARTIE_SALAIRE: _salaire_du_mois(complements.historique_salaire, year, month),
         "reglages_societe": _reglages_societe_du_mois(
             complements,
             employee=employee,
@@ -847,6 +850,10 @@ PARTIE_PLANNING_DU_MOIS = "planning_du_mois"
 
 #: Les parties qu'un changement du planning d'à côté fait bouger.
 _PARTIES_DU_PLANNING = frozenset({"calendriers", "absences"})
+
+
+#: L'historique de salaire du mois (`_salaire_du_mois`).
+PARTIE_SALAIRE = "salaire"
 
 
 def planning_du_mois(entrees: Mapping[str, Any], year: int, month: int) -> dict[str, Any]:
@@ -1017,7 +1024,8 @@ class EtatDuBulletin:
     #: la requête : ni « À recalculer » ni à jour tant que le verdict n'est pas là.
     verification_en_cours: bool = False
     #: Seuls le planning ou les absences hors du mois et de sa fenêtre ont changé
-    #: (`planning_du_mois` identique) : un brouillon est vérifié au bac à sable.
+    #: (`planning_du_mois` identique), ou un salaire daté d'après le mois : un
+    #: brouillon est vérifié au bac à sable.
     seulement_hors_du_mois: bool = False
     #: Ce que le bulletin a posé au compteur de modulation n'y est plus : à
     #: recalculer, même si ses montants sont justes (pas de bac à sable).
@@ -1146,6 +1154,67 @@ def _mouvement_perdu(
     return abs(posees - dites) >= 0.005
 
 
+def _seul_un_salaire_d_apres_a_change(
+    lectures: LecturesEmpreinte,
+    annee: int,
+    mois: int,
+    stockees: Mapping[str, str],
+    changees: Iterable[str],
+) -> bool:
+    """Sur la fiche et l'historique, rien n'a changé qu'un salaire daté d'après le mois.
+
+    La fiche porte le salaire d'aujourd'hui : une augmentation au 01/12 ou au
+    01/01 mettait « À recalculer » le brouillon d'octobre, qui paie pourtant le
+    salaire d'octobre (LEWIS, 27/12/2026 ; toutes les augmentations de janvier
+    feraient de même). On remet sur la fiche chaque salaire de l'historique : si
+    l'un d'eux redonne l'empreinte du calcul, seul le salaire y a bougé. Le bac à
+    sable tranche ensuite au centime.
+    """
+    touchees = set(changees) & {PARTIE_FICHE, PARTIE_SALAIRE}
+    if not touchees or lectures.complements is None:
+        return False
+    fin = date(annee, mois, calendar.monthrange(annee, mois)[1])
+    historique = lectures.complements.historique_salaire
+    dates = [(jour, row) for row in historique if (jour := _jour(row.get("effective_date")))]
+    apres = [row for jour, row in dates if jour > fin]
+    if not apres:
+        return False
+    if PARTIE_SALAIRE in touchees:
+        if len(apres) != len(dates):
+            # Un salaire daté du mois ou d'avant : l'historique lu par ce mois ne
+            # dépend pas des suivants, il a donc vraiment changé.
+            return False
+        d_avant = [None, *(row.get("ancien_salaire") for row in apres)]
+        if stockees.get(PARTIE_SALAIRE) not in {
+            empreinte_partie({"ancien_salaire_suivant": valeur}) for valeur in d_avant
+        }:
+            return False
+    if PARTIE_FICHE in touchees:
+        fiches = [dict(lectures.employee)]
+        classification = lectures.employee.get("classification_conventionnelle")
+        if isinstance(classification, Mapping):
+            # Un nouvel horaire daté d'après le mois (12 h puis 4,8 h au 01/01) laisse
+            # aussi sa trace pour la DSN, qu'aucun calcul ne lit : la fiche du calcul
+            # l'avait déjà, ou pas encore.
+            trace = classification.get(CLE_CHANGEMENT_TEMPS_TRAVAIL)
+            jour = _jour(trace.get("date")) if isinstance(trace, Mapping) else None
+            if jour is not None and jour > fin:
+                sans_trace = {
+                    cle: v for cle, v in classification.items() if cle != CLE_CHANGEMENT_TEMPS_TRAVAIL
+                }
+                fiches.append({**fiches[0], "classification_conventionnelle": sans_trace})
+        salaires = [row.get(cle) for _, row in dates for cle in ("ancien_salaire", "nouveau_salaire")]
+        # Mise en forme comprise (`construire_entrees`) : c'est elle qui est hachée.
+        essais = (
+            construire_entrees({"fiche": _fiche({**fiche, "salaire_de_base": valeur}, annee, mois)})
+            for fiche in fiches
+            for valeur in salaires
+        )
+        if not any(empreinte_partie(e["fiche"]) == stockees.get(PARTIE_FICHE) for e in essais):
+            return False
+    return True
+
+
 def _etats_par_mois(
     lectures: LecturesEmpreinte | None, lignes: Iterable[Mapping[str, Any]]
 ) -> dict[tuple[int, int], EtatDuBulletin]:
@@ -1208,11 +1277,22 @@ def _etats_par_mois(
             if valide:
                 changees = tuple(p for p in changees if p not in _PARTIES_IGNOREES_SI_VALIDE)
             entrees_changees: bool | None = bool(changees)
+            du_salaire = set(changees) & {PARTIE_FICHE, PARTIE_SALAIRE}
+            du_reste = set(changees) - du_salaire
             hors_du_mois = (
                 bool(changees)
-                and PARTIE_PLANNING_DU_MOIS in stockees
-                and PARTIE_PLANNING_DU_MOIS in parties
-                and set(changees) <= _PARTIES_DU_PLANNING
+                and (
+                    not du_reste
+                    or (
+                        PARTIE_PLANNING_DU_MOIS in stockees
+                        and PARTIE_PLANNING_DU_MOIS in parties
+                        and du_reste <= _PARTIES_DU_PLANNING
+                    )
+                )
+                and (
+                    not du_salaire
+                    or _seul_un_salaire_d_apres_a_change(lectures, annee, mois, stockees, changees)
+                )
             )
         else:
             # Bulletin d'avant elle : l'empreinte d'entrée seule, comme avant.
@@ -1287,7 +1367,8 @@ def _parties_du_mois(
 # seuls le planning ou les absences d'à côté ont bougé). Un changement du mois
 # lui-même — le cas courant, la gestionnaire corrige son mois — le rend « À
 # recalculer » tout de suite, sans bac à sable. Pendant la vérification, sa
-# validation attend le verdict (`raisons_de_ne_pas_valider`).
+# validation attend le verdict (`raisons_de_ne_pas_valider`). Même règle pour une
+# augmentation datée d'après le mois (`_seul_un_salaire_d_apres_a_change`, 27/12).
 
 
 @dataclass(frozen=True)
@@ -1536,12 +1617,14 @@ def _verifier_les_valides(
                 if persister and ecritures_permises() and ligne.get("id"):
                     # Les parties qu'un validé ignore (fiche, réglages société)
                     # gardent leur empreinte d'origine : rien n'est dit sur elles.
+                    # Un brouillon n'ignore rien : toutes sont celles d'aujourd'hui.
+                    valide = str(ligne.get("status") or "") == "valide"
                     parties = {
                         **stockees,
                         **{
                             nom: valeur
                             for nom, valeur in actuelles.items()
-                            if not (nom in _PARTIES_IGNOREES_SI_VALIDE and nom in stockees)
+                            if not (valide and nom in _PARTIES_IGNOREES_SI_VALIDE and nom in stockees)
                         },
                     }
                     ecriture = (
