@@ -1,4 +1,5 @@
-"""Ce que le bulletin paiera en heures sup, au compteur de modulation reporté.
+"""Ce que le bulletin paiera en heures sup (ou en heures complémentaires, pour un
+temps partiel), au compteur de modulation reporté.
 
 L'écran d'avant paie comptait les heures faites au-delà du planning, jour par
 jour, sans retirer les jours en dessous ni ce qui part au compteur : chez
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -41,15 +42,26 @@ class PrevisionCompteur:
     plafond: float | None
     #: Dernier bulletin du contrat : tout le solde positif est payé.
     sortie: bool
-    #: Heures sup saisies à la main : elles seules sont payées.
+    #: Heures saisies à la main : elles seules sont payées.
     heures_saisies: bool
     #: Dernier mois de la période de modulation : solde payé, manque effacé.
     fin_de_periode: bool = False
     manque_efface: float = 0.0
+    #: Temps partiel : payées en heures complémentaires (à 10 %, à 25 %).
+    complementaires_10: float = 0.0
+    complementaires_25: float = 0.0
+
+    @property
+    def heures_sup(self) -> float:
+        return round(self.paye_25 + self.paye_50, 2)
+
+    @property
+    def complementaires(self) -> float:
+        return round(self.complementaires_10 + self.complementaires_25, 2)
 
     @property
     def paye(self) -> float:
-        return round(self.paye_25 + self.paye_50, 2)
+        return round(self.heures_sup + self.complementaires, 2)
 
 
 def societe_au_compteur_reporte(company_id: str) -> bool:
@@ -79,6 +91,7 @@ def prevoir_le_compteur(
     from app.modules.employees.application.contrat_du_mois import (
         fiche_du_mois,
         seuils_dates_du_mois,
+        temps_partiel_du_mois,
     )
     from app.modules.modulation.application.payroll_hook import (
         bilan_du_compteur_reporte,
@@ -120,6 +133,7 @@ def prevoir_le_compteur(
         return None
     # La fiche du mois et la date de sortie, comme au bulletin (seuils datés compris).
     seuils_dates = seuils_dates_du_mois(fiche, year, month, None)
+    fiche_entiere = fiche
     fiche = fiche_du_mois(fiche, year, month, None)
     fiche = {**fiche, "exit_last_working_day": resolve_date_sortie(fiche)}
     duree_hebdo = float(fiche.get("duree_hebdomadaire") or 0.0)
@@ -145,6 +159,7 @@ def prevoir_le_compteur(
     if fenetre is None:
         fenetre = resoudre_fenetre_variables(str(company_id), year, month)
     fin = fin_au_depart(fenetre.fin, year, month, resolve_date_sortie(fiche))
+    contrat = bornes_du_contrat(debut_du_contrat_en_cours(fiche), resolve_date_sortie(fiche))
     bilan = bilan_du_compteur_reporte(
         company_id,
         employee_id,
@@ -152,17 +167,19 @@ def prevoir_le_compteur(
         jours.reels,
         (fenetre.debut, fin),
         duree_hebdo,
-        contrat=bornes_du_contrat(
-            debut_du_contrat_en_cours(fiche), resolve_date_sortie(fiche)
-        ),
+        contrat=contrat,
         settings=reglages,
         duree_par_lundi=seuils_dates,
+        temps_partiel=temps_partiel_du_mois(
+            fiche_entiere, year, month, entree=contrat[0], sortie=contrat[1]
+        ),
     )
     if bilan is None:
         return None
 
     saisies = variables_du_bulletin(supabase, employee_id, year, month, None).data
     heures_declarees = heures_sup_saisies(heures_sup_saisies_du_mois(saisies))
+    complementaires_declarees = complementaires_saisies(saisies)
     compteur, plafond = compteur_reporte_du_mois(
         employee_id,
         year,
@@ -170,6 +187,7 @@ def prevoir_le_compteur(
         reglages,
         bilan,
         heures_declarees=heures_declarees,
+        complementaires_declarees=complementaires_declarees,
     )
     return PrevisionCompteur(
         solde_avant=compteur.solde_avant,
@@ -179,10 +197,26 @@ def prevoir_le_compteur(
         solde_apres=compteur.solde_apres,
         plafond=plafond,
         sortie=bool(bilan.get("sortie")),
-        heures_saisies=heures_declarees is not None,
+        heures_saisies=heures_declarees is not None
+        or (compteur.temps_partiel is not None and complementaires_declarees is not None),
         fin_de_periode=compteur.fin_de_periode,
         manque_efface=compteur.manque_efface,
+        complementaires_10=compteur.complementaires_10,
+        complementaires_25=compteur.complementaires_25,
     )
+
+
+def complementaires_saisies(lignes: Iterable[Mapping[str, Any]] | None) -> tuple[float, float] | None:
+    """Les heures complémentaires tapées au bulletin, rangées comme par lui."""
+    from app.modules.payroll.engine.corrections_manuelles import (
+        heures_complementaires_declarees,
+        ranger_heures_complementaires,
+    )
+
+    rangees: dict[str, Any] = {}
+    for ligne in lignes or []:
+        ranger_heures_complementaires(ligne, rangees)
+    return heures_complementaires_declarees(rangees)
 
 
 def prevoir_les_compteurs(
@@ -230,6 +264,23 @@ def _h(valeur: float) -> str:
     return f"{'−' if valeur < 0 else ''}{texte} h"
 
 
+def _payees_en(prevision: PrevisionCompteur, entre: str) -> str:
+    """« 5 h à payer en heures sup (dont 1 h à 50 %) et 3 h en heures
+    complémentaires (dont 1 h à 25 %) » ; `entre` : « à payer », « saisies… »."""
+    morceaux = []
+    if prevision.heures_sup > 0 or prevision.complementaires <= 0:
+        texte = f"{_h(prevision.heures_sup)}{entre} en heures sup"
+        if prevision.paye_50 > 0:
+            texte += f" (dont {_h(prevision.paye_50)} à 50 %)"
+        morceaux.append(texte)
+    if prevision.complementaires > 0:
+        texte = f"{_h(prevision.complementaires)}{'' if morceaux else entre} en heures complémentaires"
+        if prevision.complementaires_25 > 0:
+            texte += f" (dont {_h(prevision.complementaires_25)} à 25 %)"
+        morceaux.append(texte)
+    return " et ".join(morceaux)
+
+
 def phrase_du_compteur(prevision: PrevisionCompteur) -> str:
     """Ce que le bulletin fera des heures du mois, en clair."""
     mois = prevision.heures_du_mois
@@ -239,11 +290,9 @@ def phrase_du_compteur(prevision: PrevisionCompteur) -> str:
         f"{variation} sur la période, {_h(prevision.solde_apres)} ensuite"
     )
     if prevision.heures_saisies:
-        paye = f"{_h(prevision.paye)} saisies à la main, payées en heures sup"
+        paye = _payees_en(prevision, " saisies à la main, payées")
     elif prevision.paye > 0:
-        paye = f"{_h(prevision.paye)} à payer en heures sup"
-        if prevision.paye_50 > 0:
-            paye += f" (dont {_h(prevision.paye_50)} à 50 %)"
+        paye = _payees_en(prevision, " à payer")
         if prevision.sortie:
             paye += ", tout le compteur étant payé au départ"
         elif prevision.fin_de_periode:

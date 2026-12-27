@@ -226,7 +226,8 @@ def _explication_metallurgie(
         reference_legale = HEURES_MOIS_DUREE_LEGALE
         reference = float(temps_detail.get("reference") or 0.0)
         heures_sup = float(temps_detail.get("heures_sup_majorees") or 0.0)
-        present = float(temps_detail.get("temps_retenu") or 0.0) - heures_sup
+        complementaires = float(temps_detail.get("heures_complementaires") or 0.0)
+        present = float(temps_detail.get("temps_retenu") or 0.0) - heures_sup - complementaires
         quotite = float(temps_detail.get("quotite") or 1.0)
         majoration = float(temps_detail.get("majoration_contrat") or 1.0)
         part_payee = present / reference if reference > 0 else 0.0
@@ -243,7 +244,9 @@ def _explication_metallurgie(
             )
         if heures_sup > 0.005:
             morceaux.append(f"+ {_nombre_fr(heures_sup)} h (heures sup du mois majorées)")
-        if abs(base + en_plus - non_paye + heures_sup - total) <= 0.01 and len(morceaux) > 1:
+        if complementaires > 0.005:
+            morceaux.append(f"+ {_nombre_fr(complementaires)} h (heures complémentaires du mois)")
+        if abs(base + en_plus - non_paye + heures_sup + complementaires - total) <= 0.01 and len(morceaux) > 1:
             detail = " ".join(morceaux) + f" = {_nombre_fr(total)} h"
         else:
             detail = f"{_nombre_fr(total)} h"
@@ -489,6 +492,9 @@ def calculer_ligne_prime_anciennete(
             # (plasturgie : pourcentage d'un salaire de base qui porte déjà les heures sup
             # structurelles), elle les compterait deux fois (relecture du 11/12/2026).
             temps_du_mois = replace(temps_du_mois, majoration_contrat=1.0)
+        if not est_prime_metallurgie(regles_prime) and temps_du_mois.heures_complementaires:
+            # « Varie avec l'horaire de travail » : art. 142 de la métallurgie, elle seule.
+            temps_du_mois = replace(temps_du_mois, heures_complementaires=0.0)
         # La prime d'un mois travaillé (plein mois × quotité du temps partiel ou du
         # forfait réduit, × majoration du contrat au-delà de 35 h) entre dans l'assiette de l'indemnité d'activité
         # partielle (R5122-18 ; `activite_partielle.indemnite_avec_la_prime`),
@@ -549,12 +555,20 @@ def calculer_ligne_prime_anciennete(
         maladie_si_maintien=prorata_cfg["maladie_si_maintien"],
     )
 
+    # Les heures complémentaires montent aussi la prime. Le libellé ne les nomme pas :
+    # la DSN lirait la prime comme des heures payées ; l'explication les dit.
+    part_complementaires = 0.0
+    if temps_detail.get("heures_complementaires") and temps_du_mois is not None:
+        part_complementaires = float(temps_detail["heures_complementaires"]) / float(
+            temps_du_mois.reference_heures_sup or temps_du_mois.reference
+        )
+
     libelle, quantite, taux_affichage = _presentation(
         plein_mois,
         montant_final,
         ratio,
         au_prorata=ratio_du_temps_seul < 1.0 - 1e-6,
-        heures_sup=ratio > max(ratio_du_temps_seul, 0.0) + 1e-6,
+        heures_sup=ratio - part_complementaires > max(ratio_du_temps_seul, 0.0) + 1e-6,
     )
 
     ligne: dict[str, Any] = {

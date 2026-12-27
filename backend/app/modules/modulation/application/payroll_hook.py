@@ -44,6 +44,9 @@ class ModulationPayrollResult:
     #: Compteur de modulation reporté : le détail du mois (solde d'avant, heures
     #: du mois, payées, solde d'après, semaines) ; None dans les autres modes.
     compteur_reporte: dict[str, Any] | None = None
+    #: Temps partiel au compteur reporté : les heures complémentaires à payer
+    #: (`hc1`, `hc2`) et leur compte sur la période (`dixieme`, `payees`).
+    complementaires: dict[str, float] | None = None
 
 
 def _monday_of_week(d: date) -> date:
@@ -210,12 +213,16 @@ def bilan_du_compteur_reporte(
     contrat: tuple[date | None, date | None] = (None, None),
     settings: ModulationSettings | None = None,
     duree_par_lundi: Mapping[date, float] | None = None,
+    temps_partiel: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Le bilan des semaines de la fenêtre pour le compteur de modulation
     reporté, sous la forme des saisies du mois ; None hors de ce mode (rien ne
     change alors). Le temps partiel y est, comme chez la RH de Cartol (voir
     `s_applique_au_compteur_reporte`) ; celui qui n'a pas de modulation porte
-    la règle « toujours payées » sur sa fiche : heures complémentaires."""
+    la règle « toujours payées » sur sa fiche : heures complémentaires.
+
+    `temps_partiel` (`temps_partiel_du_mois`) : le bilan le porte, et le compteur
+    paie alors des heures complémentaires au lieu d'heures sup."""
     if not company_id or not employee_id:
         return None
     from app.modules.modulation.domain.compteur_reporte import (
@@ -246,6 +253,10 @@ def bilan_du_compteur_reporte(
         # (Quadra : « SOLDE MODUL. = 00H » au départ) ; un solde négatif n'est
         # pas retenu.
         bilan["sortie"] = sortie.isoformat()
+    if temps_partiel is not None:
+        from app.modules.modulation.domain.heures_complementaires import CLE_TEMPS_PARTIEL
+
+        bilan[CLE_TEMPS_PARTIEL] = dict(temps_partiel)
     return bilan
 
 
@@ -268,11 +279,17 @@ def compteur_reporte_du_mois(
     bilan: dict[str, Any],
     *,
     heures_declarees: tuple[float, float] | None,
+    complementaires_declarees: tuple[float, float] | None = None,
 ) -> tuple[Any, float | None]:
     """Le compteur de modulation reporté du mois et son plafond : solde d'avant
     (mouvements hors paie du mois), heures du bilan des semaines, plafond du
     salarié. Lecture seule : le bulletin l'écrit ensuite, l'écran d'avant paie
-    s'en sert pour dire ce qui sera payé (une seule fonction pour les deux)."""
+    s'en sert pour dire ce qui sera payé (une seule fonction pour les deux).
+
+    Temps partiel : les heures payées portent leur nom, heures complémentaires à
+    10 % puis 25 % (`domain/heures_complementaires.py`). Saisies à la main
+    (heures sup, ou `complementaires_declarees`), elles sont payées telles
+    quelles et le compteur garde le reste."""
     from app.modules.modulation.domain.compteur_reporte import (
         compteur_du_mois,
         fin_de_periode_de_modulation,
@@ -292,17 +309,98 @@ def compteur_reporte_du_mois(
         plafond = None
     else:
         plafond = float(settings.max_account_balance_hours or 0.0)
+    temps_partiel = bilan.get("temps_partiel")
+    impose = heures_declarees
+    if temps_partiel is not None and complementaires_declarees is not None:
+        sup = heures_declarees or (0.0, 0.0)
+        impose = (sup[0] + sum(complementaires_declarees), sup[1])
     compteur = compteur_du_mois(
         solde_avant,
         float(bilan.get("heures_25") or 0.0),
         float(bilan.get("heures_50") or 0.0),
         plafond,
-        paye_impose=heures_declarees,
+        paye_impose=impose,
         semaines=list(bilan.get("semaines") or []),
         # Au départ, le plafond à 0 paie déjà tout : la fin de période n'y change rien.
         fin_de_periode=fin_de_periode_de_modulation(year, month, settings),
     )
+    if temps_partiel is not None:
+        compteur = _au_nom_des_heures_complementaires(
+            compteur,
+            employee_id,
+            (year, month),
+            settings,
+            temps_partiel,
+            saisies=impose is not None,
+            complementaires_declarees=complementaires_declarees,
+        )
     return compteur, plafond
+
+
+def _au_nom_des_heures_complementaires(
+    compteur: Any,
+    employee_id: str,
+    mois: tuple[int, int],
+    settings: ModulationSettings,
+    temps_partiel: Mapping[str, Any],
+    *,
+    saisies: bool,
+    complementaires_declarees: tuple[float, float] | None,
+) -> Any:
+    """Le compteur d'un temps partiel, ses heures payées partagées entre heures
+    sup et heures complémentaires ; `temps_partiel` garde de quoi le refaire."""
+    from app.modules.modulation.domain.heures_complementaires import (
+        CLE_TEMPS_PARTIEL,
+        mois_de_la_periode,
+        partager_les_heures_payees,
+    )
+
+    periode = mois_de_la_periode(*mois, settings)
+    compte = {
+        "passage": temps_partiel.get("passage"),
+        "dixiemes": {
+            cle: heures
+            for cle, heures in (temps_partiel.get("dixiemes") or {}).items()
+            if cle in periode
+        },
+    }
+    partage = partager_les_heures_payees(
+        {
+            "solde_avant": compteur.solde_avant,
+            "heures_du_mois": compteur.heures_du_mois,
+            "paye_25": compteur.paye_25,
+            "paye_50": compteur.paye_50,
+            "semaines": compteur.semaines,
+            CLE_TEMPS_PARTIEL: compte,
+        },
+        mois,
+        repo.list_compteurs_des_bulletins(employee_id),
+    )
+    compte.update(
+        {
+            "dixieme": partage.dixieme,
+            "deja_a_10": partage.deja_a_10,
+            "deja_payees": partage.deja_payees,
+            "temps_plein_restant": partage.temps_plein_restant,
+        }
+    )
+    if saisies:
+        a_10, a_25 = complementaires_declarees or (0.0, 0.0)
+        return replace(
+            compteur,
+            paye_25=round(compteur.paye_25 - a_10 - a_25, 2),
+            complementaires_10=round(a_10, 2),
+            complementaires_25=round(a_25, 2),
+            temps_partiel={**compte, "saisies": True},
+        )
+    return replace(
+        compteur,
+        paye_25=partage.heures_sup_25,
+        paye_50=partage.heures_sup_50,
+        complementaires_10=partage.complementaires_10,
+        complementaires_25=partage.complementaires_25,
+        temps_partiel=compte,
+    )
 
 
 def _appliquer_le_compteur_reporte(
@@ -317,13 +415,15 @@ def _appliquer_le_compteur_reporte(
     persister: bool,
     bornes_variables: tuple[date, date] | None,
     heures_declarees: tuple[float, float] | None,
+    complementaires_declarees: tuple[float, float] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], ModulationPayrollResult]:
     """Compteur de modulation reporté (`domain/compteur_reporte.py`).
 
     Les heures sup (ou complémentaires, temps partiel) du planning et les
     manques de la semaine sortent du calendrier de la fenêtre : le compteur
     les porte, heure pour heure. Ce qui
-    dépasse le plafond est payé, par les saisies du mois (25 %, 50 %). Un seul
+    dépasse le plafond est payé, par les saisies du mois (heures sup à 25 % et
+    50 % ; heures complémentaires à 10 % et 25 % pour un temps partiel). Un seul
     mouvement de paie par mois : la variation du compteur (crédit, ou
     ajustement s'il baisse). Les repos de modulation pris ne se débitent pas :
     ils sont déjà un écart négatif de leur semaine."""
@@ -338,7 +438,13 @@ def _appliquer_le_compteur_reporte(
         )
 
     compteur, plafond = compteur_reporte_du_mois(
-        employee_id, year, month, settings, bilan, heures_declarees=heures_declarees
+        employee_id,
+        year,
+        month,
+        settings,
+        bilan,
+        heures_declarees=heures_declarees,
+        complementaires_declarees=complementaires_declarees,
     )
     semaines = list(bilan.get("semaines") or [])
     calendrier = [
@@ -365,6 +471,23 @@ def _appliquer_le_compteur_reporte(
             else {}
         ),
     }
+    complementaires = None
+    if compteur.temps_partiel is not None:
+        # Rien de plus au détail d'un temps plein.
+        detail.update(
+            {
+                "complementaires_10": compteur.complementaires_10,
+                "complementaires_25": compteur.complementaires_25,
+                "temps_partiel": compteur.temps_partiel,
+            }
+        )
+        a_payer = round(compteur.complementaires_10 + compteur.complementaires_25, 2)
+        complementaires = {
+            "hc1": compteur.complementaires_10,
+            "hc2": compteur.complementaires_25,
+            "dixieme": compteur.temps_partiel["dixieme"],
+            "payees": round(compteur.temps_partiel["deja_payees"] + a_payer, 2),
+        }
     from app.modules.modulation.domain.compteur_reporte import fin_de_periode_de_modulation
 
     if plafond is None and fin_de_periode_de_modulation(year, month, settings):
@@ -409,6 +532,7 @@ def _appliquer_le_compteur_reporte(
             regle=REGLE_COMPTEUR_REPORTE,
             declaration_restante=(compteur.paye_25, compteur.paye_50),
             compteur_reporte=detail,
+            complementaires=complementaires,
         ),
     )
 
@@ -425,6 +549,7 @@ def apply_modulation_hour_account_to_calendar(
     majorations: dict[str, float] | None = None,
     heures_declarees: tuple[float, float] | None = None,
     bilan_des_semaines: dict[str, Any] | None = None,
+    complementaires_declarees: tuple[float, float] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], ModulationPayrollResult]:
     """Met au compteur de récupération les heures sup du mois que la paie ne
     paie pas, à l'équivalent majoré (spec 2026-11-05-heures-de-recuperation).
@@ -432,7 +557,9 @@ def apply_modulation_hour_account_to_calendar(
     - `bornes_variables` : la fenêtre où la paie compte les heures sup ;
     - `majorations` : les taux du barème de la société (25 % / 50 % à défaut) ;
     - `heures_declarees` : heures sup saisies à la main (25 %, 50 %), qui font foi
-      sur le planning ; ce qu'il en reste à payer revient dans le résultat.
+      sur le planning ; ce qu'il en reste à payer revient dans le résultat ;
+    - `complementaires_declarees` : heures complémentaires saisies à la main
+      (premier et second palier), lues au compteur de modulation reporté.
     `persister=False` (bac à sable) : même calcul, aucun mouvement écrit.
     La règle des heures sup est celle du salarié s'il en a une (alternants).
     """
@@ -453,6 +580,7 @@ def apply_modulation_hour_account_to_calendar(
             persister=persister,
             bornes_variables=bornes_variables,
             heures_declarees=heures_declarees,
+            complementaires_declarees=complementaires_declarees,
         )
     calendrier_d_origine = calendrier_etendu
 

@@ -37,6 +37,7 @@ from app.modules.payroll.engine.temps_travail_mois import (
     quotite_heures,
     reference_heures_du_contrat,
 )
+from app.modules.modulation.domain.heures_complementaires import complementaires_du_compteur
 from app.shared.domain.absence_calendar import ABSENCE_TYPE_TO_CALENDAR_TYPE
 from app.shared.domain.absences_de_la_reprise import absence_laissee_par_la_reprise
 from app.modules.payroll.engine.codes_des_lignes import BLOC_BRUT
@@ -2769,6 +2770,13 @@ def calculer_salaire_brut(
             "planning": round(heures_travail_hc1_total + heures_travail_hc2_total, 2),
         }
         heures_travail_hc1_total, heures_travail_hc2_total = hc_declarees
+    else:
+        # Temps partiel au compteur de modulation : celles que le compteur paie
+        # (ses heures ont quitté le calendrier de la période).
+        hc_du_compteur = complementaires_du_compteur(contexte.saisie_du_mois)
+        if hc_du_compteur is not None:
+            heures_travail_hc1_total = hc_du_compteur["hc1"]
+            heures_travail_hc2_total = hc_du_compteur["hc2"]
 
     # Heures complémentaires (temps partiel) : rémunération majorée (10 % puis
     # 25 %, BOSS § 290). Réduction salariale et exonération d'impôt comme les
@@ -2873,6 +2881,7 @@ def calculer_salaire_brut(
                 heures_travail_hs25_total * (1 + majoration_hs25)
                 + heures_travail_hs50_total * (1 + majoration_hs50)
             ),
+            heures_complementaires=heures_travail_hc1_total + heures_travail_hc2_total,
             quotite=quotite_heures(duree_contrat_hebdo),
             reference_heures_sup=HEURES_MOIS_DUREE_LEGALE,
             # Au-delà de 35 h, les heures sup structurelles portent la prime avec

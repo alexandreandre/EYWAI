@@ -5,9 +5,14 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
-Branche `feat/a2712-compteur-chaine`, du 27/12/2026.
+### Modifié
+- Compteur de modulation, temps partiel : les heures que le compteur paie sortent en « Heures complémentaires », à 10 % jusqu'au dixième du contrat compté sur la période de modulation, à 25 % au-delà (convention de la métallurgie, art. 117.2). Avant, elles sortaient en heures sup à 25 %, avec une réduction patronale qui n'est pas due.
+- Compteur de modulation, passage de temps plein à temps partiel : les heures faites à temps plein restent des heures sup à 25 %. Elles sont payées après les heures complémentaires.
+- Compteur de modulation, temps partiel : des heures complémentaires tapées au bulletin sont retirées du compteur, comme les heures sup.
+- Avant la paie : le message du compteur dit « heures complémentaires » pour un temps partiel, avec la part à 25 %.
 
 ### Corrigé
+- Prime d'ancienneté de la métallurgie : elle compte aussi les heures complémentaires du mois (art. 142, « varie avec l'horaire de travail »).
 - Compteur de modulation : un mois refait, ou un compteur corrigé à la main, met « À recalculer » les bulletins des mois suivants qui en dépendent. Avant, décembre pouvait payer un ancien solde sans le dire.
 - Compteur de modulation : « Recalculer » continue tout seul sur le mois suivant quand seul le compteur a changé ; un mois suivant validé est signalé, jamais recalculé.
 - Compteur de modulation : un bulletin validé est aussi comparé sur les heures qu'il pose au compteur, plus seulement sur ses montants. Un bulletin dont les heures ont disparu du compteur (recalcul interrompu) passe « À recalculer ».

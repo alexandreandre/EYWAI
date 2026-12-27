@@ -439,11 +439,18 @@ def alerte_fin_de_periode(detail: Mapping[str, Any] | None) -> dict[str, Any] | 
                 "ou le reprendre sur la période suivante."
             )
     else:
-        paye = round(float(detail.get("paye_25") or 0.0) + float(detail.get("paye_50") or 0.0), 2)
+        sup = round(float(detail.get("paye_25") or 0.0) + float(detail.get("paye_50") or 0.0), 2)
+        complementaires = round(
+            float(detail.get("complementaires_10") or 0.0)
+            + float(detail.get("complementaires_25") or 0.0),
+            2,
+        )
         efface = float(detail.get("manque_efface") or 0.0)
         morceaux = []
-        if paye > 0:
-            morceaux.append(f"{_heures(paye)} payées en heures sup")
+        if sup > 0:
+            morceaux.append(f"{_heures(sup)} payées en heures sup")
+        if complementaires > 0:
+            morceaux.append(f"{_heures(complementaires)} payées en heures complémentaires")
         if efface > 0:
             morceaux.append(f"manque de {_heures(efface)} effacé, sans retenue")
         message = (
@@ -517,6 +524,12 @@ class CompteurDuMois:
     fin_de_periode: bool = False
     #: Manque effacé en fin de période (heures, positif), jamais retenu.
     manque_efface: float = 0.0
+    #: Temps partiel : heures payées en heures complémentaires (à 10 %, à 25 %) ;
+    #: `paye_25` et `paye_50` ne comptent alors que les heures sup.
+    complementaires_10: float = 0.0
+    complementaires_25: float = 0.0
+    #: Temps partiel : le compte de ses heures complémentaires ; None à temps plein.
+    temps_partiel: dict[str, Any] | None = None
 
     @property
     def heures_du_mois(self) -> float:
@@ -524,7 +537,9 @@ class CompteurDuMois:
 
     @property
     def paye(self) -> float:
-        return round(self.paye_25 + self.paye_50, 2)
+        return round(
+            self.paye_25 + self.paye_50 + self.complementaires_10 + self.complementaires_25, 2
+        )
 
     @property
     def mouvement(self) -> float:

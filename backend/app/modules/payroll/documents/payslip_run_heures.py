@@ -29,6 +29,7 @@ from app.modules.payroll.engine.calcul_cotisations import (
 )
 from app.modules.payroll.engine.calcul_net import calculer_net_et_impot
 from app.modules.payroll.engine.conge_parental import poser_la_mutuelle_du_conge_parental
+from app.modules.modulation.domain.heures_complementaires import CLE_COMPLEMENTAIRES_DU_COMPTEUR
 from app.shared.domain.suspension_non_indemnisee import CLE_SUSPENSIONS_DU_SALARIE
 from app.modules.payroll.engine.corrections_manuelles import (
     JournalDesCorrections,
@@ -899,6 +900,9 @@ def run_payslip_generation_heures(
 
         from app.modules.modulation.domain.compteur_reporte import CLE_BILAN_DES_SEMAINES
         from app.modules.payroll.engine.calcul_brut import _taux_majoration_hs
+        from app.modules.payroll.engine.corrections_manuelles import (
+            heures_complementaires_declarees,
+        )
 
         # Heures de récupération : la fenêtre où la paie compte les heures sup,
         # et les taux qu'elle leur aurait appliqués (équivalent majoré).
@@ -922,8 +926,15 @@ def run_payslip_generation_heures(
                 majorations=majorations_hs,
                 heures_declarees=heures_sup_saisies(saisie_du_mois),
                 bilan_des_semaines=saisie_du_mois.get(CLE_BILAN_DES_SEMAINES),
+                complementaires_declarees=heures_complementaires_declarees(saisie_du_mois),
             )
         )
+        if modulation_result and modulation_result.complementaires is not None:
+            # Temps partiel au compteur : heures complémentaires, pas heures sup.
+            saisie_du_mois = {
+                **saisie_du_mois,
+                CLE_COMPLEMENTAIRES_DU_COMPTEUR: modulation_result.complementaires,
+            }
         if modulation_result and modulation_result.declaration_restante is not None:
             # Ce qui reste à payer des heures saisies : le moteur le lira là.
             saisie_du_mois = {
@@ -1243,6 +1254,10 @@ def run_payslip_generation_heures(
     if saisie_du_mois.get(CLE_HEURES_COMPLEMENTAIRES_DECLAREES) is not None:
         contexte.contrat.setdefault("saisie_du_mois", {})[CLE_HEURES_COMPLEMENTAIRES_DECLAREES] = (
             saisie_du_mois[CLE_HEURES_COMPLEMENTAIRES_DECLAREES]
+        )
+    if saisie_du_mois.get(CLE_COMPLEMENTAIRES_DU_COMPTEUR) is not None:
+        contexte.contrat.setdefault("saisie_du_mois", {})[CLE_COMPLEMENTAIRES_DU_COMPTEUR] = (
+            saisie_du_mois[CLE_COMPLEMENTAIRES_DU_COMPTEUR]
         )
 
     # Nombre de jours couverts (travail, congés payés, école) dans le

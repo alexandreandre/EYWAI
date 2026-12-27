@@ -138,6 +138,7 @@ from app.shared.domain.employment_rules import (
 from app.modules.employees.application.contrat_du_mois import (
     fiche_du_mois,
     seuils_dates_du_mois,
+    temps_partiel_du_mois,
 )
 from app.modules.payroll.documents.bulletin_par_contrat import (
     suffixe_du_pdf,
@@ -1269,6 +1270,7 @@ def process_payslip_generation(
             # du mois (35 h jusqu'au 30/09, 28 h dès le 01/10), lues sur la fiche
             # entière avant que `fiche_du_mois` n'y pose la durée du mois.
             seuils_dates = seuils_dates_du_mois(employee_data, year, month, contract_period_id)
+            fiche_entiere = employee_data
             employee_data = fiche_du_mois(employee_data, year, month, contract_period_id)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1628,6 +1630,9 @@ def process_payslip_generation(
         )
 
         try:
+            contrat_en_cours = bornes_du_contrat(
+                debut_du_contrat_en_cours(employee_data), resolve_date_sortie(employee_data)
+            )
             bilan_modulation = bilan_du_compteur_reporte(
                 company_id,
                 employee_id,
@@ -1635,10 +1640,16 @@ def process_payslip_generation(
                 actual_data_all_months,
                 (fenetre_variables.debut, fenetre_variables.fin),
                 float(duree_hebdo or 0.0),
-                contrat=bornes_du_contrat(
-                    debut_du_contrat_en_cours(employee_data), resolve_date_sortie(employee_data)
-                ),
+                contrat=contrat_en_cours,
                 duree_par_lundi=seuils_dates,
+                temps_partiel=temps_partiel_du_mois(
+                    fiche_entiere,
+                    year,
+                    month,
+                    entree=contrat_en_cours[0],
+                    sortie=contrat_en_cours[1],
+                    contract_period_id=contract_period_id,
+                ),
             )
         except Exception:
             # Réglage illisible : le compteur du moteur le relit ; s'il est au

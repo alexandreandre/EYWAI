@@ -289,6 +289,10 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
             "compteur de modulation reporté : heures seulement, le forfait jours "
             "n'a pas de compteur d'heures"
         ),
+        "temps_partiel_du_mois": (
+            "heures complémentaires d'un temps partiel au compteur de modulation : "
+            "heures seulement, le forfait jours n'a pas de compteur d'heures"
+        ),
         "repos_de_modulation_non_comptes": (
             "repos de modulation non comptés (10/12) : heures seulement, le forfait "
             "jours n'a pas de compteur d'heures"
@@ -317,6 +321,7 @@ HEURES_SEULEMENT: dict[str, dict[str, str]] = {
         "jours_prevus_autour_du_mois": "horaire d'un mois d'entrée ou de sortie",
         "poser_le_depart_du_mois": "le forfait passe par poser_le_depart_du_forfait",
         "heures_sup_saisies": "heures sup saisies",
+        "heures_complementaires_declarees": "heures complémentaires d'un temps partiel au compteur",
         "_taux_majoration_hs": "majoration des heures sup",
         "_get_salaire_horaire_base": "taux horaire",
         "salaire_du_mois_complet": "complément d'absence intégrale en heures",

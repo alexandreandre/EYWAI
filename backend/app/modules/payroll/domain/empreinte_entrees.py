@@ -326,6 +326,25 @@ def solde_avant_du_bulletin(payslip_data: Mapping[str, Any] | None) -> float | N
     return _solde_du_bulletin(payslip_data, "modulation_account", "compteur_reporte", "solde_avant")
 
 
+#: Le détail du compteur que le bulletin garde, dans la liste des bulletins.
+CLE_COMPTEUR_DU_BULLETIN = "compteur_du_bulletin"
+#: Ce que la liste lit du compteur, et ne renvoie pas à l'écran.
+CLES_DU_COMPTEUR = (
+    "compteur_solde_avant",
+    "compteur_solde_apres",
+    CLE_COMPTEUR_VERIFIE,
+    CLE_COMPTEUR_DU_BULLETIN,
+)
+
+
+def compteur_du_bulletin(payslip_data: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """Le détail du compteur de modulation que le bulletin garde, ou None."""
+    noeud: Any = payslip_data
+    for cle in ("modulation_account", "compteur_reporte"):
+        noeud = noeud.get(cle) if isinstance(noeud, Mapping) else None
+    return noeud if isinstance(noeud, Mapping) else None
+
+
 def soldes_du_compteur(payslip_data: Mapping[str, Any] | None) -> dict[str, float | None]:
     """Les soldes que le bulletin garde, sous les noms de la liste des bulletins."""
     return {

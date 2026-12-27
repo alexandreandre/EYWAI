@@ -36,7 +36,9 @@ from app.modules.payroll.application.monthly_specificites import (
     resolve_monthly_specificites,
 )
 from app.modules.payroll.domain.empreinte_entrees import (
+    CLE_COMPTEUR_DU_BULLETIN,
     CLE_COMPTEUR_VERIFIE,
+    CLES_DU_COMPTEUR,
     MESSAGE_A_REGENERER,
     PARTIE_COMPTEUR,
     PARTIE_FICHE,
@@ -1109,6 +1111,17 @@ def _compteur_change(
     return actuel is not None and garde is not None and abs(actuel - garde) >= 0.005
 
 
+def _complementaires_changees(
+    ligne: Mapping[str, Any], periode: tuple[int, int], compteurs: Sequence[tuple[tuple[int, int], Any]]
+) -> bool:
+    """Temps partiel au compteur : un mois d'avant refait a payé plus ou moins
+    d'heures à 10 %, ce qui reste à 10 % ce mois-ci n'est plus le même, alors que
+    le solde du compteur, lui, n'a pas bougé (27/12/2026)."""
+    from app.modules.modulation.domain.heures_complementaires import partage_change
+
+    return partage_change(ligne.get(CLE_COMPTEUR_DU_BULLETIN), periode, compteurs)
+
+
 def _mouvement_perdu(
     lectures: LecturesEmpreinte, ligne: Mapping[str, Any], year: int, month: int
 ) -> bool:
@@ -1139,7 +1152,13 @@ def _etats_par_mois(
     paie de la société modifiés depuis.
     """
     etats: dict[tuple[int, int], EtatDuBulletin] = {}
-    for ligne in sorted(lignes, key=lambda l: (int(l["year"]), int(l["month"]))):
+    lignes = sorted(lignes, key=lambda l: (int(l["year"]), int(l["month"])))
+    compteurs = [
+        ((int(l["year"]), int(l["month"])), l.get(CLE_COMPTEUR_DU_BULLETIN))
+        for l in lignes
+        if not du_contrat_range(l) and l.get(CLE_COMPTEUR_DU_BULLETIN)
+    ]
+    for ligne in lignes:
         if du_contrat_range(ligne):
             # Le bulletin du contrat rangé d'un mois à deux contrats se recalcule
             # sur demande, sur la fiche rangée : l'état du mois est celui du
@@ -1196,7 +1215,11 @@ def _etats_par_mois(
                 # Le hash global ne dit pas si c'est la fiche : on ne sait pas.
                 entrees_changees = None
         perdu = _mouvement_perdu(lectures, ligne, annee, mois)
-        if perdu or _compteur_change(lectures, ligne, annee, mois):
+        if (
+            perdu
+            or _compteur_change(lectures, ligne, annee, mois)
+            or _complementaires_changees(ligne, periode, compteurs)
+        ):
             changees = (*(changees or ()), PARTIE_COMPTEUR)
             entrees_changees = True
             hors_du_mois = False
@@ -1609,7 +1632,7 @@ def annoter_a_recalculer(employee_id: str, lignes: list[dict[str, Any]]) -> list
         copie.pop("empreinte_entrees", None)
         copie.pop("empreinte_cumuls_precedents", None)
         copie.pop("empreinte_complementaire", None)
-        for cle in ("compteur_solde_avant", "compteur_solde_apres", "compteur_solde_verifie"):
+        for cle in CLES_DU_COMPTEUR:
             copie.pop(cle, None)
         try:
             periode = (int(copie["year"]), int(copie["month"]))

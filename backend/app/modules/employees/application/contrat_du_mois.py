@@ -25,6 +25,7 @@ from app.core.logging import get_logger
 from app.modules.employees.domain.duree_datee import (
     fiche_du_mois as duree_du_mois_sur_la_fiche,
     seuils_du_bulletin,
+    temps_partiel_au_fil_des_mois,
 )
 from app.modules.collective_agreements.domain.convention_datee import (
     fiche_a_la_date,
@@ -168,6 +169,25 @@ def seuils_dates_du_mois(
     except ValueError:
         return {}
     return seuils_du_bulletin(fiche, year, month)
+
+
+def temps_partiel_du_mois(
+    employee: Mapping[str, Any],
+    year: int,
+    month: int,
+    *,
+    entree: date | None = None,
+    sortie: date | None = None,
+    contract_period_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Le temps partiel du mois et des mois d'avant (`temps_partiel_au_fil_des_mois`),
+    lu comme les seuils sur la fiche entière : `fiche_du_mois` peut avoir remplacé
+    la classification, où la liste des durées d'avant est rangée."""
+    try:
+        fiche = _fiche_du_contrat(employee, year, month, contract_period_id)
+    except ValueError:
+        return None
+    return temps_partiel_au_fil_des_mois(fiche, year, month, entree=entree, sortie=sortie)
 
 
 def _fiche_du_contrat(

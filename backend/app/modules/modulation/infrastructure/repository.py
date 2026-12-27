@@ -345,6 +345,23 @@ def list_movements_for_employee(employee_id: str) -> list[dict[str, Any]]:
     return resp.data or []
 
 
+def list_compteurs_des_bulletins(employee_id: str) -> list[tuple[tuple[int, int], dict[str, Any]]]:
+    """Le compteur de modulation que chaque bulletin du salarié garde : ((année,
+    mois), détail). Le bulletin du contrat rangé d'un mois partagé n'en a pas."""
+    resp = (
+        supabase.table("payslips")
+        .select("year, month, compteur:payslip_data->modulation_account->compteur_reporte")
+        .eq("employee_id", employee_id)
+        .is_("contract_period_id", "null")
+        .execute()
+    )
+    return [
+        ((int(ligne["year"]), int(ligne["month"])), ligne["compteur"])
+        for ligne in resp.data or []
+        if isinstance(ligne.get("compteur"), dict)
+    ]
+
+
 def list_movements_for_employees(employee_ids: list[str]) -> list[dict[str, Any]]:
     """Tous les mouvements de plusieurs salariés, en une lecture paginée."""
     if not employee_ids:

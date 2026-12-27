@@ -244,7 +244,8 @@ _EMPREINTES_DES_BULLETINS = (
     "empreinte_complementaire:payslip_data->parametres->empreinte_complementaire, "
     "compteur_solde_avant:payslip_data->modulation_account->compteur_reporte->solde_avant, "
     "compteur_solde_apres:payslip_data->modulation_account->compteur_reporte->solde_apres, "
-    "compteur_solde_verifie:payslip_data->parametres->compteur_solde_verifie"
+    "compteur_solde_verifie:payslip_data->parametres->compteur_solde_verifie, "
+    "compteur_du_bulletin:payslip_data->modulation_account->compteur_reporte"
 )
 
 

@@ -11,6 +11,7 @@ from app.modules.collective_agreements.application.idcc_resolution import (
     resolve_minimum_for_classification,
 )
 from app.modules.collective_agreements.rules.constants import SMH_NATIONAL_IDCC
+from app.modules.modulation.domain.heures_complementaires import complementaires_du_compteur
 from app.modules.payroll.domain.ijss_deduites import est_alerte_ijss_au_salarie
 from app.modules.collective_agreements.rules.resolver import (
     code_postal_from_entreprise,
@@ -869,8 +870,12 @@ def controle_heures_complementaires(contexte) -> List[Dict[str, Any]]:
     Limite : 1/10 de la durée hebdomadaire ou mensuelle prévue au contrat
     (service-public.fr, fiche F32428, ouverte le 12/10/2026). Un accord peut
     prévoir autrement : aucun réglage ne le porte, le message invite à vérifier.
+    Au compteur de modulation, elles se comptent sur la période, pas sur le mois.
     Non bloquant.
     """
+    du_compteur = complementaires_du_compteur(getattr(contexte, "saisie_du_mois", None))
+    if du_compteur is not None:
+        return _limite_sur_la_periode_de_modulation(contexte, du_compteur)
     heures = getattr(contexte, "heures_complementaires_mois", None)
     try:
         heures = float(heures)
@@ -890,6 +895,34 @@ def controle_heures_complementaires(contexte) -> List[Dict[str, Any]]:
                 f"Heures complémentaires : {_euros_fr(heures)} h ce mois, au-delà de la limite de "
                 f"{_euros_fr(limite)} h (un dixième de la durée du contrat, sauf accord "
                 "qui prévoit autrement : à vérifier)."
+            ),
+        )
+    ]
+
+
+def _limite_sur_la_periode_de_modulation(
+    contexte, du_compteur: Dict[str, float]
+) -> List[Dict[str, Any]]:
+    """Heures complémentaires payées par le compteur depuis le début du compte :
+    un cinquième du contrat pour la métallurgie (CCN 3248, art. 117.2), un dixième
+    sinon (même source que la limite du mois)."""
+    if du_compteur["hc1"] + du_compteur["hc2"] <= 0:
+        return []
+    contrat = getattr(contexte, "contrat", None) or {}
+    convention = (contrat.get("remuneration") or {}).get("convention_collective") or {}
+    metallurgie = str(convention.get("idcc") or "").strip() == "3248"
+    limite = round(du_compteur["dixieme"] * (2 if metallurgie else 1), 2)
+    if du_compteur["payees"] <= limite + 0.005:
+        return []
+    return [
+        _alert(
+            code="temps_partiel_heures_complementaires_limite",
+            critique=False,
+            message=(
+                f"Heures complémentaires : {_euros_fr(du_compteur['payees'])} h payées depuis le "
+                f"début de la période de modulation, au-delà de la limite de {_euros_fr(limite)} h "
+                f"(un {'cinquième' if metallurgie else 'dixième'} de la durée du contrat sur ces "
+                "mois, sauf accord qui prévoit autrement : à vérifier)."
             ),
         )
     ]

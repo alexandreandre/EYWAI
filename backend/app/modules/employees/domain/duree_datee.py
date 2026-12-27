@@ -172,6 +172,57 @@ def seuils_du_bulletin(fiche: Any, annee: int, mois: int) -> dict[date, float]:
     return seuils_des_semaines(fiche, lundis, duree_du_mois)
 
 
+#: En dessous, le contrat est à temps partiel (durée légale, C. trav. L3121-27).
+_TEMPS_PLEIN = 35.0
+
+
+def temps_partiel_au_fil_des_mois(
+    fiche: Any,
+    annee: int,
+    mois: int,
+    *,
+    entree: Optional[date] = None,
+    sortie: Optional[date] = None,
+) -> Optional[dict[str, Any]]:
+    """Le temps partiel du mois et des onze mois d'avant ; None à temps plein.
+
+    - `passage` : le jour du dernier passage de temps plein à temps partiel (texte
+      ISO), None s'il l'est depuis le début du contrat ;
+    - `dixiemes` : par mois ({"2026-10": 12.1333}), le dixième des heures du
+      contrat, au prorata des jours entre l'entrée ou le passage et la sortie."""
+    if not isinstance(fiche, Mapping):
+        return None
+    fin = date(annee, mois, calendar.monthrange(annee, mois)[1])
+    duree = duree_au(fiche, fin)
+    if duree is None or duree >= _TEMPS_PLEIN - 0.01:
+        return None
+    passage = None
+    for entree_datee in durees_precedentes(_classification(fiche)):
+        jour = date.fromisoformat(entree_datee["a_partir_du"])
+        if jour <= fin and entree_datee["duree_avant"] >= _TEMPS_PLEIN - 0.01:
+            passage = jour
+            break
+    if passage is not None and entree is not None and passage <= entree:
+        passage = None
+    debut = max((d for d in (passage, entree) if d is not None), default=None)
+
+    dixiemes: dict[str, float] = {}
+    a, m = annee, mois
+    for _ in range(12):
+        nb_jours = calendar.monthrange(a, m)[1]
+        jours = [date(a, m, j) for j in range(1, nb_jours + 1)]
+        couverts = [
+            j for j in jours if (debut is None or j >= debut) and (sortie is None or j <= sortie)
+        ]
+        if couverts:
+            heures_hebdo = sum(duree_au(fiche, j) or 0.0 for j in couverts) / nb_jours
+            dixiemes[f"{a:04d}-{m:02d}"] = round(heures_hebdo * 52 / 12 / 10, 4)
+        if debut is not None and debut >= jours[0]:
+            break
+        a, m = (a, m - 1) if m > 1 else (a - 1, 12)
+    return {"passage": passage.isoformat() if passage else None, "dixiemes": dixiemes}
+
+
 def noter_changement_de_duree(
     fiche_avant: Mapping[str, Any],
     classification_a_ecrire: Any,
@@ -240,4 +291,5 @@ __all__ = [
     "seuils_des_semaines",
     "seuils_du_bulletin",
     "temps_au",
+    "temps_partiel_au_fil_des_mois",
 ]

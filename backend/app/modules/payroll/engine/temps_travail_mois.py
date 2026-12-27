@@ -71,6 +71,10 @@ class TempsDuMois:
     jours_arret: tuple[tuple[date, float], ...] = field(default_factory=tuple)
     #: Σ heures supplémentaires × (1 + majoration) ; 0 au forfait jours.
     heures_sup_majorees: float = 0.0
+    #: Heures complémentaires d'un temps partiel : du temps payé en plus du contrat.
+    #: Pour leur durée : l'art. 142 ne nomme que les majorations des heures sup.
+    #: Métallurgie seulement (`prime_anciennete` les met à 0 ailleurs).
+    heures_complementaires: float = 0.0
     #: Part de la durée pleine : contrat ÷ 151,67 h (temps partiel), jours du
     #: forfait ÷ 218 (forfait réduit) ; jamais plus de 1.
     quotite: float = 1.0
@@ -232,11 +236,14 @@ def ratio_du_temps_paye(
     present = min(max(reference - non_paye, 0.0), reference)
     heures_sup = float(temps.heures_sup_majorees) if inclure_heures_sup else 0.0
     reference_hs = float(temps.reference_heures_sup or reference)
-    ratio = part_pleine * present / reference + (heures_sup / reference_hs if reference_hs > 0 else 0.0)
+    complementaires = float(temps.heures_complementaires) if inclure_heures_sup else 0.0
+    ratio = part_pleine * present / reference + (
+        (heures_sup + complementaires) / reference_hs if reference_hs > 0 else 0.0
+    )
     if ratio_plafond is not None:
         ratio = min(ratio, ratio_plafond)
     return TempsRetenuResult(
-        temps_retenu=round(present + heures_sup, 2),
+        temps_retenu=round(present + heures_sup + complementaires, 2),
         reference=round(reference, 2),
         ratio=round(ratio, 6),
         mode=temps.unite,
@@ -247,6 +254,9 @@ def ratio_du_temps_paye(
             "hors_contrat": round(float(temps.hors_contrat), 2),
             "arret_non_maintenu": round(arret_non_maintenu, 2),
             "heures_sup_majorees": round(heures_sup, 2),
+            **(
+                {"heures_complementaires": round(complementaires, 2)} if complementaires > 0 else {}
+            ),
             "quotite": round(quotite, 6),
             "majoration_contrat": round(part_pleine / quotite, 6) if quotite > 0 else 1.0,
             "mois_entierement_absent": bool(temps.mois_entierement_absent),
