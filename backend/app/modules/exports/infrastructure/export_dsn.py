@@ -1199,6 +1199,23 @@ def _refus_a_la_relecture(contenu: bytes) -> List[str]:
     return [a["message"].split(" : ", 1)[-1] for a in refus]
 
 
+def _avis_des_affiliations(declaree: Dict[str, Any], entree: date) -> List[str]:
+    avis = []
+    if any(not str(a.get("id_contrat") or "").strip() for a in _affiliations(declaree)):
+        avis.append(
+            "une mutuelle ou une prévoyance sans numéro de contrat n'est pas dans son signalement"
+        )
+    if declaree.get("affiliations_psc_deduites"):
+        # Un non-adhérent reçoit d'ordinaire la prévoyance seule (domain/affiliations.py).
+        avis.append(
+            "mêmes contrats de mutuelle et de prévoyance que ses collègues adhérents, à vérifier"
+            if _collegue(declaree, entree.year, entree.month).adherent_mutuelle
+            else "pas de mutuelle sur sa fiche : mêmes contrats que ses collègues sans mutuelle, "
+            "à vérifier"
+        )
+    return avis
+
+
 def _avis_de_l_embauche(
     declaree: Dict[str, Any], manques: List[str], texte: str, entree: date
 ) -> List[str]:
@@ -1212,19 +1229,8 @@ def _avis_de_l_embauche(
     if "S21.G00.15.001," in texte and "S21.G00.70.013," not in texte:
         # Le signalement ne garde que les affiliations qui citent un contrat.
         avis.append("ni mutuelle ni prévoyance dans son signalement")
-    elif any(not str(a.get("id_contrat") or "").strip() for a in _affiliations(declaree)):
-        avis.append(
-            "une mutuelle ou une prévoyance sans numéro de contrat n'est pas dans son signalement"
-        )
-    elif declaree.get("affiliations_psc_deduites"):
-        # Un non-adhérent reçoit d'ordinaire la prévoyance seule (domain/affiliations.py).
-        adherent = _collegue(declaree, entree.year, entree.month).adherent_mutuelle
-        avis.append(
-            "mêmes contrats de mutuelle et de prévoyance que ses collègues adhérents, à vérifier"
-            if adherent
-            else "pas de mutuelle sur sa fiche : mêmes contrats que ses collègues sans mutuelle, "
-            "à vérifier"
-        )
+    else:
+        avis.extend(_avis_des_affiliations(declaree, entree))
     passe = lecteur_contrats.contrat_passe_du_mois(
         str(declaree.get("id") or ""), entree.year, entree.month
     )

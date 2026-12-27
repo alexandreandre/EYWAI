@@ -15,7 +15,6 @@ import type { Employee } from '@/features/employee-detail/types';
 import type { EmployeeProfileEditFormValues } from '@/features/employee-detail/components/employeeProfileEditSchema';
 import {
   isApprentissageContract,
-  isProfessionnalisationContract,
   isCddContract,
   needsContractEndDate,
   porteUneDateDeFin,
@@ -141,19 +140,17 @@ function dateIsoDeLaReprise(valeur: unknown): string {
 }
 
 /**
- * La fin reprise du cabinet, vide si elle précède l'entrée : c'est alors celle d'un
- * contrat d'avant (même règle que la DSN), et la paie s'arrêterait à cette date.
+ * La fin prévue que montre le champ d'un apprenti, la même que déclare la DSN : celle
+ * du contrat ; à défaut celle reprise du cabinet, sauf si elle précède le début du
+ * contrat (c'est alors celle d'un contrat d'avant).
  */
-function finDeLaReprise(employee: Employee): string {
-  const fin = dateIsoDeLaReprise(lireRepriseDsn(employee.specificites_paie?.dsn_reprise).date_fin_contrat);
-  return fin >= (employee.hire_date?.slice(0, 10) ?? '') ? fin : '';
-}
-
-/** Celle du contrat, que la paie lit ; à défaut, pour un apprenti, celle de la reprise. */
 function finPrevueAffichee(employee: Employee): string {
   const duContrat = employee.contract_end_date?.slice(0, 10);
   if (duContrat) return duContrat;
-  return isApprentissageContract(normalizeContractType(employee.contract_type)) ? finDeLaReprise(employee) : '';
+  const reprise = lireRepriseDsn(employee.specificites_paie?.dsn_reprise);
+  const fin = dateIsoDeLaReprise(reprise.date_fin_contrat);
+  const debuts = [employee.hire_date, texte(reprise.date_debut_contrat)].map((d) => d?.slice(0, 10) ?? '');
+  return debuts.every((debut) => fin >= debut) ? fin : '';
 }
 
 /**
@@ -262,9 +259,7 @@ export function buildDefaultValues(employee: Employee): EmployeeProfileEditFormV
     is_temps_partiel: Boolean((employee as Employee & { is_temps_partiel?: boolean }).is_temps_partiel),
     duree_hebdomadaire: readWeeklyHours(employee),
     temps_travail_a_partir_du: '',
-    contract_end_date:
-      employee.contract_end_date?.slice(0, 10) ||
-      (isProfessionnalisationContract(employee.contract_type) ? finDeLaReprise(employee) : ''),
+    contract_end_date: employee.contract_end_date?.slice(0, 10) ?? '',
     date_debut_execution: extended.date_debut_execution?.slice(0, 10) ?? '',
     date_conclusion_contrat: extended.date_conclusion_contrat?.slice(0, 10) ?? '',
     salaire_de_base: {
@@ -445,10 +440,14 @@ function brutAvantReprisePourEnvoi(
  * La fin du contrat enregistrée. Celle d'un apprenti se saisit avec ses données DSN
  * et vaut aussi pour la paie (prorata du dernier mois) : la fiche l'effaçait à
  * chaque enregistrement, faute de champ « Date de fin de contrat » (27/12/2026).
+ * Laissée telle quelle à l'écran, elle ne change pas sur le contrat : une date connue
+ * de la seule reprise n'y est pas recopiée sans que la RH l'ait saisie.
  */
 function finDuContrat(values: EmployeeProfileEditFormValues, employee: Employee): string | null {
   if (isApprentissageContract(values.contract_type)) {
-    return values.specificites_paie.dsn_reprise.date_fin_contrat?.trim() || null;
+    const saisie = values.specificites_paie.dsn_reprise.date_fin_contrat?.trim() ?? '';
+    const finale = saisie === finPrevueAffichee(employee) ? employee.contract_end_date?.slice(0, 10) : saisie;
+    return finale || null;
   }
   const type = normalizeContractType(values.contract_type);
   // Sans champ à l'écran (portage…) : la date enregistrée reste, sauf si le type change.

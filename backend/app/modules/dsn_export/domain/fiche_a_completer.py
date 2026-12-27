@@ -167,7 +167,7 @@ def manques_fiche_dsn(employee: Dict[str, Any]) -> List[ManqueFiche]:
                 "obligatoire pour un CDD, un contrat d'apprentissage ou de "
                 "professionnalisation à terme et un stage",
             ))
-        debut, terme = _jour(employee.get("hire_date")), _jour(employee.get("contract_end_date"))
+        debut, terme = _jour(debut_du_contrat(employee)), _jour(employee.get("contract_end_date"))
         if debut and terme and terme < debut:
             manques.append(ManqueFiche(
                 f"fin de contrat ({terme:%d/%m/%Y}) avant son début ({debut:%d/%m/%Y})",

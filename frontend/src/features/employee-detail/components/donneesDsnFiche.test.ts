@@ -95,10 +95,20 @@ describe('motif de recours et niveau de diplôme sur la fiche', () => {
     const valeurs = buildDefaultValues(employe);
     expect(valeurs.specificites_paie.dsn_reprise.date_fin_contrat).toBe('2028-08-31');
     const payload = buildUpdatePayload(valeurs, employe);
+    expect(payload.contract_end_date).toBeNull();
     expect(payload.specificites_paie?.dsn_reprise).toEqual({
       ...repriseChargee,
       date_fin_contrat: '31082028',
     });
+    // La date saisie, elle, va aux deux endroits ; vidée, elle part des deux.
+    valeurs.specificites_paie.dsn_reprise.date_fin_contrat = '2028-07-31';
+    const saisie = buildUpdatePayload(valeurs, employe);
+    expect(saisie.contract_end_date).toBe('2028-07-31');
+    expect(saisie.specificites_paie?.dsn_reprise).toMatchObject({ date_fin_contrat: '2028-07-31' });
+    valeurs.specificites_paie.dsn_reprise.date_fin_contrat = '';
+    const videe = buildUpdatePayload(valeurs, employe);
+    expect(videe.contract_end_date).toBeNull();
+    expect(videe.specificites_paie?.dsn_reprise).toMatchObject({ date_fin_contrat: null });
   });
 
   it("enregistrer la fiche d'un apprenti garde la fin de son contrat, que la paie lit", () => {
@@ -127,21 +137,48 @@ describe('motif de recours et niveau de diplôme sur la fiche', () => {
     expect(payload.specificites_paie?.dsn_reprise).toEqual(repriseChargee);
   });
 
-  it("une fin reprise d'un contrat d'avant l'entrée ne va pas sur le contrat", () => {
-    const perimee = { ...repriseChargee, date_fin_contrat: '31082025' };
-    for (const contract_type of ['Apprentissage', 'Contrat de professionnalisation']) {
+  it("une fin reprise d'avant le début du contrat ne s'affiche pas, comme dans la DSN", () => {
+    for (const dates of [
+      { date_fin_contrat: '31082025' },
+      { date_fin_contrat: '30112026', date_debut_contrat: '2026-12-01' },
+    ]) {
+      const perimee = { ...repriseChargee, ...dates };
       const employe = fiche({
-        contract_type,
+        contract_type: 'Apprentissage',
         contract_end_date: null,
         specificites_paie: { dsn_reprise: perimee },
       });
       const valeurs = buildDefaultValues(employe);
-      expect(valeurs.contract_end_date).toBe('');
       expect(valeurs.specificites_paie.dsn_reprise.date_fin_contrat).toBe('');
       const payload = buildUpdatePayload(valeurs, employe);
       expect(payload.contract_end_date).toBeNull();
       expect(payload.specificites_paie?.dsn_reprise).toEqual(perimee);
     }
+  });
+
+  it("enregistrer sans rien changer n'écrit jamais la date de la reprise sur le contrat", () => {
+    for (const contract_type of [
+      'CDI', 'CDD', 'Stage', 'Portage salarial', 'Apprentissage', 'Contrat de professionnalisation',
+    ]) {
+      const reprise = { ...repriseChargee, date_fin_contrat: '31082027' };
+      const employe = fiche({
+        contract_type,
+        contract_end_date: null,
+        specificites_paie: { dsn_reprise: reprise },
+      });
+      const payload = buildUpdatePayload(buildDefaultValues(employe), employe);
+      expect(payload.contract_end_date).toBeNull();
+      expect(payload.specificites_paie?.dsn_reprise).toEqual(reprise);
+    }
+  });
+
+  it("une fiche qui passe en apprentissage montre la fin que la DSN déclare", () => {
+    const employe = fiche({
+      contract_type: 'CDI',
+      contract_end_date: null,
+      specificites_paie: { dsn_reprise: { ...repriseChargee, date_fin_contrat: '31082027' } },
+    });
+    expect(buildDefaultValues(employe).specificites_paie.dsn_reprise.date_fin_contrat).toBe('2027-08-31');
   });
 
   it("un CDD qui devient un apprentissage garde sa date de fin", () => {

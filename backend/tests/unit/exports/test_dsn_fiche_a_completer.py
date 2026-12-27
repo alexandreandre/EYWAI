@@ -220,6 +220,21 @@ def test_une_fin_reprise_d_un_contrat_d_avant_ne_compte_pas(fin, manque):
     )
 
 
+def test_une_fin_d_avant_le_second_contrat_de_la_fiche_est_dite():
+    # Un CDD suivi d'un apprentissage : la DSN déclare le début du second (CCH-11).
+    apprenti = _cdi(
+        contract_type="Apprentissage",
+        hire_date="2024-09-01",
+        contract_end_date="2026-11-30",
+        specificites_paie={
+            "dsn_reprise": {"date_debut_contrat": "2026-12-01", "niveau_diplome_prepare": "05"}
+        },
+    )
+    assert [m.champ for m in manques_fiche_dsn(apprenti)] == [
+        "fin de contrat (30/11/2026) avant son début (01/12/2026)"
+    ]
+
+
 def test_ces_controles_ne_lisent_que_les_colonnes_annoncees():
     """« Avant la paie » ne demande que COLONNES_DE_LA_FICHE : une colonne lue sans y
     être ferait passer tous les salariés pour incomplets."""

@@ -12,6 +12,7 @@ from app.shared.reprise_paie import ORIGINE_IMPORTE, lire_bascule, rang_du_mois
 from app.core.database import supabase
 from app.core.logging import get_logger
 from app.modules.badgeuse.application import punch_service as badgeuse_service
+from app.modules.dsn_export.domain.contract_map import debut_du_contrat
 from app.modules.dsn_export.domain.fiche_a_completer import (
     COLONNES_DE_LA_FICHE,
     manques_fiche_dsn,
@@ -168,9 +169,9 @@ def _anomalies_fiche_dsn(
             emp.get("hire_date") and str(emp["hire_date"])[:10] <= fin
         ):
             continue
-        # Une fin avant l'entrée est une faute de frappe, pas un contrat fini : à dire.
-        entree, terme = (str(emp.get(c) or "")[:10] for c in ("hire_date", "contract_end_date"))
-        if terme and terme < debut and terme >= entree:
+        # Une fin avant le début est une faute de frappe, pas un contrat fini : à dire.
+        terme = str(emp.get("contract_end_date") or "")[:10]
+        if terme and terme < debut and terme >= debut_du_contrat(emp):
             continue
         manques = manques_fiche_dsn(emp)
         if not manques:

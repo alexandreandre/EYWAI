@@ -703,6 +703,11 @@ class TestFicheCompletePourLaDsn:
                  "classification_conventionnelle": {"pcs": "674a", "motif_recours": "02"}}
         (anomalie,) = _fiches_dsn(_revue([faute]))
         assert "fin de contrat (18/12/2025) avant son début (01/06/2026)" in anomalie.message
+        # Le second contrat d'une même fiche part de son propre début.
+        second = {**faute, "hire_date": "2020-01-06", "specificites_paie": {
+            "dsn_reprise": {"date_debut_contrat": "2026-06-01"}}}
+        (anomalie,) = _fiches_dsn(_revue([second]))
+        assert "avant son début (01/06/2026)" in anomalie.message
 
     def test_un_contrat_qui_finit_dans_le_mois_reste_controle(self):
         sortant = {**_employee(), "employment_status": "en_sortie", "contract_type": "CDD",

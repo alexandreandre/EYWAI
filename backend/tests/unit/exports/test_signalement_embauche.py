@@ -286,6 +286,28 @@ def test_affiliations_reprises_des_collegues_dites(signaler):
     assert _valeurs(texte, "S21.G00.70.013") == ["1", "2", "1"]
 
 
+def test_affiliations_deduites_dont_une_sans_contrat_les_deux_avis(signaler):
+    adhesion = {"mutuelle": {"adhesion": True}}
+    incompletes = [{"id_affiliation": "1", "id_contrat": "1"}, {"id_affiliation": "2"}]
+    rendu, texte = signaler(
+        [
+            _fiche(
+                "COLLEGUE",
+                hire_date="2020-01-01",
+                specificites_paie={**adhesion, "affiliations_psc": incompletes},
+            ),
+            _fiche("NOUVEAU", specificites_paie=adhesion),
+        ]
+    )
+    assert _valeurs(texte, "S21.G00.70.013") == ["1"]
+    assert _raisons(rendu["avis"]) == {
+        "NOUVEAU": (
+            "une mutuelle ou une prévoyance sans numéro de contrat n'est pas dans son signalement ; "
+            "mêmes contrats de mutuelle et de prévoyance que ses collègues adhérents, à vérifier"
+        )
+    }
+
+
 def test_affiliation_a_un_contrat_absent_des_reglages(signaler):
     inconnue = {"affiliations_psc": [{"id_affiliation": "1", "id_contrat": "9", "option": "A"}]}
     rendu, _ = signaler([_fiche(specificites_paie=inconnue)])
