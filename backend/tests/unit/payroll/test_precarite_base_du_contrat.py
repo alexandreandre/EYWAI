@@ -35,8 +35,16 @@ from tests.unit.payroll.helpers import build_test_contexte
 pytestmark = pytest.mark.unit
 
 
-def _cumul(annee, mois, brut_total):
-    return {"employee_id": "emp-1", "year": annee, "month": mois, "cumuls": {"cumuls": {"brut_total": brut_total}}}
+def _cumul(annee, mois, brut_total, ouverture=False):
+    """`ouverture` : la reprise, telle qu'elle est posée (True : au mois même, sans dire ses mois)."""
+    reprise = {"mois_de_bascule": f"{annee}-{mois:02d}"} if ouverture is True else ouverture
+    cumuls = {"cumuls": {"brut_total": brut_total}, **({"reprise": reprise} if reprise else {})}
+    return {"employee_id": "emp-1", "year": annee, "month": mois, "cumuls": cumuls}
+
+
+def _bulletin(annee, mois, brut):
+    return {"employee_id": "emp-1", "year": annee, "month": mois, "contract_period_id": None,
+            "payslip_data": {"salaire_brut": brut}}
 
 
 def test_le_cumul_laisse_par_le_contrat_d_avant():
@@ -161,7 +169,7 @@ def test_une_saisie_illisible_laisse_l_alerte(illisible):
 
 
 def test_un_contrat_suivi_depuis_son_debut_n_ajoute_rien_et_le_dit():
-    suivi = {"debut": "2025-09-01", "brut_total_avant": 0.0, "brut_total_au_debut": 480.0, "compte_depuis": 2025}
+    suivi = {"debut": "2025-09-01", "brut_total_avant": 0.0, "brut_total_au_debut": 480.0, "compte_depuis": "2025-09-01"}
     assert _cdd_de_decembre(avant_le_contrat=suivi)[1] == []
     ligne, codes = _cdd_de_decembre(avant_le_contrat=suivi, saisi=8000.0)
     assert (ligne["gain"], codes) == (2500.0, ["precarite_brut_saisi_non_compte"])
@@ -179,16 +187,18 @@ _CDD = {"id": "emp-1", "contract_type": "CDD", "hire_date": "2026-09-07", "contr
     ("cumuls", "depuis"),
     [
         # Martine suit tout le contrat, le cumul passe le 1er janvier.
-        ([(2026, 9, 2480.0), (2026, 12, 11780.0), (2027, 1, 14880.0)], 2026),
+        ([(2026, 9, 2480.0), (2026, 12, 11780.0), (2027, 1, 14880.0)], "2026-09-07"),
         # Le cumul repart de zéro en janvier (repris de l'ancien logiciel).
-        ([(2026, 9, 2480.0), (2026, 12, 11780.0), (2027, 1, 3100.0)], 2027),
-        # Reprise en cours d'année : une seule ligne, qui compte l'année civile.
-        ([(2026, 11, 8680.0), (2026, 12, 11780.0), (2027, 1, 14880.0)], 2026),
-        ([(2027, 1, 3100.0)], 2027),
-        ([], 2027),
+        ([(2026, 9, 2480.0), (2026, 12, 11780.0), (2027, 1, 3100.0)], "2027-01-01"),
+        # Reprise en cours d'année : l'ouverture, seule ligne, compte l'année civile.
+        ([(2026, 11, 8680.0, True), (2026, 12, 11780.0), (2027, 1, 14880.0)], "2026-09-07"),
+        # Martine partie de zéro en cours de contrat, sans ouverture.
+        ([(2026, 11, 3100.0), (2026, 12, 6200.0), (2027, 1, 9300.0)], "2026-11-01"),
+        ([(2027, 1, 3100.0)], "2027-01-01"),
+        ([], "2027-01-01"),
     ],
 )
-def test_l_annee_ou_commence_le_compte(cumuls, depuis):
+def test_le_jour_ou_commence_le_compte(cumuls, depuis):
     base = BaseEnMemoire({"employee_schedules": [_cumul(*c) for c in cumuls]})
     assert base_precarite_du_bulletin(_CDD, 2027, 2, base)["compte_depuis"] == depuis
 
@@ -196,10 +206,10 @@ def test_l_annee_ou_commence_le_compte(cumuls, depuis):
 @pytest.mark.parametrize(
     ("cumuls", "depuis"),
     [
-        ([(2026, 9, 2480.0), (2026, 12, 11780.0)], 2026),
+        ([(2026, 9, 2480.0), (2026, 12, 11780.0)], "2026-09-07"),
         # Décembre pas encore calculé : aperçu de janvier.
-        ([(2026, 9, 2480.0), (2026, 11, 8680.0)], 2026),
-        ([], 2027),
+        ([(2026, 9, 2480.0), (2026, 11, 8680.0)], "2026-09-07"),
+        ([], "2027-01-01"),
     ],
 )
 def test_fin_en_janvier_le_bulletin_part_du_cumul_de_l_annee_d_avant(cumuls, depuis):
@@ -226,21 +236,69 @@ def _fini_en_janvier(cumuls, debut, *, saisi=None, contrat_range=False):
 
 def test_un_cdd_commence_l_annee_de_la_reprise_ne_demande_rien():
     # 02/03/2026, repris au 30/09/2026 (14 000 € depuis mars), puis 2 000 € par mois.
-    cumuls = [(2026, 9, 14000.0), (2026, 10, 16000.0), (2026, 11, 18000.0), (2026, 12, 20000.0)]
+    cumuls = [(2026, 9, 14000.0, True), (2026, 10, 16000.0), (2026, 11, 18000.0), (2026, 12, 20000.0)]
     assert _fini_en_janvier(cumuls, "2026-03-02") == (2200.0, [])
     gain, alertes = _fini_en_janvier(cumuls, "2026-03-02", saisi=14000.0)
     assert (gain, [a["code"] for a in alertes]) == (2200.0, ["precarite_brut_saisi_non_compte"])
 
 
 def test_l_alerte_dit_jusqu_a_quand_remonter():
-    cumuls = [(2026, 9, 18000.0), (2026, 12, 24000.0)]
+    cumuls = [(2026, 9, 18000.0, True), (2026, 12, 24000.0)]
     gain, alertes = _fini_en_janvier(cumuls, "2025-11-03")
-    assert gain == 2600.0 and "avant le 1er janvier 2026" in alertes[0]["message"]
+    assert gain == 2600.0 and "depuis le 01/01/2026" in alertes[0]["message"]
     assert _fini_en_janvier(cumuls, "2025-11-03", saisi=4000.0) == (3000.0, [])
 
 
+def test_martine_partie_de_zero_en_cours_de_contrat_demande_le_debut():
+    # Contrat du 01/06/2026, premier bulletin de Martine en octobre, sans ouverture : 2 000 € par mois.
+    cumuls = [(2026, 10, 2000.0), (2026, 11, 4000.0), (2026, 12, 6000.0)]
+    gain, alertes = _fini_en_janvier(cumuls, "2026-06-01")
+    assert gain == 800.0 and "depuis le 01/10/2026" in alertes[0]["message"]
+    assert _fini_en_janvier(cumuls, "2026-06-01", saisi=8000.0) == (1600.0, [])
+
+
+@pytest.mark.parametrize(
+    ("cumul_d_avril", "brut_d_avril", "laisse"),
+    [
+        (2000.0, 2000.0, 0.0),  # Martine repart de zéro : rien à retirer
+        (2000.0, 1950.0, 0.0),  # brouillon un peu différent du cumul
+        (2800.0, 2000.0, 800.0),  # cumul de l'année civile, repris du cabinet
+        (2000.0, None, 800.0),  # pas de bulletin à lire : comme avant
+    ],
+)
+def test_un_petit_contrat_d_avant_n_est_retire_que_s_il_est_dans_le_cumul(cumul_d_avril, brut_d_avril, laisse):
+    base = BaseEnMemoire({
+        "employee_schedules": [_cumul(2026, 1, 800.0), _cumul(2026, 4, cumul_d_avril)],
+        "payslips": [_bulletin(2026, 4, brut_d_avril)] if brut_d_avril else [],
+    })
+    assert cumul_avant_le_contrat("emp-1", date(2026, 4, 1), base)["brut_total_avant"] == laisse
+
+
+def _reprise(bascule, *mois):
+    return {"mois_de_bascule": bascule, "mois_repris": list(mois), "source": "essai"}
+
+
+@pytest.mark.parametrize(
+    ("reprise", "laisse"),
+    [
+        (_reprise("2026-09", 6, 7, 8, 9), 0.0),  # la reprise n'a pris que ce contrat
+        (_reprise("2026-09", 1, 2, 6, 7, 8, 9), 700.0),  # elle a pris toute l'année
+        (True, 700.0),  # elle ne dit pas quels mois : le cumul du cabinet, sur l'année
+        (_reprise("2026-05", 1, 2, 3, 4, 5), 700.0),  # c'était celle du contrat d'avant
+    ],
+)
+def test_une_reprise_qui_n_a_pris_que_le_contrat_n_a_rien_a_retirer(reprise, laisse):
+    # Contrat de janvier à mai (700 €), puis CDD du 1er juin repris au 30/09. Le cumul de juin
+    # vient d'un ancien calcul : ni 1 800 €, ni 2 500 €.
+    base = BaseEnMemoire({
+        "employee_schedules": [_cumul(2026, 5, 700.0), _cumul(2026, 6, 3100.0), _cumul(2026, 9, 7200.0, reprise)],
+        "payslips": [_bulletin(2026, 6, 1800.0)],
+    })
+    assert cumul_avant_le_contrat("emp-1", date(2026, 6, 1), base)["brut_total_avant"] == laisse
+
+
 def test_un_contrat_range_se_calcule_comme_la_premiere_fois():
-    cumuls = [(2025, 12, 8000.0), (2026, 1, 10000.0), (2026, 12, 32000.0)]
+    cumuls = [(2025, 9, 2000.0), (2025, 12, 8000.0), (2026, 1, 10000.0), (2026, 12, 32000.0)]
     for contrat_range in (False, True):
         gain, alertes = _fini_en_janvier(cumuls, "2025-09-01", saisi=8000.0, contrat_range=contrat_range)
         assert (gain, [a["code"] for a in alertes]) == (3400.0, ["precarite_brut_saisi_non_compte"])
@@ -249,14 +307,10 @@ def test_un_contrat_range_se_calcule_comme_la_premiere_fois():
 # --- Le dossier de sortie prend la même base que le bulletin (27/12/2026) ---
 
 
-def _dossier(*, debut="2025-09-01", saisi=None, cumuls=((2026, 9, 22000.0), (2026, 11, 27000.0)), bulletins=(10, 11)):
+def _dossier(*, debut="2025-09-01", saisi=None, cumuls=((2026, 9, 22000.0, True), (2026, 11, 27000.0)), bulletins=(10, 11)):
     base = BaseEnMemoire({
         "employee_schedules": [_cumul(*c) for c in cumuls],
-        "payslips": [
-            {"employee_id": "emp-1", "year": 2026, "month": m, "contract_period_id": None,
-             "payslip_data": {"salaire_brut": 2500.0}}
-            for m in bulletins
-        ],
+        "payslips": [_bulletin(2026, m, 2500.0) for m in bulletins],
     })
     return lire_brut_total_contrat(
         "emp-1", date.fromisoformat(debut), date(2026, 12, 31), base,
@@ -274,9 +328,25 @@ def test_le_dossier_lit_les_cumuls_quand_des_bulletins_manquent():
 def test_le_dossier_reste_estime_sans_les_annees_d_avant_ou_sans_le_cumul():
     total, alertes = _dossier()
     assert total == 33000.0 and len(alertes) == 13
-    total, alertes = _dossier(saisi=10000.0, cumuls=((2026, 9, 22000.0),))
+    total, alertes = _dossier(saisi=10000.0, cumuls=((2026, 9, 22000.0, True),))
     assert total == 33000.0 and len(alertes) == 13
 
 
 def test_le_dossier_garde_les_bulletins_quand_ils_sont_tous_la():
     assert _dossier(debut="2026-10-01", cumuls=((2026, 11, 99999.0),)) == (7000.0, [])
+
+
+def test_le_dossier_reste_estime_si_martine_est_partie_de_zero():
+    # Contrat du 01/06/2026, sans ouverture : juin à septembre ne sont nulle part.
+    total, alertes = _dossier(debut="2026-06-01", cumuls=((2026, 10, 2500.0), (2026, 11, 5000.0)))
+    assert total == 15000.0 and len(alertes) == 4
+
+
+def test_le_dossier_ne_prend_pas_le_cumul_du_contrat_d_avant():
+    # Réembauche le 16/11 : le cumul de novembre est encore celui du contrat fini le 10.
+    # La reprise de l'ancien contrat reste écrite dans ses cumuls d'après.
+    reprise = _reprise("2026-09", *range(1, 10))
+    total, alertes = _dossier(
+        debut="2026-11-16", cumuls=((2026, 10, 20000.0, reprise), (2026, 11, 24500.0, reprise)), bulletins=()
+    )
+    assert total == 3000.0 and alertes

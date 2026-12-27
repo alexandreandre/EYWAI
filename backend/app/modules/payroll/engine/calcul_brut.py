@@ -606,10 +606,10 @@ def _calculer_prime_precarite_cdd(
     lu = avant_le_contrat if isinstance(avant_le_contrat, dict) else {}
     brut_avant = brut_du_contrat_dans_le_cumul(brut_avant, lu)
     # Commencé une année d'avant : le cumul repris ne compte que l'année civile,
-    # sauf si le compte commence l'année du contrat (`compte_depuis`).
-    debut = str(lu.get("debut") or contexte.date_entree or "")[:4]
-    depuis = lu.get("compte_depuis") or date_fin_periode.year
-    incomplet = debut.isdigit() and int(debut) < depuis
+    # sauf si le compte part du début du contrat (`compte_depuis`).
+    debut = str(lu.get("debut") or contexte.date_entree or "")[:10]
+    depuis = str(lu.get("compte_depuis") or date(date_fin_periode.year, 1, 1))
+    incomplet = debut[:4].isdigit() and int(debut[:4]) < date_fin_periode.year and debut < depuis
     deja_paye = brut_saisi_avant_la_reprise(spec)
     alerte: tuple[str, str] | None = None
     if incomplet and deja_paye is not None:
@@ -622,11 +622,11 @@ def _calculer_prime_precarite_cdd(
     elif incomplet and lu:
         alerte = (
             "precarite_base_annee_precedente",
-            f"Indemnité de fin de contrat : le contrat a commencé en {debut}, et le cumul repris "
-            "ne compte que l'année civile. Base prise : "
+            f"Indemnité de fin de contrat : le contrat a commencé en {debut[:4]}, et Martine ne "
+            f"compte son brut que depuis le {depuis[8:10]}/{depuis[5:7]}/{depuis[:4]}. Base prise : "
             f"{_euros_fr(brut_avant + salaire_brut_hors_precarite)}. Ajoutez le brut payé avant "
-            f"le 1er janvier {depuis} sur la fiche du salarié, « Brut de ce contrat payé avant "
-            "Martine » (article L1243-8 du Code du travail).",
+            "cette date sur la fiche du salarié, « Brut de ce contrat payé avant Martine » "
+            "(article L1243-8 du Code du travail).",
         )
     elif deja_paye:
         alerte = (

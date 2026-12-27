@@ -347,7 +347,8 @@ def cumul_avant_le_contrat(
     du contrat (0 sans ligne) ; `brut_total_au_debut` : celui du premier mois du
     contrat (None sans ligne). Base de l'indemnité de fin de CDD : la
     rémunération du contrat est le cumul du mois d'avant le bulletin moins ce
-    qu'un contrat précédent y a laissé (L1243-8). On lit les cumuls, pas les
+    qu'un contrat précédent y a laissé (L1243-8) ; rien quand le compte est reparti
+    de zéro avec le contrat, ou quand la reprise n'a repris que lui. On lit les cumuls, pas les
     bulletins : les mois repris suivent le cumul du cabinet, et un brouillon
     ancien peut ne plus y correspondre.
     """
@@ -357,7 +358,6 @@ def cumul_avant_le_contrat(
             .select("month, cumuls")
             .eq("employee_id", employee_id)
             .eq("year", debut_du_contrat.year)
-            .lte("month", debut_du_contrat.month)
             .execute()
             .data
             or []
@@ -377,11 +377,71 @@ def cumul_avant_le_contrat(
     avant = [l for l in lignes if int(l.get("month") or 0) < debut_du_contrat.month]
     au_debut = [l for l in lignes if int(l.get("month") or 0) == debut_du_contrat.month]
     dernier = max(avant, key=lambda l: int(l.get("month") or 0)) if avant else None
+    laisse = round(_brut(dernier), 2) if dernier else 0.0
+    premier = round(_brut(au_debut[0]), 2) if au_debut else None
+    if laisse > 0 and (
+        any(
+            (reprise := _ouverture(l.get("cumuls"), debut_du_contrat.year)) is not None
+            and reprise.ne_porte_que_le_contrat(debut_du_contrat)
+            for l in lignes
+        )
+        or premier is not None
+        and _compte_reparti_de_zero(employee_id, debut_du_contrat, laisse, premier, supabase_client)
+    ):
+        laisse = 0.0
     return {
         "debut": debut_du_contrat.isoformat(),
-        "brut_total_avant": round(_brut(dernier), 2) if dernier else 0.0,
-        "brut_total_au_debut": round(_brut(au_debut[0]), 2) if au_debut else None,
+        "brut_total_avant": laisse,
+        "brut_total_au_debut": premier,
     }
+
+
+@dataclass(frozen=True)
+class _Ouverture:
+    """Le solde d'ouverture d'où part un cumul : le mois de bascule, et le premier
+    mois qu'il compte (None quand il ne le dit pas : toute l'année civile)."""
+
+    annee: int
+    mois: int
+    premier_mois: int | None
+
+    def ne_porte_que_le_contrat(self, debut: date) -> bool:
+        """L'ouverture posée pendant ce contrat ne compte aucun mois d'avant."""
+        return (
+            self.annee == debut.year
+            and self.mois >= debut.month
+            and self.premier_mois is not None
+            and self.premier_mois >= debut.month
+        )
+
+
+def _ouverture(cumuls: Any, annee: int) -> _Ouverture | None:
+    """L'ouverture dont part ce cumul ; Martine la garde dans les mois suivants
+    du même contrat. None sans reprise."""
+    reprise = (cumuls or {}).get("reprise")
+    if not isinstance(reprise, dict) or not reprise:
+        return None
+    bascule = str(reprise.get("mois_de_bascule") or "")
+    lu = len(bascule) >= 7 and bascule[:4].isdigit() and bascule[5:7].isdigit()
+    mois = [int(m) for m in reprise.get("mois_repris") or [] if str(m).isdigit()]
+    return _Ouverture(
+        annee=int(bascule[:4]) if lu else annee,
+        mois=int(bascule[5:7]) if lu else 12,
+        premier_mois=min(mois) if mois else None,
+    )
+
+
+def _compte_reparti_de_zero(
+    employee_id: str, debut: date, laisse: float, premier: float, supabase_client: Any
+) -> bool:
+    """Vrai si le cumul du premier mois du contrat ne porte que ce contrat :
+    Martine repart de zéro à chaque contrat, l'ancien logiciel suit l'année
+    civile. Le brut du bulletin de ce mois tranche, même s'il a un peu bougé."""
+    try:
+        du_mois = _brut_du_bulletin(employee_id, debut.year, debut.month, supabase_client)
+    except Exception:  # noqa: BLE001 — sans bulletin lisible, la comparaison des cumuls reste
+        return False
+    return bool(du_mois) and abs(premier - du_mois) < abs(premier - laisse - du_mois)
 
 
 def base_precarite_du_bulletin(
@@ -394,7 +454,7 @@ def base_precarite_du_bulletin(
 ) -> dict | None:
     """`cumul_avant_le_contrat` pour le bulletin du dernier mois d'un CDD (le
     contrat de la fiche finit ce mois-ci), None sinon. `compte_depuis` : pour un
-    contrat commencé une année d'avant, l'année où commence le compte.
+    contrat commencé une année d'avant, le jour depuis lequel il est compté.
     `contrat_range` : bulletin d'un contrat rangé [D3]."""
     type_contrat = str(employee_data.get("contract_type") or "").lower()
     if "cdd" not in type_contrat or "cdi" in type_contrat:
@@ -419,14 +479,20 @@ def base_precarite_du_bulletin(
     else:
         base = cumul_avant_le_contrat(str(employee_id), debut, supabase_client)
     if base is not None and debut.year < annee:
-        bruts = _bruts_cumules(str(employee_id), debut.year, annee, supabase_client)
-        base["compte_depuis"] = _annee_de_depart_du_cumul(bruts, debut, (annee, mois))
+        cumuls = _cumuls_enregistres(str(employee_id), debut.year, annee, supabase_client)
+        base["compte_depuis"] = _debut_du_compte(cumuls, debut, (annee, mois)).isoformat()
     return base
 
 
-def _bruts_cumules(
+@dataclass(frozen=True)
+class _CumulDuMois:
+    brut_total: float
+    ouverture: _Ouverture | None
+
+
+def _cumuls_enregistres(
     employee_id: str, de: int, a: int, supabase_client: Any
-) -> dict[tuple[int, int], float]:
+) -> dict[tuple[int, int], _CumulDuMois]:
     """Le cumul `brut_total` de chaque mois enregistré, de l'année `de` à l'année
     `a` ; vide si la lecture échoue (le bulletin demande alors de vérifier)."""
     try:
@@ -448,33 +514,46 @@ def _bruts_cumules(
         )
         return {}
     return {
-        (int(l["year"]), int(l["month"])): _safe_float(cumuls["brut_total"])
+        (int(l["year"]), int(l["month"])): _CumulDuMois(
+            _safe_float(cumuls["brut_total"]), _ouverture(l["cumuls"], int(l["year"]))
+        )
         for l in lignes
         if (cumuls := (l.get("cumuls") or {}).get("cumuls") or {}).get("brut_total") is not None
     }
 
 
-def _annee_de_depart_du_cumul(
-    bruts: dict[tuple[int, int], float], debut: date, bulletin: tuple[int, int]
-) -> int:
-    """L'année à partir de laquelle le cumul du mois d'avant le bulletin compte le
-    contrat ; celle du début du contrat s'il le compte en entier.
+def _debut_du_compte(
+    cumuls: dict[tuple[int, int], _CumulDuMois], debut: date, bulletin: tuple[int, int]
+) -> date:
+    """Le jour depuis lequel le cumul du mois d'avant le bulletin compte le
+    contrat ; `debut` s'il le compte en entier.
 
-    Le cumul repris de l'ancien logiciel est celui de l'année civile, posé au
-    seul mois de bascule : il compte tout ce qui a été payé cette année-là, même
-    avant ce mois. Il ne passe un 1er janvier que si décembre est connu et que
-    janvier ne repart pas de zéro."""
+    Le cumul repris de l'ancien logiciel est posé au seul mois de bascule : il
+    compte tout ce qui a été payé cette année-là, même avant ce mois. Un cumul
+    calculé par Martine sans ouverture ne compte que depuis son premier mois. Le
+    compte ne passe un 1er janvier que si décembre est connu et que janvier ne
+    repart pas de zéro."""
+    annee = debut.year
     for an in range(bulletin[0], debut.year, -1):
         if (an, 1) == bulletin:
             # Bulletin de janvier : il part du dernier cumul de l'année d'avant,
             # même si décembre n'est pas encore calculé.
-            if not any(annee == an - 1 for annee, _ in bruts):
-                return an
+            if not any(a == an - 1 for a, _ in cumuls):
+                return date(an, 1, 1)
             continue
-        decembre, janvier = bruts.get((an - 1, 12)), bruts.get((an, 1))
-        if decembre is None or janvier is None or janvier < decembre:
-            return an
-    return debut.year
+        decembre, janvier = cumuls.get((an - 1, 12)), cumuls.get((an, 1))
+        if decembre is None or janvier is None or janvier.brut_total < decembre.brut_total:
+            annee = an
+            break
+    plus_tot = max(debut, date(annee, 1, 1))
+    de_l_annee = {
+        m: c for (a, m), c in cumuls.items() if a == annee and plus_tot.month <= m and (a, m) < bulletin
+    }
+    if not de_l_annee or any(
+        c.ouverture is not None and c.ouverture.annee == annee for c in de_l_annee.values()
+    ):
+        return plus_tot
+    return max(plus_tot, date(annee, min(de_l_annee), 1))
 
 
 def brut_saisi_avant_la_reprise(specificites: dict | None) -> float | None:
@@ -505,16 +584,23 @@ def _brut_du_contrat_par_les_cumuls(
     le bulletin de sortie ; None s'il manque un cumul ou les années d'avant."""
     bulletin = (sortie.year, sortie.month)
     avant = (sortie.year - 1, 12) if sortie.month == 1 else (sortie.year, sortie.month - 1)
-    if (debut.year, debut.month) >= bulletin:
+    entree = (debut.year, debut.month)
+    if entree >= bulletin:
         return None
-    bruts = _bruts_cumules(employee_id, debut.year, sortie.year, supabase_client)
-    if avant not in bruts:
+    cumuls = _cumuls_enregistres(employee_id, debut.year, sortie.year, supabase_client)
+    dernier = cumuls.get(avant)
+    # Un seul mois avant la sortie, sans bulletin : hors ouverture, son cumul est
+    # encore celui du contrat d'avant (réembauche dans le même mois).
+    if dernier is None or (
+        avant == entree
+        and not (dernier.ouverture and dernier.ouverture.ne_porte_que_le_contrat(debut))
+    ):
         return None
     lu = cumul_avant_le_contrat(employee_id, debut, supabase_client)
     if lu is None:
         return None
-    total = brut_du_contrat_dans_le_cumul(bruts[avant], lu)
-    if _annee_de_depart_du_cumul(bruts, debut, bulletin) != debut.year:
+    total = brut_du_contrat_dans_le_cumul(dernier.brut_total, lu)
+    if _debut_du_compte(cumuls, debut, bulletin) > debut:
         if saisi is None:
             return None
         total += saisi

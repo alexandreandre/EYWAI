@@ -18,6 +18,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ### Corrigé
 - Prime de précarité : un CDD commencé l'année de la reprise ou après, et fini l'année d'après, n'affiche plus l'alerte « base à vérifier ».
+- Prime de précarité d'un CDD qui suit un autre contrat la même année : le contrat d'avant n'est plus retiré de la base quand la reprise ou Martine ne l'y avait pas mis.
 - Solde de tout compte d'un CDD : le rappel de la prime de précarité prend la même base que le bulletin (cumuls repris compris), au lieu d'estimer au salaire les mois payés par l'ancien logiciel.
 - Prime d'ancienneté de la métallurgie : elle compte aussi les heures complémentaires du mois (art. 142, « varie avec l'horaire de travail »).
 - Compteur de modulation : un mois refait, ou un compteur corrigé à la main, met « À recalculer » les bulletins des mois suivants qui en dépendent. Avant, décembre pouvait payer un ancien solde sans le dire.
