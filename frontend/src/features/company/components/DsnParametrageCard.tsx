@@ -4,7 +4,6 @@ import {
   getParametrageDsn,
   reprendreParametrageDsn,
   updateParametrageDsn,
-  type ContactDeclaration,
   type ParametrageDsn,
   type ParametrageDsnUpdate,
 } from '@/api/dsnParametrage';
@@ -27,12 +26,15 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/hooks/use-toast';
 import { useConfirmation } from '@/hooks/useConfirmation';
 import { pluriel } from '@/lib/pluriel';
+import { ContactsDeclaration } from '@/features/company/components/ContactsDeclaration';
 import { ContratsComplementairesSection } from '@/features/company/components/ContratsComplementairesSection';
-import { AlertTriangle, CheckCircle2, FileUp, Plus, Send, Trash2 } from 'lucide-react';
-
-function contactVide(): ContactDeclaration {
-  return { nom: '', telephone: '', email: '', code_destinataire: '01' };
-}
+import {
+  degrouperContacts,
+  grouperContacts,
+  sansDestinataire,
+  type GroupeDeContact,
+} from '@/features/company/utils/contactsDeclaration';
+import { AlertTriangle, CheckCircle2, FileUp, Send } from 'lucide-react';
 
 function messageDErreur(e: unknown, defaut: string): string {
   const err = e as { response?: { data?: { detail?: string } } };
@@ -48,14 +50,21 @@ export default function DsnParametrageCard({ readOnly = false }: { readOnly?: bo
 
   const { data, isLoading, isError } = useQuery({ queryKey, queryFn: getParametrageDsn });
   const [form, setForm] = useState<Formulaire | null>(null);
+  const [contacts, setContacts] = useState<GroupeDeContact[]>([]);
+
+  const remplir = (p: ParametrageDsn) => {
+    const recu = depuisLeServeur(p);
+    setForm(recu);
+    setContacts(grouperContacts(recu.contacts_declaration));
+  };
 
   useEffect(() => {
-    if (data) setForm(depuisLeServeur(data));
+    if (data) remplir(data);
   }, [data]);
 
   const apresEnregistrement = (enregistre: ParametrageDsn, titre: string) => {
     queryClient.setQueryData(queryKey, enregistre);
-    setForm(depuisLeServeur(enregistre));
+    remplir(enregistre);
     toast({ title: titre });
   };
 
@@ -107,17 +116,19 @@ export default function DsnParametrageCard({ readOnly = false }: { readOnly?: bo
   const desactive = readOnly || occupe;
   const set = (cle: keyof Formulaire, valeur: string) =>
     setForm((f) => (f ? { ...f, [cle]: valeur } : f));
-  const setContact = (index: number, cle: keyof ContactDeclaration, valeur: string) =>
-    setForm((f) =>
-      f
-        ? {
-            ...f,
-            contacts_declaration: f.contacts_declaration.map((c, i) =>
-              i === index ? { ...c, [cle]: valeur } : c,
-            ),
-          }
-        : f,
+  const enregistrerLesReglages = () => {
+    if (contacts.some(sansDestinataire)) {
+      toast({
+        title: 'Contact sans destinataire',
+        description: 'Cochez au moins un destinataire pour chaque contact de la déclaration, ou retirez la ligne.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    enregistrer.mutate(
+      versLaRequete({ ...form, contacts_declaration: degrouperContacts(contacts) }, depuisLeServeur(data)),
     );
+  };
 
   return (
     <Card>
@@ -234,57 +245,7 @@ export default function DsnParametrageCard({ readOnly = false }: { readOnly?: bo
           </div>
         </section>
 
-        <section className="space-y-3">
-          <h4 className="text-sm font-medium">Contacts de la déclaration</h4>
-          {form.contacts_declaration.length === 0 && (
-            <p className="text-sm text-muted-foreground">Aucun contact : ajoutez-en au moins un.</p>
-          )}
-          {form.contacts_declaration.map((contact, index) => (
-            <div key={index} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_6rem_auto]">
-              <div className="space-y-1">
-                <Label htmlFor={`dsn-contact-nom-${index}`}>Nom</Label>
-                <Input id={`dsn-contact-nom-${index}`} value={contact.nom} disabled={desactive} onChange={(e) => setContact(index, 'nom', e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor={`dsn-contact-email-${index}`}>Adresse électronique</Label>
-                <Input id={`dsn-contact-email-${index}`} value={contact.email} disabled={desactive} onChange={(e) => setContact(index, 'email', e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor={`dsn-contact-tel-${index}`}>Téléphone</Label>
-                <Input id={`dsn-contact-tel-${index}`} value={contact.telephone} disabled={desactive} onChange={(e) => setContact(index, 'telephone', e.target.value)} />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor={`dsn-contact-code-${index}`}>Destinataire</Label>
-                <Input id={`dsn-contact-code-${index}`} value={contact.code_destinataire} disabled={desactive} onChange={(e) => setContact(index, 'code_destinataire', e.target.value)} />
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Retirer ce contact"
-                disabled={desactive}
-                onClick={() =>
-                  setForm((f) =>
-                    f ? { ...f, contacts_declaration: f.contacts_declaration.filter((_, i) => i !== index) } : f,
-                  )
-                }
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            </div>
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={desactive}
-            onClick={() =>
-              setForm((f) => (f ? { ...f, contacts_declaration: [...f.contacts_declaration, contactVide()] } : f))
-            }
-          >
-            <Plus className="mr-1 h-4 w-4" /> Ajouter un contact
-          </Button>
-        </section>
+        <ContactsDeclaration groupes={contacts} onChange={setContacts} disabled={desactive} />
 
         <section className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1">
@@ -299,7 +260,7 @@ export default function DsnParametrageCard({ readOnly = false }: { readOnly?: bo
 
         {!readOnly && (
           <div className="flex justify-end">
-            <Button type="button" disabled={occupe} onClick={() => enregistrer.mutate(versLaRequete(form, data ? depuisLeServeur(data) : undefined))}>
+            <Button type="button" disabled={occupe} onClick={enregistrerLesReglages}>
               {enregistrer.isPending ? 'Enregistrement…' : 'Enregistrer les réglages DSN'}
             </Button>
           </div>
