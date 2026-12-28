@@ -5,6 +5,10 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+### Modifié
+- Exports, « Charges sociales par caisse », modèle « Détail par organisme » : le PDF reprend la présentation du tableau des charges de Quadra. Base, charges totales, salariales et patronales ; un total par organisme, l'AGS et le chômage à part, l'URSSAF avec et sans le solde de la taxe d'apprentissage ; l'effectif payé et présent, femmes et hommes. Avant, le PDF perdait ses titres de colonnes et arrondissait les taux à deux décimales.
+- Même export : la réduction salariale sur heures sup tient sur une ligne, dans les deux modèles. Avant, elle en prenait une par salarié ou presque.
+
 ### Corrigé
 - Fiche d'un apprenti : l'enregistrer n'efface plus la date de fin de son contrat. Avant, elle disparaissait à chaque enregistrement, et le bulletin de son dernier mois pouvait compter le mois entier.
 - Fiche d'un contrat de professionnalisation : la date de fin du contrat s'y saisit, à la création comme à la modification. La DSN la réclame.

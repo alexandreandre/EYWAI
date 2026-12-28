@@ -205,7 +205,8 @@ export function ExportCommonModel({
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>([]);
   const [odRegroupement, setOdRegroupement] = useState<OdRegroupement>("global");
   const [bankFileFormat, setBankFileFormat] = useState<BankFileFormat>("sepa");
-  // Tableau des charges : modèle de Quadra ou de l'expert-comptable (Silae, T1).
+  // Tableau des charges : détail par organisme (modèle de la gestionnaire de paie, comme
+  // Quadra) ou modèle de l'expert-comptable (Silae, T1).
   const [modeleTableau, setModeleTableau] = useState<"quadra" | "expert_comptable">("quadra");
   
   // Paramètres spécifiques aux paiements
@@ -679,7 +680,7 @@ export function ExportCommonModel({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="quadra">Comme Quadra (salarial et patronal)</SelectItem>
+                    <SelectItem value="quadra">Détail par organisme, comme Quadra</SelectItem>
                     <SelectItem value="expert_comptable">
                       Expert-comptable (nombre de salariés, code DUCS)
                     </SelectItem>
