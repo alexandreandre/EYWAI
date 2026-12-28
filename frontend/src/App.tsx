@@ -303,7 +303,7 @@ function ProtectedRoutes() {
                   <Route path="/exports" element={<Pages.Exports />} />
                   <Route path="/company" element={<Pages.CompanyPage />} />
                   <Route path="/groups/:groupId" element={<Pages.GroupDashboard />} />
-                  <Route path="/users" element={<Pages.UserManagement />} />
+                  <Route path="/users" element={<Navigate to="/company?tab=utilisateurs" replace />} />
                   <Route path="/users/create" element={<Pages.UserCreation />} />
                   <Route path="/users/:userId" element={<Pages.UserProfile />} />
                   <Route path="/users/:userId/edit" element={<Pages.UserEdit />} />

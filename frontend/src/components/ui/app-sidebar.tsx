@@ -15,7 +15,6 @@ import {
   Settings,
   Building,
   Building2,
-  UserCog,
   UserMinus,
   FlaskConical,
   FileDown,
@@ -23,7 +22,6 @@ import {
   CalendarClock,
   FileCheck,
   FileText,
-  MessageSquare,
   Scale,
   Wallet,
   Landmark,
@@ -96,7 +94,7 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { VersionDuSite } from "@/components/VersionDuSite";
 import type { LucideIcon } from "lucide-react";
 import { ALT_LOGO_MARTINE, LOGO_MARTINE } from '@/lib/logoMartine';
-import { lienCalendrierDuMois } from '@/lib/rhPendingTasks';
+import { infobulleCalendrierDuMois } from '@/lib/rhPendingTasks';
 
 type SidebarLinkItem = {
   title: string;
@@ -113,7 +111,7 @@ type SidebarLinkGroup = {
   workflow?: boolean;
 };
 
-/** Le lien des calendriers nomme le mois que compte sa pastille rouge. */
+/** L'infobulle du calendrier nomme le mois que compte sa pastille rouge (libellé inchangé : Elsa, 28/12). */
 function avecMoisDesCalendriers(
   groups: SidebarLinkGroup[],
   count: number,
@@ -123,7 +121,7 @@ function avecMoisDesCalendriers(
   return groups.map((g) => ({
     ...g,
     items: g.items.map((item) =>
-      item.url === "/schedules" ? { ...item, ...lienCalendrierDuMois(item.title, count, mois) } : item,
+      item.url === "/schedules" ? { ...item, tooltip: infobulleCalendrierDuMois(count, mois) } : item,
     ),
   }));
 }
@@ -175,35 +173,21 @@ const RH_TEAM_GROUPS_BASE: SidebarLinkGroup[] = [
   },
 ];
 
+/**
+ * Martine Gestion, dans l'ordre demandé par Elsa le 28/12 : les entretiens
+ * vivent dans la page Formation, le calendrier dans la paie, les utilisateurs
+ * dans les paramètres de la société.
+ */
 const RH_GESTION_SUIVI_RH_ITEMS: SidebarLinkItem[] = [
   { title: "Badgeuse", url: "/badgeuse-rh", icon: ScanLine },
-  { title: "Calendriers", url: "/schedules", icon: Calendar },
-  { title: "Planning", url: "/planning", icon: ClipboardList },
-  { title: "Entretiens", url: "/formation#entretiens", icon: MessageSquare },
-  { title: "Formation & talents", url: "/formation", icon: GraduationCap },
-  { title: "Augmentations & Promotions", url: "/augmentations-et-promotions", icon: TrendingUp },
+  { title: "Formation & Entretiens", url: "/formation", icon: GraduationCap },
+  { title: "Suivi médical", url: "/medical-follow-up", icon: Stethoscope },
   { title: "CSE & Dialogue Social", url: "/cse", icon: Handshake },
 ];
 
-function withRhMedicalFollowUpInGroups(groups: SidebarLinkGroup[]): SidebarLinkGroup[] {
-  return groups.map((group) => {
-    const items = [...group.items];
-    const entretiensIdx = items.findIndex((m) => m.url === "/formation#entretiens");
-    if (entretiensIdx < 0 || items.some((m) => m.url === "/medical-follow-up")) {
-      return group;
-    }
-    items.splice(entretiensIdx + 1, 0, {
-      title: "Suivi médical",
-      url: "/medical-follow-up",
-      icon: Stethoscope,
-    });
-    return { ...group, items };
-  });
-}
-
 const RH_TEAM_GROUPS = RH_TEAM_GROUPS_BASE;
 
-const RH_GESTION_GROUPS_BASE: SidebarLinkGroup[] = [
+const RH_GESTION_GROUPS: SidebarLinkGroup[] = [
   {
     items: [
       {
@@ -212,12 +196,9 @@ const RH_GESTION_GROUPS_BASE: SidebarLinkGroup[] = [
         icon: BarChart2,
       },
       ...RH_GESTION_SUIVI_RH_ITEMS,
-      { title: "Gestion des Utilisateurs", url: "/users", icon: UserCog },
     ],
   },
 ];
-
-const RH_GESTION_GROUPS = withRhMedicalFollowUpInGroups(RH_GESTION_GROUPS_BASE);
 
 const RH_PAIE_GROUPS: SidebarLinkGroup[] = [
   {
@@ -256,6 +237,8 @@ const RH_PAIE_GROUPS: SidebarLinkGroup[] = [
       // Gaëlle 04/09).
       { title: "Bulletins de paie", url: "/payroll", icon: Calculator },
       { title: "Simulation Paie", url: "/simulation", icon: FlaskConical },
+      // Elles changent le salaire de base : rangées avec la paie (28/12).
+      { title: "Augmentations & Promotions", url: "/augmentations-et-promotions", icon: TrendingUp },
       { title: "Suivi des taux", url: "/rates", icon: TrendingUp },
       // Distinct de « Suivi des taux », qui porte les barèmes de cotisations :
       // ici il s'agit du taux d'imposition propre à chaque salarié.
@@ -352,7 +335,7 @@ function ConsolidatedGroupLinkLabel({
 }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col justify-center leading-tight">
-      <span className="truncate text-sm font-medium leading-tight">{groupName}</span>
+      <span className="break-words text-sm font-medium leading-tight">{groupName}</span>
       <span className="truncate text-[11px] leading-tight opacity-70">
         {companyCount > 1 ? `${companyCount} entreprises` : `${companyCount} entreprise`}
       </span>
@@ -818,17 +801,13 @@ export function AppSidebar() {
     if (path === "/") {
       return currentPath === "/";
     }
-    if (path === "/formation#entretiens") {
-      const hash = window.location.hash.replace(/^#/, "").toLowerCase();
-      return (
-        currentPath.startsWith("/annual-reviews") ||
-        (currentPath.startsWith("/formation") && hash === "entretiens")
-      );
+    if (path === "/company") {
+      return currentPath.startsWith("/company") || currentPath.startsWith("/users");
     }
     if (path === "/formation") {
-      const hash = window.location.hash.replace(/^#/, "").toLowerCase();
       return (
-        (currentPath.startsWith("/formation") && hash !== "entretiens") ||
+        currentPath.startsWith("/formation") ||
+        currentPath.startsWith("/annual-reviews") ||
         currentPath === "/habilitations" ||
         currentPath === "/objectives" ||
         currentPath === "/catalogue-formations"
@@ -885,23 +864,17 @@ export function AppSidebar() {
       // Mode paie : la section Gestion disparaît, sauf « Mon entreprise » qui
       // porte les paramètres de paie (période, fenêtre des variables, mutuelle).
       const kept = restrictToPayrollFocus('gestion', RH_GESTION_GROUPS);
-      return avecMoisDesCalendriers(
-        hasConsolidatedViews ? kept : [...kept, { items: [monEntrepriseNav] }],
-        calendriersASaisir,
-        schedulesMonth,
-      );
+      return hasConsolidatedViews ? kept : [...kept, { items: [monEntrepriseNav] }];
     }
     const base = RH_GESTION_GROUPS.map((g) => ({
       ...g,
       items: [...g.items],
     }));
     if (!hasConsolidatedViews && base[0]) {
-      const usersIdx = base[0].items.findIndex((i) => i.url === "/users");
-      const idx = usersIdx >= 0 ? usersIdx : base[0].items.length;
-      base[0].items.splice(idx, 0, monEntrepriseNav);
+      base[0].items.push(monEntrepriseNav);
     }
-    return avecMoisDesCalendriers(base, calendriersASaisir, schedulesMonth);
-  }, [payrollFocus, hasConsolidatedViews, monEntrepriseNav, calendriersASaisir, schedulesMonth]);
+    return base;
+  }, [payrollFocus, hasConsolidatedViews, monEntrepriseNav]);
 
   const importDsnAutorise = peutImporterDesDsn({
     role: activeCompany?.role,
@@ -968,7 +941,7 @@ export function AppSidebar() {
   const showRhAccordion = userRole === "rh" && !collapsed;
 
   return (
-    <Sidebar className={collapsed ? "w-16" : "w-64"} collapsible="icon">
+    <Sidebar className={collapsed ? "w-16" : "w-72"} collapsible="icon">
       <SidebarHeader className="p-4">
         <div className="flex items-center justify-start mb-2 -ml-2">
           <SidebarTrigger className="h-8 w-8 p-0 hover:bg-primary/10 flex-shrink-0" />
@@ -1264,7 +1237,7 @@ export function AppSidebar() {
                     >
                       <monEntrepriseNav.icon className={SIDEBAR_NAV.iconPrimary} />
                       {!collapsed && (
-                        <span className="truncate text-sm font-medium leading-tight">
+                        <span className="whitespace-normal break-words text-sm font-medium leading-tight">
                           {monEntrepriseNav.title}
                         </span>
                       )}

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import HabilitationsTab from "@/features/formation/components/tabs/HabilitationsTab";
 import ObligationsLegalesTab from "@/features/formation/components/tabs/ObligationsLegalesTab";
+import { useSearchParamsAvecHash } from "@/hooks/useSearchParamsAvecHash";
 import type { FormationLegacySub } from "@/pages/rh/formation/formationTabRouting";
 
 type ConformiteSub = "habilitations" | "obligations";
@@ -18,7 +18,7 @@ export type ConformiteTabProps = {
 };
 
 export default function ConformiteTab({ initialSub }: ConformiteTabProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsAvecHash();
   const subParam = searchParams.get("sub") as ConformiteSub | null;
 
   const resolveInitial = (): ConformiteSub => {
@@ -39,7 +39,7 @@ export default function ConformiteTab({ initialSub }: ConformiteTabProps) {
     setSub(next);
     const params = new URLSearchParams(searchParams);
     params.set("sub", next);
-    setSearchParams(params, { replace: true });
+    setSearchParams(params);
   };
 
   return (

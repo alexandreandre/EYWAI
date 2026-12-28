@@ -74,6 +74,16 @@ class CetOpeningBalanceCreate(BaseModel):
     note: Optional[str] = None
 
 
+class CetSoldeUpdate(BaseModel):
+    """Solde du compte à la fin d'un mois, saisi par la RH (en jours)."""
+
+    employee_id: str
+    jours: float = Field(..., ge=0, le=1000)
+    annee: int = Field(..., ge=2000, le=2100)
+    mois: int = Field(..., ge=1, le=12)
+    note: Optional[str] = Field(None, max_length=500)
+
+
 class CetAdjustmentCreate(BaseModel):
     employee_id: str
     hours: Optional[float] = None

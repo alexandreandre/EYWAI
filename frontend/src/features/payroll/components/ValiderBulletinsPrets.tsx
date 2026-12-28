@@ -28,7 +28,7 @@ import { validerBulletinsPrets } from '@/api/payslips';
 import { queryKeys } from '@/lib/queryKeys';
 import { toast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
-import { URL_EXPORTER_LA_PAIE } from '@/features/payroll/components/ExportPayrollButton';
+import { LIBELLE_EXPORTER_LA_PAIE, URL_EXPORTER_LA_PAIE } from '@/features/payroll/components/ExportPayrollButton';
 import { accord, pluriel } from '@/lib/pluriel';
 import { showErrorToast } from '@/lib/errorMessages';
 import {
@@ -175,8 +175,8 @@ export function ValiderBulletinsPrets({
             .join(' '),
           action:
             resultat.valides.length > 0 ? (
-              <ToastAction altText="Exporter la paie" onClick={() => navigate(URL_EXPORTER_LA_PAIE)}>
-                Exporter la paie
+              <ToastAction altText={LIBELLE_EXPORTER_LA_PAIE} onClick={() => navigate(URL_EXPORTER_LA_PAIE)}>
+                {LIBELLE_EXPORTER_LA_PAIE}
               </ToastAction>
             ) : undefined,
         });
@@ -408,7 +408,7 @@ export function ValiderBulletinsPrets({
           <DialogFooter>
             {recap && recap.valides.length > 0 ? (
               <Button asChild data-testid="recap-exporter-la-paie">
-                <Link to={URL_EXPORTER_LA_PAIE}>Exporter la paie</Link>
+                <Link to={URL_EXPORTER_LA_PAIE}>{LIBELLE_EXPORTER_LA_PAIE}</Link>
               </Button>
             ) : null}
             <Button variant="outline" onClick={() => setRecap(null)}>

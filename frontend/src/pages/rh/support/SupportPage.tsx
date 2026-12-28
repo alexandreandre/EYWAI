@@ -36,7 +36,7 @@ const MODULES = [
   { id: 'offboarding', label: 'Sorties de salarié' },
   { id: 'onboarding', label: 'Onboarding' },
   { id: 'documents', label: 'Documents' },
-  { id: 'formation', label: 'Formation & talents' },
+  { id: 'formation', label: 'Formation & Entretiens' },
   { id: 'cet', label: 'CET' },
   { id: 'employee_loans', label: 'Prêts employeur' },
   { id: 'ijss', label: 'Suivi IJSS / CPAM' },

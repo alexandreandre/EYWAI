@@ -14,6 +14,7 @@ from app.modules.cet.application.queries import (
 from app.modules.cet.domain.rules import (
     CetMovementRow,
     compute_cet_balance_days,
+    ecart_pour_atteindre_le_solde,
     resolve_initial_workflow,
     validate_account_balance_cap,
     validate_deposit_cp,
@@ -433,6 +434,56 @@ def create_opening_balance(
             force_validated=True,
         )
     )
+
+
+def definir_solde(
+    employee_id: str,
+    company_id: str,
+    *,
+    jours: float,
+    annee: int,
+    mois: int,
+    created_by: str,
+    note: str | None = None,
+) -> dict[str, Any]:
+    """La RH saisit le solde du compte à la fin d'un mois (retour d'Elsa du 28/12) :
+    Martine écrit le seul écart, donc saisir deux fois le même solde ne le double pas."""
+    settings = _get_settings(company_id)
+    if not settings["cet_enabled"]:
+        raise ValueError("Le CET n'est pas activé pour cette entreprise.")
+    emp = _get_employee_row(employee_id)
+    if not emp or str(emp["company_id"]) != company_id:
+        raise LookupError("Employé introuvable.")
+    aujourd_hui = date.today()
+    if (annee, mois) > (aujourd_hui.year, aujourd_hui.month):
+        raise ValueError("Le solde se saisit à la fin d'un mois passé ou du mois en cours.")
+
+    heures_par_jour = float(settings["hours_per_rest_day"])
+    ecart = ecart_pour_atteindre_le_solde(
+        cet_repo.list_movements_for_employee(employee_id),
+        annee,
+        mois,
+        jours * heures_par_jour,
+        hours_per_rest_day=heures_par_jour,
+    )
+    if abs(ecart) < 0.01:
+        return {"modifie": False, "ecart_heures": 0.0}
+    cet_repo.insert_movement(
+        _build_movement_payload(
+            employee_id=employee_id,
+            company_id=company_id,
+            settings=settings,
+            requested_by=created_by,
+            year=annee,
+            month=mois,
+            movement_type="adjustment",
+            hours=ecart,
+            note=(note or "").strip()
+            or f"Solde saisi par la RH : {f'{jours:g}'.replace('.', ',')} j à fin {mois:02d}/{annee}",
+            force_validated=True,
+        )
+    )
+    return {"modifie": True, "ecart_heures": ecart}
 
 
 def create_adjustment(

@@ -27,7 +27,7 @@ describe('IBAN à vérifier (04/12/2026 : « FR avec n’importe quel numéro, �
       residenceExpire: 0, residenceRenew: 0, residenceMissing: 0, medicalEnabled: false, medicalOverdue: 0,
       medicalDue30: 0, ribTotal: 0, annualReviewsUpcoming: 0, recruitmentEnabled: false, recruitmentPending: 0,
       schedulesDue: 0, workMedalsAwaiting: 0, rttClosable: 0, modulationAlerts: 0, cetPending: 0,
-      incompleteProfiles: 0, pendingSignatures: 0,
+      incompleteProfiles: 0,
     };
     expect(buildRhPendingTasks(vide).find((t) => t.id === 'iban')).toBeUndefined();
     const tache = buildRhPendingTasks({ ...vide, ibanAVerifier: 2 }).find((t) => t.id === 'iban');

@@ -146,8 +146,8 @@ export default function FormationPage() {
   return (
     <div className="space-y-6">
       <RhPageHeader
-        title="Formation & Talents"
-        description="Piloter formations, conformité et entretiens."
+        title="Formation & Entretiens"
+        description="Piloter formations, entretiens et conformité."
       />
 
       <Tabs value={tab} onValueChange={handleTabChange} className="w-full">

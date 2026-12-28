@@ -210,7 +210,6 @@
     "TrialPeriods",
     "UserCreation",
     "UserEdit",
-    "UserManagement",
     "UserProfile"
   ]
 }

@@ -8,6 +8,7 @@ import {
   Building2,
   Calculator,
   HeartHandshake,
+  UserCog,
 } from "lucide-react";
 import { Chargement } from '@/components/Chargement';
 
@@ -45,6 +46,7 @@ import {
   tabFromSearchParam,
   type CompanyPageTab,
 } from "@/features/company/lib/companyPageTabs";
+import { isPayrollFocusActive } from "@/lib/payrollFocus";
 import { estRoleRh } from '@/lib/rolesRh';
 
 // Les onglets lourds (graphiques, une trentaine de cartes de réglages) se
@@ -57,6 +59,7 @@ const CompanyPayrollTab = lazy(() =>
 );
 const MutuelleManagementTab = lazy(() => import("@/features/company/components/MutuelleManagementTab"));
 const DocumentLibraryTab = lazy(() => import("@/features/company/components/DocumentLibraryTab"));
+const UserManagement = lazy(() => import("@/pages/rh/UserManagement"));
 const chargementOnglet = <Chargement label="Chargement de l’onglet…" />;
 
 function trimOrNull(value: string | null | undefined): string | null {
@@ -178,6 +181,10 @@ export default function CompanyPage() {
     () => estRoleRh(user?.role) && !user?.consultation,
     [user?.role, user?.consultation],
   );
+
+  // Gestion des accès (ancienne page « Gestion des Utilisateurs », retour
+  // d'Elsa du 28/12) : fermée en mode paie, comme l'était son entrée de menu.
+  const utilisateursVisibles = !isPayrollFocusActive(user);
 
   const company = detailsQuery.data?.company_data;
   const kpis = detailsQuery.data?.kpis;
@@ -305,7 +312,7 @@ export default function CompanyPage() {
       />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-3 lg:grid-cols-5">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-3 lg:grid-cols-6">
           <TabsTrigger value="indicateurs" className="flex items-center gap-2 text-xs sm:text-sm">
             <BarChart2 className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">Indicateurs</span>
@@ -334,6 +341,12 @@ export default function CompanyPage() {
             <span className="hidden sm:inline">Bibliothèque de documents</span>
             <span className="sm:hidden">Biblio</span>
           </TabsTrigger>
+          {utilisateursVisibles ? (
+            <TabsTrigger value="utilisateurs" className="flex items-center gap-2 text-xs sm:text-sm">
+              <UserCog className="h-4 w-4 shrink-0" />
+              Utilisateurs
+            </TabsTrigger>
+          ) : null}
         </TabsList>
 
         {showComplianceBand ? (
@@ -419,6 +432,14 @@ export default function CompanyPage() {
             <DocumentLibraryTab />
           </Suspense>
         </TabsContent>
+
+        {utilisateursVisibles ? (
+          <TabsContent value="utilisateurs" className="mt-0">
+            <Suspense fallback={chargementOnglet}>
+              <UserManagement />
+            </Suspense>
+          </TabsContent>
+        ) : null}
       </Tabs>
     </div>
   );

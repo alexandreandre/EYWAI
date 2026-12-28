@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ajouterUnChoix,
   choixDeLaSociete,
-  origineDuChoix,
+  dateDuChoix,
   retirerUnChoix,
 } from '@/features/employee-detail/utils/choixDeLaSociete';
 
@@ -16,9 +16,9 @@ describe('choix de la société sur la fiche', () => {
     expect(choixDeLaSociete(undefined)).toEqual([]);
   });
 
-  it("dit qui l'a décidé et quand", () => {
-    expect(origineDuChoix({ texte: 'x', dit_par: 'Elsa', le: '2026-12-26' })).toBe('Dit par Elsa le 26/12/2026');
-    expect(origineDuChoix({ texte: 'x' })).toBe('');
+  it("dit quand, jamais qui (Elsa, 28/12)", () => {
+    expect(dateDuChoix({ texte: 'x', dit_par: 'Elsa', le: '2026-12-26' })).toBe('Noté le 26/12/2026');
+    expect(dateDuChoix({ texte: 'x', dit_par: 'Elsa' })).toBe('');
   });
 
   it('ajoute une note datée du jour et en retire une', () => {

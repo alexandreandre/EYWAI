@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import InterviewTemplatesTab from "@/features/formation/components/tabs/InterviewTemplatesTab";
 import HabilitationsTab from "@/features/formation/components/tabs/HabilitationsTab";
+import { useSearchParamsAvecHash } from "@/hooks/useSearchParamsAvecHash";
 import CompetencesTab from "@/features/formation/components/tabs/CompetencesTab";
 
 export type ParametresSubTab = "trames" | "habilitations" | "competences";
@@ -21,7 +21,7 @@ export type ParametresTabProps = {
 };
 
 export default function ParametresTab({ initialSub = "trames" }: ParametresTabProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsAvecHash();
   const subParam = searchParams.get("sub");
 
   const resolveInitial = (): ParametresSubTab => {
@@ -43,7 +43,7 @@ export default function ParametresTab({ initialSub = "trames" }: ParametresTabPr
     setSub(next);
     const params = new URLSearchParams(searchParams);
     params.set("sub", next);
-    setSearchParams(params, { replace: true });
+    setSearchParams(params);
   };
 
   return (

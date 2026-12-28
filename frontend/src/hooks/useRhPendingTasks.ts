@@ -5,7 +5,6 @@ import { getCetPending } from '@/api/cet';
 import { getRttYearEndOverview } from '@/api/leaveSettings';
 import { getMedicalSettings, getKPIs } from '@/api/medicalFollowUp';
 import { getRibAlerts } from '@/api/ribAlerts';
-import { getPendingSignaturesRH } from '@/api/signatures';
 import { listOnboardingHub } from '@/api/onboarding';
 import {
   getAllAnnualReviews,
@@ -224,17 +223,6 @@ export function useRhPendingTasks(enabled: boolean, companyIdOverride?: string |
     staleTime: STALE,
   });
 
-  // Compteur du seul tableau de bord (dashboardOnlyIds), encart absent en mode
-  // paie : pas d'appel en mode paie. Côté serveur, la route interroge une table
-  // de configuration de signature qui n'existe pas (une erreur de la base à
-  // chaque appel, relancé à chaque écran ; audit R2, tables fantômes).
-  const pendingSignaturesQuery = useQuery({
-    queryKey: ['signatures', 'pending-rh', 'sidebar-badges', companyId],
-    queryFn: getPendingSignaturesRH,
-    enabled: companyEnabled && !payrollFocus,
-    staleTime: STALE,
-  });
-
   const onboardingQuery = useQuery({
     queryKey: ['onboarding', 'hub-dashboard', 'sidebar-badges', companyId],
     queryFn: () => listOnboardingHub(companyId as string, ONBOARDING_LOOKBACK_DAYS),
@@ -310,7 +298,6 @@ export function useRhPendingTasks(enabled: boolean, companyIdOverride?: string |
       modulationAlerts: modulationWorkflowQuery.data?.alert_count ?? 0,
       cetPending: cetPendingQuery.data?.length ?? 0,
       incompleteProfiles,
-      pendingSignatures: pendingSignaturesQuery.data?.total ?? 0,
       recruitmentPreview,
       onboardingPreview,
       onboardingHref,
@@ -334,13 +321,12 @@ export function useRhPendingTasks(enabled: boolean, companyIdOverride?: string |
     modulationWorkflowQuery.data?.alert_count,
     cetPendingQuery.data,
     incompleteProfiles,
-    pendingSignaturesQuery.data?.total,
     recruitmentPreview,
     onboardingPreview,
     onboardingHref,
   ]);
 
-  const dashboardOnlyIds = new Set(['onboardingProfiles', 'pendingSignatures']);
+  const dashboardOnlyIds = new Set(['onboardingProfiles']);
   const totalActions = sumRhPendingActions(items);
   const sidebarTotal = sumRhPendingActions(
     items.filter((item) => !dashboardOnlyIds.has(item.id)),
@@ -390,7 +376,6 @@ export function useRhPendingTasks(enabled: boolean, companyIdOverride?: string |
         rttYearEndQuery,
         modulationWorkflowQuery,
         cetPendingQuery,
-        pendingSignaturesQuery,
         onboardingQuery,
       ].filter((q) => q.isError)
     : [];

@@ -7,7 +7,6 @@ import { getMedicalSettings, getKPIs } from '@/api/medicalFollowUp';
 import { getCandidates, getRecruitmentSettings } from '@/api/recruitment';
 import * as ribAlertsApi from '@/api/ribAlerts';
 import { RIB_ALERTS_UI_ENABLED } from '@/lib/productFeatureFlags';
-import { getPendingSignaturesRH } from '@/api/signatures';
 import { getAdminGlobalStats } from '@/api/adminMartine';
 import { queryKeys } from '@/lib/queryKeys';
 import { currentWeekStartIso } from '@/lib/planningWeek';
@@ -60,7 +59,7 @@ function prefetchRhCritical(queryClient: QueryClient, companyId: string) {
 }
 
 /** Données secondaires RH (widgets dashboard, alertes). */
-export function prefetchRhSecondary(queryClient: QueryClient, companyId: string, modePaie = false) {
+export function prefetchRhSecondary(queryClient: QueryClient, companyId: string) {
   return Promise.allSettled([
     queryClient.prefetchQuery({
       queryKey: queryKeys.residencePermitStats(companyId),
@@ -82,15 +81,6 @@ export function prefetchRhSecondary(queryClient: QueryClient, companyId: string,
           }),
         ]
       : []),
-    // Signatures en attente : un encart du tableau de bord, absent en mode paie.
-    ...(modePaie
-      ? []
-      : [
-          queryClient.prefetchQuery({
-            queryKey: queryKeys.pendingSignaturesRh(companyId),
-            queryFn: getPendingSignaturesRH,
-          }),
-        ]),
     queryClient.prefetchQuery({
       queryKey: queryKeys.medicalSettings(companyId),
       queryFn: getMedicalSettings,
@@ -253,7 +243,7 @@ export function prefetchInBackground(
     const companyId = activeCompany?.company_id;
 
     if (isRhLikeRole(user) && companyId) {
-      await prefetchRhSecondary(queryClient, companyId, isPayrollFocusActive(user));
+      await prefetchRhSecondary(queryClient, companyId);
       void prefetchRhDeferred(queryClient, companyId);
       void prefetchPlanningWeek(queryClient, companyId);
     }
@@ -350,7 +340,6 @@ export function prefetchRoute(queryClient: QueryClient, path: string, companyId?
     '/augmentations-et-promotions': () => import('@/pages/rh/AugmentationsEtPromotions'),
     '/cse': () => import('@/pages/rh/CSE'),
     '/medical-follow-up': () => import('@/pages/rh/MedicalFollowUp'),
-    '/users': () => import('@/pages/rh/UserManagement'),
     '/expenses': () => import('@/pages/rh/Expenses'),
     '/simulation': () => import('@/pages/rh/Simulation'),
     '/exports': () => import('@/pages/rh/Exports'),

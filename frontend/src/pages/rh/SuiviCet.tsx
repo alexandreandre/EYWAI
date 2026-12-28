@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  createCetAdjustment,
-  createCetOpeningBalance,
+  definirSoldeCet,
   exportCetOverviewCsv,
   getCetOverview,
   getCetPending,
@@ -16,15 +15,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
   Table,
   TableBody,
   TableCell,
@@ -35,6 +25,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
 import { queryKeys } from '@/lib/queryKeys';
+import { ModifierSoldeCetDialog } from '@/features/cet/components/ModifierSoldeCetDialog';
 
 const MOVEMENT_LABELS: Record<string, string> = {
   deposit_hs: 'Épargne HS',
@@ -74,12 +65,7 @@ export default function SuiviCetPage() {
 
   const [activeTab, setActiveTab] = useState('overview');
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
-  const [openingHours, setOpeningHours] = useState('');
-  const [openingDialogOpen, setOpeningDialogOpen] = useState(false);
-  const [adjustmentHours, setAdjustmentHours] = useState('');
-  const [adjustmentDays, setAdjustmentDays] = useState('');
-  const [adjustmentNote, setAdjustmentNote] = useState('');
-  const [adjustmentDialogOpen, setAdjustmentDialogOpen] = useState(false);
+  const [soldeAModifier, setSoldeAModifier] = useState<CetOverviewRow | null>(null);
 
   const invalidateAll = async () => {
     await queryClient.invalidateQueries({ queryKey: ['company', companyId, 'cet'] });
@@ -121,52 +107,6 @@ export default function SuiviCetPage() {
     a.download = `suivi-cet-${year}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-  };
-
-  const handleOpeningBalance = async () => {
-    if (!selectedEmployeeId || !openingHours) return;
-    try {
-      await createCetOpeningBalance({
-        employee_id: selectedEmployeeId,
-        hours: Number(openingHours),
-      });
-      toast({ title: 'Solde initial enregistré' });
-      setOpeningDialogOpen(false);
-      setOpeningHours('');
-      await invalidateAll();
-      refetchMovements();
-    } catch {
-      toast({
-        title: 'Erreur',
-        description: 'Impossible d’enregistrer le solde initial.',
-        variant: 'destructive',
-      });
-    }
-  };
-
-  const handleAdjustment = async () => {
-    if (!selectedEmployeeId || !adjustmentNote.trim()) return;
-    try {
-      await createCetAdjustment({
-        employee_id: selectedEmployeeId,
-        hours: adjustmentHours ? Number(adjustmentHours) : undefined,
-        days: adjustmentDays ? Number(adjustmentDays) : undefined,
-        note: adjustmentNote.trim(),
-      });
-      toast({ title: 'Ajustement enregistré' });
-      setAdjustmentDialogOpen(false);
-      setAdjustmentHours('');
-      setAdjustmentDays('');
-      setAdjustmentNote('');
-      await invalidateAll();
-      refetchMovements();
-    } catch {
-      toast({
-        title: 'Erreur',
-        description: 'Impossible d’enregistrer l’ajustement.',
-        variant: 'destructive',
-      });
-    }
   };
 
   const handleValidate = async (movementId: string, approved: boolean) => {
@@ -222,7 +162,8 @@ export default function SuiviCetPage() {
                 <p className="text-sm text-muted-foreground">Chargement…</p>
               ) : overview.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  CET non activé ou aucun salarié éligible.
+                  Aucun salarié : le CET n&apos;est pas activé dans les paramètres de la société, ou tous
+                  sont au forfait jours.
                 </p>
               ) : (
                 <Table>
@@ -233,7 +174,6 @@ export default function SuiviCetPage() {
                       <TableHead>CP transférés</TableHead>
                       <TableHead>Quota restant</TableHead>
                       <TableHead>En attente</TableHead>
-                      <TableHead>Manager</TableHead>
                       <TableHead />
                     </TableRow>
                   </TableHeader>
@@ -259,14 +199,10 @@ export default function SuiviCetPage() {
                             '—'
                           )}
                         </TableCell>
-                        <TableCell>
-                          {!row.has_manager ? (
-                            <span className="text-amber-700 text-xs">Sans manager</span>
-                          ) : (
-                            'OK'
-                          )}
-                        </TableCell>
-                        <TableCell>
+                        <TableCell className="space-x-2 whitespace-nowrap text-right">
+                          <Button variant="outline" size="sm" onClick={() => setSoldeAModifier(row)}>
+                            Modifier le solde
+                          </Button>
                           <Button variant="ghost" size="sm" onClick={() => openHistory(row)}>
                             Historique
                           </Button>
@@ -339,15 +275,10 @@ export default function SuiviCetPage() {
                   ? `${selectedRow.first_name} ${selectedRow.last_name}`
                   : 'Historique'}
               </CardTitle>
-              {selectedEmployeeId ? (
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setOpeningDialogOpen(true)}>
-                    Solde initial
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setAdjustmentDialogOpen(true)}>
-                    Ajustement RH
-                  </Button>
-                </div>
+              {selectedRow ? (
+                <Button size="sm" variant="outline" onClick={() => setSoldeAModifier(selectedRow)}>
+                  Modifier le solde
+                </Button>
               ) : null}
             </CardHeader>
             <CardContent>
@@ -392,65 +323,15 @@ export default function SuiviCetPage() {
         </TabsContent>
       </Tabs>
 
-      <Dialog open={openingDialogOpen} onOpenChange={setOpeningDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Solde initial CET (reprise)</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label>Heures</Label>
-            <Input
-              type="number"
-              step={0.5}
-              min={0}
-              value={openingHours}
-              onChange={(e) => setOpeningHours(e.target.value)}
-            />
-          </div>
-          <DialogFooter>
-            <Button onClick={() => void handleOpeningBalance()}>Enregistrer</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={adjustmentDialogOpen} onOpenChange={setAdjustmentDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Ajustement manuel CET</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-2">
-              <Label>Heures (optionnel)</Label>
-              <Input
-                type="number"
-                step={0.5}
-                value={adjustmentHours}
-                onChange={(e) => setAdjustmentHours(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Jours (optionnel)</Label>
-              <Input
-                type="number"
-                step={0.5}
-                value={adjustmentDays}
-                onChange={(e) => setAdjustmentDays(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Motif</Label>
-              <Input
-                value={adjustmentNote}
-                onChange={(e) => setAdjustmentNote(e.target.value)}
-                placeholder="Motif de l'ajustement"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button onClick={() => void handleAdjustment()}>Enregistrer</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ModifierSoldeCetDialog
+        key={soldeAModifier?.employee_id ?? 'aucun'}
+        salarie={soldeAModifier}
+        onClose={() => setSoldeAModifier(null)}
+        onEnregistre={async () => {
+          await invalidateAll();
+          if (selectedEmployeeId) refetchMovements();
+        }}
+      />
     </div>
   );
 }

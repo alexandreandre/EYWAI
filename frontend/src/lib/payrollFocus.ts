@@ -165,8 +165,8 @@ export function restrictToPayrollFocus<
   const keep = (item: TItem) =>
     PAYROLL_FOCUS_NAV_URLS.includes(item.url) &&
     !(section === 'team' && item.url === '/schedules') &&
-    // De Gestion, seules les augmentations : « Calendriers » vit dans la paie.
-    (section !== 'gestion' || item.url === '/augmentations-et-promotions');
+    // Rien de Gestion : le calendrier et les augmentations vivent dans la paie.
+    section !== 'gestion';
   return groups
     .map((group) => ({ ...group, items: group.items.filter(keep) }))
     .filter((group) => group.items.length > 0);

@@ -24,7 +24,6 @@ const emptyInput = {
   modulationAlerts: 0,
   cetPending: 0,
   incompleteProfiles: 0,
-  pendingSignatures: 0,
 };
 
 describe('buildRhPendingTasks', () => {
@@ -134,26 +133,20 @@ describe('tâche « Échéances » ([D6-6], 12/10/2026)', () => {
   });
 });
 
-import { lienCalendrierDuMois } from './rhPendingTasks';
+import { infobulleCalendrierDuMois } from './rhPendingTasks';
 
-describe('lien « Calendrier » du menu au nom du mois (20/11)', () => {
+describe('infobulle du lien « Calendrier » du menu (20/11, libellé sans le mois depuis le 28/12)', () => {
   it('nomme le mois compté quand la pastille est rouge', () => {
-    expect(lienCalendrierDuMois('Calendrier', 3, 11)).toEqual({
-      title: 'Calendrier · novembre',
-      tooltip: '3 calendriers de novembre à saisir',
-    });
+    expect(infobulleCalendrierDuMois(3, 11)).toBe('3 calendriers de novembre à saisir');
   });
 
   it('élide devant une voyelle et accorde au singulier', () => {
-    expect(lienCalendrierDuMois('Calendrier', 1, 10)).toEqual({
-      title: 'Calendrier · octobre',
-      tooltip: "1 calendrier d'octobre à saisir",
-    });
+    expect(infobulleCalendrierDuMois(1, 10)).toBe("1 calendrier d'octobre à saisir");
   });
 
-  it('libellé inchangé sans calendrier à saisir ou sans mois connu', () => {
-    expect(lienCalendrierDuMois('Calendrier', 0, 11)).toEqual({ title: 'Calendrier' });
-    expect(lienCalendrierDuMois('Calendrier', 4, undefined)).toEqual({ title: 'Calendrier' });
+  it('aucune infobulle sans calendrier à saisir ou sans mois connu', () => {
+    expect(infobulleCalendrierDuMois(0, 11)).toBeUndefined();
+    expect(infobulleCalendrierDuMois(4, undefined)).toBeUndefined();
   });
 });
 

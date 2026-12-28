@@ -177,10 +177,9 @@ const gestionGroups = [
     items: [
       { url: '/analytics-gestion' },
       { url: '/badgeuse-rh' },
-      { url: '/schedules' },
-      { url: '/planning' },
-      { url: '/augmentations-et-promotions' },
-      { url: '/users' },
+      { url: '/formation' },
+      { url: '/medical-follow-up' },
+      { url: '/cse' },
     ],
   },
 ];
@@ -206,6 +205,7 @@ const paieGroups = [
     label: 'Outils paie',
     items: [
       { url: '/simulation' },
+      { url: '/augmentations-et-promotions' },
       { url: '/rates' },
       { url: '/taux-pas' },
       { url: '/exports' },
@@ -224,10 +224,8 @@ describe('restrictToPayrollFocus', () => {
     expect(urlsOf(out)).toEqual(['/employees', '/employee-exits']);
   });
 
-  it('ne garde de Gestion que les augmentations', () => {
-    expect(urlsOf(restrictToPayrollFocus('gestion', gestionGroups))).toEqual([
-      '/augmentations-et-promotions',
-    ]);
+  it('ne garde rien de Gestion : les augmentations sont rangées dans la paie', () => {
+    expect(urlsOf(restrictToPayrollFocus('gestion', gestionGroups))).toEqual([]);
   });
 
   it('écarte du parcours paie Analytics et CET, mais garde les prêts employeur et le Suivi IJSS', () => {
@@ -237,7 +235,7 @@ describe('restrictToPayrollFocus', () => {
     expect(urlsOf(out)).not.toContain('/suivi-cet');
     expect(urlsOf(out)).toContain('/employee-loans');
     expect(urlsOf(out)).toContain('/dsn-import');
-    expect(urlsOf(out)).toHaveLength(15);
+    expect(urlsOf(out)).toHaveLength(16);
   });
 
   it('conserve les métadonnées de groupe', () => {

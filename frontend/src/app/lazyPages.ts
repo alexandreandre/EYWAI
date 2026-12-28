@@ -49,7 +49,6 @@ export const BadgeuseRhScanPage = lazy(() => import('@/pages/rh/BadgeuseRhScan')
 export const Simulation = lazy(() => import('@/pages/rh/Simulation'));
 export const NotFound = lazy(() => import('@/pages/rh/NotFound'));
 export const GroupDashboard = lazy(() => import('@/pages/rh/GroupDashboard').then((m) => ({ default: m.GroupDashboard })));
-export const UserManagement = lazy(() => import('@/pages/rh/UserManagement'));
 export const UserProfile = lazy(() => import('@/pages/rh/UserProfile'));
 export const UserCreation = lazy(() => import('@/pages/rh/UserCreation'));
 export const UserEdit = lazy(() => import('@/pages/rh/UserEdit'));

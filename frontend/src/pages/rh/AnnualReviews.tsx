@@ -3,7 +3,8 @@
 
 import { RhPageHeader } from '@/components/layout';
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { useSearchParamsAvecHash } from "@/hooks/useSearchParamsAvecHash";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -153,7 +154,7 @@ function isUpcomingInPriorityWindow(item: AnnualReviewListItem): boolean {
 }
 
 export type AnnualReviewsProps = {
-  /** Intégré dans Formation & talents : masque le titre page. */
+  /** Intégré dans Formation & Entretiens : masque le titre page. */
   embedded?: boolean;
   /** Navigation retour depuis le détail vers le hub Formation. */
   fromFormationHub?: boolean;
@@ -168,7 +169,7 @@ export default function AnnualReviews({
 }: AnnualReviewsProps = {}) {
   const { toast } = useToast();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsAvecHash();
   const queryClient = useQueryClient();
   const { activeCompany } = useCompany();
   const activeCompanyId = activeCompany?.company_id ?? "";
@@ -422,7 +423,7 @@ export default function AnnualReviews({
     if (focusUpcoming) {
       const next = new URLSearchParams(searchParams);
       next.delete("focus");
-      setSearchParams(next, { replace: true });
+      setSearchParams(next);
     }
   };
 
@@ -573,7 +574,7 @@ export default function AnnualReviews({
                   onClick={() => {
                     const next = new URLSearchParams(searchParams);
                     next.delete("focus");
-                    setSearchParams(next, { replace: true });
+                    setSearchParams(next);
                   }}
                 >
                   retirer

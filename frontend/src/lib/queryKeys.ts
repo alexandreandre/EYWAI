@@ -70,8 +70,6 @@ export const queryKeys = {
     companyQueryKey(companyId, 'recruitment', 'settings'),
   recruitmentCandidates: (companyId: string | undefined) =>
     companyQueryKey(companyId, 'recruitment', 'candidates'),
-  pendingSignaturesRh: (companyId: string | undefined) =>
-    companyQueryKey(companyId, 'signatures', 'pending-rh'),
   onboardingHubDashboard: (companyId: string | undefined) =>
     companyQueryKey(companyId, 'onboarding', 'hub', 'dashboard'),
   absences: (companyId: string | undefined) =>

@@ -229,22 +229,15 @@ export async function managerApproveCetMovement(
   return res.data;
 }
 
-export async function createCetOpeningBalance(payload: {
+/** La RH saisit le solde du compte à la fin d'un mois ; le serveur écrit l'écart. */
+export async function definirSoldeCet(payload: {
   employee_id: string;
-  hours: number;
+  jours: number;
+  annee: number;
+  mois: number;
   note?: string;
-}): Promise<unknown> {
-  const res = await apiClient.post('/api/cet/opening-balances', payload);
-  return res.data;
-}
-
-export async function createCetAdjustment(payload: {
-  employee_id: string;
-  hours?: number;
-  days?: number;
-  note: string;
-}): Promise<unknown> {
-  const res = await apiClient.post('/api/cet/adjustments', payload);
+}): Promise<{ modifie: boolean; ecart_heures: number }> {
+  const res = await apiClient.put('/api/cet/solde', payload);
   return res.data;
 }
 

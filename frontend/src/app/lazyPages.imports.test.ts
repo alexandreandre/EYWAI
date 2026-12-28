@@ -42,7 +42,6 @@ const PAGE_MODULE_PATHS = [
   '@/pages/rh/Simulation',
   '@/pages/rh/NotFound',
   '@/pages/rh/GroupDashboard',
-  '@/pages/rh/UserManagement',
   '@/pages/rh/UserProfile',
   '@/pages/rh/UserCreation',
   '@/pages/rh/UserEdit',

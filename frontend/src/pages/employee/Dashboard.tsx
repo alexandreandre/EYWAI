@@ -22,7 +22,6 @@ import {
   EmployeePageHeader,
   EmployeePageShell,
 } from '@/components/employee/EmployeePageHeader';
-import { PendingSignaturesWidget } from '@/components/dashboard/PendingSignaturesWidget';
 import { ParticipationBulletinsDashboardAlert } from '@/components/dashboard/ParticipationBulletinsDashboardAlert';
 import { NewDocumentsDashboardAlert } from '@/components/dashboard/NewDocumentsDashboardAlert';
 import { EmployeeBadgeuseDashboardCard } from '@/components/dashboard/EmployeeBadgeuseDashboardCard';
@@ -230,7 +229,6 @@ export default function EmployeeDashboard() {
         <h2 id="dashboard-urgent-heading" className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           À traiter
         </h2>
-        <PendingSignaturesWidget mode="employee" />
         <ParticipationBulletinsDashboardAlert />
         <NewDocumentsDashboardAlert />
 

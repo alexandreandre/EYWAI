@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getModulationSettings } from '@/api/modulation';
@@ -11,6 +11,7 @@ import { ActivitePartielleTab } from '@/features/work-time-tracking/components/A
 import { lireReglageActivitePartielle } from '@/api/activitePartielle';
 import { WorkTimeHubIntro } from '@/features/work-time-tracking/components/WorkTimeHubIntro';
 import {
+  DEFAULT_WORK_TIME_TAB,
   parseWorkTimeTab,
   type WorkTimeTab,
 } from '@/features/work-time-tracking/lib/workTimeTabRouting';
@@ -52,20 +53,12 @@ export default function SuiviTempsTravailPage() {
       ? 'contingent'
       : activeTab;
 
-  useEffect(() => {
-    if (!hourAccountVisible && activeTab === 'compte-heures') {
-      const next = new URLSearchParams(searchParams);
-      next.delete('tab');
-      setSearchParams(next, { replace: true });
-    }
-  }, [hourAccountVisible, activeTab, searchParams, setSearchParams]);
-
   const updateSearchParams = useCallback(
     (updates: { tab?: WorkTimeTab; employee?: string | null }) => {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         if (updates.tab !== undefined) {
-          if (updates.tab === 'contingent') {
+          if (updates.tab === DEFAULT_WORK_TIME_TAB) {
             next.delete('tab');
           } else {
             next.set('tab', updates.tab);
@@ -97,7 +90,7 @@ export default function SuiviTempsTravailPage() {
     <div className="space-y-6">
       <RhPageHeader
         title="Temps de travail & HS"
-        description="Les heures sup de l'année (plafond annuel) et le compteur de récupération de chaque salarié."
+        description="Le compteur de récupération de chaque salarié et les heures sup de l'année (plafond annuel)."
         actions={
           <Button variant="outline" size="sm" asChild>
             <Link to="/company?tab=paie&section=temps-travail">
@@ -111,17 +104,17 @@ export default function SuiviTempsTravailPage() {
       <WorkTimeHubIntro />
 
       <Tabs value={effectiveTab} onValueChange={handleTabChange}>
-        <TabsList className="grid w-full grid-cols-1 gap-1 sm:auto-cols-auto sm:grid-flow-col sm:w-auto">
-          <TabsTrigger value="contingent" className="flex items-center gap-2">
-            <Gauge className="h-4 w-4" />
-            Plafond annuel (contingent)
-          </TabsTrigger>
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none">
           {hourAccountVisible && (
             <TabsTrigger value="compte-heures" className="flex items-center gap-2">
               <Clock className="h-4 w-4" />
               Compteur récup
             </TabsTrigger>
           )}
+          <TabsTrigger value="contingent" className="flex items-center gap-2">
+            <Gauge className="h-4 w-4" />
+            Plafond annuel (contingent)
+          </TabsTrigger>
           {apVisible && (
             <TabsTrigger value="activite-partielle" className="flex items-center gap-2">
               <PauseCircle className="h-4 w-4" />

@@ -21,6 +21,7 @@ from app.modules.cet.schemas.requests import (
     CetPendingManagerItem,
     CetSettingsResponse,
     CetSettingsUpdate,
+    CetSoldeUpdate,
     CetSummaryResponse,
     CetWithdrawalRequest,
 )
@@ -322,6 +323,29 @@ def create_cet_opening_balance(
             body.employee_id,
             cid,
             body.hours,
+            created_by=str(current_user.id),
+            note=body.note,
+        )
+    except (ValueError, LookupError) as exc:
+        status = 404 if isinstance(exc, LookupError) else 400
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+
+
+@router.put("/solde")
+def put_cet_solde(
+    body: CetSoldeUpdate,
+    company_id: str | None = Query(None),
+    current_user: CetUserContext = Depends(get_current_user),
+):
+    cid = _resolve_company_id(company_id, current_user)
+    _require_rh(current_user, cid)
+    try:
+        return cet_service.definir_solde(
+            body.employee_id,
+            cid,
+            jours=body.jours,
+            annee=body.annee,
+            mois=body.mois,
             created_by=str(current_user.id),
             note=body.note,
         )

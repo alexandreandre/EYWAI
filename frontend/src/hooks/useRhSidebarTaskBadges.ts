@@ -35,7 +35,7 @@ export function useRhSidebarTaskBadges(enabled: boolean) {
     void rafraichirBadgesAnciens(queryClient);
   }, [enabled, location.pathname, queryClient]);
 
-  const dashboardOnlyIds = new Set(['onboardingProfiles', 'pendingSignatures']);
+  const dashboardOnlyIds = new Set(['onboardingProfiles']);
   const totalRhPending = sumRhPendingActions(
     items.filter((item) => !dashboardOnlyIds.has(item.id)),
   );

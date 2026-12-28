@@ -58,6 +58,13 @@ def convert_cp_days_between_units(
     return round(float(days), 2)
 
 
+def heures_d_un_ajustement(hours: float, days: float, hours_per_rest_day: float) -> float:
+    """Un ajustement se saisit en heures ou en jours ; les jours l'emportent, comme
+    dans l'historique (`movement_balance_delta_days`). Avant le 28/12, un ajustement
+    en jours s'affichait dans l'historique sans changer le solde."""
+    return float(days) * hours_per_rest_day if days else float(hours)
+
+
 def compute_cet_balance_hours(
     movements: Sequence[CetMovementRow],
     *,
@@ -75,7 +82,7 @@ def compute_cet_balance_hours(
         elif m.movement_type == "withdraw_rest":
             balance -= abs(float(m.hours))
         elif m.movement_type == "adjustment":
-            balance += float(m.hours)
+            balance += heures_d_un_ajustement(m.hours, m.days, hours_per_rest_day)
     return round(max(0.0, balance), 2)
 
 
@@ -106,6 +113,9 @@ def etat_du_compte_au_mois(
         elif type_mouvement == "withdraw_rest":
             pris += abs(heures)
         elif type_mouvement == "adjustment":
+            heures = heures_d_un_ajustement(
+                heures, float(m.get("days") or 0.0), hours_per_rest_day
+            )
             if heures >= 0:
                 acquis += heures
             else:
@@ -117,6 +127,22 @@ def etat_du_compte_au_mois(
         "pris": round(pris, 2),
         "solde": round(max(0.0, acquis - pris), 2),
     }
+
+
+def ecart_pour_atteindre_le_solde(
+    movements: Sequence[dict],
+    annee: int,
+    mois: int,
+    solde_voulu_heures: float,
+    *,
+    hours_per_rest_day: float = HOURS_PER_REST_DAY_DEFAULT,
+) -> float:
+    """Heures à ajouter (ou retirer) pour que le solde à la fin du mois soit celui
+    que la RH saisit. Les mouvements des mois suivants restent en plus."""
+    etat = etat_du_compte_au_mois(
+        movements, annee, mois, hours_per_rest_day=hours_per_rest_day
+    ) or {"acquis": 0.0, "pris": 0.0}
+    return round(solde_voulu_heures - (etat["acquis"] - etat["pris"]), 2)
 
 
 def compute_cet_balance_days(

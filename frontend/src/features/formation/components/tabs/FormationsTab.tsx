@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import CatalogueTab from "@/features/formation/components/tabs/CatalogueTab";
 import BudgetTab from "@/features/formation/components/tabs/BudgetTab";
 import FormationEvaluationsRhSection from "@/pages/rh/formation/FormationEvaluationsRhSection";
+import { useSearchParamsAvecHash } from "@/hooks/useSearchParamsAvecHash";
 import type { FormationLegacySub } from "@/pages/rh/formation/formationTabRouting";
 
 type FormationsSub = "inscriptions" | "catalogue" | "budget";
@@ -20,7 +20,7 @@ export type FormationsTabProps = {
 };
 
 export default function FormationsTab({ initialSub }: FormationsTabProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsAvecHash();
   const subParam = searchParams.get("sub") as FormationsSub | null;
 
   const resolveInitial = (): FormationsSub => {
@@ -43,7 +43,7 @@ export default function FormationsTab({ initialSub }: FormationsTabProps) {
     setSub(next);
     const params = new URLSearchParams(searchParams);
     params.set("sub", next);
-    setSearchParams(params, { replace: true });
+    setSearchParams(params);
   };
 
   return (

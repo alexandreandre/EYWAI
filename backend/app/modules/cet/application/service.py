@@ -28,6 +28,7 @@ create_withdrawal = commands.create_withdrawal
 validate_movement = commands.validate_movement
 approve_by_manager = commands.approve_by_manager
 create_opening_balance = commands.create_opening_balance
+definir_solde = commands.definir_solde
 create_adjustment = commands.create_adjustment
 get_cet_overview = queries.get_cet_overview
 list_employee_movements = queries.list_employee_movements

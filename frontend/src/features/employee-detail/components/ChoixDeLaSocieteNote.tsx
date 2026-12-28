@@ -9,7 +9,7 @@ import type { Employee } from '@/features/employee-detail/types';
 import {
   ajouterUnChoix,
   choixDeLaSociete,
-  origineDuChoix,
+  dateDuChoix,
   retirerUnChoix,
   type ChoixDeLaSociete,
 } from '@/features/employee-detail/utils/choixDeLaSociete';
@@ -20,14 +20,15 @@ type Props = {
   employee: Employee;
   /** RH qui peut modifier la fiche : ajouter ou retirer une note. */
   canEdit: boolean;
-  /** Nom posé sur une note ajoutée (« Dit par … »). */
+  /** Nom enregistré avec une note ajoutée ; jamais affiché. */
   auteur: string;
   onEmployeeUpdated: (employee: Employee) => void;
 };
 
 /**
- * Note jaune permanente des choix de la société hors cadre légal (lot BP, 26/12/2026) :
- * Martine applique le choix, la fiche le dit, le bulletin n'en dit rien.
+ * Note permanente des choix de la société (lot BP, 26/12/2026) : Martine applique
+ * le choix, la fiche le garde, le bulletin n'en dit rien. Texte neutre, sans nom
+ * affiché (Elsa, 28/12) ; l'auteur reste enregistré avec la note.
  * Sans note : rien pour un lecteur, une ligne discrète pour la RH.
  */
 export function ChoixDeLaSocieteNote({ employeeId, employee, canEdit, auteur, onEmployeeUpdated }: Props) {
@@ -68,7 +69,7 @@ export function ChoixDeLaSocieteNote({ employeeId, employee, canEdit, auteur, on
         Choix de la société
       </div>
       <p className="mt-0.5 text-xs text-yellow-900/80">
-        Hors cadre légal : Martine l&apos;applique, rien n&apos;apparaît sur le bulletin.
+        Martine en tient compte dans la paie.
       </p>
       {notes.length > 0 ? (
         <ul className="mt-2 space-y-1.5">
@@ -76,8 +77,8 @@ export function ChoixDeLaSocieteNote({ employeeId, employee, canEdit, auteur, on
             <li key={`${note.le ?? ''}-${i}`} className="flex items-start gap-2">
               <span className="flex-1">
                 {note.texte}
-                {origineDuChoix(note) ? (
-                  <span className="ml-1 text-xs text-yellow-900/70">({origineDuChoix(note)})</span>
+                {dateDuChoix(note) ? (
+                  <span className="ml-1 text-xs text-yellow-900/70">({dateDuChoix(note)})</span>
                 ) : null}
               </span>
               {canEdit ? (
@@ -102,7 +103,7 @@ export function ChoixDeLaSocieteNote({ employeeId, employee, canEdit, auteur, on
           <Textarea
             value={texte}
             onChange={(e) => setTexte(e.target.value)}
-            placeholder="Ex. : passage à 28 h au 01/10/2026 sans avenant signé"
+            placeholder="Ex. : passage à 28 h au 01/10/2026, avenant à joindre"
             className="bg-white text-sm"
             rows={2}
           />

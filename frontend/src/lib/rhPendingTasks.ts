@@ -40,7 +40,6 @@ export type RhPendingTaskId =
   | 'recruitment'
   | 'schedules'
   | 'onboardingProfiles'
-  | 'pendingSignatures'
   | 'rates'
   | 'workMedals'
   | 'modulation'
@@ -94,7 +93,6 @@ export interface RhPendingTasksInput {
   modulationAlerts: number;
   cetPending: number;
   incompleteProfiles: number;
-  pendingSignatures: number;
   recruitmentPreview?: string | null;
   onboardingPreview?: string | null;
   onboardingHref?: string;
@@ -112,7 +110,6 @@ const PRIORITY_ORDER: RhPendingTaskId[] = [
   'recruitment',
   'schedules',
   'onboardingProfiles',
-  'pendingSignatures',
   'rates',
   'workMedals',
   'modulation',
@@ -271,14 +268,6 @@ export function buildRhPendingTasks(input: RhPendingTasksInput): RhPendingTaskIt
         ? `Fiches paie : ${input.onboardingPreview}`
         : 'Fiches paie à finaliser',
     ),
-    pendingSignatures: itemOrNull(
-      'pendingSignatures',
-      input.pendingSignatures,
-      'Signatures en attente',
-      '/annual-reviews?signature_status=pending',
-      Mail,
-      'Procédures à relancer',
-    ),
     rates: itemOrNull(
       'rates',
       input.obsoleteRates,
@@ -345,8 +334,6 @@ export function detailDeLaTache(id: RhPendingTaskId, n: number, moisDesCalendrie
       return `${accord(n, 'candidature')} en cours`;
     case 'onboardingProfiles':
       return `${accord(n, 'fiche')} de nouveau salarié à compléter`;
-    case 'pendingSignatures':
-      return `${accord(n, 'signature')} en attente`;
     case 'rates':
       return `${accord(n, 'taux', 'taux')} de cotisation à mettre à jour`;
     case 'workMedals':
@@ -443,18 +430,10 @@ export function rhPendingTasksToSidebarCounts(
 }
 
 /**
- * Lien « Calendrier » du menu : quand sa pastille rouge compte des calendriers,
- * le libellé nomme le mois compté (« Calendrier · novembre ») et l'infobulle
- * le dit en clair. Sans calendrier à saisir, le libellé reste tel quel.
+ * Infobulle du lien « Calendrier » du menu : elle nomme le mois que compte la
+ * pastille rouge. Le libellé, lui, ne change plus (retour d'Elsa du 28/12).
  */
-export function lienCalendrierDuMois(
-  titre: string,
-  count: number,
-  mois?: number,
-): { title: string; tooltip?: string } {
-  if (count <= 0 || !mois || !nomDuMois(mois)) return { title: titre };
-  return {
-    title: `${titre} · ${nomDuMois(mois)}`,
-    tooltip: `${count} calendrier${count > 1 ? 's' : ''} ${duMois(mois)} à saisir`,
-  };
+export function infobulleCalendrierDuMois(count: number, mois?: number): string | undefined {
+  if (count <= 0 || !mois || !nomDuMois(mois)) return undefined;
+  return `${count} calendrier${count > 1 ? 's' : ''} ${duMois(mois)} à saisir`;
 }

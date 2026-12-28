@@ -12,7 +12,6 @@ import {
   getRecruitmentSettings,
 } from '@/api/recruitment';
 import * as ribAlertsApi from '@/api/ribAlerts';
-import { getPendingSignaturesRH } from '@/api/signatures';
 import { listOnboardingHub } from '@/api/onboarding';
 import { ONBOARDING_LOOKBACK_DAYS } from '@/lib/onboardingUtils';
 import { RIB_ALERTS_UI_ENABLED } from '@/lib/productFeatureFlags';
@@ -142,15 +141,6 @@ export function useRecruitmentPriorityQuery(enabled = true) {
       settingsQuery.isLoading ||
       (settingsQuery.data?.enabled && candidatesQuery.isLoading),
   };
-}
-
-export function usePendingSignaturesRhQuery(enabled = true) {
-  const companyId = useActiveCompanyId();
-  return useQuery({
-    queryKey: queryKeys.pendingSignaturesRh(companyId),
-    queryFn: getPendingSignaturesRH,
-    enabled: enabled && Boolean(companyId),
-  });
 }
 
 export function useOnboardingDashboardQuery(enabled = true) {

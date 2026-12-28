@@ -30,7 +30,6 @@ import {
 } from 'lucide-react';
 import { CSEDashboardBlock } from '@/components/CSEDashboardBlock';
 import { RhParticipationCampaignWidget } from '@/components/dashboard/RhParticipationCampaignWidget';
-import { PendingSignaturesWidget } from '@/components/dashboard/PendingSignaturesWidget';
 import { Chargement } from '@/components/Chargement';
 import { queryKeys } from '@/lib/queryKeys';
 import { RIB_ALERTS_UI_ENABLED } from '@/lib/productFeatureFlags';
@@ -192,7 +191,7 @@ export default function Dashboard() {
           <div>
             <h2 className="text-xl font-semibold">Détail par module</h2>
             <p className="text-sm text-muted-foreground">
-              Signatures, alertes et conformité — complément au récapitulatif ci-dessus.
+              Alertes et conformité — complément au récapitulatif ci-dessus.
             </p>
           </div>
 
@@ -204,7 +203,6 @@ export default function Dashboard() {
           )}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            {!payrollFocus && <PendingSignaturesWidget mode="rh" />}
             {!payrollFocus && <RhParticipationCampaignWidget />}
             {RIB_ALERTS_UI_ENABLED ? (
               <RibAlertsCard

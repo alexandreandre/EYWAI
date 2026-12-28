@@ -25,6 +25,7 @@ import {
   EmployeesTableRow,
 } from "@/features/employees/components/EmployeesTableRow";
 import { salariesAvecNouveauEnTete } from "@/features/employees/utils/creationSalarie";
+import { partisEnBas } from "@/features/employees/utils/partisEnBas";
 import { pluriel } from '@/lib/pluriel';
 import { messageIbanAVerifier, problemeIbanSaisi } from '@/lib/iban';
 import { TITRE_ECHEANCES, lignesTitresExpires, messageEcheances } from '@/lib/libelleEcheances';
@@ -98,7 +99,7 @@ export default function Employees() {
   const navigate = useNavigate();
 
   const filteredEmployees = salariesAvecNouveauEnTete(
-    employees.filter((emp) => {
+    partisEnBas(employees.filter((emp) => {
       const matchesSearch = `${emp.first_name} ${emp.last_name} ${emp.nom_usage ?? ''}`
         .toLowerCase()
         .includes(searchTerm.toLowerCase());
@@ -119,7 +120,7 @@ export default function Employees() {
         !ibanFilter ||
         problemeIbanSaisi(emp.coordonnees_bancaires?.iban, emp.salary_payment_method) !== null;
       return matchesSearch && matchesStatus && matchesDeadlines && matchesTrialEnding && matchesIban;
-    }),
+    })),
   );
 
   const tableScrollRef = useRef<HTMLDivElement>(null);

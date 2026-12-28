@@ -4,6 +4,7 @@ export const COMPANY_PAGE_TABS = [
   "paie",
   "mutuelle",
   "modeles",
+  "utilisateurs",
 ] as const;
 
 export type CompanyPageTab = (typeof COMPANY_PAGE_TABS)[number];
@@ -23,6 +24,7 @@ const LEGACY_HASH_TO_TAB: Record<string, CompanyPageTab> = {
   prevoyance: "mutuelle",
   bibliotheque: "modeles",
   modeles: "modeles",
+  utilisateurs: "utilisateurs",
 };
 
 export function isCompanyPageTab(value: string | null | undefined): value is CompanyPageTab {
