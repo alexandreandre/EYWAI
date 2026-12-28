@@ -8,6 +8,7 @@
 
 import { estBulletinImporte } from './bulletinImporte';
 import { estPerime, messageARecalculer, MESSAGE_A_RECALCULER } from './bulletinARecalculer';
+import { lienDeLAlerte, type LienDAlerte } from './lienDeLAlerte';
 import { type LigneDuMois } from './revueDuMois';
 import { enVerification } from './validesEnVerification';
 
@@ -21,7 +22,13 @@ export type RefusNomme = { payslipId: string; nom: string; raison: string };
 export const NOM_BULLETIN_INCONNU = 'Bulletin inconnu';
 
 /** Un bulletin écarté de « Valider les bulletins prêts », nommé avec sa raison. */
-export type BulletinEcarte = { payslipId: string; nom: string; raison: string };
+export type BulletinEcarte = {
+  payslipId: string;
+  nom: string;
+  raison: string;
+  /** L'écran où se corrige l'alerte critique qui l'écarte ; absent sinon. */
+  lien?: LienDAlerte;
+};
 
 export const RAISON_VERIFICATION_EN_COURS =
   'Martine vérifie encore ce bulletin (le planning a changé) : réessayez dans quelques secondes.';
@@ -79,15 +86,27 @@ export function estPretAvecAvertissement(ligne: LigneDuMois): boolean {
   return alertes.length > 0 || Boolean(ligne.ecart?.fort);
 }
 
+/** Une alerte critique mène à l'écran qui la corrige ; un bulletin à recalculer se refait chez lui. */
+function lienDeLaRaison(ligne: LigneDuMois & { employeeId?: string | null }): LienDAlerte | null {
+  const bulletin = ligne.bulletin;
+  if (!bulletin || estPerime(bulletin) || enVerification(bulletin)) return null;
+  const critique = (bulletin.alertes_critiques ?? []).find((m) => m.trim());
+  if (!critique) return null;
+  return lienDeLAlerte(bulletin.codes_des_alertes?.[critique], ligne.employeeId, bulletin);
+}
+
 /** Les bulletins écartés du mois, chacun nommé avec sa raison, dans l'ordre de la liste. */
 export function bulletinsEcartes(
-  lignes: ReadonlyArray<LigneDuMois & { payslipId?: string | null; nom: string }>
+  lignes: ReadonlyArray<
+    LigneDuMois & { payslipId?: string | null; nom: string; employeeId?: string | null }
+  >
 ): BulletinEcarte[] {
   const ecartes: BulletinEcarte[] = [];
   for (const ligne of lignes) {
     const raison = raisonEcarte(ligne);
     if (raison === null || !ligne.payslipId) continue;
-    ecartes.push({ payslipId: ligne.payslipId, nom: ligne.nom, raison });
+    const lien = lienDeLaRaison(ligne);
+    ecartes.push({ payslipId: ligne.payslipId, nom: ligne.nom, raison, ...(lien ? { lien } : {}) });
   }
   return ecartes;
 }

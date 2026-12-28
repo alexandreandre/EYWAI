@@ -13,9 +13,11 @@ export interface DocumentFileRowProps {
   className?: string;
   /** Rend la zone principale cliquable (ex. fiche bulletin). */
   rowHref?: string;
+  /** Sous la ligne, hors de la zone cliquable : peut porter ses propres liens (alertes). */
+  details?: ReactNode;
 }
 
-export function DocumentFileRow({ name, subtitle, meta, actions, className, rowHref }: DocumentFileRowProps) {
+export function DocumentFileRow({ name, subtitle, meta, actions, className, rowHref, details }: DocumentFileRowProps) {
   const inner = (
     <>
       <FileText className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
@@ -34,17 +36,20 @@ export function DocumentFileRow({ name, subtitle, meta, actions, className, rowH
         className
       )}
     >
-      <div className="flex min-w-0 flex-1 basis-full items-start gap-3 sm:basis-72">
-        {rowHref ? (
-          <Link
-            to={rowHref}
-            className="flex min-w-0 flex-1 items-start gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {inner}
-          </Link>
-        ) : (
-          inner
-        )}
+      <div className="min-w-0 flex-1 basis-full sm:basis-72">
+        <div className="flex min-w-0 items-start gap-3">
+          {rowHref ? (
+            <Link
+              to={rowHref}
+              className="flex min-w-0 flex-1 items-start gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {inner}
+            </Link>
+          ) : (
+            inner
+          )}
+        </div>
+        {details ? <div className="mt-1.5 break-words pl-8 text-sm">{details}</div> : null}
       </div>
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:justify-end">{actions}</div>
     </li>

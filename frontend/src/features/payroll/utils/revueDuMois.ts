@@ -29,6 +29,8 @@ export type BulletinPourRevue = {
   /** Recalculé au bac à sable, verdict pas encore là (lots 42 et 43). */
   a_verifier?: boolean | null;
   warnings?: string[] | null;
+  /** Code de chaque message d'alerte : l'écran où elle se corrige. */
+  codes_des_alertes?: Record<string, string> | null;
   /** Parmi les alertes, celles que le moteur dit critiques : elles écartent le bulletin de la validation groupée. */
   alertes_critiques?: string[] | null;
   /** Ce qui a changé depuis le calcul, dit par le serveur. */

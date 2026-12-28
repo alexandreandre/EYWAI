@@ -170,8 +170,8 @@ describe('PCS-CADRE (MAJI et Zone 404, 03/12)', () => {
 
   it('un code d’employé, d’ouvrier ou de profession intermédiaire sur un cadre est signalé', () => {
     expect(alerteCodePcsCadre('543b', 'Cadre')).toBe(
-      'Code PCS-ESE « 543b » : c\'est un code d\'employé (groupe 5), la fiche dit cadre. ' +
-        'Un cadre se déclare dans le groupe 3 : vérifiez le code ou le statut.',
+      '« 543b » est un code d\'employé (groupe 5), alors que son statut dans Martine est « Cadre ». ' +
+        'Choisissez un code de cadre (il commence par 3) ou corrigez son statut sur sa fiche salarié.',
     );
     expect(alerteCodePcsCadre('461d', 'Cadre')).toContain('de profession intermédiaire (groupe 4)');
     expect(alerteCodePcsCadre('674a', 'Cadre')).toContain("d'ouvrier (groupe 6)");

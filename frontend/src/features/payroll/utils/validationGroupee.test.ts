@@ -257,6 +257,24 @@ describe('bulletinsEcartes et avertissements', () => {
     ]);
   });
 
+  it('l’alerte critique mène à l’écran qui la corrige', () => {
+    const [ecarte] = bulletinsEcartes([
+      {
+        ...PRET,
+        bulletin: bulletin({
+          year: 2026,
+          month: 10,
+          alertes_critiques: ['Heures non saisies.'],
+          codes_des_alertes: { 'Heures non saisies.': 'mi_temps_therapeutique_sans_saisie' },
+        }),
+        payslipId: 'ps-1',
+        nom: 'Jeanne Essai',
+        employeeId: 'e1',
+      },
+    ]);
+    expect(ecarte.lien?.href).toBe('/employees/e1?tab=calendrier&month=2026-10');
+  });
+
   it('un prêt avec un avertissement est compté à part', () => {
     expect(estPretAvecAvertissement(PRET)).toBe(false);
     expect(estPretAvecAvertissement({ ...PRET, alertes: ['Mutuelle absente.'] })).toBe(true);

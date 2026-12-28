@@ -24,7 +24,7 @@ import {
   estNouveauSalarie,
   mentionsListeSalarie,
 } from '@/features/employees/utils/creationSalarie';
-import { libelleBoutonRecalculerTout } from '@/features/payroll/utils/bulletinARecalculer';
+import { CLASSE_BOUTON_RECALCULER, libelleBoutonRecalculerTout } from '@/features/payroll/utils/bulletinARecalculer';
 import { nomAffiche, searchableName, displayLastName } from '@/lib/employeeName';
 
 export type PayrollEmployeeExplorerProps = {
@@ -263,8 +263,7 @@ export function PayrollEmployeeExplorer({
       {perimesCount > 0 && onRecalculerPerimes && (
         <Button
           size="sm"
-          variant="outline"
-          className="gap-1.5"
+          className={`gap-1.5 ${CLASSE_BOUTON_RECALCULER}`}
           disabled={detailLoading}
           onClick={onRecalculerPerimes}
           data-testid="recalculer-tout-ce-qui-a-change"

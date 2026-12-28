@@ -15,6 +15,8 @@ export type MonthStatusMap = Record<
 
 type PayrollMonthListProps = {
   selectedYear: number;
+  /** Le salarié affiché : ses alertes mènent à sa fiche, son calendrier, ses primes. */
+  employeeId?: string | null;
   monthStatuses: MonthStatusMap;
   loadingPayslips: boolean;
   onGenerateMonth: (month: number) => void;
@@ -24,6 +26,7 @@ type PayrollMonthListProps = {
 
 export function PayrollMonthList({
   selectedYear,
+  employeeId,
   monthStatuses,
   loadingPayslips,
   onGenerateMonth,
@@ -42,6 +45,7 @@ export function PayrollMonthList({
           <PayrollPayslipRow
             key={month}
             name={monthLabel(month)}
+            employeeId={employeeId}
             state={info}
             onGenerate={() => onGenerateMonth(month)}
             onDelete={onDeletePayslip}

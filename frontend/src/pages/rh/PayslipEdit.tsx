@@ -566,7 +566,11 @@ export default function PayslipEdit() {
   return (
     <div className="container mx-auto space-y-6">
       {fenetre}
-      <PayslipAlertsBanner data={payslip.payslip_data} employeeId={payslip.employee_id} />
+      <PayslipAlertsBanner
+        data={payslip.payslip_data}
+        employeeId={payslip.employee_id}
+        mois={{ year: payslip.year, month: payslip.month }}
+      />
       <CorrectionsPerimeesAlerte
         payslipId={payslip.id}
         companyId={companyId}
@@ -730,6 +734,7 @@ export default function PayslipEdit() {
             month={payslip.month}
             contractPeriodId={payslip.contract_period_id}
             manuallyEdited={payslip.manually_edited}
+            aRecalculer={Boolean(aRecalculer)}
             modificationsNonEnregistrees={modifie}
             employeeName={prenomDuBulletin(payslip.payslip_data)}
             refusInitial={refusApresCorrection}
@@ -887,6 +892,7 @@ export default function PayslipEdit() {
         <TabsContent value="comparaison" className="mt-0">
           <PayslipComparisonTab
             payslipId={payslip.id}
+            employeeId={payslip.employee_id}
             isRH={isRH}
             onShowTrend={() => setActiveTab('tendance')}
             onPayslipRefresh={apresChangement}
@@ -955,6 +961,8 @@ export default function PayslipEdit() {
         open={validateModalOpen}
         onOpenChange={setValidateModalOpen}
         payslipId={payslip.id}
+        employeeId={payslip.employee_id}
+        mois={{ year: payslip.year, month: payslip.month }}
         companyId={payslip.company_id}
         isRH={isRH}
         onValidated={apresChangement}

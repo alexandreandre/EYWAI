@@ -29,6 +29,9 @@ class PayslipInfo(BaseModel):
     preview_url: str = ""
     net_a_payer: float | None = None
     warnings: list[str] = []
+    #: Code de chaque message de `warnings` et `points_a_arbitrer` (message → code) :
+    #: le lien vers l'écran où l'alerte se corrige.
+    codes_des_alertes: dict[str, str] = {}
     #: Parmi `warnings`, les alertes que le moteur dit critiques (bulletin qu'il sait
     #: faux) : elles écartent le bulletin de « Valider les bulletins prêts ».
     alertes_critiques: list[str] = []

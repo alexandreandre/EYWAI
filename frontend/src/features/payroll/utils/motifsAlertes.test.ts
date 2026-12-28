@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { estARevoir } from './revueDuMois';
-import { motifsDesAlertes } from './motifsAlertes';
+import { alertesDeLaLigne } from './motifsAlertes';
 
 describe('une ligne à revoir dit toutes ses alertes', () => {
   const alertes = [
@@ -9,19 +9,21 @@ describe('une ligne à revoir dit toutes ses alertes', () => {
     'Le net à payer a varié de 14,0 % (seuil critique > 10 %).',
   ];
 
-  it('deux alertes : les deux sont dites, pas seulement la première', () => {
-    const texte = motifsDesAlertes(alertes);
-    expect(texte).toContain(alertes[0]);
-    expect(texte).toContain(alertes[1]);
-    expect(texte).toBe(`${alertes[0]} · ${alertes[1]}`);
+  it('deux alertes : les deux sont dites, chacune avec son code', () => {
+    expect(alertesDeLaLigne(alertes, { [alertes[1]]: 'R03' })).toEqual([
+      { message: alertes[0], code: null },
+      { message: alertes[1], code: 'R03' },
+    ]);
   });
 
-  it('« Net > Brut » reste à côté du nom et ne se répète pas parmi les motifs', () => {
-    expect(motifsDesAlertes(['Net > Brut', alertes[0]])).toBe(alertes[0]);
+  it('« Net > Brut » reste à côté du nom et ne se répète pas parmi les alertes', () => {
+    expect(alertesDeLaLigne(['Net > Brut', alertes[0]], undefined)).toEqual([
+      { message: alertes[0], code: null },
+    ]);
   });
 
   it('sans alerte, rien', () => {
-    expect(motifsDesAlertes([])).toBe('');
+    expect(alertesDeLaLigne([], null)).toEqual([]);
   });
 
   it('la ligne est à revoir dès une alerte', () => {

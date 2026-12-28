@@ -14,6 +14,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Loader2 } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
 import { queryKeys } from '@/lib/queryKeys';
+import { LienVersLEcran } from '@/features/payroll/components/LienVersLEcran';
+import { lienDeLAlerte } from '@/features/payroll/utils/lienDeLAlerte';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,6 +31,9 @@ export interface PayslipValidateBlockedModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   payslipId: string;
+  /** Le salarié et le mois du bulletin : chaque alerte mène à l'écran où elle se corrige. */
+  employeeId?: string | null;
+  mois?: { year: number; month: number } | null;
   /** Société du bulletin : celle de l'onglet, pas celle qu'un autre onglet a choisie. */
   companyId?: string | null;
   isRH: boolean;
@@ -39,6 +44,8 @@ export function PayslipValidateBlockedModal({
   open,
   onOpenChange,
   payslipId,
+  employeeId,
+  mois,
   companyId,
   isRH,
   onValidated,
@@ -153,7 +160,9 @@ export function PayslipValidateBlockedModal({
                       <Badge variant="destructive">{a.level}</Badge>
                       <span className="font-mono text-xs">{a.rule_id}</span>
                     </div>
-                    <p>{a.message}</p>
+                    <p>
+                      {a.message} <LienVersLEcran lien={lienDeLAlerte(a.rule_id, employeeId, mois)} />
+                    </p>
                     {isRH ? (
                       <div className="flex gap-2 pt-1">
                         <Button size="sm" variant="secondary" onClick={() => setAcquitRuleId(a.rule_id)}>

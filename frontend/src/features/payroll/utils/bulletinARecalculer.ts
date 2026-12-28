@@ -19,6 +19,13 @@ import { monthLabel } from './payrollMonth';
 export const MESSAGE_A_RECALCULER =
   'Une donnée du bulletin a changé depuis le calcul (planning, absences, variables, fiche du salarié ou réglages de la société) : recalculez avant de valider.';
 
+/**
+ * Une donnée a changé depuis le calcul : le bouton qui refait le bulletin passe
+ * en bleu plein (retour de la cliente du 28/12 : « j'ai peur qu'on passe à
+ * travers »). Sans changement, il reste en contour.
+ */
+export const CLASSE_BOUTON_RECALCULER = 'bg-blue-600 text-white hover:bg-blue-700';
+
 export const MESSAGE_COMPARAISON_INDISPONIBLE = 'recalculé, comparaison indisponible';
 
 export type MontantsBulletin = {

@@ -154,3 +154,38 @@ class TestAvertissementsDeForcage:
             {"salaire_brut": 2200.0, "net_a_payer": 1718.0, "alertes_baremes": []}
         )
         assert meta["warnings"] == []
+
+
+class TestCodesDesAlertes:
+    """Chaque alerte de la liste garde son code : l'écran y lit le lien vers la
+    fiche, le calendrier ou les primes (retour du 28/12/2026)."""
+
+    MUTUELLE = {"code": "mutuelle_absente_ou_dispense", "message": "Mutuelle absente."}
+    TRANSPORT = {
+        "code": "transport_plafond_annuel_depasse",
+        "message": "Indemnité de transport au-delà du plafond.",
+        "a_arbitrer": True,
+    }
+
+    def test_alerte_et_point_a_arbitrer_gardent_leur_code(self):
+        meta = payslip_list_meta({"alertes_baremes": [self.MUTUELLE, self.TRANSPORT]})
+        assert meta["warnings"] == ["Mutuelle absente."]
+        assert meta["codes_des_alertes"] == {
+            "Mutuelle absente.": "mutuelle_absente_ou_dispense",
+            "Indemnité de transport au-delà du plafond.": "transport_plafond_annuel_depasse",
+        }
+
+    def test_le_net_negatif_a_son_code_meme_sur_un_ancien_bulletin(self):
+        meta = payslip_list_meta({"salaire_brut": 100.0, "net_a_payer": -20.0})
+        assert len(meta["warnings"]) == 1
+        assert meta["codes_des_alertes"] == {meta["warnings"][0]: "net_a_payer_negatif"}
+
+    def test_les_codes_ne_portent_que_les_messages_affiches(self):
+        """Une alerte tue dans la liste (cadre sans prime d'ancienneté) n'y revient pas."""
+        tue = {"code": "prime_anciennete_non_applicable_cadre", "message": "Statut cadre."}
+        meta = payslip_list_meta({"alertes_baremes": [tue]})
+        assert meta["warnings"] == [] and meta["codes_des_alertes"] == {}
+
+    def test_sans_alerte_rien(self):
+        assert payslip_list_meta({})["codes_des_alertes"] == {}
+        assert payslip_list_meta(None)["codes_des_alertes"] == {}

@@ -1048,6 +1048,26 @@ def avertissements_de_generation(payslip_data: Dict[str, Any]) -> List[Any]:
     return sortie
 
 
+def codes_des_alertes_du_bulletin(payslip_data: Dict[str, Any]) -> Dict[str, str]:
+    """Le code de chaque message d'alerte de la liste : le front y lit l'écran où
+    l'alerte se corrige (retour du 28/12/2026 : chaque alerte mène à son écran)."""
+    codes: Dict[str, str] = {}
+    for raw in payslip_data.get("alertes_baremes") or []:
+        if not isinstance(raw, dict):
+            continue
+        code, message = str(raw.get("code") or ""), _rh_alert_message(raw)
+        if code and message:
+            codes.setdefault(message, code)
+    for raw in extraire_alertes_rh_depuis_bulletin(payslip_data):
+        code, message = str(raw.get("code") or ""), str(raw.get("message") or "").strip()
+        if code and message:
+            codes.setdefault(message, code)
+    net_negatif = message_net_negatif_du_bulletin(payslip_data)
+    if net_negatif:
+        codes.setdefault(net_negatif, CODE_ALERTE_NET_NEGATIF)
+    return codes
+
+
 def extraire_messages_alertes_rh(payslip_data: Dict[str, Any]) -> List[str]:
     """Messages d'alerte RH pour listes / génération (persistés + détection legacy)."""
     return [

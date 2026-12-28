@@ -162,6 +162,8 @@ export interface PayslipInfo {
   preview_url?: string;
   net_a_payer?: number;
   warnings?: string[];
+  /** Code de chaque message d'alerte (message → code) : l'écran où elle se corrige. */
+  codes_des_alertes?: Record<string, string>;
   /** Parmi `warnings`, celles que le moteur dit critiques : elles écartent le bulletin de « Valider les bulletins prêts ». */
   alertes_critiques?: string[];
   /** Points à arbitrer par la RH (plafond transport…) : pas des alertes, affichés discrètement. */

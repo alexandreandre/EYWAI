@@ -60,6 +60,7 @@ function collectAlerts(data: PayslipBulletinData | null | undefined): Array<{
     if (!message) continue;
     out.push({
       id: `maintien-${out.length}`,
+      code: 'maintien_salaire',
       message,
       critical: false,
     });
@@ -69,6 +70,7 @@ function collectAlerts(data: PayslipBulletinData | null | undefined): Array<{
   if (sn?.subrogation_active && sn.ijss_source === 'theorique') {
     out.push({
       id: 'ijss-theorique',
+      code: 'ijss_theorique',
       message:
         'IJSS théoriques sur ce bulletin — saisissez les IJ reçues dans Arrêts & IJ avant clôture paie.',
       critical: false,
@@ -81,10 +83,13 @@ function collectAlerts(data: PayslipBulletinData | null | undefined): Array<{
 export function PayslipAlertsBanner({
   data,
   employeeId,
+  mois,
 }: {
   data: PayslipBulletinData | null | undefined;
   /** Pour mener une alerte de fiche (mutuelle, IBAN…) à la fiche du salarié. */
   employeeId?: string | null;
+  /** Le mois du bulletin : le calendrier et les primes s'ouvrent dessus. */
+  mois?: { year: number; month: number } | null;
 }) {
   const alerts = collectAlerts(data);
   if (alerts.length === 0) return null;
@@ -113,7 +118,7 @@ export function PayslipAlertsBanner({
       <AlertDescription>
         <ul className="mt-2 list-disc space-y-1 pl-4 text-sm">
           {alerts.map((alert) => {
-            const lien = lienDeLAlerte(alert.code, employeeId);
+            const lien = lienDeLAlerte(alert.code, employeeId, mois);
             return (
               <li key={alert.id}>
                 {alert.message}

@@ -29,6 +29,7 @@ import { queryKeys } from '@/lib/queryKeys';
 import { toast } from '@/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 import { LIBELLE_EXPORTER_LA_PAIE, URL_EXPORTER_LA_PAIE } from '@/features/payroll/components/ExportPayrollButton';
+import { LienVersLEcran } from '@/features/payroll/components/LienVersLEcran';
 import { accord, pluriel } from '@/lib/pluriel';
 import { showErrorToast } from '@/lib/errorMessages';
 import {
@@ -355,7 +356,9 @@ export function ValiderBulletinsPrets({
                     Ouvrir le bulletin
                   </Link>
                 </div>
-                <p className="text-xs text-muted-foreground">{e.raison}</p>
+                <p className="text-xs text-muted-foreground">
+                  {e.raison} <LienVersLEcran lien={e.lien ?? null} />
+                </p>
               </li>
             ))}
           </ul>

@@ -541,6 +541,7 @@ export default function Payroll() {
           ? { fort: row.ecart.fort, netFort: row.ecart.netFort, raisonNet: row.ecart.raisonNet }
           : null,
         payslipId: row.state.payslip?.id ?? null,
+        employeeId: row.employee.id,
         nom: employeeDisplayName(row.employee),
       })),
     [monthEmployeeStates]
@@ -1130,6 +1131,7 @@ export default function Payroll() {
                 selectedEmployee ? (
                   <PayrollMonthList
                     selectedYear={selectedYear}
+                    employeeId={selectedEmployee.id}
                     monthStatuses={monthStatuses}
                     loadingPayslips={loadingPayslipsInitial}
                     onGenerateMonth={handleGenerateMonth}

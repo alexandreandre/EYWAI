@@ -52,6 +52,8 @@ import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import { useToast } from '@/components/ui/use-toast';
 import { queryKeys } from '@/lib/queryKeys';
 import { cn } from '@/lib/utils';
+import { LienVersLEcran } from '@/features/payroll/components/LienVersLEcran';
+import { lienDeLAlerte, type LienDAlerte } from '@/features/payroll/utils/lienDeLAlerte';
 import {
   alertesAffichees,
   LIBELLE_NIVEAU,
@@ -104,6 +106,8 @@ export function formatValeur(value: number | null | undefined, unite: string | n
 
 export interface PayslipComparisonTabProps {
   payslipId: string;
+  /** Le salarié du bulletin : chaque alerte mène à l'écran où elle se corrige. */
+  employeeId?: string | null;
   isRH: boolean;
   onShowTrend: () => void;
   /** Après acquittement / ignore : re-synchroniser le bulletin parent (payslip_data, statut). */
@@ -112,6 +116,7 @@ export interface PayslipComparisonTabProps {
 
 export function PayslipComparisonTab({
   payslipId,
+  employeeId,
   isRH,
   onShowTrend,
   onPayslipRefresh,
@@ -130,6 +135,10 @@ export function PayslipComparisonTab({
     queryKey: queryKeys.payslipComparison(payslipId),
     queryFn: () => getComparison(payslipId),
   });
+
+  const moisDuBulletin = comparisonQuery.data
+    ? { year: comparisonQuery.data.year_n, month: comparisonQuery.data.month_n }
+    : null;
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: queryKeys.payslipComparison(payslipId) });
@@ -358,6 +367,7 @@ export function PayslipComparisonTab({
                   <AlertRow
                     key={`${alert.rule_id}-${alert.message.slice(0, 40)}`}
                     alert={alert}
+                    lien={lienDeLAlerte(alert.rule_id, employeeId, moisDuBulletin)}
                     isRH={isRH}
                     onAcquit={() => setAcquitRuleId(alert.rule_id)}
                     onIgnore={() => setIgnoreRuleId(alert.rule_id)}
@@ -420,11 +430,13 @@ export function PayslipComparisonTab({
 
 function AlertRow({
   alert,
+  lien,
   isRH,
   onAcquit,
   onIgnore,
 }: {
   alert: PayslipAlert;
+  lien: LienDAlerte | null;
   isRH: boolean;
   onAcquit: () => void;
   onIgnore: () => void;
@@ -450,7 +462,9 @@ function AlertRow({
           <Badge variant="secondary">Ignorée</Badge>
         ) : null}
       </div>
-      <p className="text-sm">{alert.message}</p>
+      <p className="text-sm">
+        {alert.message} <LienVersLEcran lien={lien} />
+      </p>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
         <div>
           <span className="text-muted-foreground">Ce mois</span>

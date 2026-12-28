@@ -33,7 +33,7 @@ import {
   type PayslipRowState,
 } from '@/features/payroll/components/PayrollPayslipRow';
 import { ReportsNetNegatifDuMois } from '@/features/payroll/components/ReportNetNegatif';
-import { libelleBoutonRecalculerTout } from '@/features/payroll/utils/bulletinARecalculer';
+import { CLASSE_BOUTON_RECALCULER, libelleBoutonRecalculerTout } from '@/features/payroll/utils/bulletinARecalculer';
 import { displayNamePrenomNom, nomAffiche, searchableName } from '@/lib/employeeName';
 
 export type EmployeeMonthState = {
@@ -240,8 +240,7 @@ export function PayrollMonthExplorer({
       {perimesCount > 0 && onRecalculerPerimes && (
         <Button
           size="sm"
-          variant="outline"
-          className="gap-1.5"
+          className={`gap-1.5 ${CLASSE_BOUTON_RECALCULER}`}
           disabled={loadingPayslips || totalEmployees === 0}
           onClick={onRecalculerPerimes}
           data-testid="recalculer-tout-ce-qui-a-change"
@@ -287,6 +286,7 @@ export function PayrollMonthExplorer({
           <Fragment key={employee.id}>
             <PayrollPayslipRow
               name={nomAffiche(employee)}
+              employeeId={employee.id}
               state={state}
               ecart={ecart}
               onGenerate={() => onGenerateEmployee(employee.id)}

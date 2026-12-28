@@ -14,6 +14,7 @@ from app.modules.payroll.domain.empreinte_entrees import (
 )
 from app.modules.payroll.engine.controles_convention import (
     avertissements_de_generation,
+    codes_des_alertes_du_bulletin,
 )
 from app.modules.payroll.engine.corrections_du_bulletin import (
     corrections_en_attente_du_bulletin,
@@ -93,6 +94,7 @@ def payslip_list_meta(payslip_data: Any) -> dict[str, Any]:
         **soldes_du_compteur(None),
         CLE_COMPTEUR_DU_BULLETIN: None,
         "warnings": [],
+        "codes_des_alertes": {},
         "alertes_critiques": [],
         "points_a_arbitrer": [],
         "alertes_acquittees": [],
@@ -121,6 +123,9 @@ def payslip_list_meta(payslip_data: Any) -> dict[str, Any]:
         if message and message not in warnings:
             warnings.append(message)
 
+    codes = codes_des_alertes_du_bulletin(payslip_data)
+    alertes_critiques = alertes_critiques_du_moteur(payslip_data)
+
     return {
         "net_a_payer": montants["net_a_payer"],
         "salaire_brut": montants["salaire_brut"],
@@ -131,9 +136,16 @@ def payslip_list_meta(payslip_data: Any) -> dict[str, Any]:
         **soldes_du_compteur(payslip_data),
         CLE_COMPTEUR_DU_BULLETIN: compteur_du_bulletin(payslip_data),
         "warnings": warnings,
+        # Le code de chaque alerte ou point à arbitrer affiché : l'écran y lit le
+        # lien vers la fiche, le calendrier, les primes… (retour du 28/12/2026).
+        "codes_des_alertes": {
+            message: codes[message]
+            for message in [*warnings, *points_a_arbitrer, *alertes_critiques]
+            if message in codes
+        },
         # Parmi les alertes, celles que le moteur dit critiques : elles écartent le
         # bulletin de « Valider les bulletins prêts » ; un avertissement, non.
-        "alertes_critiques": alertes_critiques_du_moteur(payslip_data),
+        "alertes_critiques": alertes_critiques,
         "points_a_arbitrer": points_a_arbitrer,
         "alertes_acquittees": regles_acquittees(payslip_data),
         "regularisations": sorted(

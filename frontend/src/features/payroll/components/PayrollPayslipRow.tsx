@@ -21,6 +21,7 @@ import type { PayslipInfo } from '@/api/payslips';
 import { MOTIF_BULLETIN_IMPORTE, estBulletinImporte } from '@/features/payroll/utils/bulletinImporte';
 import {
   estPerime,
+  CLASSE_BOUTON_RECALCULER,
   infobulleARecalculer,
   peutSeRegenererDepuisLaListe,
 } from '@/features/payroll/utils/bulletinARecalculer';
@@ -32,7 +33,9 @@ import {
 import { useActiveCompanyId } from '@/hooks/queries/useCompanyId';
 import { ReportNetNegatif } from '@/features/payroll/components/ReportNetNegatif';
 import { libelleDuBlocage } from '@/features/payroll/utils/employmentPeriod';
-import { motifsDesAlertes as motifsDesAlertesDeLaLigne } from '@/features/payroll/utils/motifsAlertes';
+import { alertesDeLaLigne } from '@/features/payroll/utils/motifsAlertes';
+import { lienDeLAlerte } from '@/features/payroll/utils/lienDeLAlerte';
+import { LienVersLEcran } from '@/features/payroll/components/LienVersLEcran';
 import { messageCorrectionsEnAttente } from '@/features/payroll/utils/correctionsEnAttente';
 import { useGenerationEnCours } from '@/features/payroll/components/GenerationEnCoursContext';
 import { lienDuDetail } from '@/features/payroll/utils/detailDuBulletin';
@@ -73,6 +76,8 @@ type PayrollPayslipRowProps = {
   deleteDescription: ReactNode;
   /** Écart avec le mois précédent (vue par mois). */
   ecart?: EcartLigne | null;
+  /** Le salarié du bulletin : chaque alerte mène à l'écran où elle se corrige. */
+  employeeId?: string | null;
 };
 
 function formatEuro(montant?: number | null): string | null {
@@ -92,6 +97,7 @@ export function PayrollPayslipRow({
   deletingPayslipId,
   deleteDescription,
   ecart,
+  employeeId,
 }: PayrollPayslipRowProps) {
   const payslip = state.payslip;
   const netLabel = payslip ? formatEuro(payslip.net_a_payer) : null;
@@ -100,7 +106,9 @@ export function PayrollPayslipRow({
   const warnings = state.warnings ?? payslip?.warnings ?? [];
   const showNetBrut = hasNetSuperieurBrutWarning(warnings);
   // Toutes les alertes de la ligne, pas seulement la première.
-  const motifsDesAlertes = motifsDesAlertesDeLaLigne(warnings);
+  const codesDesAlertes = payslip?.codes_des_alertes;
+  const alertes = alertesDeLaLigne(warnings, codesDesAlertes);
+  const moisDuBulletin = payslip ? { year: payslip.year, month: payslip.month } : null;
   // Points à arbitrer (plafond transport…) : le bulletin est bon, la RH a une
   // décision à prendre. Pas une alerte : un badge gris, le détail au survol.
   const pointsAArbitrer = payslip?.points_a_arbitrer ?? [];
@@ -275,7 +283,8 @@ export function PayrollPayslipRow({
         {perime || regenerable ? (
           <Button
             size="sm"
-            variant="outline"
+            variant={perime ? 'default' : 'outline'}
+            className={perime ? CLASSE_BOUTON_RECALCULER : undefined}
             onClick={onGenerate}
             disabled={generationEnCours}
             title={
@@ -367,11 +376,28 @@ export function PayrollPayslipRow({
           <span className="text-destructive" data-testid="correction-en-attente-ligne">
             {correctionsEnAttente}
           </span>
-        ) : motifsDesAlertes ? (
-          <span className="text-amber-700 dark:text-amber-400">{motifsDesAlertes}</span>
-        ) : state.status === 'success' && pointsAArbitrer.length > 0 ? (
+        ) : undefined
+      }
+      details={
+        // Hors de la zone cliquable de la ligne : chaque alerte porte son propre
+        // lien (fiche, calendrier, primes…), retour de la cliente du 28/12.
+        state.status !== 'success' || correctionsEnAttente ? undefined : alertes.length > 0 ? (
+          <ul className="space-y-0.5" data-testid="alertes-de-la-ligne">
+            {alertes.map((alerte) => (
+              <li key={alerte.message} className="text-amber-700 dark:text-amber-400">
+                {alerte.message}{' '}
+                <LienVersLEcran lien={lienDeLAlerte(alerte.code, employeeId, moisDuBulletin)} />
+              </li>
+            ))}
+          </ul>
+        ) : pointsAArbitrer.length > 0 ? (
           // Point à arbitrer : lisible sans survol, en gris, une ligne.
-          <span className="text-muted-foreground">{pointsAArbitrer[0]}</span>
+          <span className="text-muted-foreground">
+            {pointsAArbitrer[0]}{' '}
+            <LienVersLEcran
+              lien={lienDeLAlerte(codesDesAlertes?.[pointsAArbitrer[0]], employeeId, moisDuBulletin)}
+            />
+          </span>
         ) : undefined
       }
       meta={meta}

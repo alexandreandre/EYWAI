@@ -172,6 +172,8 @@ const GROUPES_NON_CADRES: Record<string, string> = {
  * Un code d'employé, d'ouvrier ou de profession intermédiaire, ou « 9999 », sur une fiche de
  * cadre : signalé, jamais refusé (MAJI, 03/12 : codes repris de Quadra). Un cadre se déclare
  * dans le groupe 3 ; l'Insee exclut les cadres des catégories 46 à 69.
+ * Le statut est nommé, avec l'endroit où il se lit : « la fiche dit cadre » laissait
+ * chercher de quelle fiche il s'agissait (retour du 28/12).
  */
 export function alerteCodePcsCadre(code: string | null | undefined, statut: string | null | undefined): string | null {
   const valeur = (code ?? '').trim();
@@ -182,8 +184,8 @@ export function alerteCodePcsCadre(code: string | null | undefined, statut: stri
   const groupe = GROUPES_NON_CADRES[valeur[0]];
   if (!groupe) return null;
   return (
-    `Code PCS-ESE « ${valeur} » : c'est un code ${groupe}, la fiche dit cadre. ` +
-    'Un cadre se déclare dans le groupe 3 : vérifiez le code ou le statut.'
+    `« ${valeur} » est un code ${groupe}, alors que son statut dans Martine est « ${(statut ?? '').trim()} ». ` +
+    'Choisissez un code de cadre (il commence par 3) ou corrigez son statut sur sa fiche salarié.'
   );
 }
 

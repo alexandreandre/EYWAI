@@ -55,6 +55,7 @@ import {
   type ForcageGeneration,
   type GenerationRefusal,
 } from '@/features/payroll/utils/generationGuards';
+import { CLASSE_BOUTON_RECALCULER } from '@/features/payroll/utils/bulletinARecalculer';
 import {
   messageApresRegeneration,
   regenererPuisRecharger,
@@ -70,6 +71,8 @@ interface RegeneratePayslipButtonProps {
   contractPeriodId?: string | null;
   /** Le bulletin porte des retouches manuelles : la régénération les écrase. */
   manuallyEdited: boolean;
+  /** Une donnée a changé depuis le calcul : le bouton passe en bleu, « Recalculer ». */
+  aRecalculer?: boolean;
   /** Des corrections sont en cours sur l'écran : la régénération les abandonne. */
   modificationsNonEnregistrees?: boolean;
   /** Nom complet du salarié, s'il est connu (prénom des boutons de correction). */
@@ -98,6 +101,7 @@ export default function RegeneratePayslipButton({
   month,
   contractPeriodId,
   manuallyEdited,
+  aRecalculer = false,
   modificationsNonEnregistrees = false,
   employeeName,
   refusInitial,
@@ -204,7 +208,8 @@ export default function RegeneratePayslipButton({
     <>
       <Button
         type="button"
-        variant="outline"
+        variant={aRecalculer ? 'default' : 'outline'}
+        className={aRecalculer ? CLASSE_BOUTON_RECALCULER : undefined}
         data-testid="regenerer-bulletin"
         disabled={disabled || enCours}
         onClick={() => setConfirmationOuverte(true)}
@@ -214,7 +219,7 @@ export default function RegeneratePayslipButton({
         ) : (
           <RefreshCw className="h-4 w-4 mr-2" />
         )}
-        Régénérer
+        {aRecalculer ? 'Recalculer' : 'Régénérer'}
       </Button>
 
       <AlertDialog open={confirmationOuverte} onOpenChange={setConfirmationOuverte}>

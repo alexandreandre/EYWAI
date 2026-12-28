@@ -89,7 +89,7 @@ function Salarie({
                 </span>
                 {alerte.message}
                 {(() => {
-                  const lien = lienDeLAlerte(alerte.rule_id, salarie.identifiant);
+                  const lien = lienDeLAlerte(alerte.rule_id, salarie.identifiant, { year, month });
                   return lien ? (
                     <>
                       {' '}

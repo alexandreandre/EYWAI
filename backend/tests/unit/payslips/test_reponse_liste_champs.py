@@ -36,6 +36,12 @@ def test_les_points_a_arbitrer_survivent_au_schema():
     assert rendu["warnings"] == ["Classification manquante."]
 
 
+def test_les_codes_des_alertes_survivent_au_schema():
+    codes = {"Classification manquante.": "cc_classification_manquante"}
+    assert PayslipInfo(**{**LIGNE, "codes_des_alertes": codes}).model_dump()["codes_des_alertes"] == codes
+    assert PayslipInfo(**LIGNE).model_dump()["codes_des_alertes"] == {}
+
+
 def test_a_recalculer_survit_au_schema():
     rendu = PayslipInfo(**{**LIGNE, "a_recalculer": True, "salaire_brut": 1800.0, "heures_sup": 2.0}).model_dump()
     assert rendu["a_recalculer"] is True
