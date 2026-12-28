@@ -232,6 +232,7 @@ def get_delegation_config(company_id: str) -> DelegationConfigRead:
             reference_date=date.today(),
             is_configured=False,
             current_headcount=headcount_fallback,
+            credit_titulaire=heures_mensuelles_legales(headcount_fallback),
         )
     return DelegationConfigRead(
         id=config["id"],
@@ -240,6 +241,7 @@ def get_delegation_config(company_id: str) -> DelegationConfigRead:
         reference_date=_to_date(config.get("reference_date")) or date.today(),
         is_configured=True,
         current_headcount=headcount_fallback,
+        credit_titulaire=heures_mensuelles_legales(int(config["reference_headcount"])),
     )
 
 

@@ -25,6 +25,7 @@ import {
   getMeetings,
   getMyElectedStatus,
 } from '@/api/cse';
+import { getCurrentMonthPeriod } from '@/lib/csePeriod';
 import {
   isEmployeeCseTab,
   mandateDaysRemaining,
@@ -64,8 +65,7 @@ export default function EmployeeCSE() {
   const isElected = electedStatus?.is_elected === true;
 
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0];
+  const { periodStart: monthStart, periodEnd: monthEnd } = getCurrentMonthPeriod();
 
   const {
     data: meetings = [],
@@ -112,11 +112,8 @@ export default function EmployeeCSE() {
     [meetings]
   );
 
-  const consumedHours = credit?.consumed_hours ?? hours.reduce((sum, h) => sum + h.duration_hours, 0);
-  const quotaHours = credit?.credit_base ?? credit?.quota_hours_per_month ?? 0;
-  const remainingHours = credit?.remaining_hours ?? quotaHours - consumedHours;
-  const isNearLimit = credit?.is_near_limit ?? (quotaHours > 0 && remainingHours <= quotaHours * 0.2 && remainingHours > 0);
-  const isOverLimit = credit?.is_over_limit ?? remainingHours < 0;
+  const isNearLimit = credit?.is_near_limit === true;
+  const isOverLimit = credit?.is_over_limit === true;
 
   useEffect(() => {
     if (!isElected || loadingCredit || loadingHours) return;
@@ -164,19 +161,7 @@ export default function EmployeeCSE() {
 
   const partialError = meetingsError || creditError || hoursError || bdesError;
 
-  const bannerProps = {
-    creditBase: credit?.credit_base ?? quotaHours,
-    reportedAvailable: credit?.reported_available ?? 0,
-    transfersIn: credit?.transfers_in ?? 0,
-    monthlyCap: credit?.monthly_cap ?? quotaHours * 1.5,
-    quotaHours,
-    consumedHours,
-    remainingHours,
-    isNearLimit,
-    isOverLimit,
-    warnings: credit?.warnings ?? [],
-    onSaisirHeure: () => setHourModalOpen(true),
-  };
+  const bannerProps = { credit, onSaisirHeure: () => setHourModalOpen(true) };
 
   return (
     <EmployeePageShell>

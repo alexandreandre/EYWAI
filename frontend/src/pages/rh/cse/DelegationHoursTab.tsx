@@ -1,13 +1,23 @@
 // frontend/src/pages/rh/cse/DelegationHoursTab.tsx
+// Compteur des heures de délégation, élu par élu, mois par mois.
 
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Table,
   TableBody,
@@ -23,285 +33,219 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useToast } from "@/components/ui/use-toast";
 import {
-  getDelegationSummary,
+  deleteDelegationHour,
+  deleteDelegationTransfer,
   getDelegationHours,
   getDelegationRegister,
+  getDelegationSummary,
+  getDelegationTransfers,
   type DelegationSummary,
 } from "@/api/cse";
-import { getMonthPeriod } from "@/lib/csePeriod";
-import { Plus, Clock, Loader2, ExternalLink, ChevronDown, ChevronRight, Share2 } from "lucide-react";
-import { Chargement } from '@/components/Chargement';
+import { getMonthPeriod, jourLocal } from "@/lib/csePeriod";
+import { estTitulaire, formatHeures, libelleRole, partPrise } from "@/lib/delegation";
+import { formatCseDate } from "@/lib/employeeCseUtils";
+import { nomAffiche, trierSalaries } from "@/lib/employeeName";
+import { showErrorToast } from "@/lib/errorMessages";
+import { useCsePage } from "@/contexts/CsePageContext";
+import { ChevronDown, ChevronRight, Clock, Plus, Share2, Trash2 } from "lucide-react";
+import { Chargement } from "@/components/Chargement";
 import { DelegationHourModal } from "@/components/cse/DelegationHourModal";
 import { DelegationConfigCard } from "@/components/cse/DelegationConfigCard";
 import { DelegationTransferModal } from "@/components/cse/DelegationTransferModal";
 import { cn } from "@/lib/utils";
 
-const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => ({
-  value: String(i),
-  label: new Date(2000, i, 1).toLocaleDateString("fr-FR", { month: "long" }),
-}));
+const MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => {
+  const mois = new Date(2000, i, 1).toLocaleDateString("fr-FR", { month: "long" });
+  return { value: String(i), label: mois.charAt(0).toUpperCase() + mois.slice(1) };
+});
 
-const SOURCE_LABELS: Record<string, string> = {
-  propre: "Mois",
-  reportee: "Reportée",
-  mutualisee: "Mutualisée",
-  exceptionnelle: "Exceptionnelle",
-};
+type ASupprimer = { type: "heures" | "partage"; id: string; phrase: string };
 
 export default function DelegationHoursTab() {
+  const { setActiveTab } = useCsePage();
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [monthIndex, setMonthIndex] = useState(now.getMonth());
-  const [searchTerm, setSearchTerm] = useState("");
-  const [hourModalOpen, setHourModalOpen] = useState(false);
-  const [transferModalOpen, setTransferModalOpen] = useState(false);
-  const [expandedEmployeeId, setExpandedEmployeeId] = useState<string | null>(null);
+  const [saisiePour, setSaisiePour] = useState<string | null>(null);
+  const [partageOuvert, setPartageOuvert] = useState(false);
+  const [eluOuvert, setEluOuvert] = useState<string | null>(null);
 
-  const { periodStart, periodEnd, label: periodLabel } = getMonthPeriod(year, monthIndex);
+  const { periodStart, periodEnd, label: moisAffiche } = getMonthPeriod(year, monthIndex);
+  const moisEnCours = year === now.getFullYear() && monthIndex === now.getMonth();
 
-  const { data: summary = [], isLoading } = useQuery({
+  const { data: elus = [], isLoading, isError } = useQuery({
     queryKey: ["cse", "delegation-summary", periodStart, periodEnd],
     queryFn: () => getDelegationSummary(periodStart, periodEnd),
+    select: trierSalaries,
   });
 
-  const { data: register = [] } = useQuery({
+  const { data: registre = [] } = useQuery({
     queryKey: ["cse", "delegation-register", year],
     queryFn: () => getDelegationRegister(year),
+    select: trierSalaries,
   });
 
-  const { data: detailHours = [], isLoading: loadingDetail } = useQuery({
-    queryKey: ["cse", "delegation-hours", expandedEmployeeId, periodStart, periodEnd],
-    queryFn: () => getDelegationHours(expandedEmployeeId!, periodStart, periodEnd),
-    enabled: !!expandedEmployeeId,
-  });
-
-  const filteredSummary = summary.filter((item) => {
-    if (!searchTerm) return true;
-    const search = searchTerm.toLowerCase();
-    return (
-      item.first_name.toLowerCase().includes(search) ||
-      item.last_name.toLowerCase().includes(search)
-    );
-  });
-
-  const yearOptions = [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
-
-  const toggleRow = (item: DelegationSummary) => {
-    setExpandedEmployeeId((prev) =>
-      prev === item.employee_id ? null : item.employee_id,
-    );
-  };
+  const annees = [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
 
   return (
     <div className="space-y-4">
-      <DelegationConfigCard />
-
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm font-medium">Période : {periodLabel}</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
           <Select value={String(monthIndex)} onValueChange={(v) => setMonthIndex(Number(v))}>
-            <SelectTrigger className="w-[140px]">
+            <SelectTrigger className="w-[140px]" aria-label="Mois">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {MONTH_OPTIONS.map((m) => (
                 <SelectItem key={m.value} value={m.value}>
-                  {m.label.charAt(0).toUpperCase() + m.label.slice(1)}
+                  {m.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
-            <SelectTrigger className="w-[100px]">
+            <SelectTrigger className="w-[100px]" aria-label="Année">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {yearOptions.map((y) => (
+              {annees.map((y) => (
                 <SelectItem key={y} value={String(y)}>
                   {y}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Input
-            placeholder="Rechercher un élu…"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="max-w-xs"
-          />
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setTransferModalOpen(true)}>
-            <Share2 className="h-4 w-4 mr-2" />
-            Mutualiser
-          </Button>
-          <Button onClick={() => setHourModalOpen(true)} className="shrink-0">
-            <Plus className="h-4 w-4 mr-2" />
-            Saisir une heure
-          </Button>
-        </div>
+        {elus.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {elus.length > 1 && elus.some((elu) => estTitulaire(elu.role)) && (
+              <Button variant="outline" onClick={() => setPartageOuvert(true)}>
+                <Share2 className="h-4 w-4 mr-2" />
+                Partager des heures
+              </Button>
+            )}
+            <Button onClick={() => setSaisiePour("")}>
+              <Plus className="h-4 w-4 mr-2" />
+              Saisir des heures
+            </Button>
+          </div>
+        )}
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Clock className="h-5 w-5" />
-            Récapitulatif des heures de délégation
+            Heures de délégation : {moisAffiche}
           </CardTitle>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <Chargement label="Chargement des heures de délégation…" />
-          ) : filteredSummary.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">Aucun élu sur cette période</div>
+          ) : isError ? (
+            <p className="py-8 text-center text-sm text-destructive">
+              Impossible de charger les compteurs. Rechargez la page.
+            </p>
+          ) : elus.length === 0 ? (
+            <div className="space-y-3 py-8 text-center">
+              <p className="font-medium">Aucun élu en mandat en {moisAffiche.toLowerCase()}</p>
+              <p className="mx-auto max-w-md text-sm text-muted-foreground">
+                Le compteur s&apos;ouvre tout seul dès qu&apos;un élu est enregistré avec les dates
+                de son mandat.
+              </p>
+              <Button onClick={() => setActiveTab("elected")}>Aller à l&apos;onglet Élus</Button>
+            </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-8" />
-                  <TableHead>Élu</TableHead>
-                  <TableHead>Crédit base</TableHead>
-                  <TableHead>Reporté</TableHead>
-                  <TableHead>Mutualisé</TableHead>
-                  <TableHead>Plafond</TableHead>
-                  <TableHead>Consommé</TableHead>
-                  <TableHead>Restant</TableHead>
-                  <TableHead>Progression</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredSummary.map((item) => {
-                  const cap = item.monthly_cap ?? item.quota_hours_per_month * 1.5;
-                  const pct =
-                    cap > 0
-                      ? Math.min(100, (item.consumed_hours / cap) * 100)
-                      : 0;
-                  const over = item.is_over_limit || (item.overrun_hours ?? 0) > 0;
-                  const expanded = expandedEmployeeId === item.employee_id;
-
-                  return (
-                    <Fragment key={item.employee_id}>
-                      <TableRow
-                        className="cursor-pointer hover:bg-muted/50"
-                        onClick={() => toggleRow(item)}
-                      >
-                        <TableCell>
-                          {expanded ? (
-                            <ChevronDown className="h-4 w-4" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4" />
-                          )}
-                        </TableCell>
-                        <TableCell className="font-medium">
-                          <Link
-                            to={`/employees/${item.employee_id}`}
-                            className="inline-flex items-center gap-1 hover:underline"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {item.first_name} {item.last_name}
-                            {item.role && (
-                              <Badge variant="outline" className="ml-1 text-xs">
-                                {item.role}
-                              </Badge>
-                            )}
-                            <ExternalLink className="h-3 w-3 text-muted-foreground" />
-                          </Link>
-                        </TableCell>
-                        <TableCell>{item.credit_base ?? item.quota_hours_per_month} h</TableCell>
-                        <TableCell>{item.reported_available ?? 0} h</TableCell>
-                        <TableCell>{item.transfers_in ?? 0} h</TableCell>
-                        <TableCell>{cap.toFixed(1)} h</TableCell>
-                        <TableCell>{item.consumed_hours} h</TableCell>
-                        <TableCell>
-                          <span className={cn(over && "text-red-600 font-medium")}>
-                            {item.remaining_hours} h
-                          </span>
-                          {over && (
-                            <Badge variant="destructive" className="ml-2 text-xs">
-                              Dépassement
-                            </Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className="min-w-[120px]">
-                          <Progress
-                            value={pct}
-                            className={cn("h-2", over && "[&>div]:bg-destructive")}
-                          />
-                        </TableCell>
-                      </TableRow>
-                      {expanded && (
-                        <TableRow className="bg-muted/30 hover:bg-muted/30">
-                          <TableCell colSpan={9} className="py-3">
-                            {loadingDetail ? (
-                              <Loader2 className="h-4 w-4 animate-spin mx-auto" />
-                            ) : detailHours.length === 0 ? (
-                              <p className="text-sm text-muted-foreground text-center">
-                                Aucune saisie sur cette période
-                              </p>
-                            ) : (
-                              <ul className="space-y-2 text-sm max-w-2xl mx-auto">
-                                {detailHours.map((h) => (
-                                  <li
-                                    key={h.id}
-                                    className="flex flex-wrap justify-between gap-2 border-b pb-2 last:border-0"
-                                  >
-                                    <span>
-                                      {new Date(h.date).toLocaleDateString("fr-FR")} —{" "}
-                                      {h.duration_hours} h
-                                      {h.source && (
-                                        <Badge variant="secondary" className="ml-2 text-xs">
-                                          {SOURCE_LABELS[h.source] ?? h.source}
-                                        </Badge>
-                                      )}
-                                    </span>
-                                    <span className="text-muted-foreground">{h.reason}</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </TableBody>
-            </Table>
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-8" />
+                    <TableHead>Élu</TableHead>
+                    <TableHead>Crédit du mois</TableHead>
+                    <TableHead>Report</TableHead>
+                    <TableHead>Reçu ou donné</TableHead>
+                    <TableHead>Disponible</TableHead>
+                    <TableHead>Pris</TableHead>
+                    <TableHead>Reste</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {elus.map((elu) => (
+                    <LigneElu
+                      key={elu.employee_id}
+                      elu={elu}
+                      elus={elus}
+                      ouvert={eluOuvert === elu.employee_id}
+                      onBasculer={() =>
+                        setEluOuvert((id) => (id === elu.employee_id ? null : elu.employee_id))
+                      }
+                      onSaisir={() => setSaisiePour(elu.employee_id)}
+                      year={year}
+                      monthIndex={monthIndex}
+                    />
+                  ))}
+                </TableBody>
+              </Table>
+              <div className="mt-4 space-y-1 text-sm text-muted-foreground">
+                <p>
+                  <strong className="font-medium text-foreground">Report</strong> : crédit non
+                  utilisé des 12 derniers mois du mandat. Il se calcule sur les heures saisies ici :
+                  saisissez aussi celles des mois passés.
+                </p>
+                <p>
+                  <strong className="font-medium text-foreground">Disponible</strong> : crédit du
+                  mois, report et heures reçues, sans dépasser une fois et demie le crédit d&apos;un
+                  titulaire dans le mois.
+                </p>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
 
-      {register.length > 0 && (
+      {registre.some((ligne) => ligne.theoretical_credit > 0 || ligne.consumed > 0) && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Registre annuel {year}</CardTitle>
+            <CardTitle className="text-base">
+              Année {year}
+              {year === now.getFullYear() ? ", à ce jour" : ""}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Élu</TableHead>
-                  <TableHead>Crédit théorique</TableHead>
-                  <TableHead>Consommé</TableHead>
-                  <TableHead>Report utilisé</TableHead>
-                  <TableHead>Mutualisé reçu</TableHead>
+                  <TableHead>Crédit</TableHead>
+                  <TableHead>Pris</TableHead>
+                  <TableHead>dont report</TableHead>
+                  <TableHead>Reçu</TableHead>
+                  <TableHead>Donné</TableHead>
                   <TableHead>Dépassement</TableHead>
-                  <TableHead>Solde fin d&apos;année</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {register.map((row) => (
-                  <TableRow key={row.employee_id}>
+                {registre.map((ligne) => (
+                  <TableRow key={ligne.employee_id}>
+                    <TableCell className="font-medium">{nomAffiche(ligne)}</TableCell>
+                    <TableCell>{formatHeures(ligne.theoretical_credit)}</TableCell>
                     <TableCell>
-                      {row.first_name} {row.last_name}
+                      {formatHeures(ligne.consumed)}
+                      {(ligne.exceptional ?? 0) > 0 && (
+                        <span className="block text-xs text-muted-foreground">
+                          et {formatHeures(ligne.exceptional)} en plus du crédit
+                        </span>
+                      )}
                     </TableCell>
-                    <TableCell>{row.theoretical_credit} h</TableCell>
-                    <TableCell>{row.consumed} h</TableCell>
-                    <TableCell>{row.reported_used} h</TableCell>
-                    <TableCell>{row.mutualised_received} h</TableCell>
-                    <TableCell>{row.overrun} h</TableCell>
-                    <TableCell>{row.remaining_end_year} h</TableCell>
+                    <TableCell>{formatHeures(ligne.reported_used)}</TableCell>
+                    <TableCell>{formatHeures(ligne.mutualised_received)}</TableCell>
+                    <TableCell>{formatHeures(ligne.mutualised_given)}</TableCell>
+                    <TableCell className={cn(ligne.overrun > 0 && "font-medium text-red-600")}>
+                      {formatHeures(ligne.overrun)}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -310,17 +254,264 @@ export default function DelegationHoursTab() {
         </Card>
       )}
 
-      {hourModalOpen && (
-        <DelegationHourModal open={hourModalOpen} onOpenChange={setHourModalOpen} />
-      )}
-      {transferModalOpen && (
-        <DelegationTransferModal
-          open={transferModalOpen}
-          onOpenChange={setTransferModalOpen}
-          defaultYear={year}
-          defaultMonth={monthIndex}
+      <DelegationConfigCard />
+
+      {saisiePour !== null && (
+        <DelegationHourModal
+          open
+          onOpenChange={(open) => !open && setSaisiePour(null)}
+          elus={elus}
+          eluParDefaut={saisiePour || undefined}
+          dateParDefaut={moisEnCours ? jourLocal() : periodStart}
         />
       )}
+      {partageOuvert && (
+        <DelegationTransferModal
+          open
+          onOpenChange={setPartageOuvert}
+          elus={elus}
+          year={year}
+          monthIndex={monthIndex}
+        />
+      )}
+    </div>
+  );
+}
+
+function LigneElu({
+  elu,
+  elus,
+  ouvert,
+  onBasculer,
+  onSaisir,
+  year,
+  monthIndex,
+}: {
+  elu: DelegationSummary;
+  elus: DelegationSummary[];
+  ouvert: boolean;
+  onBasculer: () => void;
+  onSaisir: () => void;
+  year: number;
+  monthIndex: number;
+}) {
+  const recu = elu.transfers_in ?? 0;
+  const donne = elu.transfers_out ?? 0;
+  const depassement = elu.overrun_hours ?? 0;
+
+  return (
+    <Fragment>
+      <TableRow className="cursor-pointer hover:bg-muted/50" onClick={onBasculer}>
+        <TableCell>
+          <button
+            type="button"
+            aria-expanded={ouvert}
+            aria-label={`Voir les heures de ${nomAffiche(elu)}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onBasculer();
+            }}
+          >
+            {ouvert ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          </button>
+        </TableCell>
+        <TableCell>
+          <Link
+            to={`/employees/${elu.employee_id}`}
+            className="font-medium hover:underline"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {nomAffiche(elu)}
+          </Link>
+          <span className="block text-xs text-muted-foreground">{libelleRole(elu.role)}</span>
+        </TableCell>
+        <TableCell>
+          {formatHeures(elu.credit_base)}
+          {(elu.credit_base ?? 0) === 0 && !estTitulaire(elu.role) && (
+            <span className="block text-xs text-muted-foreground">
+              Seulement les heures reçues d&apos;un titulaire
+            </span>
+          )}
+        </TableCell>
+        <TableCell>{formatHeures(elu.reported_available)}</TableCell>
+        <TableCell>
+          {recu === 0 && donne === 0 && "Aucun"}
+          {recu > 0 && <span className="block">+ {formatHeures(recu)}</span>}
+          {donne > 0 && <span className="block">− {formatHeures(donne)}</span>}
+        </TableCell>
+        <TableCell>{formatHeures(elu.available_hours)}</TableCell>
+        <TableCell>
+          {formatHeures(elu.consumed_hours)}
+          {(elu.exceptional_hours ?? 0) > 0 && (
+            <span className="block text-xs text-muted-foreground">
+              et {formatHeures(elu.exceptional_hours)} en plus du crédit
+            </span>
+          )}
+        </TableCell>
+        <TableCell className="min-w-[140px]">
+          <span className={cn("font-semibold", depassement > 0 && "text-red-600")}>
+            {depassement > 0
+              ? `Dépassé de ${formatHeures(depassement)}`
+              : formatHeures(elu.remaining_hours)}
+          </span>
+          <Progress
+            value={partPrise(elu)}
+            className={cn("mt-1 h-1.5", depassement > 0 && "[&>div]:bg-destructive")}
+          />
+        </TableCell>
+      </TableRow>
+      {ouvert && (
+        <TableRow className="bg-muted/30 hover:bg-muted/30">
+          <TableCell colSpan={8} className="py-3">
+            <DetailElu
+              elu={elu}
+              elus={elus}
+              onSaisir={onSaisir}
+              year={year}
+              monthIndex={monthIndex}
+            />
+          </TableCell>
+        </TableRow>
+      )}
+    </Fragment>
+  );
+}
+
+function DetailElu({
+  elu,
+  elus,
+  onSaisir,
+  year,
+  monthIndex,
+}: {
+  elu: DelegationSummary;
+  elus: DelegationSummary[];
+  onSaisir: () => void;
+  year: number;
+  monthIndex: number;
+}) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { periodStart, periodEnd } = getMonthPeriod(year, monthIndex);
+  const [aSupprimer, setASupprimer] = useState<ASupprimer | null>(null);
+
+  const { data: heures = [], isLoading } = useQuery({
+    queryKey: ["cse", "delegation-hours", elu.employee_id, periodStart, periodEnd],
+    queryFn: () => getDelegationHours(elu.employee_id, periodStart, periodEnd),
+  });
+  const { data: partages = [] } = useQuery({
+    queryKey: ["cse", "delegation-transfers", year, monthIndex + 1],
+    queryFn: () => getDelegationTransfers(year, monthIndex + 1),
+  });
+
+  const suppression = useMutation({
+    mutationFn: ({ type, id }: ASupprimer) =>
+      type === "heures" ? deleteDelegationHour(id) : deleteDelegationTransfer(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["cse"] });
+      toast({ title: "Ligne supprimée", description: "Le compteur est à jour." });
+      setASupprimer(null);
+    },
+    onError: (error: unknown) => showErrorToast(error, { title: "Ligne non supprimée" }),
+  });
+
+  const nomDe = (id: string) => {
+    const autre = elus.find((e) => e.employee_id === id);
+    return autre ? nomAffiche(autre) : "un autre élu";
+  };
+
+  const lignes = [
+    ...partages
+      .filter((p) => [p.from_employee_id, p.to_employee_id].includes(elu.employee_id))
+      .map((p) => ({
+        type: "partage" as const,
+        id: p.id,
+        quand: "",
+        quoi:
+          p.to_employee_id === elu.employee_id
+            ? `${formatHeures(p.hours)} reçues de ${nomDe(p.from_employee_id)}`
+            : `${formatHeures(p.hours)} données à ${nomDe(p.to_employee_id)}`,
+        precision: p.employer_notified_at
+          ? `Employeur informé le ${formatCseDate(p.employer_notified_at)}`
+          : "Date d'information de l'employeur non saisie",
+        enPlus: false,
+      })),
+    ...heures.map((h) => ({
+      type: "heures" as const,
+      id: h.id,
+      quand: formatCseDate(h.date),
+      quoi: `${formatHeures(h.duration_hours)} prises`,
+      precision: h.reason,
+      enPlus: h.source === "exceptionnelle",
+    })),
+  ];
+
+  if (isLoading) return <Chargement label="Chargement des heures…" />;
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-3 text-sm">
+      {lignes.length === 0 ? (
+        <p className="text-center text-muted-foreground">Aucune heure saisie ce mois-ci.</p>
+      ) : (
+        <ul className="divide-y">
+          {lignes.map((ligne) => (
+            <li key={`${ligne.type}-${ligne.id}`} className="flex items-center gap-3 py-2">
+              <span className="w-24 shrink-0 text-muted-foreground">{ligne.quand}</span>
+              <span className="flex-1">
+                <span className="font-medium">{ligne.quoi}</span>
+                {ligne.enPlus && (
+                  <Badge variant="secondary" className="ml-2 text-xs">
+                    En plus du crédit
+                  </Badge>
+                )}
+                {ligne.precision && (
+                  <span className="block text-muted-foreground">{ligne.precision}</span>
+                )}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={`Supprimer : ${ligne.quand} ${ligne.quoi}`.replace("  ", " ")}
+                onClick={() =>
+                  setASupprimer({
+                    type: ligne.type,
+                    id: ligne.id,
+                    phrase: [ligne.quand, ligne.quoi].filter(Boolean).join(" : "),
+                  })
+                }
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="text-center">
+        <Button variant="outline" size="sm" onClick={onSaisir}>
+          <Plus className="h-4 w-4 mr-2" />
+          Saisir des heures pour cet élu
+        </Button>
+      </div>
+
+      <AlertDialog open={!!aSupprimer} onOpenChange={(open) => !open && setASupprimer(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Supprimer cette ligne ?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {aSupprimer?.phrase}. Le compteur sera recalculé.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={suppression.isPending}
+              onClick={() => aSupprimer && suppression.mutate(aSupprimer)}
+            >
+              Supprimer
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -20,35 +21,33 @@ import {
 import { useToast } from '@/components/ui/use-toast';
 import {
   createDelegationTransfer,
-  getElectedMembers,
+  type DelegationSummary,
   type DelegationTransferCreate,
 } from '@/api/cse';
 import { Loader2 } from 'lucide-react';
-import { nomAffiche, trierSalaries } from '@/lib/employeeName';
+import { getMonthPeriod } from '@/lib/csePeriod';
+import { estTitulaire, libelleRole } from '@/lib/delegation';
+import { nomAffiche } from '@/lib/employeeName';
+import { showErrorToast } from '@/lib/errorMessages';
 
 interface DelegationTransferModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  defaultYear: number;
-  defaultMonth: number;
+  /** Les élus en mandat ce mois-là. */
+  elus: DelegationSummary[];
+  year: number;
+  monthIndex: number;
 }
 
 export function DelegationTransferModal({
   open,
   onOpenChange,
-  defaultYear,
-  defaultMonth,
+  elus,
+  year,
+  monthIndex,
 }: DelegationTransferModalProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data: members = [] } = useQuery({
-    queryKey: ['cse', 'elected-members'],
-    queryFn: () => getElectedMembers(true),
-    // Le serveur range les élus par date de mandat : la liste de choix, par nom.
-    select: trierSalaries,
-    enabled: open,
-  });
-
   const [fromId, setFromId] = useState('');
   const [toId, setToId] = useState('');
   const [hours, setHours] = useState('');
@@ -58,106 +57,121 @@ export function DelegationTransferModal({
     mutationFn: (data: DelegationTransferCreate) => createDelegationTransfer(data),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['cse'] });
-      if (result.warnings?.length) {
-        toast({
-          title: 'Mutualisation enregistrée avec avertissements',
-          description: result.warnings.join(' '),
-        });
-      } else {
-        toast({ title: 'Mutualisation enregistrée' });
-      }
+      toast({
+        title: result.warnings?.length ? 'Partage enregistré, à vérifier' : 'Partage enregistré',
+        description: result.warnings?.join(' ') || 'Les deux compteurs sont à jour.',
+      });
       onOpenChange(false);
     },
-    onError: (error: Error) => {
-      toast({
-        title: 'Erreur',
-        description: error.message,
-        variant: 'destructive',
-      });
-    },
+    onError: (error: unknown) => showErrorToast(error, { title: 'Partage non enregistré' }),
   });
 
-  const titulaires = members.filter((m) =>
-    ['titulaire', 'secretaire', 'tresorier'].includes(m.role)
-  );
+  const heures = parseFloat(hours.replace(',', '.'));
+  const manque = !fromId
+    ? "Choisissez l'élu qui donne."
+    : !toId
+      ? "Choisissez l'élu qui reçoit."
+      : !(heures > 0)
+        ? "Indiquez le nombre d'heures."
+        : null;
 
   const handleSubmit = () => {
-    const h = parseFloat(hours);
-    if (!fromId || !toId || !h || h <= 0) {
-      toast({
-        title: 'Champs requis',
-        description: 'Cédant, bénéficiaire et heures sont obligatoires',
-        variant: 'destructive',
-      });
-      return;
-    }
+    if (manque) return;
     mutation.mutate({
       from_employee_id: fromId,
       to_employee_id: toId,
-      period_year: defaultYear,
-      period_month: defaultMonth + 1,
-      hours: h,
+      period_year: year,
+      period_month: monthIndex + 1,
+      hours: heures,
       employer_notified_at: notifiedAt || null,
     });
   };
+
+  const { label: mois } = getMonthPeriod(year, monthIndex);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Mutualiser des heures de délégation</DialogTitle>
+          <DialogTitle>Partager des heures entre élus : {mois}</DialogTitle>
+          <DialogDescription>
+            Un titulaire peut donner une partie de son crédit du mois à un autre élu, titulaire ou
+            suppléant. Les heures reçues ne valent que pour ce mois.
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div>
-            <Label>Cédant (titulaire)</Label>
-            <Select value={fromId} onValueChange={setFromId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Sélectionner" />
+            <Label htmlFor="partage-de">Élu qui donne</Label>
+            <Select
+              value={fromId}
+              onValueChange={(id) => {
+                setFromId(id);
+                if (id === toId) setToId('');
+              }}
+            >
+              <SelectTrigger id="partage-de">
+                <SelectValue placeholder="Choisir un titulaire" />
               </SelectTrigger>
               <SelectContent>
-                {titulaires.map((m) => (
-                  <SelectItem key={m.employee_id} value={m.employee_id}>
-                    {nomAffiche(m)}
-                  </SelectItem>
-                ))}
+                {elus
+                  .filter((elu) => estTitulaire(elu.role))
+                  .map((elu) => (
+                    <SelectItem key={elu.employee_id} value={elu.employee_id}>
+                      {nomAffiche(elu)}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </div>
           <div>
-            <Label>Bénéficiaire</Label>
+            <Label htmlFor="partage-a">Élu qui reçoit</Label>
             <Select value={toId} onValueChange={setToId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Sélectionner" />
+              <SelectTrigger id="partage-a">
+                <SelectValue placeholder="Choisir un élu" />
               </SelectTrigger>
               <SelectContent>
-                {members.map((m) => (
-                  <SelectItem key={m.employee_id} value={m.employee_id}>
-                    {nomAffiche(m)} ({m.role})
-                  </SelectItem>
-                ))}
+                {elus
+                  .filter((elu) => elu.employee_id !== fromId)
+                  .map((elu) => (
+                    <SelectItem key={elu.employee_id} value={elu.employee_id}>
+                      {nomAffiche(elu)} ({libelleRole(elu.role)})
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </div>
-          <div>
-            <Label>Heures cédées</Label>
-            <Input
-              type="number"
-              step="0.5"
-              min="0.5"
-              value={hours}
-              onChange={(e) => setHours(e.target.value)}
-            />
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="partage-heures">Nombre d&apos;heures</Label>
+              <Input
+                id="partage-heures"
+                inputMode="decimal"
+                value={hours}
+                onChange={(e) => setHours(e.target.value)}
+                placeholder="Ex. : 4"
+              />
+            </div>
+            <div>
+              <Label htmlFor="partage-information">Employeur informé le</Label>
+              <Input
+                id="partage-information"
+                type="date"
+                value={notifiedAt}
+                onChange={(e) => setNotifiedAt(e.target.value)}
+              />
+            </div>
           </div>
-          <div>
-            <Label>Date information employeur (≥ 8 j avant utilisation)</Label>
-            <Input type="date" value={notifiedAt} onChange={(e) => setNotifiedAt(e.target.value)} />
-          </div>
+          <p className="text-sm text-muted-foreground">
+            Les élus informent l&apos;employeur par écrit au moins 8 jours avant d&apos;utiliser ces
+            heures.
+          </p>
         </div>
-        <DialogFooter>
+        <DialogFooter className="items-center gap-2">
+          {manque && <span className="text-sm text-muted-foreground sm:mr-auto">{manque}</span>}
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Annuler
           </Button>
-          <Button onClick={handleSubmit} disabled={mutation.isPending}>
+          <Button onClick={handleSubmit} disabled={!!manque || mutation.isPending}>
             {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Enregistrer
           </Button>

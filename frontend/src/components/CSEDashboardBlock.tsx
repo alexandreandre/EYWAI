@@ -12,6 +12,7 @@ import {
   getMeetings,
   getDelegationSummary,
 } from "@/api/cse";
+import { getCurrentMonthPeriod } from "@/lib/csePeriod";
 import {
   Handshake,
   Calendar,
@@ -55,9 +56,7 @@ export function CSEDashboardBlock() {
   const nextMeeting = meetings.length > 0 ? meetings[0] : null;
 
   // Charger le récapitulatif des heures de délégation (mois en cours)
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0];
+  const { periodStart: monthStart, periodEnd: monthEnd } = getCurrentMonthPeriod();
 
   const { data: delegationSummary = [], isLoading: loadingDelegation } = useQuery({
     queryKey: ["cse", "delegation-summary", monthStart, monthEnd],

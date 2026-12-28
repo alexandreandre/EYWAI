@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   getDelegationCredit,
-  getDelegationHours,
   getMeetings,
   getMyElectedStatus,
 } from '@/api/cse';
+import { formatHeures } from '@/lib/delegation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -25,12 +25,6 @@ export function EmployeeCseDashboardCard() {
   const isElected = electedStatus?.is_elected === true;
 
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-    .toISOString()
-    .split('T')[0];
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-    .toISOString()
-    .split('T')[0];
 
   const { data: meetings = [], isLoading: loadingMeetings } = useQuery({
     queryKey: ['cse', 'my-meetings'],
@@ -44,12 +38,6 @@ export function EmployeeCseDashboardCard() {
     enabled: isElected,
   });
 
-  const { data: hours = [] } = useQuery({
-    queryKey: ['cse', 'my-delegation-hours', monthStart, monthEnd],
-    queryFn: () => getDelegationHours(undefined, monthStart, monthEnd),
-    enabled: isElected,
-  });
-
   if (loadingStatus) {
     return null;
   }
@@ -59,10 +47,9 @@ export function EmployeeCseDashboardCard() {
   }
 
   const nextMeeting = pickNextMeeting(meetings);
-  const consumedHours = credit?.consumed_hours ?? hours.reduce((sum, h) => sum + h.duration_hours, 0);
-  const quotaHours = credit?.credit_base ?? 0;
-  const remainingHours = credit?.remaining_hours ?? quotaHours - consumedHours;
-  const isLowQuota = credit?.is_near_limit ?? (quotaHours > 0 && remainingHours <= quotaHours * 0.2 && remainingHours >= 0);
+  const disponible = credit?.available_hours ?? 0;
+  const remainingHours = credit?.remaining_hours ?? 0;
+  const isLowQuota = credit?.is_near_limit === true;
 
   return (
     <Card className="border-blue-200/80 bg-blue-50/50 dark:border-blue-900/50 dark:bg-blue-950/20">
@@ -87,16 +74,16 @@ export function EmployeeCseDashboardCard() {
           <p className="text-sm text-muted-foreground">Aucune réunion à venir planifiée.</p>
         )}
 
-        {quotaHours > 0 ? (
+        {disponible > 0 ? (
           <div className="text-sm">
-            <p className="font-medium text-muted-foreground">Délégation (mois en cours)</p>
+            <p className="font-medium text-muted-foreground">Heures de délégation ce mois-ci</p>
             <p
               className={`flex items-center gap-1.5 font-semibold ${
                 isLowQuota ? 'text-amber-600' : ''
               }`}
             >
               <Clock className="h-4 w-4 shrink-0" />
-              {remainingHours.toFixed(1)} h restantes sur {quotaHours} h
+              Il reste {formatHeures(remainingHours)} sur {formatHeures(disponible)}
             </p>
           </div>
         ) : null}

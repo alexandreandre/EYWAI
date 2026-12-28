@@ -236,6 +236,8 @@ class DelegationConfigRead(BaseModel):
     reference_date: date_type
     is_configured: bool = False
     current_headcount: int = 0
+    # Heures par mois d'un titulaire pour cet effectif (barème R. 2314-1).
+    credit_titulaire: float = 0.0
 
 
 class DelegationCreditRead(BaseModel):

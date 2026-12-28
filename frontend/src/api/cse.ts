@@ -189,7 +189,7 @@ export interface DelegationHourCreate {
   employee_id?: string | null;
   date: string;
   duration_hours: number;
-  reason: string;
+  reason?: string;
   meeting_id?: string | null;
   source?: DelegationHourSource | null;
   origin_month?: string | null;
@@ -200,17 +200,15 @@ export interface DelegationConfig {
   company_id: string;
   reference_headcount: number;
   reference_date: string;
-  report_enabled: boolean;
-  mutualisation_enabled: boolean;
   is_configured: boolean;
   current_headcount: number;
+  /** Heures par mois d'un titulaire pour cet effectif. */
+  credit_titulaire: number;
 }
 
 export interface DelegationConfigUpdate {
   reference_headcount?: number | null;
   reference_date?: string | null;
-  report_enabled?: boolean | null;
-  mutualisation_enabled?: boolean | null;
   initialize_from_current_headcount?: boolean;
 }
 
@@ -228,6 +226,7 @@ export interface DelegationCredit {
   monthly_cap: number;
   available_hours: number;
   consumed_hours: number;
+  exceptional_hours?: number;
   remaining_hours: number;
   overrun_hours: number;
   is_near_limit: boolean;
@@ -262,10 +261,12 @@ export interface DelegationRegisterRow {
   employee_id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
   year: number;
   role: string;
   theoretical_credit: number;
   consumed: number;
+  exceptional?: number;
   reported_used: number;
   mutualised_received: number;
   mutualised_given: number;
@@ -277,6 +278,7 @@ export interface DelegationSummary {
   employee_id: string;
   first_name: string;
   last_name: string;
+  nom_usage?: string | null;
   quota_hours_per_month: number;
   consumed_hours: number;
   remaining_hours: number;
@@ -288,6 +290,7 @@ export interface DelegationSummary {
   transfers_out?: number;
   monthly_cap?: number;
   available_hours?: number;
+  exceptional_hours?: number;
   overrun_hours?: number;
   is_near_limit?: boolean;
   is_over_limit?: boolean;
@@ -523,6 +526,10 @@ export async function createDelegationHour(data: DelegationHourCreate): Promise<
   return response.data;
 }
 
+export async function deleteDelegationHour(hourId: string): Promise<void> {
+  await apiClient.delete(`/api/cse/delegation/hours/${hourId}`);
+}
+
 export async function getDelegationSummary(
   periodStart: string,
   periodEnd: string
@@ -561,6 +568,20 @@ export async function createDelegationTransfer(
 ): Promise<DelegationTransfer> {
   const response = await apiClient.post("/api/cse/delegation/transfers", data);
   return response.data;
+}
+
+export async function getDelegationTransfers(
+  year: number,
+  month: number
+): Promise<DelegationTransfer[]> {
+  const response = await apiClient.get("/api/cse/delegation/transfers", {
+    params: { period_year: year, period_month: month },
+  });
+  return response.data;
+}
+
+export async function deleteDelegationTransfer(transferId: string): Promise<void> {
+  await apiClient.delete(`/api/cse/delegation/transfers/${transferId}`);
 }
 
 export async function getDelegationRegister(year: number): Promise<DelegationRegisterRow[]> {

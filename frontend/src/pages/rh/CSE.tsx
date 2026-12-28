@@ -139,7 +139,7 @@ export default function CSE() {
   });
 
   const totalAlerts = mandateAlerts.length + electionAlerts.length;
-  const delegationOverCount = delegationSummary.filter((s) => s.remaining_hours < 0).length;
+  const delegationOverCount = delegationSummary.filter((s) => s.is_over_limit).length;
   const loadingKpi = loadingMandateAlerts || loadingElectionAlerts || loadingUpcoming || loadingElected;
 
   const nextMeeting = useMemo(() => {

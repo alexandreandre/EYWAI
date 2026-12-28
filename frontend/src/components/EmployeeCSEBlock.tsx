@@ -7,10 +7,10 @@ import { Link } from "react-router-dom";
 import { CSEBadge } from "@/components/CSEBadge";
 import {
   getDelegationCredit,
-  getDelegationHours,
   getElectedMembers,
   getMeetings,
 } from "@/api/cse";
+import { formatHeures } from "@/lib/delegation";
 import { Users, Calendar, Clock, ArrowRight, Loader2 } from "lucide-react";
 import { useCompany } from "@/contexts/CompanyContext";
 import { cn } from "@/lib/utils";
@@ -64,18 +64,10 @@ export function EmployeeCSEBlock({
   const mandate = members.find((m) => m.employee_id === employeeId);
 
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split("T")[0];
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0];
 
   const { data: credit } = useQuery({
     queryKey: ["cse", "delegation-credit", employeeId, now.getFullYear(), now.getMonth() + 1],
     queryFn: () => getDelegationCredit(now.getFullYear(), now.getMonth() + 1, employeeId),
-    enabled: !!mandate && !!employeeId,
-  });
-
-  const { data: hours = [] } = useQuery({
-    queryKey: ["cse", "delegation-hours", employeeId, monthStart, monthEnd],
-    queryFn: () => getDelegationHours(employeeId, monthStart, monthEnd),
     enabled: !!mandate && !!employeeId,
   });
 
@@ -91,9 +83,7 @@ export function EmployeeCSEBlock({
 
   const nextMeeting = meetings.length > 0 ? meetings[0] : null;
 
-  const consumedHours = credit?.consumed_hours ?? hours.reduce((sum, h) => sum + h.duration_hours, 0);
-  const quotaHours = credit?.credit_base ?? 0;
-  const remainingHours = credit?.remaining_hours ?? quotaHours - consumedHours;
+  const disponible = credit?.available_hours ?? 0;
 
   if (loadingMandate) {
     return (
@@ -154,25 +144,27 @@ export function EmployeeCSEBlock({
           )}
         </span>
 
-        {quotaHours > 0 ? (
+        {credit && disponible > 0 ? (
           <>
             <InfoSep />
             <span className="inline-flex flex-wrap items-center gap-1 text-blue-900/90 dark:text-blue-100/90">
               <Clock className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
               <span>
-                Délégation {consumedHours.toFixed(1)}/{quotaHours} h
+                Délégation {formatHeures(credit.consumed_hours)} sur {formatHeures(disponible)}
               </span>
               <Badge
                 variant={
-                  remainingHours < 0
+                  credit.is_over_limit
                     ? "destructive"
-                    : remainingHours <= quotaHours * 0.2
+                    : credit.is_near_limit
                       ? "secondary"
                       : "default"
                 }
                 className="h-5 px-1.5 text-[10px] font-medium"
               >
-                {remainingHours.toFixed(1)} h restantes
+                {credit.is_over_limit
+                  ? `Dépassé de ${formatHeures(credit.overrun_hours)}`
+                  : `Reste ${formatHeures(credit.remaining_hours)}`}
               </Badge>
             </span>
           </>
