@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from app.modules.payroll.engine.valorisation_conges import CLE_VALORISATION_CONGES, parametres_de_valorisation
+from app.modules.payroll.engine.valorisation_conges import CLE_VALORISATION_CONGES, parametres_pour_empreinte
 from app.modules.payroll.engine.methode_retenue_absence import CLE_METHODE_RETENUE, parametres_de_retenue
 from app.modules.collective_agreements.domain.convention_datee import classification_du_mois
 from app.modules.dsn_export.domain.changement_temps_travail import (
@@ -377,7 +377,7 @@ def parametres_societe_pour_empreinte(
     if reglages.get("taux_assurance_chomage") is not None:
         parametres["taux_assurance_chomage"] = reglages.get("taux_assurance_chomage")
     # CP-MAINT : de même, le réglage ne compte que posé (« maintien chaque mois »).
-    parametres.update(parametres_de_valorisation(societe))
+    parametres.update(parametres_pour_empreinte(societe))
     parametres.update(parametres_de_retenue(societe))
     return parametres
 

@@ -22,6 +22,7 @@ from app.modules.payroll.domain.report_nap_negatif import (
     message_net_negatif,
 )
 from app.modules.payroll.engine.smic import HEURES_MENSUELLES_TEMPS_PLEIN, paliers_du_smic
+from app.modules.payroll.engine.valorisation_conges import alerte_du_dixieme_masquee
 
 NET_SUPERIEUR_BRUT_MESSAGE = "Net > Brut"
 _ALERT_CODES_NON_ACTIONNABLES_LISTE = {
@@ -1031,7 +1032,8 @@ def avertissements_de_generation(payslip_data: Dict[str, Any]) -> List[Any]:
     for raw in payslip_data.get("alertes_baremes") or []:
         if not isinstance(raw, dict):
             continue
-        if str(raw.get("code") or "") in _ALERT_CODES_NON_ACTIONNABLES_LISTE:
+        code = str(raw.get("code") or "")
+        if code in _ALERT_CODES_NON_ACTIONNABLES_LISTE or alerte_du_dixieme_masquee(code, payslip_data):
             continue
         msg = _rh_alert_message(raw)
         if not msg or msg in seen:
@@ -1124,7 +1126,8 @@ def extraire_alertes_rh_depuis_bulletin(
     for raw in payslip_data.get("alertes_baremes") or []:
         if not isinstance(raw, dict):
             continue
-        if str(raw.get("code") or "") in _ALERT_CODES_NON_ACTIONNABLES_LISTE:
+        code = str(raw.get("code") or "")
+        if code in _ALERT_CODES_NON_ACTIONNABLES_LISTE or alerte_du_dixieme_masquee(code, payslip_data):
             continue
         msg = _rh_alert_message(raw)
         if not msg:

@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from app.shared.domain.dixieme_conges import (
+    DIXIEME_NON_COMPARE,
     BaseDixieme,
     calculer_base_periode,
     est_libelle_absence,
@@ -165,16 +166,22 @@ def lire_historique_valorisation(
     (régularisation, plancher du CDD), lu dans leur bloc `valorisation_conges`,
     quel que soit le réglage du moment. Seulement le contrat en cours (période ≥
     son début, contrat nul compris : une réembauche sur la même fiche n'hérite
-    de rien), sur trois ans glissants."""
+    de rien), sur trois ans glissants.
+
+    Un bulletin d'avant le 28/12/2026 dit le dixième non calculable dans ses
+    alertes, pas dans son bloc : on lit les deux."""
     from app.modules.payroll.engine.valorisation_conges import (
         CLE_BULLETIN,
+        CLE_DIXIEME_A_VERIFIER,
+        CODE_ALERTE_DIXIEME_A_VERIFIER,
         mouvement_du_bulletin,
     )
 
     mouvements = []
     decalage = 0
     while True:
-        requete = (client.table("payslips").select(f"year, month, valorisation:payslip_data->{CLE_BULLETIN}")
+        requete = (client.table("payslips").select(
+                       f"year, month, valorisation:payslip_data->{CLE_BULLETIN}, alertes:payslip_data->alertes_baremes")
                    .eq("employee_id", employee_id)
                    .gte("year", year - MOIS_DE_VALORISATION_RELUS // 12).lte("year", year))
         requete = requete.eq("contract_period_id", contract_period_id) if contract_period_id else requete.is_("contract_period_id", "null")
@@ -184,6 +191,9 @@ def lire_historique_valorisation(
             if _mois_relu(annee, mois, year=year, month=month, debut_contrat=debut_contrat):
                 mouvement = mouvement_du_bulletin(annee, mois, ligne.get("valorisation"))
                 if mouvement is not None:
+                    if any(isinstance(a, Mapping) and a.get("code") == CODE_ALERTE_DIXIEME_A_VERIFIER
+                           for a in ligne.get("alertes") or []):
+                        mouvement[CLE_DIXIEME_A_VERIFIER] = True
                     mouvements.append(mouvement)
         if len(lot) < 500:
             return sorted(mouvements, key=lambda m: (m["annee"], m["mois"]))
@@ -289,7 +299,7 @@ def preparer_cumuls_dixieme(
         # seuls salaires passés à des droits incluant le mois encore impayé.
         reference["periode_en_cours"]["base_avant_mois"] = courant.base
         reference["periode_en_cours"]["base"] = None
-        reference["periode_en_cours"]["alertes"] = ["Congés pris sur la période en cours : rémunération non clôturée, maintien seul à vérifier à la clôture."]
+        reference["periode_en_cours"]["alertes"] = ["Congés pris sur la période en cours, non close : dixième non comparé, payés au maintien."]
         # CP-MAINT : les écarts gardés et les régularisations des bulletins d'avant,
         # relus quel que soit le réglage (un retour au défaut ne les efface pas).
         from app.modules.payroll.engine.valorisation_conges import CLE_PHOTOGRAPHIE
@@ -308,5 +318,5 @@ def preparer_cumuls_dixieme(
         sortie[CLE_REFERENCE_DIXIEME] = reference
     except Exception as exc:  # noqa: BLE001 — maintien seul explicite, jamais de base inventée
         logger.warning("Référence du dixième indisponible : %s", exc)
-        sortie[CLE_REFERENCE_DIXIEME] = {"alertes": ["Rémunération de la période d'acquisition inconnue : maintien seul, vérifier le dixième."], "contrat": {"base": None}}
+        sortie[CLE_REFERENCE_DIXIEME] = {"alertes": [DIXIEME_NON_COMPARE], "contrat": {"base": None}}
     return sortie

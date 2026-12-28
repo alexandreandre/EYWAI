@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { PayslipBulletinData } from '@/api/payslips';
 import { NET_SUPERIEUR_BRUT_LABEL } from '@/lib/payslipNetBrutAlert';
+import { alerteDuDixiemeMasquee } from '@/features/payroll/utils/alerteDuDixieme';
 import { lienDeLAlerte } from '@/features/payroll/utils/lienDeLAlerte';
 
 const PRIME_ANCIENNETE_ALERT_LABELS: Record<string, string> = {
@@ -39,6 +40,7 @@ function collectAlerts(data: PayslipBulletinData | null | undefined): Array<{
 
   for (const raw of (data.alertes_baremes as EngineAlert[] | undefined) ?? []) {
     const code = String(raw.code ?? '').trim();
+    if (alerteDuDixiemeMasquee(code, data)) continue;
     const message =
       code === 'net_superieur_brut'
         ? NET_SUPERIEUR_BRUT_LABEL

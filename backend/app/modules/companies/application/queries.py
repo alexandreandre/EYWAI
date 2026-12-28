@@ -79,11 +79,11 @@ def _reste_du_valorisation_conges(company_id: str, company_data: dict) -> dict |
     from zoneinfo import ZoneInfo
 
     from app.modules.payroll.engine.valorisation_conges import (
-        MAINTIEN,
+        au_maintien,
         valorisation_de_la_societe,
     )
 
-    if valorisation_de_la_societe(company_data) != MAINTIEN:
+    if not au_maintien(valorisation_de_la_societe(company_data)):
         return None
     try:
         from app.core.database import get_supabase_admin_client

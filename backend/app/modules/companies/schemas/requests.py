@@ -187,10 +187,11 @@ class CompanyDetailsUpdate(BaseModel):
     valorisation_conges: Optional[str] = Field(
         None,
         description=(
-            "settings.valorisation_conges : plus_favorable | maintien. « maintien » : "
-            "congés payés au maintien chaque mois, le dixième comparé à la fin de la "
-            "période et à la sortie (alerte, ligne « Régularisation de congés payés »). "
-            "null retire la clé (le plus favorable chaque mois)."
+            "settings.valorisation_conges : plus_favorable | maintien | "
+            "maintien_regularisation. Les deux maintiens paient le maintien chaque "
+            "mois ; le dixième est comparé à la fin de la période et à la sortie "
+            "(point à arbitrer, ou alerte de régularisation annuelle). null retire "
+            "la clé (le plus favorable chaque mois)."
         ),
     )
     methode_retenue_absence: Optional[str] = Field(

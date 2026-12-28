@@ -10,16 +10,22 @@ Sources ouvertes le 06/12/2026 :
   avantageux qui est versé » ; l'indemnité « est versée à la date habituelle de
   paiement du salaire ».
 
-Deux valeurs, rangées dans `companies.settings.valorisation_conges` :
+Trois valeurs, rangées dans `companies.settings.valorisation_conges` :
 - `plus_favorable` (défaut, clé absente) : chaque mois, le plus avantageux des
   deux ; c'est le calcul d'avant ce réglage, inchangé au centime ;
 - `maintien` : chaque mois, le maintien de salaire. Le plus avantageux est
   calculé quand même ; l'écart est gardé au bulletin (`valorisation_conges`),
   après les corrections à la main de la ligne (le plus avantageux moins le
-  versé). À la fin de la période (mois du dernier jour de la période de
-  référence) et à la sortie, le bulletin signale le reste dû, à verser par une
-  ligne « Régularisation de congés payés ». La loi veut le plus avantageux : ce
-  mode n'est tenable qu'avec cette alerte et cette ligne.
+  versé). Aucune alerte en cours d'année (retour du 28/12/2026) : le reste dû
+  se dit une fois, en point à arbitrer, au dernier mois de la période de
+  référence et à la sortie. La loi veut le plus avantageux (L3141-24) : il
+  n'est jamais tu ;
+- `maintien_regularisation` : le même calcul et les mêmes montants que
+  `maintien` ; le reste dû est une alerte à la fin de la période et à la
+  sortie, puis chaque mois tant qu'une période close n'est pas soldée.
+Au maintien, avec ou sans régularisation, un dixième impossible à calculer
+(bulletins d'avant absents) ne fait plus d'alerte le mois du congé : le bloc du
+bulletin le garde (`dixieme_a_verifier`), et le dernier mois le rappelle.
 
 Corrections de la relecture du 06/12 :
 - une régularisation solde d'abord le reste des périodes closes, la plus
@@ -53,7 +59,11 @@ from typing import Any
 CLE_VALORISATION_CONGES = "valorisation_conges"
 PLUS_FAVORABLE = "plus_favorable"
 MAINTIEN = "maintien"
-VALEURS_VALORISATION = (PLUS_FAVORABLE, MAINTIEN)
+MAINTIEN_REGULARISATION = "maintien_regularisation"
+VALEURS_VALORISATION = (PLUS_FAVORABLE, MAINTIEN, MAINTIEN_REGULARISATION)
+#: Les réglages qui paient le maintien chaque mois : mêmes montants, seul le
+#: signalement du reste dû change.
+VALEURS_AU_MAINTIEN = (MAINTIEN, MAINTIEN_REGULARISATION)
 
 #: Libellé de la ligne que la RH saisit pour verser le reste dû (saisie du mois
 #: ou prime du catalogue de ce nom).
@@ -63,12 +73,31 @@ CODE_ALERTE_REGULARISATION = "conges_dixieme_a_regulariser"
 CLE_BULLETIN = "valorisation_conges"
 #: Clé de la photographie du dixième (cumuls lus) : les mouvements des bulletins d'avant.
 CLE_PHOTOGRAPHIE = "valorisation"
+#: Clé du bloc (et du mouvement relu) : le dixième du mois n'a pas pu être
+#: calculé, ou l'a été sur des bulletins incomplets.
+CLE_DIXIEME_A_VERIFIER = "dixieme_a_verifier"
+#: L'alerte du mois quand le dixième n'est pas calculable (au plus favorable).
+CODE_ALERTE_DIXIEME_A_VERIFIER = "dixieme_conges_a_verifier"
+
+
+def alerte_du_dixieme_masquee(code: Any, payslip_data: Mapping[str, Any] | None) -> bool:
+    """Au maintien, le dixième ne se compare pas le mois du congé : l'alerte que
+    portent les bulletins calculés avant le 28/12/2026 ne s'affiche plus."""
+    if code != CODE_ALERTE_DIXIEME_A_VERIFIER or not isinstance(payslip_data, Mapping):
+        return False
+    bloc = payslip_data.get(CLE_BULLETIN)
+    return isinstance(bloc, Mapping) and au_maintien(bloc.get("mode"))
 
 
 def valorisation_des_parametres(parametres_paie: Mapping[str, Any] | None) -> str:
     """Le réglage lu dans `parametres_paie` (moteur) ; toute autre valeur vaut le défaut."""
     valeur = (parametres_paie or {}).get(CLE_VALORISATION_CONGES) if isinstance(parametres_paie, Mapping) else None
-    return MAINTIEN if valeur == MAINTIEN else PLUS_FAVORABLE
+    return str(valeur) if valeur in VALEURS_AU_MAINTIEN else PLUS_FAVORABLE
+
+
+def au_maintien(mode: Any) -> bool:
+    """Le mois paie le maintien de salaire, avec ou sans régularisation annuelle."""
+    return mode in VALEURS_AU_MAINTIEN
 
 
 def valorisation_de_la_societe(company: Mapping[str, Any] | None) -> str:
@@ -78,11 +107,16 @@ def valorisation_de_la_societe(company: Mapping[str, Any] | None) -> str:
 
 
 def parametres_de_valorisation(company: Mapping[str, Any] | None) -> dict[str, str]:
-    """La clé de `parametres_paie` (entreprise.json) : posée seulement au mode
-    « maintien », pour que les autres bulletins restent identiques à la clé."""
-    if valorisation_de_la_societe(company) == MAINTIEN:
-        return {CLE_VALORISATION_CONGES: MAINTIEN}
-    return {}
+    """La clé de `parametres_paie` (entreprise.json) : posée seulement au
+    maintien, pour que les autres bulletins restent identiques à la clé."""
+    mode = valorisation_de_la_societe(company)
+    return {CLE_VALORISATION_CONGES: mode} if au_maintien(mode) else {}
+
+
+def parametres_pour_empreinte(company: Mapping[str, Any] | None) -> dict[str, str]:
+    """La même clé pour « À recalculer » : les deux maintiens paient les mêmes
+    montants, passer de l'un à l'autre ne périme aucun bulletin."""
+    return {CLE_VALORISATION_CONGES: MAINTIEN} if au_maintien(valorisation_de_la_societe(company)) else {}
 
 
 def valider_valorisation_conges(valeur: Any) -> str | None:
@@ -91,8 +125,8 @@ def valider_valorisation_conges(valeur: Any) -> str | None:
         return None
     if valeur not in VALEURS_VALORISATION:
         raise ValueError(
-            "La valorisation des congés payés est « Le plus favorable chaque mois » "
-            "ou « Maintien chaque mois »."
+            "La valorisation des congés payés est « Maintien », « Dixième » "
+            "ou « Maintien avec régularisation au dixième une fois par an »."
         )
     return str(valeur)
 
@@ -146,13 +180,16 @@ def mouvement_du_bulletin(annee: int, mois: int, bloc: Mapping[str, Any] | None)
     """Ce qu'un bulletin a gardé (écart) et versé (régularisation, plancher du CDD)."""
     if not isinstance(bloc, Mapping):
         return None
-    return {
+    mouvement: dict[str, Any] = {
         "annee": int(annee),
         "mois": int(mois),
         "ecart": round(float(bloc.get("ecart") or 0.0), 2),
         "regularise": round(float(bloc.get("regularise") or 0.0), 2),
         "absorbe": round(float(bloc.get("absorbe_par_plancher") or 0.0), 2),
     }
+    if bloc.get(CLE_DIXIEME_A_VERIFIER):
+        mouvement[CLE_DIXIEME_A_VERIFIER] = True
+    return mouvement
 
 
 def _solder(restes: dict[date, float], periodes: Iterable[date], montant: float) -> float:
@@ -195,11 +232,6 @@ def _periode_en_clair(debut: date) -> str:
     return f"du {debut:%d/%m/%Y} au {fin_de_periode(debut):%d/%m/%Y}"
 
 
-#: Où lire les écarts mois par mois (le tableau des congés n'a pas de montant) :
-#: l'explication de la ligne, que l'onglet « Détail » du bulletin affiche.
-OU_LIRE = "l'onglet « Détail » de chaque bulletin de la période, ligne « Indemnité de congés payés »"
-
-
 def alerte_de_regularisation(
     mouvements: Iterable[Mapping[str, Any]],
     *,
@@ -207,43 +239,83 @@ def alerte_de_regularisation(
     annee: int,
     mois: int,
     sortie: bool,
+    mode: str = MAINTIEN_REGULARISATION,
 ) -> dict[str, Any] | None:
     """Le reste dû au plus avantageux (L3141-24), mouvements du mois compris :
-    - chaque mois, celui des périodes closes ;
-    - au dernier mois de la période, et à la sortie, celui de la période en cours.
+    - au dernier mois de la période, et à la sortie, celui de la période en cours
+      et des périodes closes ;
+    - les autres mois, celui des périodes closes, sauf au réglage « maintien »,
+      qui ne le dit qu'une fois par an, en point à arbitrer.
     None s'il n'y a rien à verser."""
     restes = restes_par_periode(mouvements, mois_debut)
     courante = periode_du_mois(annee, mois, mois_debut)
     dernier_mois = (fin_de_periode(courante).year, fin_de_periode(courante).month) == (annee, mois)
+    au_bilan = dernier_mois or sortie
+    if mode == MAINTIEN and not au_bilan:
+        return None
     dus = [(q, r) for q, r in restes.items() if q < courante and r >= 0.01]
     reste_courant = restes.get(courante, 0.0)
-    if reste_courant >= 0.01 and (dernier_mois or sortie):
+    if reste_courant >= 0.01 and au_bilan:
         dus.append((courante, reste_courant))
     if not dus:
         return None
     total = round(sum(r for _, r in dus), 2)
-    if sortie:
-        quand = "à la sortie"
-    elif dus[-1][0] == courante:
-        quand = "à la fin de la période"
-    else:
-        quand = "dès ce mois"
     detail = " ; ".join(
         f"période {_periode_en_clair(q)}{' (close)' if q < courante else ''} : {_euros(r)}" for q, r in dus
     )
-    message = (
-        f"Congés payés valorisés au maintien : la règle du dixième dépasse ce qui a été versé. "
-        f"Reste dû — {detail}. La loi veut le plus avantageux (C. trav. L3141-24) : {quand}, saisir une ligne "
-        f"« {LIBELLE_REGULARISATION_CONGES} » de {_euros(total)} (elle solde d'abord la période la plus ancienne). "
-        f"Écarts mois par mois : {OU_LIRE}."
-    )
-    return {
+    a_saisir = f"à verser par une ligne « {LIBELLE_REGULARISATION_CONGES} » (C. trav. L3141-24)"
+    if mode == MAINTIEN:
+        message = f"Congés payés : le dixième donnait {_euros(total)} de plus que le maintien, {a_saisir}. Détail : {detail}."
+    else:
+        if sortie:
+            quand = "à la sortie"
+        elif dus[-1][0] == courante:
+            quand = "à la fin de la période"
+        else:
+            quand = "dès ce mois"
+        message = f"Régularisation des congés payés au dixième, {quand} : {_euros(total)} {a_saisir}. Détail : {detail}."
+    alerte: dict[str, Any] = {
         "code": CODE_ALERTE_REGULARISATION,
-        "severity": "warning",
+        "severity": "info" if mode == MAINTIEN else "warning",
         "critique": False,
         "message": message,
         "montant": total,
         "periodes": [{"debut": q.isoformat(), "fin": fin_de_periode(q).isoformat(), "reste": r} for q, r in dus],
+    }
+    if mode == MAINTIEN:
+        alerte["a_arbitrer"] = True
+    return alerte
+
+
+CODE_ALERTE_DIXIEME_NON_COMPARE = "conges_dixieme_non_compare"
+
+
+def alerte_du_dixieme_non_compare(
+    mouvements: Iterable[Mapping[str, Any]], *, mois_debut: int, annee: int, mois: int, sortie: bool,
+) -> dict[str, Any] | None:
+    """Au maintien : les mois de la période dont le dixième n'a pas pu être
+    calculé, dits une seule fois, au dernier mois de la période ou à la sortie."""
+    courante = periode_du_mois(annee, mois, mois_debut)
+    fin = fin_de_periode(courante)
+    if not (sortie or (fin.year, fin.month) == (annee, mois)):
+        return None
+    concernes = sorted({
+        (int(m["annee"]), int(m["mois"]))
+        for m in mouvements
+        if m.get(CLE_DIXIEME_A_VERIFIER) and periode_du_mois(int(m["annee"]), int(m["mois"]), mois_debut) == courante
+    })
+    if not concernes:
+        return None
+    return {
+        "code": CODE_ALERTE_DIXIEME_NON_COMPARE,
+        "severity": "info",
+        "critique": False,
+        "a_arbitrer": True,
+        "message": (
+            "Congés payés au maintien : le dixième n'a pas pu être comparé pour "
+            + ", ".join(f"{m:02d}/{a}" for a, m in concernes)
+            + " (salaires de la période d'acquisition incomplets dans Martine)."
+        ),
     }
 
 
@@ -275,8 +347,8 @@ def alerte_de_trop_verse(
         "severity": "info",
         "critique": False,
         "message": (
-            f"Congés payés : les lignes « {LIBELLE_REGULARISATION_CONGES} » dépassent les écarts gardés "
-            f"au maintien ({quand}). Trop-versé — {detail}. Montants mois par mois : {OU_LIRE}."
+            f"Congés payés : trop-versé de {_euros(total)} par les lignes « {LIBELLE_REGULARISATION_CONGES} » "
+            f"({quand}). Détail : {detail}."
         ),
         "montant": total,
         "periodes": [{"debut": q.isoformat(), "fin": fin_de_periode(q).isoformat(), "trop_verse": t} for q, t in trop],
@@ -298,9 +370,8 @@ def alerte_de_lecture_impossible() -> dict[str, Any]:
         "severity": "warning",
         "critique": False,
         "message": (
-            "Valorisation des congés au maintien : les bulletins d'avant ce mois n'ont pas pu être relus, "
-            "le reste dû au titre du dixième (C. trav. L3141-24) n'est pas calculé ce mois-ci. Régénérer le "
-            f"bulletin ; sinon, vérifier les écarts sur {OU_LIRE}."
+            "Congés payés : les bulletins d'avant ce mois n'ont pas pu être relus, la comparaison au dixième "
+            "n'est pas à jour. Recalculer le bulletin."
         ),
     }
 
@@ -311,12 +382,18 @@ def _mode_du_contexte(contexte: Any) -> str:
 
 
 def texte_du_maintien(contexte: Any, indemnite: float) -> str | None:
-    """La phrase d'arbitrage du bulletin au réglage « maintien chaque mois »."""
-    if _mode_du_contexte(contexte) != MAINTIEN:
+    """La phrase d'arbitrage du bulletin quand la société paie le maintien chaque mois."""
+    mode = _mode_du_contexte(contexte)
+    if not au_maintien(mode):
         return None
-    return (
+    phrase = (
         f"L'indemnité de congés payés est calculée au maintien de salaire ({_euros(float(indemnite or 0.0))}), "
-        "selon le réglage de la société ; la règle du dixième est comparée à la fin de la période "
+        "selon le réglage de la société"
+    )
+    if mode == MAINTIEN:
+        return phrase + "."
+    return phrase + (
+        " ; la règle du dixième est comparée à la fin de la période "
         "et à la sortie, et l'écart éventuel versé par une régularisation."
     )
 
@@ -390,7 +467,7 @@ def regularise_pendant_le_contrat(contexte: Any, lignes_du_brut: Iterable[Any]) 
     (bulletins d'avant, relus, et lignes du mois). Le minimum L1242-16 les
     compare : il ne repaie pas ce qui a déjà été versé. Au défaut : 0, le
     minimum ne change pas."""
-    if _mode_du_contexte(contexte) != MAINTIEN:
+    if not au_maintien(_mode_du_contexte(contexte)):
         return 0.0
     historique = (_photographie(contexte) or {}).get("historique") or []
     avant = sum(float(m.get("regularise") or 0.0) for m in historique if isinstance(m, Mapping))
@@ -424,7 +501,7 @@ def bloc_et_alerte_du_bulletin(
     calcule = getattr(contexte, "valorisation_conges_du_mois", None)
     garde_avant = any(float(m.get("ecart") or 0.0) for m in historique)
     regularise = montant_regularise(lignes)
-    if mode != MAINTIEN and not garde_avant and not regularise:
+    if not au_maintien(mode) and not garde_avant and not regularise:
         # Au défaut, rien à relire ni à inscrire : le bulletin reste celui d'avant
         # le réglage, même si la lecture a échoué.
         return None, []
@@ -438,6 +515,9 @@ def bloc_et_alerte_du_bulletin(
             du_mois["ecart"] = round(max(float(du_mois["plus_favorable"]) - verse, 0.0), 2)
     absorbe = absorbe_par_le_plancher(detail_fin_contrat) if sortie else 0.0
     courant = {"annee": annee, "mois": mois, "ecart": du_mois["ecart"], "regularise": regularise, "absorbe": absorbe}
+    a_verifier = bool(au_maintien(mode) and calcule and getattr(contexte, "dixieme_conges_a_verifier", False))
+    if a_verifier:
+        courant[CLE_DIXIEME_A_VERIFIER] = True
     alertes: list[dict[str, Any]] = []
     if lue is None or lue.get("lecture") == "echec":
         # Jamais d'état silencieux : sans les bulletins d'avant, le reste dû est inconnu.
@@ -446,9 +526,11 @@ def bloc_et_alerte_du_bulletin(
             return None, alertes
     else:
         mouvements = [*historique, courant]
+        ou: dict[str, Any] = {"mois_debut": mois_debut, "annee": annee, "mois": mois, "sortie": sortie}
         for alerte in (
-            alerte_de_regularisation(mouvements, mois_debut=mois_debut, annee=annee, mois=mois, sortie=sortie),
-            alerte_de_trop_verse(mouvements, mois_debut=mois_debut, annee=annee, mois=mois, sortie=sortie),
+            alerte_de_regularisation(mouvements, **ou, mode=mode),
+            alerte_du_dixieme_non_compare(mouvements, **ou) if au_maintien(mode) else None,
+            alerte_de_trop_verse(mouvements, **ou),
         ):
             if alerte:
                 alertes.append(alerte)
@@ -463,4 +545,6 @@ def bloc_et_alerte_du_bulletin(
     }
     if absorbe:
         bloc["absorbe_par_plancher"] = absorbe
+    if a_verifier:
+        bloc[CLE_DIXIEME_A_VERIFIER] = True
     return bloc, alertes

@@ -8,7 +8,12 @@ import calendar
 
 from .cotisations_rubriques import construire_cotisations_officielles
 from .report_conges_arret import alerte_report_conges_apres_arret
-from .valorisation_conges import bloc_et_alerte_du_bulletin, expliquer_l_ecart, texte_du_maintien
+from .valorisation_conges import (
+    CODE_ALERTE_DIXIEME_A_VERIFIER,
+    bloc_et_alerte_du_bulletin,
+    expliquer_l_ecart,
+    texte_du_maintien,
+)
 from .calcul_reduction_generale import smic_de_reference_pour_explication
 from app.modules.payroll.application.compensation_semaines import avec_saisie_manuelle
 from app.modules.payroll.domain.explications_lignes import (
@@ -161,7 +166,7 @@ DIXIEME_NON_COMPARABLE = (
 def _dixieme_non_compare(contexte: Any) -> bool:
     """Le calcul des congés a retenu le maintien seul, faute de rémunération connue."""
     alertes = getattr(contexte, "alertes_baremes", None) or []
-    return any(isinstance(a, dict) and a.get("code") == "dixieme_conges_a_verifier" for a in alertes)
+    return any(isinstance(a, dict) and a.get("code") == CODE_ALERTE_DIXIEME_A_VERIFIER for a in alertes)
 
 
 def alertes_des_compteurs_de_conges(

@@ -43,8 +43,8 @@ CLES_SETTINGS: tuple[str, ...] = (
     "effectif_seuils",
     "compte_bancaire",
     CLE_MISE_A_DISPOSITION,
-    # CP-MAINT : « plus_favorable » (défaut, clé absente) ou « maintien »
-    # (payroll/engine/valorisation_conges.py).
+    # CP-MAINT : « plus_favorable » (défaut, clé absente), « maintien » ou
+    # « maintien_regularisation » (payroll/engine/valorisation_conges.py).
     "valorisation_conges",
     # D4 : retenue d'une absence « taux_de_base » (lissée, défaut, clé absente)
     # ou « horaire_reel » (payroll/engine/methode_retenue_absence.py).

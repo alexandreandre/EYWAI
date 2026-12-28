@@ -34,6 +34,7 @@ from app.modules.payroll.engine.valorisation_conges import (
     CODE_ALERTE_TROP_VERSE,
     LIBELLE_REGULARISATION_CONGES,
     MAINTIEN,
+    MAINTIEN_REGULARISATION,
     PLUS_FAVORABLE,
     alerte_de_regularisation,
     bloc_et_alerte_du_bulletin,
@@ -75,7 +76,8 @@ def test_la_cle_n_est_posee_qu_au_maintien():
 def test_validation_du_reglage():
     assert valider_valorisation_conges(None) is None
     assert valider_valorisation_conges("maintien") == "maintien"
-    with pytest.raises(ValueError, match="Maintien chaque mois"):
+    assert valider_valorisation_conges("maintien_regularisation") == "maintien_regularisation"
+    with pytest.raises(ValueError, match="régularisation au dixième une fois par an"):
         valider_valorisation_conges("dixieme")
 
 
@@ -122,11 +124,56 @@ def test_alerte_seulement_au_dernier_mois_de_la_periode_ou_a_la_sortie():
     assert sortie["montant"] == 180.0 and "à la sortie" in sortie["message"]
 
 
-def test_l_alerte_renvoie_au_detail_du_bulletin_pas_au_tableau_des_conges():
-    """D7 : le tableau des congés n'a aucun montant ; les écarts sont au « Détail » du bulletin."""
-    alerte = _alerte_pure([OCTOBRE, _mv(2027, 5)], 2027, 5)
-    assert "tableau des congés" not in alerte["message"]
-    assert "onglet « Détail »" in alerte["message"] and "Indemnité de congés payés" in alerte["message"]
+def test_au_maintien_seul_le_reste_du_se_dit_une_fois_par_an():
+    """Retour du 28/12/2026 : au réglage « Maintien », pas d'alerte dans l'année. Le reste
+    dû (L3141-24) se dit au dernier mois de la période et à la sortie, en point à arbitrer."""
+    def alerte(mouvements, annee, mois, sortie=False):
+        return alerte_de_regularisation(
+            mouvements, mois_debut=6, annee=annee, mois=mois, sortie=sortie, mode=MAINTIEN
+        )
+
+    mai = alerte([OCTOBRE, _mv(2027, 5)], 2027, 5)
+    assert mai["montant"] == 180.0 and mai["a_arbitrer"] is True and mai["severity"] == "info"
+    assert "le dixième donnait 180,00 € de plus" in mai["message"] and "L3141-24" in mai["message"]
+    assert len(mai["message"]) < 260
+    # Les mois suivants se taisent, jusqu'au dernier mois de la période d'après.
+    for annee, mois in ((2026, 11), (2027, 1), (2027, 6), (2027, 12)):
+        assert alerte([OCTOBRE, _mv(2027, 5), _mv(annee, mois)], annee, mois) is None
+    assert alerte([OCTOBRE, _mv(2028, 5)], 2028, 5)["montant"] == 180.0
+    assert alerte([OCTOBRE, _mv(2026, 11)], 2026, 11, sortie=True)["montant"] == 180.0
+
+
+@pytest.mark.parametrize("mode", [MAINTIEN, MAINTIEN_REGULARISATION])
+def test_au_maintien_le_dixieme_non_calculable_se_dit_une_fois(mode):
+    """Bulletins d'avant absents : rien le mois du congé, un rappel au dernier mois."""
+    ctx = _contexte_bulletin(mode, calcule=dict(CALCULE, plus_favorable=576.93, ecart=0.0))
+    ctx.dixieme_conges_a_verifier = True
+    bloc, alertes_ = bloc_et_alerte_du_bulletin(ctx, [], 2026, 11, sortie=False)
+    assert alertes_ == [] and bloc["dixieme_a_verifier"] is True
+
+    garde = mouvement_du_bulletin(2026, 11, bloc)
+    decembre = {**_mv(2026, 12), "dixieme_a_verifier": True}
+    mai = _contexte_bulletin(mode, historique=[garde, decembre])
+    _, alertes_ = bloc_et_alerte_du_bulletin(mai, [], 2027, 5, sortie=False)
+    assert _codes(alertes_) == ["conges_dixieme_non_compare"]
+    assert "11/2026, 12/2026" in alertes_[0]["message"] and alertes_[0]["a_arbitrer"] is True
+    # La période suivante ne le répète pas.
+    assert bloc_et_alerte_du_bulletin(
+        _contexte_bulletin(mode, historique=[garde, decembre]), [], 2028, 5, sortie=False
+    ) == (None, [])
+
+
+def test_l_alerte_des_bulletins_deja_calcules_ne_s_affiche_plus_au_maintien():
+    from app.modules.payroll.engine.controles_convention import (
+        avertissements_de_generation,
+        extraire_alertes_rh_depuis_bulletin,
+    )
+
+    ancienne = {"code": "dixieme_conges_a_verifier", "message": "Bulletin 06/2025 absent : …"}
+    for mode, vu in ((MAINTIEN, False), (MAINTIEN_REGULARISATION, False), (PLUS_FAVORABLE, True), (None, True)):
+        donnees = {"alertes_baremes": [ancienne], **({"valorisation_conges": {"mode": mode}} if mode else {})}
+        assert bool(avertissements_de_generation(donnees)) is vu
+        assert bool(extraire_alertes_rh_depuis_bulletin(donnees)) is vu
 
 
 def test_une_fois_regularise_l_alerte_se_tait():
@@ -169,12 +216,12 @@ def test_l_excedent_d_une_regularisation_compte_pour_la_periode_du_mois():
 # ------------------------------------------------- bloc du bulletin (photographie)
 
 
-def _contexte_bulletin(mode=MAINTIEN, *, historique=(), calcule=None, lecture="ok", mois_debut=6):
+def _contexte_bulletin(mode=MAINTIEN_REGULARISATION, *, historique=(), calcule=None, lecture="ok", mois_debut=6):
     valorisation = {"lecture": lecture, "mois_debut": mois_debut}
     if lecture == "ok":
         valorisation["historique"] = list(historique)
     ctx = SimpleNamespace(
-        entreprise={"parametres_paie": {"valorisation_conges": mode} if mode == MAINTIEN else {}},
+        entreprise={"parametres_paie": {} if mode == PLUS_FAVORABLE else {"valorisation_conges": mode}},
         cumuls={"reference_dixieme_conges": {"valorisation": valorisation}},
     )
     if calcule is not None:
@@ -402,10 +449,33 @@ def test_moteur_sans_reglage_verse_le_dixieme_plus_favorable():
     assert not hasattr(ctx, "valorisation_conges_du_mois")
 
 
-def test_moteur_au_maintien_verse_le_maintien_et_garde_l_ecart():
+@pytest.mark.parametrize("mode", [MAINTIEN, MAINTIEN_REGULARISATION])
+def test_moteur_au_maintien_le_dixieme_inconnu_ne_fait_pas_d_alerte(mode):
+    """Retour du 28/12/2026 : la liste des bulletins absents n'a rien à faire au maintien."""
     from app.modules.payroll.engine.calcul_conges import calculer_indemnite_conges
 
-    ctx = _contexte({"valorisation_conges": "maintien"})
+    def calcul(parametres):
+        ctx = _contexte(parametres)
+        periode = ctx.cumuls["reference_dixieme_conges"]["periode_precedente"]
+        periode.update(base=None, alertes=["Bulletins absents de Martine : 06/2025 à 09/2025."])
+        return ctx, calculer_indemnite_conges(ctx, 5.0, 16.4836)
+
+    ctx, resultat = calcul({"valorisation_conges": mode})
+    assert resultat["montant_indemnite"] == 576.93
+    assert ctx.alertes_baremes == [] and ctx.dixieme_conges_a_verifier is True
+    au_defaut, _ = calcul({})
+    [alerte] = au_defaut.alertes_baremes
+    assert alerte["message"] == (
+        "Bulletins absents de Martine : 06/2025 à 09/2025. "
+        "Dixième non comparé, congés payés au maintien : salaires de la période d'acquisition incomplets."
+    )
+
+
+@pytest.mark.parametrize("mode", [MAINTIEN, MAINTIEN_REGULARISATION])
+def test_moteur_au_maintien_verse_le_maintien_et_garde_l_ecart(mode):
+    from app.modules.payroll.engine.calcul_conges import calculer_indemnite_conges
+
+    ctx = _contexte({"valorisation_conges": mode})
     resultat = calculer_indemnite_conges(ctx, 5.0, 16.4836)
     assert resultat["methode_retenue"] == "Maintien"
     assert resultat["montant_indemnite"] == resultat["montant_retenue"] == 576.93
@@ -531,8 +601,9 @@ def _bulletin_de_septembre(ecart: float) -> dict:
     }
 
 
+@pytest.mark.parametrize("mode", [MAINTIEN, MAINTIEN_REGULARISATION])
 @pytest.mark.parametrize("profil", PROFILS_CP)
-def test_au_maintien_le_mois_verse_le_maintien_et_la_fin_de_periode_alerte(dixieme_favorable, profil):
+def test_au_maintien_le_mois_verse_le_maintien_et_la_fin_de_periode_alerte(dixieme_favorable, profil, mode):
     """Octobre 2026 est le dernier mois de la période (du 01/11/2025 au 31/10/2026) : l'alerte
     donne l'écart du mois plus celui de septembre (50 €), et se tait une fois régularisé."""
     from tests.unit.payroll.profils_salaries import fiche
@@ -541,14 +612,14 @@ def test_au_maintien_le_mois_verse_le_maintien_et_la_fin_de_periode_alerte(dixie
     _reglage(banc_, None)
     sans = banc_.generer(profil, jours=CONGES)
 
-    _reglage(banc_, "maintien")
+    _reglage(banc_, mode)
     septembre = _bulletin_de_septembre(50.0)
     septembre["employee_id"] = fiche(profil)["id"]
     banc_.base.tables["payslips"] = [septembre]
     avec = banc_.generer(profil, jours=CONGES)
 
     bloc = avec["valorisation_conges"]
-    assert bloc["mode"] == "maintien"
+    assert bloc["mode"] == mode
     # Le mois paie le maintien : indemnité = retenue, et l'écart est ce que le plus favorable versait de plus.
     assert _lignes_cp(avec)
     assert _indemnite(avec) == _retenue(avec)
@@ -570,6 +641,7 @@ def test_au_maintien_le_mois_verse_le_maintien_et_la_fin_de_periode_alerte(dixie
     alerte = _alerte(avec)
     assert alerte is not None and alerte["montant"] == attendu
     assert alerte["critique"] is False
+    assert alerte.get("a_arbitrer", False) is (mode == MAINTIEN)
 
     # La RH saisit la régularisation : le reste dû tombe à zéro, l'alerte se tait.
     regularise = banc_.generer(
@@ -639,7 +711,7 @@ def test_sortie_hors_fin_de_periode_alerte_a_la_sortie(dixieme_favorable):
     """Sortie le 15/10/2026, période du 01/06/2026 au 31/05/2027 : l'alerte vient à la sortie,
     moins ce que le minimum légal du CDD verse déjà (D4)."""
     dixieme_favorable.base.tables["company_leave_settings"][0]["cp_reference_period_start_month"] = 6
-    _reglage(dixieme_favorable, "maintien")
+    _reglage(dixieme_favorable, MAINTIEN_REGULARISATION)
     donnees = dixieme_favorable.generer("sortie_en_cours_de_mois", jours=CONGES)
     assert donnees.get("bulletin_de_sortie") is True
     bloc = donnees["valorisation_conges"]
@@ -655,7 +727,7 @@ def test_sortie_hors_fin_de_periode_alerte_a_la_sortie(dixieme_favorable):
 def test_sortie_d_un_cdi_hors_fin_de_periode_alerte_a_la_sortie(dixieme_favorable, monkeypatch):
     """Départ d'un CDI le 31/10/2026 (pas de minimum du CDD) : tout l'écart, « à la sortie »."""
     dixieme_favorable.base.tables["company_leave_settings"][0]["cp_reference_period_start_month"] = 6
-    _reglage(dixieme_favorable, "maintien")
+    _reglage(dixieme_favorable, MAINTIEN_REGULARISATION)
     from app.modules.payroll.engine import bulletin as module_bulletin
 
     monkeypatch.setattr(module_bulletin, "_est_bulletin_de_sortie", lambda *_a, **_k: True)
@@ -818,6 +890,19 @@ def test_la_fiche_societe_ne_lit_le_reste_du_qu_au_maintien(monkeypatch):
     assert details({"valorisation_conges": "maintien"})["valorisation_conges_reste_du"] == {"montant": None, "salaries": None}
 
 
+def test_l_historique_lit_le_dixieme_a_verifier_des_anciens_bulletins():
+    """Avant le 28/12/2026, le dixième non calculable était dans les alertes, pas dans le bloc."""
+    from app.modules.payroll.infrastructure.reference_dixieme import lire_historique_valorisation
+    from tests.unit.base_en_memoire import BaseEnMemoire
+
+    ancien = _bulletin("g", 2026, 10, {"mode": "maintien", "ecart": 0.0})
+    ancien["payslip_data"]["alertes_baremes"] = [{"code": "dixieme_conges_a_verifier", "message": "…"}]
+    nouveau = _bulletin("g", 2026, 11, {"mode": "maintien", "ecart": 0.0, "dixieme_a_verifier": True})
+    sans = _bulletin("g", 2026, 9, {"mode": "maintien", "ecart": 0.0})
+    lus = lire_historique_valorisation(BaseEnMemoire({"payslips": [sans, ancien, nouveau]}), "g", 2026, 12)
+    assert [bool(m.get("dixieme_a_verifier")) for m in lus] == [False, True, True]
+
+
 def test_reembauche_aucun_reste_du_herite(dixieme_favorable):
     """R4 : sortie avec régularisation sur un premier contrat, réembauche le 01/09/2026 sur la
     même fiche (bulletins à contrat nul). Octobre, dernier mois de la période, ne réclame que
@@ -892,3 +977,5 @@ def test_poser_le_reglage_ne_perime_que_les_bulletins_avec_des_conges(mois_du_co
         )
 
     assert (empreinte({}) != empreinte({"valorisation_conges": "maintien"})) is change
+    # Du maintien au maintien avec régularisation, les montants sont les mêmes : rien à recalculer.
+    assert empreinte({"valorisation_conges": "maintien"}) == empreinte({"valorisation_conges": "maintien_regularisation"})

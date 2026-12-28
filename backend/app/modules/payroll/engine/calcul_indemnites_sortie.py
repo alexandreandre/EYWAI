@@ -20,6 +20,7 @@ from dateutil.relativedelta import relativedelta
 from app.modules.collective_agreements.domain.convention_datee import classification_a_la_date
 from app.modules.payroll.engine.cp_solde_sortie import get_cp_solde_a_la_sortie
 from app.shared.domain.conge_parental import decaler_l_anciennete
+from app.shared.domain.dixieme_conges import DIXIEME_NON_COMPARE
 from app.shared.infrastructure.conge_parental import jours_neutralises_du_salarie
 from app.shared.seniority_reference import resolve_seniority_reference_date
 from app.modules.payroll.engine.indemnites_conventionnelles_branches import (
@@ -714,7 +715,7 @@ def _conges_par_periode_a_la_sortie(
         avant_le_mois = reference.base
         alertes.extend(reference.alertes)
         if avant_le_mois is None:
-            alertes.append("Rémunération de la période en cours inconnue : maintien seul, vérifier le dixième.")
+            alertes.append(DIXIEME_NON_COMPARE)
     cfg = periodes_depuis_compteurs(
         compteurs,
         brut_periode_precedente=precedente,

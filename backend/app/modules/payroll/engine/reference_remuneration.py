@@ -13,6 +13,7 @@ from typing import Any
 from app.modules.absences.domain.rules import get_cp_reference_period
 from app.modules.payroll.engine.iccp_arbitrage import lire_parametres_conges
 from app.modules.payroll.engine.motif_recours import prime_precarite_exclue_par_motif
+from app.shared.domain.dixieme_conges import DIXIEME_NON_COMPARE
 
 
 def _safe_float(value: Any, default: float = 0.0) -> float:
@@ -700,7 +701,7 @@ def calculer_base_reference_dixieme(
             base = None
             alertes.append("Salaire du mois de sortie inconnu : comparaison au dixième impossible.")
     if base is None:
-        alertes.append("Rémunération de la période de référence inconnue : maintien seul, vérifier le dixième.")
+        alertes.append(DIXIEME_NON_COMPARE)
     base_avec_extras, extras = ajouter_prime_precarite_si_cdd(
         base or 0.0, is_cdd=is_cdd,
         montant_precarite=montant_precarite if base is not None else 0.0,

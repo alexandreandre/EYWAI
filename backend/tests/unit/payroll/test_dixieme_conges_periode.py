@@ -31,7 +31,7 @@ def test_unite_ouvrable_convertie_pour_le_dixieme_seulement():
 def test_un_ancien_cumul_sans_reference_reste_calculable_et_signale():
     ctx = contexte()
     assert calculer_indemnite_conges(ctx, 2.0, 10.0)["montant_indemnite"] == 140.0
-    assert any("inconnue" in a["message"] for a in ctx.alertes_baremes)
+    assert any("Dixième non comparé" in a["message"] for a in ctx.alertes_baremes)
 
 
 def test_forfait_jours_garde_sa_valeur_de_jour_au_maintien():
@@ -48,3 +48,13 @@ def test_plusieurs_periodes_comparees_separement():
     r = calculer_indemnite_conges(ctx, 6.0, 100.0 / 7)
     assert r["montant_indemnite"] == 680.0  # 4 × 120 puis 2 × 100
     assert ctx.alertes_baremes
+
+
+def test_les_bulletins_absents_tiennent_en_une_phrase():
+    from app.shared.domain.dixieme_conges import bulletins_absents_en_clair
+
+    assert bulletins_absents_en_clair([]) is None
+    assert bulletins_absents_en_clair([(2026, 1)]) == "Bulletin absent de Martine : 01/2026."
+    assert bulletins_absents_en_clair([(2025, 12), (2025, 11), (2026, 1), (2026, 3)]) == (
+        "Bulletins absents de Martine : 11/2025 à 01/2026, 03/2026."
+    )

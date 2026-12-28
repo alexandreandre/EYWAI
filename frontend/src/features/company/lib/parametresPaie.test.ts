@@ -91,6 +91,12 @@ describe('valorisation des congés payés (CP-MAINT)', () => {
         .corps,
     ).toEqual({ valorisation_conges: 'maintien' });
     expect(
+      construireMiseAJour(auMaintien, {
+        ...saisieInitiale(auMaintien),
+        valorisationConges: 'maintien_regularisation',
+      }).corps,
+    ).toEqual({ valorisation_conges: 'maintien_regularisation' });
+    expect(
       construireMiseAJour(auMaintien, { ...saisieInitiale(auMaintien), valorisationConges: 'plus_favorable' })
         .corps,
     ).toEqual({ valorisation_conges: null });
@@ -126,7 +132,7 @@ describe('valorisation des congés payés (CP-MAINT)', () => {
 
   it('ne date pas la fin de période au 31 mai', () => {
     expect(DESCRIPTIONS_VALORISATION_CONGES.maintien).not.toContain('31 mai');
-    expect(DESCRIPTIONS_VALORISATION_CONGES.maintien).toContain('dernier mois de la période de référence');
+    expect(DESCRIPTIONS_VALORISATION_CONGES.maintien).toContain('dernier mois de la période de congés');
   });
 
   it('fait passer les brouillons « À recalculer »', () => {

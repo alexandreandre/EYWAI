@@ -105,6 +105,8 @@ export interface PayslipBulletinData {
   primes_non_soumises?: unknown[];
   notes_de_frais?: unknown[];
   arbitrage_conges?: string | null;
+  /** Congés payés : le réglage de la société le jour du calcul, l'écart gardé. */
+  valorisation_conges?: { mode?: string } | null;
   pied_de_page?: Record<string, unknown>;
   /** Heures sup déclarées depuis le bulletin, et celles que donnait le planning. */
   heures_sup_declarees?: { hs25: number; hs50: number; planning: number } | null;

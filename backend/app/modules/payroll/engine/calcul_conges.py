@@ -11,8 +11,13 @@ from .iccp_arbitrage import (
     calculer_maintien_horaire,
     lire_parametres_conges,
 )
-from .valorisation_conges import MAINTIEN, ecart_du_mois, valorisation_des_parametres
-from app.shared.domain.dixieme_conges import montant_dixieme
+from .valorisation_conges import (
+    CODE_ALERTE_DIXIEME_A_VERIFIER,
+    au_maintien,
+    ecart_du_mois,
+    valorisation_des_parametres,
+)
+from app.shared.domain.dixieme_conges import DIXIEME_NON_COMPARE, montant_dixieme
 from dataclasses import replace
 from typing import Dict, Any
 
@@ -115,17 +120,18 @@ def calculer_indemnite_conges(
         total += max(maintien_partiel, montant or 0.0)
         dixieme += montant or 0.0
         alertes.extend(periode.get("alertes") or [])
-        if montant is None:
-            alertes.append("Rémunération de la période d'acquisition inconnue : maintien seul, vérifier le dixième.")
+        if montant is None and (cle == "periode_precedente" or not periode.get("alertes")):
+            alertes.append(DIXIEME_NON_COMPARE)
         a_indemniser = round(a_indemniser - jours, 8)
     if a_indemniser > 0:
         total += round(a_indemniser * valeur_maintien, 2)
-        alertes.append("Rémunération de la période d'acquisition inconnue : maintien seul, vérifier le dixième.")
+        alertes.append(DIXIEME_NON_COMPARE)
     resultat = arbitrer_iccp(float(nombre_jours_conges), maintien.total, round(dixieme, 2), maintien_horaire=maintien, alertes=alertes)
     resultat = replace(resultat, montant_final=round(max(total, maintien.total), 2),
                        methode_retenue="dixieme" if round(total, 2) > maintien.total else "maintien")
     parametres_paie = (getattr(contexte, "entreprise", None) or {}).get("parametres_paie")
-    if valorisation_des_parametres(parametres_paie) == MAINTIEN:
+    paye_au_maintien = au_maintien(valorisation_des_parametres(parametres_paie))
+    if paye_au_maintien:
         # CP-MAINT : le maintien chaque mois ; le plus avantageux, calculé quand
         # même, garde son écart pour la fin de la période (L3141-24 II).
         deja = getattr(contexte, "valorisation_conges_du_mois", None) or {}
@@ -134,13 +140,17 @@ def calculer_indemnite_conges(
             cle: round(float(deja.get(cle) or 0.0) + du_mois[cle], 2) for cle in du_mois
         }
         resultat = replace(resultat, montant_final=round(maintien.total, 2), methode_retenue="maintien")
-    if alertes:
+    if alertes and paye_au_maintien:
+        # Pas d'alerte le mois du congé : le bulletin le garde, et le dernier mois
+        # de la période le rappelle (valorisation_conges.py).
+        contexte.dixieme_conges_a_verifier = True
+    elif alertes:
         existantes = getattr(contexte, "alertes_baremes", None)
         if not isinstance(existantes, list):
             contexte.alertes_baremes = existantes = []
         message = " ".join(dict.fromkeys(alertes))
-        if not any(a.get("code") == "dixieme_conges_a_verifier" for a in existantes):
-            existantes.append({"code": "dixieme_conges_a_verifier", "message": message})
+        if not any(a.get("code") == CODE_ALERTE_DIXIEME_A_VERIFIER for a in existantes):
+            existantes.append({"code": CODE_ALERTE_DIXIEME_A_VERIFIER, "message": message})
 
     methode_retenue = (
         "1/10ème" if resultat.methode_retenue == "dixieme" else "Maintien"

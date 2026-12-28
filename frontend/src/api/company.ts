@@ -95,7 +95,8 @@ export interface CompanyDetails {
     /** Jour où les salariés voient leur bulletin validé : 0 = dès la validation,
      * 1 à 28 = ce jour du mois suivant ; absent = le 1er. */
     bulletins_mise_a_disposition_jour?: number | null;
-    /** Congés payés : le plus favorable chaque mois (absent) ou le maintien chaque mois. */
+    /** Congés payés : le plus favorable chaque mois (absent), le maintien, ou le
+     * maintien avec une régularisation au dixième une fois par an. */
     valorisation_conges?: ValorisationConges | null;
     /** Retenue d'une absence : lissée (absent) ou réelle (heures ou jours ouvrés du mois). */
     methode_retenue_absence?: MethodeRetenueAbsence | null;
@@ -121,7 +122,7 @@ export interface CompteBancaireSociete {
 export type DatePaiement = "dernier_jour_du_mois" | "arrete_des_variables";
 
 /** Valeurs de `settings.valorisation_conges` (CP-MAINT) ; absent = le plus favorable. */
-export type ValorisationConges = "plus_favorable" | "maintien";
+export type ValorisationConges = "plus_favorable" | "maintien" | "maintien_regularisation";
 
 /** Valeurs de `settings.methode_retenue_absence` (D4) ; absent = lissée. */
 export type MethodeRetenueAbsence = "taux_de_base" | "horaire_reel";

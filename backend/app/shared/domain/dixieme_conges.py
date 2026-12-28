@@ -21,6 +21,11 @@ from typing import Any
 #: Libellé normalisé de la ligne « Régularisation de congés payés » (CP-MAINT).
 _REGULARISATION_DE_CONGES = "regularisation de conges payes"
 
+#: Le salaire de la période d'acquisition manque : aucun dixième à comparer.
+DIXIEME_NON_COMPARE = (
+    "Dixième non comparé, congés payés au maintien : salaires de la période d'acquisition incomplets."
+)
+
 
 def texte_normalise(valeur: Any) -> str:
     texte = unicodedata.normalize("NFKD", str(valeur or "")).encode("ascii", "ignore").decode()
@@ -163,7 +168,7 @@ def calculer_base_dixieme(brut: float | None, lignes: Iterable[Mapping[str, Any]
         if exclue:
             exclusions += gain
         elif "exceptionnel" in texte or "13e mois" in texte or "13eme mois" in texte or "treizieme mois" in texte:
-            alertes.append(f"Prime {ligne.get('libelle') or ''} conservée : conditions d'inclusion dans le dixième à vérifier.")
+            alertes.append(f"Prime {ligne.get('libelle') or ''} comptée dans le dixième : à vérifier.")
         # La « Régularisation de congés payés » (CP-MAINT) est une indemnité de
         # congés : elle entre au brut de la période sans rien reconstituer.
         if ("regul" in texte or "rappel salaire" in texte or "rappel de salaire" in texte) and not texte.startswith(
@@ -173,7 +178,7 @@ def calculer_base_dixieme(brut: float | None, lignes: Iterable[Mapping[str, Any]
             if isinstance(deja, (int, float)) and 0 <= deja <= gain:
                 regularisation += float(deja)
             else:
-                alertes.append("Régularisation de salaire sans période et absence identifiables : vérifier un double compte dans le dixième.")
+                alertes.append("Régularisation de salaire comptée dans le dixième : vérifier qu'elle ne fait pas double compte.")
     reconstitution = sum(perte * part for perte, part, _ in absences)
     for montant, part_explicite, hors_conges in annexes:
         if isinstance(part_explicite, (int, float)) and 0 <= part_explicite <= 1:
@@ -182,14 +187,14 @@ def calculer_base_dixieme(brut: float | None, lignes: Iterable[Mapping[str, Any]
         cible = [(perte, part) for perte, part, exclue in absences if not (hors_conges and exclue)]
         if not hors_conges and any(exclue for _, _, exclue in absences) and any(part > 0 for _, part, _ in absences):
             affectation_inconnue = True
-            alertes.append("Retenue annexe mêlant congés indemnisés et autres absences sans affectation lisible : base du dixième inconnue.")
+            alertes.append("Retenue qui mêle congés et autres absences : base du dixième inconnue.")
             continue
         retenues = sum(perte for perte, _ in cible)
         if retenues:
             reconstitution += montant * sum(perte * part for perte, part in cible) / retenues
     reconstitution = round(reconstitution, 2)
     if reconstitution <= 0 and complement:
-        alertes.append("Complément employeur sans absence reconstituable : conservé dans le dixième, vérifier son affectation.")
+        alertes.append("Complément employeur sans absence repérée : compté dans le dixième, à vérifier.")
         complement = 0.0
     ajustement = round(reconstitution - complement - exclusions - regularisation, 2)
     return BaseDixieme(
@@ -210,6 +215,26 @@ def mois_de_periode(debut: date, fin: date) -> list[tuple[int, int]]:
         resultat.append((annee, mois))
         annee, mois = (annee + 1, 1) if mois == 12 else (annee, mois + 1)
     return resultat
+
+
+def bulletins_absents_en_clair(manquants: Iterable[tuple[int, int]]) -> str | None:
+    """« Bulletins absents de Martine : 06/2025 à 09/2025, 12/2025. » Une phrase
+    pour tous les mois, jamais une par mois (retour du 28/12/2026)."""
+    suites: list[list[tuple[int, int]]] = []
+    for annee, mois in sorted(set(manquants)):
+        if suites and annee * 12 + mois == suites[-1][-1][0] * 12 + suites[-1][-1][1] + 1:
+            suites[-1].append((annee, mois))
+        else:
+            suites.append([(annee, mois)])
+    if not suites:
+        return None
+
+    def texte(m: tuple[int, int]) -> str:
+        return f"{m[1]:02d}/{m[0]}"
+
+    morceaux = [texte(s[0]) if len(s) == 1 else f"{texte(s[0])} à {texte(s[-1])}" for s in suites]
+    un_seul = len(suites) == 1 and len(suites[0]) == 1
+    return f"{'Bulletin absent' if un_seul else 'Bulletins absents'} de Martine : {', '.join(morceaux)}."
 
 
 def calculer_base_periode(
@@ -235,8 +260,9 @@ def calculer_base_periode(
         resultats.append(resultat)
         alertes.extend(resultat.alertes)
     manquants = sorted(mois - presents)
-    for annee, numero in manquants:
-        alertes.append(f"Bulletin {numero:02d}/{annee} absent : rémunération ou reconstitution du dixième inconnue.")
+    absents = bulletins_absents_en_clair(manquants)
+    if absents:
+        alertes.append(absents)
     if any(r.base is None for r in resultats):
         base = None
     elif brut_repris is not None:

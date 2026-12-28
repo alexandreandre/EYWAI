@@ -55,16 +55,26 @@ export const DESCRIPTIONS_DATE_PAIEMENT: Record<DatePaiement, string> = {
 /** Sans réglage, Martine verse chaque mois le plus favorable du maintien et du dixième. */
 export const VALORISATION_CONGES_PAR_DEFAUT: ValorisationConges = 'plus_favorable';
 
+/** Les trois choix, dans l'ordre de la liste. */
+export const CHOIX_VALORISATION_CONGES: ValorisationConges[] = [
+  'maintien',
+  'plus_favorable',
+  'maintien_regularisation',
+];
+
 export const LIBELLES_VALORISATION_CONGES: Record<ValorisationConges, string> = {
-  plus_favorable: 'Le plus favorable chaque mois',
-  maintien: 'Maintien chaque mois',
+  maintien: 'Maintien',
+  plus_favorable: 'Dixième, quand il est plus favorable',
+  maintien_regularisation: 'Maintien, avec régularisation au dixième une fois par an',
 };
 
 export const DESCRIPTIONS_VALORISATION_CONGES: Record<ValorisationConges, string> = {
-  plus_favorable:
-    'Chaque mois, Martine compare le maintien de salaire et la règle du dixième, et verse le plus avantageux (C. trav. L3141-24).',
   maintien:
-    'Chaque mois, les congés sont payés au maintien de salaire. Martine calcule quand même le dixième : au dernier mois de la période de référence des congés et à la sortie, une alerte donne le montant à verser par une ligne « Régularisation de congés payés ». La loi veut le plus avantageux. L’indemnité de départ compare toujours les deux.',
+    'Les congés sont payés au maintien de salaire, sans alerte dans l’année. Au dernier mois de la période de congés et à la sortie, Martine indique si le dixième était plus favorable et de combien (C. trav. L3141-24).',
+  plus_favorable:
+    'Chaque mois, Martine compare le maintien de salaire et le dixième, et verse le plus avantageux.',
+  maintien_regularisation:
+    'Les congés sont payés au maintien de salaire. Au dernier mois de la période de congés et à la sortie, Martine donne le montant à verser par une ligne « Régularisation de congés payés ».',
 };
 
 /** Sans réglage, une absence se retient au taux lissé (salaire ÷ 151,67 h, au forfait ÷ 21,67 j). */
@@ -170,7 +180,7 @@ function jourMiseADisposition(valeur: unknown): number | null {
 }
 
 function estValorisationConges(valeur: unknown): valeur is ValorisationConges {
-  return valeur === 'plus_favorable' || valeur === 'maintien';
+  return CHOIX_VALORISATION_CONGES.includes(valeur as ValorisationConges);
 }
 
 function estMethodeRetenue(valeur: unknown): valeur is MethodeRetenueAbsence {
@@ -381,7 +391,8 @@ export function avertissementValorisationConges(
   company: CompanyDetails,
   choix: ValorisationConges,
 ): string | null {
-  if (choix !== 'plus_favorable' || company.settings?.valorisation_conges !== 'maintien') return null;
+  const actuel = company.settings?.valorisation_conges;
+  if (choix !== 'plus_favorable' || !actuel || actuel === 'plus_favorable') return null;
   const reste = company.valorisation_conges_reste_du;
   const suite =
     'Revenir au plus favorable ne les verse pas : Martine continue de les signaler à la fin de la période et à la sortie, jusqu’à une ligne « Régularisation de congés payés ».';

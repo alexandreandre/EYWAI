@@ -30,6 +30,7 @@ import {
   type RegimePeriodePaie,
 } from '@/features/company/lib/periodePaie';
 import {
+  CHOIX_VALORISATION_CONGES,
   DESCRIPTIONS_DATE_PAIEMENT,
   DESCRIPTIONS_METHODE_RETENUE,
   DESCRIPTIONS_VALORISATION_CONGES,
@@ -326,10 +327,11 @@ export function CompanyPayrollParamsEditCard({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="plus_favorable">
-                {LIBELLES_VALORISATION_CONGES.plus_favorable}
-              </SelectItem>
-              <SelectItem value="maintien">{LIBELLES_VALORISATION_CONGES.maintien}</SelectItem>
+              {CHOIX_VALORISATION_CONGES.map((choix) => (
+                <SelectItem key={choix} value={choix}>
+                  {LIBELLES_VALORISATION_CONGES[choix]}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <Aide>{DESCRIPTIONS_VALORISATION_CONGES[saisie.valorisationConges]}</Aide>
