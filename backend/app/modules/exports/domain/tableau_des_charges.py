@@ -87,11 +87,35 @@ class SectionDeCaisse:
 
 
 @dataclass
+class Effectif:
+    """Des salariés comptés par sexe ; un sexe inconnu se dit, il ne disparaît pas."""
+
+    total: int = 0
+    femmes: int = 0
+    hommes: int = 0
+
+    @property
+    def non_renseignes(self) -> int:
+        return self.total - self.femmes - self.hommes
+
+
+def compter_effectif(sexes: Iterable[Any]) -> Effectif:
+    valeurs = [str(s or "").upper()[:1] for s in sexes]
+    return Effectif(total=len(valeurs), femmes=valeurs.count("F"), hommes=valeurs.count("M"))
+
+
+@dataclass
 class TableauDesCharges:
     sections: List[SectionDeCaisse]
     payes: int
     femmes: int
     hommes: int
+    #: Salariés sous contrat dans le mois, payés ou non (None : non compté).
+    presents: Optional[Effectif] = None
+    #: Total imprimé sur les bulletins moins total de leurs lignes : 0 en temps normal.
+    #: Un écart se montre dans le tableau.
+    ecart_salarial: float = 0.0
+    ecart_patronal: float = 0.0
 
     @property
     def salarial(self) -> float:
@@ -163,15 +187,85 @@ def _cle_de_taux(imprime: Optional[float], montant: float, base: float) -> Optio
     return None if retrouve is None else round(retrouve, 2)
 
 
+def _meme_taux(reference: Optional[float], montant: float, base: float, nb_lignes: int) -> bool:
+    """`reference` redonne-t-il le montant, à un centime d'arrondi près par bulletin ?"""
+    return abs((reference or 0.0) * base / 100.0 - montant) <= 0.01 * max(nb_lignes, 1) + 1e-9
+
+
+def _taux_de_reference(imprime: Optional[float], montant: float, base: float, nb_lignes: int) -> Optional[float]:
+    """Le taux d'un groupe : à 2 décimales s'il redonne le montant, sinon celui du bulletin."""
+    affiche = _taux_affiche(montant, base, nb_lignes)
+    if affiche is None or affiche == round(affiche, 2):
+        return affiche
+    return imprime if imprime is not None else affiche
+
+
+def _fusionner_les_arrondis(
+    lignes: Dict[Tuple[Any, ...], LigneDeCharge],
+    nombres: Dict[Tuple[Any, ...], int],
+    salaries: Dict[Tuple[Any, ...], set],
+    imprimes: Dict[Tuple[Any, ...], Tuple[bool, bool]],
+) -> None:
+    """Une seule ligne pour des taux qui ne diffèrent que par l'arrondi au centime.
+
+    Le bulletin imprime le taux retrouvé du montant arrondi (réduction salariale sur heures
+    sup : 11,3109 %, 11,3092 %…) : 43 lignes pour une même réduction en octobre 2026,
+    quand Quadra n'en a qu'une à 11,31 %. Deux vrais taux (7 % et 6 %) restent deux lignes.
+    """
+    groupes: Dict[Tuple[Any, ...], List[Tuple[Any, ...]]] = {}
+    for cle in lignes:
+        if cle[0] != ORGANISME_DGFIP and (cle[3] is not None or cle[4] is not None):
+            groupes.setdefault(cle[:3], []).append(cle)
+    for cles in groupes.values():
+        if len(cles) < 2:
+            continue
+        references: List[Tuple[Tuple[Any, ...], Optional[float], Optional[float]]] = []
+        for cle in sorted(cles, key=lambda c: -abs(lignes[c].base)):
+            ligne, nb = lignes[cle], nombres.get(cle, 1)
+            cible = next(
+                (r for r in references
+                 if _meme_taux(r[1], ligne.montant_salarial, ligne.base, nb)
+                 and _meme_taux(r[2], ligne.montant_patronal, ligne.base, nb)),
+                None,
+            )
+            if cible is None:
+                references.append((
+                    cle,
+                    _taux_de_reference(ligne.taux_salarial, ligne.montant_salarial, ligne.base, nb),
+                    _taux_de_reference(ligne.taux_patronal, ligne.montant_patronal, ligne.base, nb),
+                ))
+                continue
+            garde = lignes[cible[0]]
+            garde.base += ligne.base
+            garde.montant_salarial += ligne.montant_salarial
+            garde.montant_patronal += ligne.montant_patronal
+            nombres[cible[0]] = nombres.get(cible[0], 1) + nb
+            # Le taux affiché est celui de la ligne entière, pas du plus gros bulletin.
+            garde.taux_salarial = _taux_de_reference(cible[1], garde.montant_salarial, garde.base, nombres[cible[0]])
+            garde.taux_patronal = _taux_de_reference(cible[2], garde.montant_patronal, garde.base, nombres[cible[0]])
+            imprimes[cible[0]] = (True, True)
+            salaries.setdefault(cible[0], set()).update(salaries.get(cle, set()))
+            del lignes[cle]
+
+
 def construire_tableau(bulletins: Iterable[Dict[str, Any]]) -> TableauDesCharges:
-    """`bulletins` : {employee_id, cotisations_detail, pas: {base, taux, montant}, sexe}."""
+    """`bulletins` : {employee_id, cotisations_detail, pas: {base, taux, montant}, sexe} et,
+    pour le contrôle, les totaux imprimés {cotisations_salariales, cotisations_patronales}."""
     lignes: Dict[Tuple[Any, ...], LigneDeCharge] = {}
     imprimes: Dict[Tuple[Any, ...], Tuple[bool, bool]] = {}
     nombres: Dict[Tuple[Any, ...], int] = {}
     salaries: Dict[Tuple[Any, ...], set] = {}
     sexes: Dict[str, Optional[str]] = {}
+    ecarts = [0.0, 0.0]
 
     for bulletin in bulletins:
+        for rang_part, (total, part) in enumerate((
+            ("cotisations_salariales", "montant_salarial"), ("cotisations_patronales", "montant_patronal"),
+        )):
+            if bulletin.get(total) is not None:
+                ecarts[rang_part] += _nombre(bulletin[total]) - sum(
+                    _nombre(c.get(part)) for c in bulletin.get("cotisations_detail") or [] if isinstance(c, dict)
+                )
         sexes[str(bulletin.get("employee_id"))] = bulletin.get("sexe")
         for coti in bulletin.get("cotisations_detail") or []:
             if not isinstance(coti, dict):
@@ -227,6 +321,8 @@ def construire_tableau(bulletins: Iterable[Dict[str, Any]]) -> TableauDesCharges
             salaries.setdefault(cle, set()).add(str(bulletin.get("employee_id")))
             imprimes[cle] = (True, False)
 
+    _fusionner_les_arrondis(lignes, nombres, salaries, imprimes)
+
     sections: Dict[str, SectionDeCaisse] = {}
     for cle, ligne in lignes.items():
         organisme = cle[0]
@@ -252,6 +348,8 @@ def construire_tableau(bulletins: Iterable[Dict[str, Any]]) -> TableauDesCharges
     for section in ordonnees:
         if section.organisme == ORGANISME_DGFIP:
             section.lignes.sort(key=lambda l: l.taux_salarial or 0.0)
-    valeurs = [str(s or "").upper()[:1] for s in sexes.values()]
-    return TableauDesCharges(sections=ordonnees, payes=len(sexes),
-                             femmes=valeurs.count("F"), hommes=valeurs.count("M"))
+    payes = compter_effectif(sexes.values())
+    return TableauDesCharges(
+        sections=ordonnees, payes=payes.total, femmes=payes.femmes, hommes=payes.hommes,
+        ecart_salarial=round(ecarts[0], 2) + 0.0, ecart_patronal=round(ecarts[1], 2) + 0.0,
+    )

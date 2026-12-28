@@ -14,7 +14,8 @@ from app.modules.exports.infrastructure.export_ecritures_comptables import (
 )
 from app.shared.utils.export import format_period, generate_csv
 
-#: Modèle du « Tableau des charges » (première feuille) : Quadra ou expert-comptable.
+#: Modèle du « Tableau des charges » (première feuille) : détail par organisme, comme
+#: Quadra, pour la gestionnaire de paie ; ou expert-comptable.
 MODELE_QUADRA = "quadra"
 MODELE_EXPERT_COMPTABLE = "expert_comptable"
 
@@ -226,8 +227,8 @@ def _generate_xlsx_workbook(
     period_label = format_period(period)
 
     if tableau is not None:
-        # Première feuille : le « Tableau des charges » au format de Quadra (demande
-        # d'Elsa du 03/11/2026) ; synthèse et détail suivent.
+        # Première feuille : le « Tableau des charges », détail par organisme comme Quadra
+        # (demandes d'Elsa des 03/11 et 28/12/2026) ; synthèse et détail suivent.
         # Ou au format de l'expert-comptable (modèle Silae reçu le 23/12, T1).
         from app.modules.exports.infrastructure.export_tableau_des_charges import (
             ecrire_tableau_des_charges,
@@ -312,6 +313,20 @@ def preview_charges_sociales(
             "include_consolidated": include_consolidated,
         },
     }
+
+
+def tableau_par_organisme_en_pdf(
+    company_id: str,
+    period: str,
+    employee_ids: Optional[List[str]] = None,
+    caisses: Optional[List[str]] = None,
+) -> bytes:
+    """Le PDF du modèle « détail par organisme » : le tableau seul, comme le modèle reçu
+    (la synthèse et le détail par cotisation restent dans l'Excel)."""
+    from app.modules.exports.infrastructure.export_tableau_des_charges import tableau_des_charges_en_pdf
+
+    tableau, societe = _tableau_et_societe(company_id, period, employee_ids, caisses)
+    return tableau_des_charges_en_pdf(tableau, period, societe)
 
 
 def generate_charges_sociales_export(
