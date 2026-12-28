@@ -155,10 +155,15 @@ FIN_DE_LIGNE = "\r\n"
 #: Ponctuation d'un texte collé ou saisi au téléphone, absente de l'ISO-8859-15 :
 #: le même signe, tel que la norme l'écrit.
 _PONCTUATION = str.maketrans(
-    {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...", "\u202f": " "}
+    {"’": "'", "‘": "'", "´": "'", "`": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...", "\u202f": " "}
 )
 RUB_TOTAL_LIGNES = "S90.G00.90.001"
 RUB_TOTAL_DECLARATIONS = "S90.G00.90.002"
+
+
+def ponctuation_de_la_norme(texte: str) -> str:
+    """Le texte avec les seuls signes que la norme connaît."""
+    return texte.translate(_PONCTUATION)
 
 
 #: Les blocs du salarié ; ce qui précède vient des réglages de la société.
@@ -184,7 +189,7 @@ def quote_value(value: str) -> str:
     que la déclarent les fichiers acceptés par net-entreprises. Doubler
     l'apostrophe fabriquerait une valeur fausse.
     """
-    text = "" if value is None else str(value).translate(_PONCTUATION)
+    text = "" if value is None else ponctuation_de_la_norme(str(value))
     for ch in FORBIDDEN_CHARS:
         if ch in text:
             raise DsnWriterError(

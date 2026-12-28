@@ -31,6 +31,7 @@ from app.modules.dsn_export.domain.settings import (
 from app.modules.dsn_export.domain.contract_map import (
     anciennete_entreprise,
     debut_du_contrat,
+    fin_reprise_du_contrat,
     iso_to_dsn_date,
     map_codification_ue,
     map_contract_nature_to_dsn,
@@ -44,8 +45,8 @@ from app.modules.dsn_export.domain.contract_map import (
     period_to_mois_principal,
 )
 from app.modules.dsn_export.domain.pays_naissance import (
-    pays_de_la_collectivite,
-    pays_de_naissance_du_nir,
+    commune_et_departement,
+    naissance_hors_metropole,
 )
 from app.modules.dsn_export.domain.agregats import (
     CODES_PRIME_PARTAGE_VALEUR,
@@ -93,6 +94,7 @@ from app.modules.dsn_export.domain.remuneration_map import (
     build_remunerations_from_payslip,
     jours_calendaires,
 )
+from app.modules.dsn_export.domain.writer import ponctuation_de_la_norme
 from app.modules.dsn_import.domain.model import (
     AffiliationBlock,
     AmenagementTempsTravailBlock,
@@ -203,7 +205,7 @@ def _voie_dsn(valeur: str) -> str:
     est admise : le cabinet déclare « ZA L'OUSSON NORD » sans encombre. On ne
     corrige que ce qui est interdit, on ne réécrit pas l'adresse.
     """
-    texte = str(valeur or "").replace(",", " ")
+    texte = ponctuation_de_la_norme(str(valeur or "")).replace(",", " ")
     return " ".join(texte.split())
 
 
@@ -212,9 +214,10 @@ def _ville_dsn(valeur: str) -> str:
 
     La regex de la norme n'y admet ni apostrophe ni trait d'union : le cabinet
     déclare « L ABSIE » et « LE BOURGET DU LAC ». On remplace l'interdit par
-    une espace, rien d'autre.
+    une espace, rien d'autre. L'apostrophe et le tiret d'un texte collé se
+    remettent droits d'abord : sinon le nettoyage ne les voit pas.
     """
-    texte = re.sub(r"[',/-]", " ", str(valeur or ""))
+    texte = re.sub(r"[',/-]|\.{2,}", " ", ponctuation_de_la_norme(str(valeur or "")))
     return " ".join(texte.split())
 
 
@@ -226,7 +229,7 @@ def _texte_dsn(valeur: str) -> str:
     Vu chez le cabinet : virgule et barre oblique retirées, « SAINT PAUL -
     REUNION » resserré en « SAINT PAUL REUNION ». On ne corrige que l'interdit.
     """
-    texte = str(valeur or "").replace(",", " ").replace("/", " ")
+    texte = re.sub(r"[,/]|\.{2,}", " ", ponctuation_de_la_norme(str(valeur or "")))
     texte = re.sub(r"\s+-\s+", " ", texte)
     return " ".join(texte.split()).strip(" .'-")
 
@@ -700,13 +703,7 @@ def _classification(employee: Dict[str, Any]) -> Dict[str, Any]:
     return valeur if isinstance(valeur, dict) else {}
 
 
-DEPARTEMENT_DANS_LIBELLE = re.compile(r"\s*\((\d{2}[AB]?|\d{3})\)\s*$")
 DEPARTEMENTS_METROPOLE = set(f"{n:02d}" for n in range(1, 96)) | {"2A", "2B"}
-# S21.G00.30.014 tient sur deux caractères : 97 outre-mer, 98 dans les collectivités
-# du Pacifique, 99 à l'étranger.
-DEPARTEMENT_OUTRE_MER = "97"
-DEPARTEMENT_PACIFIQUE = "98"
-DEPARTEMENT_ETRANGER = "99"
 
 
 def _reprise_dsn(employee: Dict[str, Any]) -> Dict[str, Any]:
@@ -728,13 +725,9 @@ def _naissance(employee: Dict[str, Any], nir: str) -> Tuple[str, str, str, List[
     pas le département.
     """
     avertissements: List[str] = []
-    libelle = str(employee.get("lieu_naissance") or "").strip()
-    departement = ""
-    trouve = DEPARTEMENT_DANS_LIBELLE.search(libelle)
-    if trouve:
-        departement = trouve.group(1)
-        libelle = DEPARTEMENT_DANS_LIBELLE.sub("", libelle).strip()
-    if not departement and len(nir) >= 7:
+    libelle, departement = commune_et_departement(employee.get("lieu_naissance") or "")
+    if len(nir) >= 7 and (not departement or (departement == "20" and nir[5:7] in ("2A", "2B"))):
+        # « 20 » n'est admis que pour les naissances d'avant 1976 : le NIR dit laquelle.
         departement = nir[5:7]
     libelle = _texte_dsn(libelle)
     pays = ""
@@ -746,15 +739,7 @@ def _naissance(employee: Dict[str, Any], nir: str) -> Tuple[str, str, str, List[
         # qui déclare '99' + pays (souvent 'FR') pour l'étranger, '97' + 'FR' pour
         # les DOM, Mayotte comprise. Sans elles (embauché depuis la reprise), le
         # lieu (« (974) », « (988) ») ou le NIR.
-        if departement.startswith(DEPARTEMENT_OUTRE_MER):
-            code, deduit = DEPARTEMENT_OUTRE_MER, "FR"
-        elif departement.startswith(DEPARTEMENT_PACIFIQUE):
-            code = DEPARTEMENT_PACIFIQUE
-            deduit = pays_de_la_collectivite(
-                departement if len(departement) == 3 else nir[5:8]
-            )
-        else:
-            code, deduit = DEPARTEMENT_ETRANGER, pays_de_naissance_du_nir(nir)
+        code, deduit = naissance_hors_metropole(departement, nir)
         pays = str(
             employee.get("pays_naissance") or reprise.get("pays_naissance") or deduit
         ).strip().upper()
@@ -1028,18 +1013,6 @@ def build_etablissement(
     return etab
 
 
-def _fin_reprise_du_contrat(reprise: Dict[str, Any], date_debut: str) -> str:
-    """La date de fin reprise du cabinet, si elle ne précède pas le début du
-    contrat (JJMMAAAA) ; vide sinon."""
-    fin = iso_to_dsn_date(reprise.get("date_fin_contrat"))
-    try:
-        if fin and datetime.strptime(fin, "%d%m%Y") < datetime.strptime(date_debut, "%d%m%Y"):
-            return ""
-    except ValueError:
-        pass
-    return fin
-
-
 #: « 61 - Contrat de Professionnalisation » (S21.G00.40.008).
 DISPOSITIF_PROFESSIONNALISATION = "61"
 
@@ -1082,7 +1055,7 @@ def build_individu_from_payroll(
     warnings: List[str] = []
     norme = norme or norme_de_la_periode(period)
     defauts = defauts_contrat or {}
-    nir = str(employee.get("nir") or "").replace(" ", "")
+    nir = str(employee.get("nir") or "").replace(" ", "").upper()
     if not nir:
         raise DsnBuildError(
             f"NIR manquant pour {employee.get('last_name')} {employee.get('first_name')}"
@@ -1576,7 +1549,7 @@ def build_individu_from_payroll(
     # contrat », pas celui-ci (CCH-11 : la fin ne précède pas le début).
     date_fin_prev = iso_to_dsn_date(
         employee.get("contract_end_date") or employee.get("date_fin_contrat")
-    ) or _fin_reprise_du_contrat(reprise, date_debut)
+    ) or fin_reprise_du_contrat(reprise, date_debut)
     motif_recours = str(
         classification.get("motif_recours")
         or employee.get("motif_recours_cdd")

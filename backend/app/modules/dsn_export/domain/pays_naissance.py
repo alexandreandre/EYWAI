@@ -13,6 +13,9 @@ n'y sont pas : pour eux, rien ne se déduit.
 
 from __future__ import annotations
 
+import re
+from typing import Tuple
+
 #: Code ISO du pays → ses codes COG, sans le « 99 » de tête.
 _CODES_PAR_PAYS = {
     "AD": "130 630",
@@ -232,14 +235,62 @@ _CODES_PAR_PAYS = {
 _PAYS_PAR_CODE = {code: iso for iso, codes in _CODES_PAR_PAYS.items() for code in codes.split()}
 
 
-#: Collectivités du Pacifique, par les trois premiers chiffres du code INSEE de la
-#: commune : Wallis-et-Futuna, Polynésie française, Nouvelle-Calédonie.
+#: Collectivités du Pacifique, par leur code INSEE d'aujourd'hui.
 _PAYS_PAR_COLLECTIVITE = {"986": "WF", "987": "PF", "988": "NC"}
+#: 986 a d'abord été toute l'Océanie française : un NIR garde le code du jour de la
+#: naissance (INSEE, `v_tom_depuis_1943.csv`, ouvert le 27/12/2026). 98608, les
+#: Nouvelles-Hébrides, n'est plus un territoire français : rien ne se déduit.
+_PAYS_PAR_ANCIEN_CODE = {
+    **dict.fromkeys(("98601", "98602", "98603", "98604", "98605", "98606"), "PF"),
+    "98607": "NC",
+    "98608": "",
+}
+#: Mayotte a porté 985 du 20/05/1977 au 23/02/2007 ; avant 1955, 985 était l'Indochine.
+_MAYOTTE = "985"
+
+#: « AJACCIO (2A) », « SAINT PAUL (974) » : le département à la fin du lieu.
+_LIEU_ET_DEPARTEMENT = re.compile(r"\s*\((?:(2)0?([AB])|(\d{2,3}))\)\s*$", re.IGNORECASE)
 
 
-def pays_de_la_collectivite(code: str) -> str:
-    """Le code ISO d'une collectivité du Pacifique, ou vide."""
-    return _PAYS_PAR_COLLECTIVITE.get(code, "")
+def commune_et_departement(lieu: str) -> Tuple[str, str]:
+    """Le lieu de naissance de la fiche, et le département écrit à sa suite (ou vide)."""
+    texte = str(lieu or "").strip()
+    trouve = _LIEU_ET_DEPARTEMENT.search(texte)
+    if not trouve:
+        return texte, ""
+    corse = f"{trouve.group(1)}{trouve.group(2)}".upper() if trouve.group(1) else ""
+    return texte[: trouve.start()].strip(), corse or trouve.group(3)
+
+
+def _ne_a_mayotte(nir: str) -> bool:
+    annee = nir[1:3]
+    return annee.isdigit() and (int(annee) >= 77 or int(annee) <= 7)
+
+
+def naissance_hors_metropole(departement: str, nir: str) -> Tuple[str, str]:
+    """(département de la DSN, code ISO du pays) d'un salarié né hors de métropole.
+
+    « 97 » pour l'outre-mer, Mayotte comprise, « 98 » pour les collectivités du
+    Pacifique, « 99 » pour l'étranger. Le département écrit sur la fiche d'abord, le
+    NIR s'il est plus précis ou si la fiche ne suffit pas. Pays vide : rien ne le dit.
+    """
+    code_nir = nir[5:10]
+    codes = [code_nir] if code_nir.startswith(departement) else [departement, code_nir]
+    for code in codes:
+        if code.startswith("97"):
+            return "97", "FR"
+        if code.startswith(_MAYOTTE):
+            if code == _MAYOTTE or _ne_a_mayotte(nir):
+                return "97", "FR"
+        elif code.startswith("98"):
+            pays = _PAYS_PAR_ANCIEN_CODE.get(code, _PAYS_PAR_COLLECTIVITE.get(code[:3], ""))
+            if pays:
+                return "98", pays
+        elif code.startswith("99"):
+            pays = pays_de_naissance_du_nir(nir)
+            if pays:
+                return "99", pays
+    return (departement[:2] if departement.startswith(("97", "98")) else "99"), ""
 
 
 def pays_de_naissance_du_nir(nir: str) -> str:

@@ -23,7 +23,8 @@ import {
   EMPLOYEE_STATUSES,
   isAlternanceContract,
   isApprentissageContract,
-  needsContractEndDate,
+  libelleDateFinContrat,
+  porteUneDateDeFin,
   type EmployeeContractConfigValues,
   AIDE_MAINTIEN_REGIME_APPRENTI,
   aideDateFinContrat,
@@ -198,11 +199,11 @@ function ContractEndDateField({
   onChange: (value: string) => void;
   id?: string;
 }) {
-  if (!needsContractEndDate(contractType)) return null;
+  if (!porteUneDateDeFin(contractType)) return null;
 
   return (
     <div>
-      <Label htmlFor={id}>Date de fin de contrat (CDD / stage)</Label>
+      <Label htmlFor={id}>{libelleDateFinContrat(contractType)}</Label>
       <Input
         id={id}
         type="date"
@@ -277,7 +278,7 @@ export function EmployeeContractConfigFormFields<T extends FieldValues>({
   showStatut = true,
 }: FormProps<T>) {
   const contractType = useWatch({ control, name: contractTypeName }) as string;
-  const showContractEnd = needsContractEndDate(contractType);
+  const showContractEnd = porteUneDateDeFin(contractType);
   const showAlternance = isAlternanceContract(contractType);
   const showApprentiOption = isApprentissageContract(contractType);
 
@@ -316,7 +317,7 @@ export function EmployeeContractConfigFormFields<T extends FieldValues>({
           name={contractEndDateName}
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Date de fin de contrat (CDD / stage)</FormLabel>
+              <FormLabel>{libelleDateFinContrat(contractType)}</FormLabel>
               <FormControl>
                 <Input type="date" {...field} value={field.value ?? ''} />
               </FormControl>

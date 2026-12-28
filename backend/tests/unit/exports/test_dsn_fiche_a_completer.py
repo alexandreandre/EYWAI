@@ -207,6 +207,34 @@ def test_professionnalisation_et_stage_ont_une_date_de_fin(contrat):
     assert fiche_a_completer(_cdi(contract_type=contrat, contract_end_date="2027-08-31")) == []
 
 
+@pytest.mark.parametrize(("fin", "manque"), [("31082025", True), ("31082027", False)])
+def test_une_fin_reprise_d_un_contrat_d_avant_ne_compte_pas(fin, manque):
+    # Le constructeur l'écarte (CCH-11) : la rubrique partirait vide.
+    apprenti = _cdi(
+        contract_type="Apprentissage",
+        hire_date="2026-09-01",
+        specificites_paie={"dsn_reprise": {"date_fin_contrat": fin, "niveau_diplome_prepare": "05"}},
+    )
+    assert [m.champ for m in manques_fiche_dsn(apprenti)] == (
+        ["date de fin prévue du contrat"] if manque else []
+    )
+
+
+def test_une_fin_d_avant_le_second_contrat_de_la_fiche_est_dite():
+    # Un CDD suivi d'un apprentissage : la DSN déclare le début du second (CCH-11).
+    apprenti = _cdi(
+        contract_type="Apprentissage",
+        hire_date="2024-09-01",
+        contract_end_date="2026-11-30",
+        specificites_paie={
+            "dsn_reprise": {"date_debut_contrat": "2026-12-01", "niveau_diplome_prepare": "05"}
+        },
+    )
+    assert [m.champ for m in manques_fiche_dsn(apprenti)] == [
+        "fin de contrat (30/11/2026) avant son début (01/12/2026)"
+    ]
+
+
 def test_ces_controles_ne_lisent_que_les_colonnes_annoncees():
     """« Avant la paie » ne demande que COLONNES_DE_LA_FICHE : une colonne lue sans y
     être ferait passer tous les salariés pour incomplets."""
@@ -221,9 +249,10 @@ def test_ces_controles_ne_lisent_que_les_colonnes_annoncees():
 
     for contrat in ("CDI", "CDD", "Apprentissage", "Stage"):
         manques_fiche_dsn(Fiche(contract_type=contrat))
+        manques_fiche_dsn(Fiche(contract_type=contrat, date_naissance="1980-08-14"))
     # Les autres noms : ceux des jeux de conformité, sans colonne en base.
     hors_base = {
-        "address", "birth_date", "date_fin_contrat", "dsn_reprise",
+        "address", "birth_date", "date_entree", "date_fin_contrat", "dsn_reprise",
         "motif_recours_cdd", "niveau_diplome_prepare", "pcs",
     }
     assert Fiche.lues - hors_base == set(COLONNES_DE_LA_FICHE)

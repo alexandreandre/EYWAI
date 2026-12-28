@@ -696,6 +696,19 @@ class TestFicheCompletePourLaDsn:
                  "contract_end_date": "2026-05-29", "classification_conventionnelle": {}}
         assert _fiches_dsn(_revue([parti])) == []
 
+    def test_une_fin_avant_l_entree_est_dite(self):
+        # Une année mal tapée n'est pas un contrat fini avant le mois.
+        faute = {**_employee(), "contract_type": "CDD", "hire_date": "2026-06-01",
+                 "contract_end_date": "2025-12-18",
+                 "classification_conventionnelle": {"pcs": "674a", "motif_recours": "02"}}
+        (anomalie,) = _fiches_dsn(_revue([faute]))
+        assert "fin de contrat (18/12/2025) avant son début (01/06/2026)" in anomalie.message
+        # Le second contrat d'une même fiche part de son propre début.
+        second = {**faute, "hire_date": "2020-01-06", "specificites_paie": {
+            "dsn_reprise": {"date_debut_contrat": "2026-06-01"}}}
+        (anomalie,) = _fiches_dsn(_revue([second]))
+        assert "avant son début (01/06/2026)" in anomalie.message
+
     def test_un_contrat_qui_finit_dans_le_mois_reste_controle(self):
         sortant = {**_employee(), "employment_status": "en_sortie", "contract_type": "CDD",
                    "contract_end_date": "2026-06-01", "classification_conventionnelle": {}}

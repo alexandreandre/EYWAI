@@ -7,6 +7,8 @@ import pytest
 from app.modules.dsn_export.application.builder import _naissance
 from app.modules.dsn_export.domain.pays_naissance import (
     _CODES_PAR_PAYS,
+    commune_et_departement,
+    naissance_hors_metropole,
     pays_de_naissance_du_nir,
 )
 
@@ -54,3 +56,44 @@ def test_la_declaration_du_cabinet_reste():
 def test_code_inconnu_garde_son_avertissement():
     *_, pays, avis = _naissance({"lieu_naissance": "X (99)"}, "180019999900123")
     assert pays == "" and "pays de naissance inconnu" in avis[0]
+
+
+@pytest.mark.parametrize(
+    ("lieu", "attendu"),
+    [
+        ("AJACCIO (2A)", ("AJACCIO", "2A")),
+        ("bastia (2b)", ("bastia", "2B")),
+        ("AJACCIO (20A)", ("AJACCIO", "2A")),
+        ("AJACCIO (20)", ("AJACCIO", "20")),
+        ("SAINT PAUL (974)", ("SAINT PAUL", "974")),
+        ("(2A)", ("", "2A")),
+        ("L'HAY (LES ROSES)", ("L'HAY (LES ROSES)", "")),
+    ],
+)
+def test_commune_et_departement(lieu, attendu):
+    assert commune_et_departement(lieu) == attendu
+
+
+@pytest.mark.parametrize(
+    ("departement", "nir", "attendu"),
+    [
+        # Mayotte a porté 985 de 1977 à 2007 ; avant 1955, 985 était l'Indochine.
+        ("98", "1800198511123", ("97", "FR")),
+        ("98", "1050198511123", ("97", "FR")),
+        ("98", "1500198505123", ("98", "")),
+        ("985", "1800198511123", ("97", "FR")),
+        # 986 : toute l'Océanie française avant les codes d'aujourd'hui.
+        ("98", "1680198607123", ("98", "NC")),
+        ("98", "1700198603123", ("98", "PF")),
+        ("98", "1700198608123", ("98", "")),
+        ("98", "1700198609123", ("98", "WF")),
+        ("98", "1900198611123", ("98", "WF")),
+        # Le lieu d'abord, le NIR quand le lieu ne suffit pas.
+        ("988", "1800175123123", ("98", "NC")),
+        ("980", "1800199138123", ("99", "MC")),
+        ("99", "1800197409123", ("97", "FR")),
+        ("99", "1800199999123", ("99", "")),
+    ],
+)
+def test_naissance_hors_metropole(departement, nir, attendu):
+    assert naissance_hors_metropole(departement, nir) == attendu

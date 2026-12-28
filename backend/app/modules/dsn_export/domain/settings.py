@@ -106,6 +106,8 @@ class DsnSettings:
             "SIREN de l'émetteur": self.emetteur_siren,
             "NIC de l'émetteur": self.emetteur_nic,
             "raison sociale de l'émetteur": self.emetteur_raison_sociale,
+            "code postal de l'émetteur": self.emetteur_code_postal,
+            "ville de l'émetteur": self.emetteur_ville,
             "nom du contact émetteur": self.contact_emetteur_nom,
             "adresse électronique du contact émetteur": self.contact_emetteur_email,
             "téléphone du contact émetteur": self.contact_emetteur_telephone,
@@ -113,6 +115,9 @@ class DsnSettings:
         absents = [libelle for libelle, valeur in attendus.items() if not valeur]
         if not self.contacts_declaration:
             absents.append("contacts de la déclaration")
+        for libelle, champ in (("nom", "nom"), ("téléphone", "telephone"), ("adresse électronique", "email")):
+            if any(not getattr(contact, champ) for contact in self.contacts_declaration):
+                absents.append(f"{libelle} du contact de la déclaration")
         return absents
 
 
