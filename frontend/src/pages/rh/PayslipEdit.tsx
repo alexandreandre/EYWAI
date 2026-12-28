@@ -691,7 +691,7 @@ export default function PayslipEdit() {
           ) : isRH ? (
             <Button
               type="button"
-              className="bg-sky-600 text-white hover:bg-sky-700"
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
               onClick={demanderValidation}
               disabled={validateBusy || validationBloquee}
               title={

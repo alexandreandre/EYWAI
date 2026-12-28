@@ -239,7 +239,7 @@ export function PayrollEmployeeExplorer({
   const bulletinCount = yearCounts[selectedEmployeeId ?? ''] ?? 0;
 
   const yearControls = selectedEmployeeId ? (
-    <div className="flex flex-wrap items-center gap-2 shrink-0">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <div className="flex items-center gap-2">
         <Label htmlFor="payroll-year-select" className="text-sm whitespace-nowrap">
           Année

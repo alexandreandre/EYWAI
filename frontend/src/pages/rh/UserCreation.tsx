@@ -1075,7 +1075,7 @@ const UserCreation: React.FC = () => {
                                 type="button"
                                 onClick={() => handleCreateNewRoleTemplate(company.company_id)}
                                 disabled={creatingTemplate}
-                                className="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors flex items-center gap-2 disabled:opacity-50 text-sm"
+                                className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors flex items-center gap-2 disabled:opacity-50 text-sm"
                               >
                                 {creatingTemplate ? (
                                   <>
@@ -1157,7 +1157,7 @@ const UserCreation: React.FC = () => {
           <button
             type="submit"
             disabled={loading || enabledCount === 0}
-            className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {loading ? (
               <>

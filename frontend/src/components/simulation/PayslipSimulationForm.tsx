@@ -315,7 +315,7 @@ export const PayslipSimulationForm = forwardRef<PayslipSimulationFormRef, Paysli
           {minimumForGrade && (
             <button
               type="button"
-              className="mt-2 text-sm text-blue-600 hover:text-blue-800 underline"
+              className="mt-2 text-sm text-primary hover:text-primary/80 underline"
               onClick={applyMinimumToBrut}
             >
               Appliquer le minimum conventionnel au salaire brut

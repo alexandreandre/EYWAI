@@ -917,7 +917,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                           </p>
                           <div className="flex items-center gap-3">
                             <label htmlFor="pdf-upload" className="cursor-pointer">
-                              <div className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors">
+                              <div className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors">
                                 <Upload className="h-4 w-4" />
                                 <span>{uploadedFile ? 'Changer le fichier' : 'Choisir un PDF'}</span>
                               </div>
@@ -1059,7 +1059,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                         </p>
                         <div className="flex items-center gap-3">
                           <label htmlFor="id-file-upload" className="cursor-pointer">
-                            <div className="flex items-center gap-2 px-3 py-1.5 bg-purple-600 text-white rounded-md hover:bg-purple-700 transition-colors text-sm">
+                            <div className="flex items-center gap-2 px-3 py-1.5 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors text-sm">
                               <Upload className="h-3 w-3" />
                               <span>{uploadedIdFile ? 'Changer le fichier' : 'Choisir un fichier'}</span>
                             </div>

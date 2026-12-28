@@ -567,7 +567,7 @@ export default function CompanyDetails() {
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <p className="text-sm font-medium text-gray-700">{roleLabel(role)}</p>
                   {isSelected && (
-                    <span className="rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                    <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary-foreground">
                       Filtre actif
                     </span>
                   )}
@@ -652,7 +652,7 @@ export default function CompanyDetails() {
           </div>
           <button
             onClick={() => setShowCreateUserModal(true)}
-            className="flex shrink-0 items-center space-x-2 rounded-lg bg-indigo-600 px-4 py-2 text-white transition-colors hover:bg-indigo-700"
+            className="flex shrink-0 items-center space-x-2 rounded-lg bg-primary px-4 py-2 text-primary-foreground transition-colors hover:bg-primary/90"
           >
             <span>+</span>
             <span>Créer un utilisateur</span>
@@ -856,7 +856,7 @@ export default function CompanyDetails() {
                 <button
                   type="submit"
                   disabled={creatingUser}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {creatingUser ? 'Création en cours...' : 'Créer l\'utilisateur'}
                 </button>
@@ -950,7 +950,7 @@ export default function CompanyDetails() {
                 <button
                   type="submit"
                   disabled={updatingUser}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-6 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {updatingUser ? 'Mise à jour...' : 'Enregistrer'}
                 </button>

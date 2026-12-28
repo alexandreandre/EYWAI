@@ -198,7 +198,7 @@ export function ValiderBulletinsPrets({
     <>
       <Button
         size="sm"
-        className="gap-1.5 bg-sky-600 text-white hover:bg-sky-700"
+        className="gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90"
         disabled={disabled || enCours || rienAValider}
         aria-describedby={raison ? 'valider-bulletins-prets-raison' : undefined}
         onClick={() => {

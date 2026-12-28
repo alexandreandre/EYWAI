@@ -8,60 +8,60 @@ All colors MUST be HSL.
 
 @layer base {
   :root {
-    /* Base colors - Professional HR theme */
-    --background: 0 0% 100%;
-    --foreground: 215 25% 15%;
+    /* Couleurs de Martine, choisies le 03/11/2026 : crème, terre cuite, vert sauge,
+       ambre, brique. Textes à 4,5:1 au moins, cadres des champs à 3:1. Clair seulement.
+       Formes, polices et textes de l'application inchangés. */
+    --background: 33 50% 97%;
+    --foreground: 15 15% 15%;
 
     --card: 0 0% 100%;
-    --card-foreground: 215 25% 15%;
+    --card-foreground: 15 15% 15%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 215 25% 15%;
+    --popover-foreground: 15 15% 15%;
 
-    /* Primary - Professional blue */
-    --primary: 216 87% 35%;
+    /* Action principale : terre cuite */
+    --primary: 18 62% 42%;
     --primary-foreground: 0 0% 100%;
-    --primary-glow: 216 87% 45%;
-    
-    /* Secondary - Soft blue */
-    --secondary: 216 30% 96%;
-    --secondary-foreground: 216 87% 35%;
+    --primary-glow: 18 62% 48%;
 
-    /* Muted colors */
-    --muted: 216 15% 96%;
-    --muted-foreground: 215 15% 45%;
+    --secondary: 30 35% 94%;
+    --secondary-foreground: 15 15% 15%;
 
-    /* Accent - Success green */
-    --accent: 142 76% 36%;
-    --accent-foreground: 0 0% 100%;
-    --accent-glow: 142 76% 46%;
+    --muted: 30 35% 94%;
+    --muted-foreground: 18 8% 40%;
 
-    /* Status colors */
-    --success: 142 76% 36%;
+    /* Survols et sélections : terre cuite pâle */
+    --accent: 18 60% 93%;
+    --accent-foreground: 18 62% 36%;
+    --accent-glow: 18 60% 93%;
+
+    /* États */
+    --success: 145 33% 32%;
     --success-foreground: 0 0% 100%;
-    --warning: 38 92% 50%;
+    --warning: 36 100% 28%;
     --warning-foreground: 0 0% 100%;
-    --danger: 0 84% 60%;
+    --danger: 4 76% 40%;
     --danger-foreground: 0 0% 100%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 4 76% 40%;
     --destructive-foreground: 0 0% 100%;
 
-    /* Borders and inputs */
-    --border: 216 15% 90%;
-    --input: 216 15% 90%;
-    --ring: 216 87% 35%;
+    /* Filets et champs */
+    --border: 30 30% 88%;
+    --input: 28 20% 53%;
+    --ring: 18 62% 42%;
 
-    /* Gradients */
+    /* Dégradés */
     --gradient-primary: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary-glow)));
     --gradient-accent: linear-gradient(135deg, hsl(var(--accent)), hsl(var(--accent-glow)));
     --gradient-subtle: linear-gradient(180deg, hsl(var(--background)), hsl(var(--muted)));
-    --gradient-card: linear-gradient(145deg, hsl(var(--background)), hsl(216 30% 98%));
+    --gradient-card: linear-gradient(145deg, hsl(var(--card)), hsl(33 50% 98%));
 
-    /* Shadows */
-    --shadow-elegant: 0 4px 20px hsl(var(--primary) / 0.1);
-    --shadow-glow: 0 0 30px hsl(var(--primary-glow) / 0.2);
-    --shadow-card: 0 2px 12px hsl(215 25% 15% / 0.08);
+    /* Ombres */
+    --shadow-elegant: 0 4px 20px hsl(18 30% 20% / 0.08);
+    --shadow-glow: 0 0 30px hsl(var(--primary-glow) / 0.15);
+    --shadow-card: 0 2px 12px hsl(18 30% 20% / 0.07);
 
     /* Transitions */
     --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -69,21 +69,14 @@ All colors MUST be HSL.
 
     --radius: 0.5rem;
 
-    --sidebar-background: 0 0% 98%;
-
-    --sidebar-foreground: 240 5.3% 26.1%;
-
-    --sidebar-primary: 240 5.9% 10%;
-
-    --sidebar-primary-foreground: 0 0% 98%;
-
-    --sidebar-accent: 240 4.8% 95.9%;
-
-    --sidebar-accent-foreground: 240 5.9% 10%;
-
-    --sidebar-border: 220 13% 91%;
-
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-background: 30 35% 94%;
+    --sidebar-foreground: 15 10% 30%;
+    --sidebar-primary: 18 62% 42%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 0 0% 100%;
+    --sidebar-accent-foreground: 18 62% 36%;
+    --sidebar-border: 30 30% 86%;
+    --sidebar-ring: 18 62% 42%;
   }
 
   .dark {

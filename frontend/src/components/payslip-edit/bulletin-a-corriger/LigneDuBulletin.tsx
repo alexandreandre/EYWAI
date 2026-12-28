@@ -263,7 +263,7 @@ export default function LigneDuBulletin(props: Props) {
                     <button
                       key={c!.cle}
                       type="button"
-                      className="text-blue-700 underline-offset-2 hover:underline dark:text-blue-300"
+                      className="text-primary underline-offset-2 hover:underline"
                       onClick={() => {
                         setCle(c!.cle);
                         ecrire('', motif, c!.cle);

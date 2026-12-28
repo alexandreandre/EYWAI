@@ -17,7 +17,7 @@ export default function BandeauEtapes({ etape }: { etape: 1 | 2 | 3 }) {
             className={cn(
               'flex items-center gap-2 rounded-md px-3 py-2 text-sm',
               etat === 'faite' && 'bg-green-100 text-green-800 dark:bg-green-950/40 dark:text-green-300',
-              etat === 'en-cours' && 'bg-blue-700 font-semibold text-white',
+              etat === 'en-cours' && 'bg-primary font-semibold text-primary-foreground',
               etat === 'a-venir' && 'bg-muted text-muted-foreground'
             )}
           >

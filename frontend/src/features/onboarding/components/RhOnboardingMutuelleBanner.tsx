@@ -101,7 +101,7 @@ export function RhOnboardingMutuelleBanner({
         <Button
           type="button"
           size="sm"
-          className="shrink-0 gap-1.5 bg-sky-600 hover:bg-sky-700"
+          className="shrink-0 gap-1.5 bg-primary hover:bg-primary/90"
           onClick={onOpenEdit}
         >
           <HeartHandshake className="h-4 w-4" aria-hidden />

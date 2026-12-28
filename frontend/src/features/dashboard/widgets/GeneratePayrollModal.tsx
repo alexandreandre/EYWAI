@@ -465,7 +465,7 @@ export function GeneratePayrollModal({
                   Annuler
                 </Button>
                 <Button
-                  className="bg-cyan-500 hover:bg-cyan-600 text-white"
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground"
                   onClick={startGeneration}
                   disabled={selectedEmployees.size === 0 || !selectedMonth}
                   title={
@@ -587,7 +587,7 @@ export function GeneratePayrollModal({
                     </Button>
                   )}
                   <Button
-                    className="bg-cyan-500 hover:bg-cyan-600 text-white"
+                    className="bg-primary hover:bg-primary/90 text-primary-foreground"
                     onClick={
                       uiPhase === 'done' && errorCount === 0 && onNavigateTo
                         ? handleTermineeSucces

@@ -335,7 +335,7 @@ export function CollectiveAgreementRow({
               <Button
                 size="sm"
                 onClick={onAskQuestion}
-                className="bg-indigo-600 hover:bg-indigo-700"
+                className="bg-primary hover:bg-primary/90"
               >
                 <MessageSquare className="mr-2 h-4 w-4" />
                 Assistant
