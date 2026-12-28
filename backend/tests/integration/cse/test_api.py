@@ -595,7 +595,9 @@ class TestCSEDelegationAPI:
                 "app.modules.cse.api.router.queries.get_delegation_quota",
                 return_value=quota,
             ):
-                response = client.get(f"{PREFIX}/delegation/quota")
+                response = client.get(
+                    f"{PREFIX}/delegation/quota", params={"employee_id": "emp-1"}
+                )
         finally:
             app.dependency_overrides.pop(get_current_user, None)
         assert response.status_code == 200
@@ -611,7 +613,9 @@ class TestCSEDelegationAPI:
                 "app.modules.cse.api.router.queries.get_delegation_hours",
                 return_value=hours,
             ):
-                response = client.get(f"{PREFIX}/delegation/hours")
+                response = client.get(
+                    f"{PREFIX}/delegation/hours", params={"employee_id": "emp-1"}
+                )
         finally:
             app.dependency_overrides.pop(get_current_user, None)
         assert response.status_code == 200
@@ -626,18 +630,67 @@ class TestCSEDelegationAPI:
             with patch(
                 "app.modules.cse.api.router.commands.create_delegation_hour",
                 return_value=created,
-            ):
+            ) as creer:
                 response = client.post(
                     f"{PREFIX}/delegation/hours",
                     json={
+                        "employee_id": "emp-1",
                         "date": "2024-03-15",
                         "duration_hours": 2.0,
-                        "reason": "Réunion CSE",
+                        "reason": "Visite d'atelier",
                     },
                 )
         finally:
             app.dependency_overrides.pop(get_current_user, None)
         assert response.status_code == 201
+        assert creer.call_args.kwargs["employee_id"] == "emp-1"
+
+    def test_heure_hors_mandat_refusee_avec_sa_phrase(self, client: TestClient):
+        from app.core.security import get_current_user
+        from app.modules.cse.domain.exceptions import DelegationValidationError
+
+        app.dependency_overrides[get_current_user] = lambda: _make_rh_user()
+        try:
+            with patch(
+                "app.modules.cse.api.router.commands.create_delegation_hour",
+                side_effect=DelegationValidationError("Pas de mandat ce jour-là."),
+            ):
+                response = client.post(
+                    f"{PREFIX}/delegation/hours",
+                    json={
+                        "employee_id": "emp-1",
+                        "date": "2024-03-15",
+                        "duration_hours": 2.0,
+                        "reason": "Visite d'atelier",
+                    },
+                )
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+        assert response.status_code == 400
+        assert "Pas de mandat ce jour-là." in response.text
+
+    @pytest.mark.parametrize("objet", ["hours", "transfers"])
+    def test_elu_ne_supprime_que_ses_lignes(self, client: TestClient, objet):
+        from app.core.security import get_current_user
+
+        commande = {"hours": "delete_delegation_hour"}.get(
+            objet, "delete_delegation_transfer"
+        )
+        for user, limite in ((_make_rh_user(), None), (_make_employee_user(), "emp-9")):
+            app.dependency_overrides[get_current_user] = lambda user=user: user
+            try:
+                with (
+                    patch(f"app.modules.cse.api.router.commands.{commande}") as suppr,
+                    patch(
+                        "app.modules.cse.api.router._scoped_employee_id_for_current_user",
+                        return_value="emp-9",
+                    ),
+                ):
+                    response = client.delete(f"{PREFIX}/delegation/{objet}/x-1")
+            finally:
+                app.dependency_overrides.pop(get_current_user, None)
+            assert response.status_code == 204
+            suppr.assert_called_once_with(TEST_COMPANY_ID, "x-1", limite)
 
     def test_get_delegation_summary_200(self, client: TestClient):
         from app.core.security import get_current_user

@@ -115,6 +115,15 @@ def export_elected_members(members: List[Dict[str, Any]]) -> bytes:
     return generate_xlsx(data, headers, "Base élus CSE")
 
 
+LIBELLES_ROLE = {
+    "titulaire": "Titulaire",
+    "suppleant": "Suppléant",
+    "secretaire": "Secrétaire",
+    "tresorier": "Trésorier",
+    "autre": "Autre",
+}
+
+
 def export_delegation_hours(
     hours: List[Dict[str, Any]], summary: List[Dict[str, Any]]
 ) -> bytes:
@@ -128,14 +137,16 @@ def export_delegation_hours(
     headers_summary = [
         "Élu",
         "Rôle",
-        "Crédit base (h)",
-        "Reporté dispo (h)",
-        "Mutualisé reçu (h)",
-        "Plafond mensuel (h)",
+        "Crédit du mois (h)",
+        "Report disponible (h)",
+        "Reçu d'un élu (h)",
+        "Cédé à un élu (h)",
+        "Maximum du mois (h)",
         "Disponible (h)",
-        "Consommé (h)",
-        "Restant (h)",
+        "Pris (h)",
+        "Reste (h)",
         "Dépassement (h)",
+        "En plus du crédit (h)",
         "Période",
     ]
     header_fill = PatternFill(
@@ -153,25 +164,27 @@ def export_delegation_hours(
             column=1,
             value=f"{item.get('first_name', '')} {item.get('last_name', '')}",
         )
-        ws_summary.cell(
-            row=row_idx, column=2, value=item.get("role", "")
-        )
-        ws_summary.cell(
-            row=row_idx, column=3, value=item.get("credit_base", item.get("quota_hours_per_month", 0))
-        )
-        ws_summary.cell(row=row_idx, column=4, value=item.get("reported_available", 0))
-        ws_summary.cell(row=row_idx, column=5, value=item.get("transfers_in", 0))
-        ws_summary.cell(row=row_idx, column=6, value=item.get("monthly_cap", 0))
-        ws_summary.cell(row=row_idx, column=7, value=item.get("available_hours", 0))
-        ws_summary.cell(row=row_idx, column=8, value=item.get("consumed_hours", 0))
-        ws_summary.cell(row=row_idx, column=9, value=item.get("remaining_hours", 0))
-        ws_summary.cell(row=row_idx, column=10, value=item.get("overrun_hours", 0))
+        valeurs = [
+            LIBELLES_ROLE.get(item.get("role") or "", ""),
+            item.get("credit_base", item.get("quota_hours_per_month", 0)),
+            item.get("reported_available", 0),
+            item.get("transfers_in", 0),
+            item.get("transfers_out", 0),
+            item.get("monthly_cap", 0),
+            item.get("available_hours", 0),
+            item.get("consumed_hours", 0),
+            item.get("remaining_hours", 0),
+            item.get("overrun_hours", 0),
+            item.get("exceptional_hours", 0),
+        ]
+        for col_idx, valeur in enumerate(valeurs, start=2):
+            ws_summary.cell(row=row_idx, column=col_idx, value=valeur)
         period_start = item.get("period_start")
         period_end = item.get("period_end")
         if period_start and period_end:
             ws_summary.cell(
                 row=row_idx,
-                column=11,
+                column=len(headers_summary),
                 value=f"{_formater_date(period_start)} - {_formater_date(period_end)}",
             )
     for col_idx in range(1, len(headers_summary) + 1):
@@ -190,7 +203,7 @@ def export_delegation_hours(
             ws_summary.cell(row=1, column=col_idx).column_letter
         ].width = min(max_length + 2, 50)
     ws_detail = wb.create_sheet("Détail heures")
-    headers_detail = ["Date", "Élu", "Durée (h)", "Source", "Motif", "Réunion associée"]
+    headers_detail = ["Date", "Élu", "Durée (h)", "Origine", "Motif", "Réunion associée"]
     for col_idx, header in enumerate(headers_detail, start=1):
         cell = ws_detail.cell(row=1, column=col_idx, value=header)
         cell.fill = header_fill
@@ -204,7 +217,13 @@ def export_delegation_hours(
             value=f"{hour.get('first_name', '')} {hour.get('last_name', '')}",
         )
         ws_detail.cell(row=row_idx, column=3, value=hour.get("duration_hours", 0))
-        ws_detail.cell(row=row_idx, column=4, value=hour.get("source", "propre"))
+        ws_detail.cell(
+            row=row_idx,
+            column=4,
+            value="En plus du crédit"
+            if hour.get("source") == "exceptionnelle"
+            else "Crédit",
+        )
         ws_detail.cell(row=row_idx, column=5, value=hour.get("reason", ""))
         ws_detail.cell(row=row_idx, column=6, value=hour.get("meeting_title", ""))
     for col_idx in range(1, len(headers_detail) + 1):

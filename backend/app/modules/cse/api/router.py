@@ -126,6 +126,13 @@ def _scoped_employee_id_for_current_user(user: User) -> str:
     return employee_id
 
 
+def _employee_id_pour_rh(user: User, employee_id: Optional[str]) -> str:
+    """L'élu choisi par la RH, sinon sa propre fiche (RH également élue)."""
+    return (
+        employee_id or _resolve_employee_id_for_current_user(user) or str(user.id)
+    )
+
+
 def _require_elected_or_rh(
     current_user: User, company_id: str, employee_id: Optional[str] = None
 ) -> None:
@@ -465,7 +472,7 @@ def get_delegation_quota_endpoint(
     company_id = _get_company_id(current_user)
     queries.check_module_active(company_id)
     if _is_rh(current_user):
-        target_employee_id = employee_id or str(current_user.id)
+        target_employee_id = _employee_id_pour_rh(current_user, employee_id)
     else:
         target_employee_id = _scoped_employee_id_for_current_user(current_user)
         _require_elected_or_rh(current_user, company_id, target_employee_id)
@@ -483,7 +490,7 @@ def get_delegation_hours_endpoint(
     company_id = _get_company_id(current_user)
     queries.check_module_active(company_id)
     if _is_rh(current_user):
-        target_employee_id = employee_id or str(current_user.id)
+        target_employee_id = _employee_id_pour_rh(current_user, employee_id)
     else:
         target_employee_id = _scoped_employee_id_for_current_user(current_user)
         _require_elected_or_rh(current_user, company_id, target_employee_id)
@@ -503,7 +510,7 @@ def create_delegation_hour_endpoint(
     company_id = _get_company_id(current_user)
     queries.check_module_active(company_id)
     if _is_rh(current_user):
-        target_employee_id = body.employee_id or str(current_user.id)
+        target_employee_id = _employee_id_pour_rh(current_user, body.employee_id)
     else:
         scoped = _scoped_employee_id_for_current_user(current_user)
         if body.employee_id and body.employee_id != scoped:
@@ -513,12 +520,35 @@ def create_delegation_hour_endpoint(
             )
         target_employee_id = scoped
         _require_elected_or_rh(current_user, company_id, target_employee_id)
-    return commands.create_delegation_hour(
-        company_id=company_id,
-        employee_id=target_employee_id,
-        data=body,
-        created_by=str(current_user.id),
+    try:
+        return commands.create_delegation_hour(
+            company_id=company_id,
+            employee_id=target_employee_id,
+            data=body,
+            created_by=str(current_user.id),
+        )
+    except (DelegationNotFoundError, DelegationValidationError) as exc:
+        _map_delegation_app_errors(exc)
+
+
+@router.delete("/delegation/hours/{hour_id}", status_code=204)
+def delete_delegation_hour_endpoint(
+    hour_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Supprime une heure mal saisie. RH : toutes ; élu : les siennes."""
+    company_id = _get_company_id(current_user)
+    queries.check_module_active(company_id)
+    own_only = (
+        None
+        if _is_rh(current_user)
+        else _scoped_employee_id_for_current_user(current_user)
     )
+    try:
+        commands.delete_delegation_hour(company_id, hour_id, own_only)
+    except (DelegationNotFoundError, DelegationValidationError) as exc:
+        _map_delegation_app_errors(exc)
+    return Response(status_code=204)
 
 
 @router.get("/delegation/summary", response_model=List[DelegationSummary])
@@ -583,7 +613,7 @@ def get_delegation_credit_endpoint(
     company_id = _get_company_id(current_user)
     queries.check_module_active(company_id)
     if _is_rh(current_user):
-        target_employee_id = employee_id or str(current_user.id)
+        target_employee_id = _employee_id_pour_rh(current_user, employee_id)
     else:
         target_employee_id = _scoped_employee_id_for_current_user(current_user)
         _require_elected_or_rh(current_user, company_id, target_employee_id)
@@ -630,6 +660,26 @@ def create_delegation_transfer_endpoint(
         )
     except (DelegationNotFoundError, DelegationValidationError) as exc:
         _map_delegation_app_errors(exc)
+
+
+@router.delete("/delegation/transfers/{transfer_id}", status_code=204)
+def delete_delegation_transfer_endpoint(
+    transfer_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    """Supprime une répartition d'heures. RH : toutes ; élu : ce qu'il a cédé."""
+    company_id = _get_company_id(current_user)
+    queries.check_module_active(company_id)
+    own_only = (
+        None
+        if _is_rh(current_user)
+        else _scoped_employee_id_for_current_user(current_user)
+    )
+    try:
+        commands.delete_delegation_transfer(company_id, transfer_id, own_only)
+    except (DelegationNotFoundError, DelegationValidationError) as exc:
+        _map_delegation_app_errors(exc)
+    return Response(status_code=204)
 
 
 @router.get("/delegation/requests", response_model=List[DelegationRequestRead])

@@ -362,12 +362,11 @@ def _build_cse(company_id: str) -> CseAnalytics:
     consumed = 0.0
     quota = 0.0
     for row in summary:
-        remaining = float(getattr(row, "remaining_hours", 0) or 0)
         consumed_h = float(getattr(row, "consumed_hours", 0) or 0)
         quota_h = float(getattr(row, "quota_hours_per_month", 0) or 0)
         consumed += consumed_h
         quota += quota_h
-        if remaining < 0:
+        if getattr(row, "is_over_limit", False):
             over_quota += 1
 
     meetings = cse_queries.get_meetings(company_id, status="a_venir")

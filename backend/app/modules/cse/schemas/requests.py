@@ -137,8 +137,6 @@ class DelegationConfigUpdate(BaseModel):
 
     reference_headcount: Optional[int] = Field(None, ge=0)
     reference_date: Optional[date_type] = None
-    report_enabled: Optional[bool] = None
-    mutualisation_enabled: Optional[bool] = None
     initialize_from_current_headcount: bool = False
 
 

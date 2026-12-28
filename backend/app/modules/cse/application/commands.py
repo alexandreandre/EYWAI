@@ -100,6 +100,24 @@ def create_delegation_transfer(company_id: str, data: Any, created_by: str) -> A
     return delegation_service.create_delegation_transfer(company_id, data, created_by)
 
 
+def delete_delegation_hour(
+    company_id: str, hour_id: str, employee_id: Any = None
+) -> None:
+    from app.modules.cse.application import delegation_service
+
+    delegation_service.delete_delegation_hour(company_id, hour_id, employee_id)
+
+
+def delete_delegation_transfer(
+    company_id: str, transfer_id: str, from_employee_id: Any = None
+) -> None:
+    from app.modules.cse.application import delegation_service
+
+    delegation_service.delete_delegation_transfer(
+        company_id, transfer_id, from_employee_id
+    )
+
+
 def create_delegation_request(company_id: str, data: Any, created_by: str) -> Any:
     from app.modules.cse.application import delegation_service
 
