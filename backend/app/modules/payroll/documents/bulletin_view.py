@@ -13,6 +13,7 @@ import re
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
+from app.modules.payroll.documents.absences_payees import CLE_ABSENCES_PAYEES, libelle_de_l_absence
 from app.modules.payroll.domain.report_nap_negatif import (
     CLE_BULLETIN as CLE_REPORTS_NAP_NEGATIF,
 )
@@ -935,16 +936,33 @@ def mention_heures_sup_declarees(bulletin: Dict[str, Any]) -> Optional[str]:
     )
 
 
-def mention_volume_du_forfait(bulletin: Dict[str, Any]) -> Optional[str]:
-    """C. trav. R3243-1, 5° a) : « La nature et le volume du forfait ».
+_SALAIRE_AU_FORFAIT = "Salaire de base (forfait jour)"
+
+
+def _avec_le_volume_du_forfait(bulletin: Dict[str, Any], detail: Dict[str, Any]) -> Dict[str, Any]:
+    """« Salaire de base (forfait 216 jours par an) » : C. trav. R3243-1, 5° a),
+    « la nature et le volume du forfait », sur la ligne du salaire et non plus
+    sur une ligne en dessous (retour du 28/12/2026). Seul l'imprimé change : le
+    libellé enregistré, que lisent les exports, reste le même.
 
     Un bulletin calculé avant que le volume soit relevé n'a pas la clé : rien
     n'est inventé pour lui.
     """
     jours = bulletin.get("forfait_jours_annuel")
-    if not jours:
-        return None
-    return f"Forfait annuel en jours : {float(jours):g} jours par an".replace(".", ",")
+    libelle = str(detail.get("libelle") or "")
+    if not jours or not libelle.startswith(_SALAIRE_AU_FORFAIT):
+        return detail
+    volume = f"Salaire de base (forfait {_jours_fr(jours)} jours par an)"
+    return {**detail, "libelle": volume + libelle[len(_SALAIRE_AU_FORFAIT):]}
+
+
+def _lignes_des_absences_payees(bulletin: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """RTT, récupération, repos… : un jour par ligne, sa date et sa nature, sans montant."""
+    return [
+        _ligne("note", libelle_de_l_absence(absence))
+        for absence in bulletin.get(CLE_ABSENCES_PAYEES) or []
+        if isinstance(absence, dict)
+    ]
 
 
 def _mention_sous_la_ligne(bulletin: Dict[str, Any], detail: Dict[str, Any]) -> Optional[str]:
@@ -1113,16 +1131,13 @@ def construire_lignes(bulletin: Dict[str, Any]) -> List[Dict[str, Any]]:
                     lignes.append(_ligne_brut({k: v for k, v in detail.items() if k != "_periodes"}))
                     lignes.append(_ligne("note", str(detail["_periodes"])))
                     continue
-                lignes.append(_ligne_brut(detail))
+                lignes.append(_ligne_brut(_avec_le_volume_du_forfait(bulletin, detail)))
                 for plage in _plages_d_activite_partielle(bulletin, detail):
                     lignes.append(_ligne("note", plage))
                 mention = _mention_sous_la_ligne(bulletin, detail)
                 if mention:
                     lignes.append(_ligne("note", mention))
-                if str(detail.get("libelle") or "").startswith("Salaire de base (forfait jour)"):
-                    volume = mention_volume_du_forfait(bulletin)
-                    if volume:
-                        lignes.append(_ligne("note", volume))
+    lignes.extend(_lignes_des_absences_payees(bulletin))
 
     # La règle retenue pour les congés (`arbitrage_conges`) et la compensation
     # entre semaines (`compensation_semaines`) ne s'impriment pas : aucune n'est

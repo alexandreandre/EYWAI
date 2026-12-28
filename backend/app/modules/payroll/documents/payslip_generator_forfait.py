@@ -61,6 +61,7 @@ from app.modules.payroll.documents.bac_a_sable import (
     cumuls_de_depart,
     saisies_du_mois,
 )
+from app.modules.payroll.documents.absences_payees import CLE_ABSENCES_PAYEES, lire_absences_payees
 from app.modules.payroll.documents.pdf_du_bulletin import (
     PdfNonImprime,
     exiger_le_pdf_imprime,
@@ -429,6 +430,12 @@ def process_payslip_generation_forfait(
         )
 
         saisies_data = {"periode": {"mois": month, "annee": year}, "primes": []}
+        # RTT, récupérations… : payés, sans ligne du moteur ; le bulletin les dit un par un.
+        absences_payees = lire_absences_payees(
+            supabase, employee_id, planned_data_all_months, absences_rows, year, month
+        )
+        if absences_payees:
+            saisies_data[CLE_ABSENCES_PAYEES] = absences_payees
         # Suspensions non indemnisées validées (sans solde, congé parental…) : le
         # moteur en tire la mutuelle du mois (métallurgie, annexe 9, art. 9.2.b).
         suspensions = periodes_de_suspension(absences_rows)

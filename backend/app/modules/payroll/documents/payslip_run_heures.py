@@ -1889,11 +1889,13 @@ def run_payslip_generation_heures(
             chemin_cumuls_mis_a_jour.read_text(encoding="utf-8")
         )
 
+    from app.modules.payroll.documents.absences_payees import CLE_ABSENCES_PAYEES
     from app.modules.payroll.documents.bulletin_view import construire_vue_bulletin
     from app.modules.payroll.domain.report_nap_negatif import CLE_BULLETIN
 
-    if saisie_du_mois.get(CLE_BULLETIN):
-        bulletin_final[CLE_BULLETIN] = saisie_du_mois[CLE_BULLETIN]
+    for cle in (CLE_BULLETIN, CLE_ABSENCES_PAYEES):
+        if saisie_du_mois.get(cle):
+            bulletin_final[cle] = saisie_du_mois[cle]
 
     # En bac à sable, pas d'impression : le PDF serait jeté sans être lu, et
     # il coûtait la moitié d'un essai du brut d'une prime (lot 31).

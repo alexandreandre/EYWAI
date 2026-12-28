@@ -952,22 +952,27 @@ class TestMentionsSansConvention:
         assert vue["identite"]["coefficient"] == "A"
         assert "métallurgie" in vue["pied"]["convention_collective"]
 
-    def test_volume_du_forfait_sous_la_ligne(self):
+    def test_volume_du_forfait_dans_la_ligne_du_salaire(self):
+        """R3243-1, 5° a) ; retour du 28/12/2026 : plus de ligne en dessous."""
         bulletin = bulletin_minimal()
         bulletin["calcul_du_brut"] = [
             {"libelle": "Salaire de base (forfait jour)", "gain": 3000.0, "quantite": None, "taux": None, "perte": None}
         ]
         bulletin["forfait_jours_annuel"] = 218.0
-        notes = [l["libelle"] for l in construire_vue_bulletin(bulletin)["lignes"] if l["type"] == "note"]
-        assert "Forfait annuel en jours : 218 jours par an" in notes
+        lignes = construire_vue_bulletin(bulletin)["lignes"]
+        assert lignes[0]["libelle"] == "Salaire de base (forfait 218 jours par an)"
+        assert lignes[0]["montant_salarial"] == 3000.0
+        assert not any("orfait" in l["libelle"] for l in lignes[1:])
+        assert bulletin["calcul_du_brut"][0]["libelle"] == "Salaire de base (forfait jour)"
 
     def test_forfait_sans_volume_rien_n_est_invente(self):
         bulletin = bulletin_minimal()
         bulletin["calcul_du_brut"] = [
             {"libelle": "Salaire de base (forfait jour)", "gain": 3000.0, "quantite": None, "taux": None, "perte": None}
         ]
-        notes = [l["libelle"] for l in construire_vue_bulletin(bulletin)["lignes"] if l["type"] == "note"]
-        assert not any("Forfait annuel" in n for n in notes)
+        lignes = construire_vue_bulletin(bulletin)["lignes"]
+        assert lignes[0]["libelle"] == "Salaire de base (forfait jour)"
+        assert not any("par an" in l["libelle"] for l in lignes)
 
 
 class TestDroitARepos:
