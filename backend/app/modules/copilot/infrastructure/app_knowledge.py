@@ -203,10 +203,10 @@ Le menu « Martine Paie » range ces écrans dans l'ordre du parcours :
      (sync bulletins, import des décomptes CPAM et des virements reçus,
      justification des écarts, clôture du mois, export audit Excel).
   ④ Temps de travail & HS → hub unique avec deux vues : (1) « Compteur récup »,
-     ouvert en premier, et (2) « Plafond annuel » (contingent COR / pilotage,
-     alertes, repos compensateurs). Le compteur suit le compte
-     d'heures (annualisation semaines hautes/basses, franchise HS, crédits
-     différés, récupérations, soldes par salarié). Paramétrage dans Mon Entreprise
+     ouvert en premier : compte d'heures (annualisation semaines hautes/basses,
+     franchise HS, crédits différés, récupérations, soldes par salarié) ;
+     (2) plafond annuel (contingent COR / pilotage, alertes, repos
+     compensateurs). Paramétrage dans Mon Entreprise
      → onglet Paie → section Temps de travail (preset métallurgie : 37/32 h +
      franchise 14 h HS/mois).
   ⑤ Suivi CET → valider les dépôts/retraits compte épargne-temps (HS, CP),
