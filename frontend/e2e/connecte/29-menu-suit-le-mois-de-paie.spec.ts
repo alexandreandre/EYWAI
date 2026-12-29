@@ -5,8 +5,9 @@ import { API_URL } from '../helpers/env';
 
 /**
  * Retour du 26/11 (LEWIS) : Elsa fait la paie d'octobre, le menu comptait
- * « Calendrier · novembre ». Le mois choisi dans « Générer la Paie » est
- * retenu pour la société : le menu le suit, la fenêtre s'y rouvre.
+ * novembre. Le mois choisi dans « Générer la Paie » est retenu pour la société :
+ * le menu le suit (mois dans l'infobulle du lien depuis le 28/12), la fenêtre
+ * s'y rouvre.
  * Lecture seule : rien n'est généré.
  */
 async function entetes(page: Page) {
@@ -42,16 +43,13 @@ test('le mois choisi pour la paie de LEWIS est suivi par le menu', async ({ page
   await page.getByRole('option', { name: /octobre 2026/i }).click();
   await expect(page.locator('#month-select')).toContainText(/octobre 2026/i);
 
-  // Le menu ne compte plus novembre : « Calendrier · octobre » s'il reste des
-  // calendriers d'octobre à saisir, « Calendrier » seul sinon. La fenêtre
-  // « Générer la Paie » rend le menu aria-hidden : includeHidden pour le lire,
-  // sinon l'absence de « novembre » serait vraie par construction.
+  // Le menu ne compte plus novembre : l'infobulle nomme octobre s'il reste des
+  // calendriers d'octobre à saisir, rien sinon. La fenêtre « Générer la Paie »
+  // rend le menu aria-hidden : includeHidden pour lire le lien.
   await expect(page.getByRole('link', { name: /^Calendrier/, includeHidden: true }).first()).toBeVisible({
     timeout: 45_000,
   });
-  await expect(page.getByRole('link', { name: /Calendrier · novembre/i, includeHidden: true })).toHaveCount(0, {
-    timeout: 120_000,
-  });
+  await expect(page.locator('a[href="/schedules"][title*="novembre"]')).toHaveCount(0, { timeout: 120_000 });
 
   // Consulter septembre sur la page Paie ne change pas la paie en cours.
   await page.goto('/payroll?view=month&month=2026-09');

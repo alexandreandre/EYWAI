@@ -5,7 +5,16 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+### Modifié
+- Menu « Martine Gestion » : le calendrier n'y est plus, il vit dans « Martine Paie ». « Entretiens » et « Formation & talents » ne font plus qu'une entrée, « Formation & Entretiens ». Les noms s'affichent en entier, sans « … ».
+- Menu « Martine Paie » : le mois n'est plus écrit à côté de « Calendrier » ; il se lit en passant la souris dessus.
+- « Exporter la paie » s'appelle « Déclarer, payer, exporter ».
+- Temps de travail & HS : « Compteur récup » passe devant et s'ouvre en premier, les onglets ont la même taille.
+- Collaborateurs : les personnes parties sont en bas de la liste.
+- Note jaune « Choix de la société » : elle dit la date et l'écrit qui manque au dossier, sans nommer qui l'a demandé.
+
 ### Corrigé
+- Formation & Entretiens : un sous-onglet (Catalogue, Budget, Obligations légales, Compétences…) s'ouvre. Avant, chaque clic ramenait à « Pilotage ».
 - Fiche d'un apprenti : l'enregistrer n'efface plus la date de fin de son contrat. Avant, elle disparaissait à chaque enregistrement, et le bulletin de son dernier mois pouvait compter le mois entier.
 - Fiche d'un contrat de professionnalisation : la date de fin du contrat s'y saisit, à la création comme à la modification. La DSN la réclame.
 - Changer le type d'un contrat sur la fiche : la date de fin reste quand le nouveau type en a une, et part quand il n'en a pas. À la création, une date saisie avant de repasser en CDI ne part plus.

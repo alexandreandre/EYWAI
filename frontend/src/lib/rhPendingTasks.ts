@@ -443,18 +443,11 @@ export function rhPendingTasksToSidebarCounts(
 }
 
 /**
- * Lien « Calendrier » du menu : quand sa pastille rouge compte des calendriers,
- * le libellé nomme le mois compté (« Calendrier · novembre ») et l'infobulle
- * le dit en clair. Sans calendrier à saisir, le libellé reste tel quel.
+ * Infobulle du lien « Calendrier » : le mois que compte sa pastille rouge. Le
+ * libellé, lui, reste « Calendrier » : le mois à côté le tronquait (retour
+ * d'Elsa du 28/12/2026). Rien sans calendrier à saisir.
  */
-export function lienCalendrierDuMois(
-  titre: string,
-  count: number,
-  mois?: number,
-): { title: string; tooltip?: string } {
-  if (count <= 0 || !mois || !nomDuMois(mois)) return { title: titre };
-  return {
-    title: `${titre} · ${nomDuMois(mois)}`,
-    tooltip: `${count} calendrier${count > 1 ? 's' : ''} ${duMois(mois)} à saisir`,
-  };
+export function infobulleCalendriers(count: number, mois?: number): string | undefined {
+  if (count <= 0 || !mois || !nomDuMois(mois)) return undefined;
+  return `${count} calendrier${count > 1 ? 's' : ''} ${duMois(mois)} à saisir`;
 }

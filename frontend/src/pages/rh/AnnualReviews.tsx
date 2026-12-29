@@ -3,7 +3,8 @@
 
 import { RhPageHeader } from '@/components/layout';
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { useSearchParamsAvecAncre } from "@/hooks/useSearchParamsAvecAncre";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -168,7 +169,7 @@ export default function AnnualReviews({
 }: AnnualReviewsProps = {}) {
   const { toast } = useToast();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsAvecAncre();
   const queryClient = useQueryClient();
   const { activeCompany } = useCompany();
   const activeCompanyId = activeCompany?.company_id ?? "";

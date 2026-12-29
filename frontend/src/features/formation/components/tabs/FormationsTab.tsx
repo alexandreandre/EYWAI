@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useSearchParamsAvecAncre } from "@/hooks/useSearchParamsAvecAncre";
 import CatalogueTab from "@/features/formation/components/tabs/CatalogueTab";
 import BudgetTab from "@/features/formation/components/tabs/BudgetTab";
 import FormationEvaluationsRhSection from "@/pages/rh/formation/FormationEvaluationsRhSection";
@@ -20,7 +20,7 @@ export type FormationsTabProps = {
 };
 
 export default function FormationsTab({ initialSub }: FormationsTabProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsAvecAncre();
   const subParam = searchParams.get("sub") as FormationsSub | null;
 
   const resolveInitial = (): FormationsSub => {

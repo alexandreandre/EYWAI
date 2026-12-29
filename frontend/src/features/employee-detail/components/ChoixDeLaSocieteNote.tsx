@@ -20,14 +20,15 @@ type Props = {
   employee: Employee;
   /** RH qui peut modifier la fiche : ajouter ou retirer une note. */
   canEdit: boolean;
-  /** Nom posé sur une note ajoutée (« Dit par … »). */
+  /** Qui ajoute la note : gardé en base, pas affiché. */
   auteur: string;
   onEmployeeUpdated: (employee: Employee) => void;
 };
 
 /**
- * Note jaune permanente des choix de la société hors cadre légal (lot BP, 26/12/2026) :
- * Martine applique le choix, la fiche le dit, le bulletin n'en dit rien.
+ * Note jaune permanente des choix de la société (lot BP, 26/12/2026) : Martine applique
+ * le choix, la fiche dit lequel et quel écrit manque, le bulletin n'en dit rien.
+ * Mots neutres et date seule à l'écran (retour d'Elsa du 28/12/2026).
  * Sans note : rien pour un lecteur, une ligne discrète pour la RH.
  */
 export function ChoixDeLaSocieteNote({ employeeId, employee, canEdit, auteur, onEmployeeUpdated }: Props) {
@@ -68,7 +69,7 @@ export function ChoixDeLaSocieteNote({ employeeId, employee, canEdit, auteur, on
         Choix de la société
       </div>
       <p className="mt-0.5 text-xs text-yellow-900/80">
-        Hors cadre légal : Martine l&apos;applique, rien n&apos;apparaît sur le bulletin.
+        Martine applique ce choix. L&apos;accord ou l&apos;avenant écrit reste à verser au dossier.
       </p>
       {notes.length > 0 ? (
         <ul className="mt-2 space-y-1.5">
