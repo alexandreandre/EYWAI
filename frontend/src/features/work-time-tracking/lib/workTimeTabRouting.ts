@@ -1,8 +1,9 @@
-export const WORK_TIME_TABS = ['contingent', 'compte-heures', 'activite-partielle'] as const;
+export const WORK_TIME_TABS = ['compte-heures', 'contingent', 'activite-partielle'] as const;
 
 export type WorkTimeTab = (typeof WORK_TIME_TABS)[number];
 
-export const DEFAULT_WORK_TIME_TAB: WorkTimeTab = 'contingent';
+/** « Compteur récup » d'abord : c'est l'onglet le plus utilisé (Elsa, 28/12/2026). */
+export const DEFAULT_WORK_TIME_TAB: WorkTimeTab = 'compte-heures';
 
 export function isWorkTimeTab(value: string | null | undefined): value is WorkTimeTab {
   return WORK_TIME_TABS.includes(value as WorkTimeTab);

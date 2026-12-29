@@ -146,7 +146,7 @@ export default function FormationPage() {
   return (
     <div className="space-y-6">
       <RhPageHeader
-        title="Formation & Talents"
+        title="Formation & Entretiens"
         description="Piloter formations, conformité et entretiens."
       />
 

@@ -703,7 +703,7 @@ export default function EmployeeDetail() {
         />
       )}
 
-      {/* Choix de la société hors cadre légal : note jaune permanente, rien au bulletin. */}
+      {/* Choix de la société : note jaune permanente, rien au bulletin. */}
       {employeeId && employee && (
         <ChoixDeLaSocieteNote
           employeeId={employeeId}

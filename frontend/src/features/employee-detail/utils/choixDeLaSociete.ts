@@ -1,5 +1,5 @@
 /**
- * Choix de la société hors cadre légal (lot BP, décision du 26/12/2026) : Martine
+ * Choix de la société (lot BP, décision du 26/12/2026) : Martine
  * applique le choix, la fiche le garde en note jaune permanente, le bulletin n'en
  * dit rien. Rangé dans `specificites_paie.choix_societe` (liste remplacée en entier
  * à chaque enregistrement).
@@ -24,14 +24,13 @@ function dateFr(iso: string): string {
   return a && m && j ? `${j}/${m}/${a}` : iso;
 }
 
-/** « Dit par Elsa André le 26/12/2026 » ; vide sans auteur ni date. */
+/**
+ * « Noté le 26/12/2026 » ; vide sans date. L'auteur (`dit_par`) reste enregistré
+ * mais ne s'affiche plus (retour d'Elsa du 28/12/2026).
+ */
 export function origineDuChoix(choix: ChoixDeLaSociete): string {
-  const qui = choix.dit_par?.trim();
-  const quand = choix.le?.trim() ? dateFr(choix.le.trim()) : '';
-  if (qui && quand) return `Dit par ${qui} le ${quand}`;
-  if (qui) return `Dit par ${qui}`;
-  if (quand) return `Noté le ${quand}`;
-  return '';
+  const quand = choix.le?.trim();
+  return quand ? `Noté le ${dateFr(quand)}` : '';
 }
 
 export function ajouterUnChoix(

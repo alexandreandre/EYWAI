@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useSearchParamsAvecAncre } from "@/hooks/useSearchParamsAvecAncre";
 import ObjectivesTab from "@/features/formation/components/tabs/ObjectivesTab";
 import CompetencesTab from "@/features/formation/components/tabs/CompetencesTab";
 import type { FormationLegacySub } from "@/pages/rh/formation/formationTabRouting";
@@ -18,7 +18,7 @@ export type DeveloppementTabProps = {
 };
 
 export default function DeveloppementTab({ initialSub }: DeveloppementTabProps) {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParamsAvecAncre();
   const subParam = searchParams.get("sub") as DeveloppementSub | null;
 
   const resolveInitial = (): DeveloppementSub => {

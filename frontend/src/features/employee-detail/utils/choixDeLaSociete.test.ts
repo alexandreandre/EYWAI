@@ -16,8 +16,9 @@ describe('choix de la société sur la fiche', () => {
     expect(choixDeLaSociete(undefined)).toEqual([]);
   });
 
-  it("dit qui l'a décidé et quand", () => {
-    expect(origineDuChoix({ texte: 'x', dit_par: 'Elsa', le: '2026-12-26' })).toBe('Dit par Elsa le 26/12/2026');
+  it("dit quand, sans nommer l'auteur à l'écran (28/12)", () => {
+    expect(origineDuChoix({ texte: 'x', dit_par: 'Camille', le: '2026-12-26' })).toBe('Noté le 26/12/2026');
+    expect(origineDuChoix({ texte: 'x', dit_par: 'Camille' })).toBe('');
     expect(origineDuChoix({ texte: 'x' })).toBe('');
   });
 

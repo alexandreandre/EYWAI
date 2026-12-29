@@ -23,7 +23,6 @@ import {
   CalendarClock,
   FileCheck,
   FileText,
-  MessageSquare,
   Scale,
   Wallet,
   Landmark,
@@ -96,7 +95,7 @@ import { NotificationBell } from "@/components/NotificationBell";
 import { VersionDuSite } from "@/components/VersionDuSite";
 import type { LucideIcon } from "lucide-react";
 import { ALT_LOGO_MARTINE, LOGO_MARTINE } from '@/lib/logoMartine';
-import { lienCalendrierDuMois } from '@/lib/rhPendingTasks';
+import { infobulleCalendriers } from '@/lib/rhPendingTasks';
 
 type SidebarLinkItem = {
   title: string;
@@ -113,7 +112,7 @@ type SidebarLinkGroup = {
   workflow?: boolean;
 };
 
-/** Le lien des calendriers nomme le mois que compte sa pastille rouge. */
+/** L’infobulle du lien « Calendrier » nomme le mois que compte sa pastille rouge. */
 function avecMoisDesCalendriers(
   groups: SidebarLinkGroup[],
   count: number,
@@ -123,7 +122,7 @@ function avecMoisDesCalendriers(
   return groups.map((g) => ({
     ...g,
     items: g.items.map((item) =>
-      item.url === "/schedules" ? { ...item, ...lienCalendrierDuMois(item.title, count, mois) } : item,
+      item.url === "/schedules" ? { ...item, tooltip: infobulleCalendriers(count, mois) } : item,
     ),
   }));
 }
@@ -175,49 +174,24 @@ const RH_TEAM_GROUPS_BASE: SidebarLinkGroup[] = [
   },
 ];
 
-const RH_GESTION_SUIVI_RH_ITEMS: SidebarLinkItem[] = [
+/**
+ * Ordre demandé par Elsa le 28/12/2026. « Calendriers » vit dans Martine Paie
+ * seulement ; « Entretiens » et « Formation » ne font plus qu'une entrée.
+ */
+const RH_GESTION_ITEMS: SidebarLinkItem[] = [
+  { title: "Analytics Gestion", url: "/analytics-gestion", icon: BarChart2 },
   { title: "Badgeuse", url: "/badgeuse-rh", icon: ScanLine },
-  { title: "Calendriers", url: "/schedules", icon: Calendar },
-  { title: "Planning", url: "/planning", icon: ClipboardList },
-  { title: "Entretiens", url: "/formation#entretiens", icon: MessageSquare },
-  { title: "Formation & talents", url: "/formation", icon: GraduationCap },
-  { title: "Augmentations & Promotions", url: "/augmentations-et-promotions", icon: TrendingUp },
+  { title: "Formation & Entretiens", url: "/formation", icon: GraduationCap },
+  { title: "Suivi médical", url: "/medical-follow-up", icon: Stethoscope },
   { title: "CSE & Dialogue Social", url: "/cse", icon: Handshake },
+  { title: "Planning", url: "/planning", icon: ClipboardList },
+  { title: "Augmentations & Promotions", url: "/augmentations-et-promotions", icon: TrendingUp },
+  { title: "Gestion des Utilisateurs", url: "/users", icon: UserCog },
 ];
-
-function withRhMedicalFollowUpInGroups(groups: SidebarLinkGroup[]): SidebarLinkGroup[] {
-  return groups.map((group) => {
-    const items = [...group.items];
-    const entretiensIdx = items.findIndex((m) => m.url === "/formation#entretiens");
-    if (entretiensIdx < 0 || items.some((m) => m.url === "/medical-follow-up")) {
-      return group;
-    }
-    items.splice(entretiensIdx + 1, 0, {
-      title: "Suivi médical",
-      url: "/medical-follow-up",
-      icon: Stethoscope,
-    });
-    return { ...group, items };
-  });
-}
 
 const RH_TEAM_GROUPS = RH_TEAM_GROUPS_BASE;
 
-const RH_GESTION_GROUPS_BASE: SidebarLinkGroup[] = [
-  {
-    items: [
-      {
-        title: "Analytics Gestion",
-        url: "/analytics-gestion",
-        icon: BarChart2,
-      },
-      ...RH_GESTION_SUIVI_RH_ITEMS,
-      { title: "Gestion des Utilisateurs", url: "/users", icon: UserCog },
-    ],
-  },
-];
-
-const RH_GESTION_GROUPS = withRhMedicalFollowUpInGroups(RH_GESTION_GROUPS_BASE);
+const RH_GESTION_GROUPS: SidebarLinkGroup[] = [{ items: RH_GESTION_ITEMS }];
 
 const RH_PAIE_GROUPS: SidebarLinkGroup[] = [
   {
@@ -417,11 +391,14 @@ function SidebarSubLinkContent({
   count,
   isActive,
   hideCount,
+  surUneLigne = false,
 }: {
   item: SidebarLinkItem;
   count: number;
   isActive: boolean;
   hideCount?: boolean;
+  /** Étape du parcours paie : hauteur fixe. */
+  surUneLigne?: boolean;
 }) {
   if (item.disabled) {
     return (
@@ -451,7 +428,12 @@ function SidebarSubLinkContent({
         asChild
         isActive={isActive}
         size="sm"
-        className={cn(count > 0 && "pr-9")}
+        className={cn(
+          // Libellé entier, sur deux lignes au besoin : plus de « … » (Elsa, 28/12).
+          // Le parcours paie garde une ligne par étape, calée sur ses pastilles.
+          !surUneLigne && "h-auto min-h-7 py-1 [&>span:last-child]:!whitespace-normal",
+          count > 0 && "pr-9",
+        )}
       >
         <NavLink to={item.url} end={item.url === "/"} title={item.tooltip}>
           <item.icon className={SIDEBAR_NAV.iconPrimary} />
@@ -655,6 +637,7 @@ function SidebarPaieWorkflow({
                     count={itemCount}
                     isActive={isActive(item.url)}
                     hideCount={pipelineLoading}
+                    surUneLigne
                   />
                 </SidebarMenuSubItem>
               );
@@ -818,17 +801,11 @@ export function AppSidebar() {
     if (path === "/") {
       return currentPath === "/";
     }
-    if (path === "/formation#entretiens") {
-      const hash = window.location.hash.replace(/^#/, "").toLowerCase();
-      return (
-        currentPath.startsWith("/annual-reviews") ||
-        (currentPath.startsWith("/formation") && hash === "entretiens")
-      );
-    }
+    // « Formation & Entretiens » : une seule entrée depuis le 28/12/2026.
     if (path === "/formation") {
-      const hash = window.location.hash.replace(/^#/, "").toLowerCase();
       return (
-        (currentPath.startsWith("/formation") && hash !== "entretiens") ||
+        currentPath.startsWith("/formation") ||
+        currentPath.startsWith("/annual-reviews") ||
         currentPath === "/habilitations" ||
         currentPath === "/objectives" ||
         currentPath === "/catalogue-formations"
@@ -885,11 +862,7 @@ export function AppSidebar() {
       // Mode paie : la section Gestion disparaît, sauf « Mon entreprise » qui
       // porte les paramètres de paie (période, fenêtre des variables, mutuelle).
       const kept = restrictToPayrollFocus('gestion', RH_GESTION_GROUPS);
-      return avecMoisDesCalendriers(
-        hasConsolidatedViews ? kept : [...kept, { items: [monEntrepriseNav] }],
-        calendriersASaisir,
-        schedulesMonth,
-      );
+      return hasConsolidatedViews ? kept : [...kept, { items: [monEntrepriseNav] }];
     }
     const base = RH_GESTION_GROUPS.map((g) => ({
       ...g,
@@ -900,8 +873,8 @@ export function AppSidebar() {
       const idx = usersIdx >= 0 ? usersIdx : base[0].items.length;
       base[0].items.splice(idx, 0, monEntrepriseNav);
     }
-    return avecMoisDesCalendriers(base, calendriersASaisir, schedulesMonth);
-  }, [payrollFocus, hasConsolidatedViews, monEntrepriseNav, calendriersASaisir, schedulesMonth]);
+    return base;
+  }, [payrollFocus, hasConsolidatedViews, monEntrepriseNav]);
 
   const importDsnAutorise = peutImporterDesDsn({
     role: activeCompany?.role,
@@ -1085,7 +1058,7 @@ export function AppSidebar() {
                         <SectionTaskDot visible={teamSectionHasTasks} sectionLabel="Martine Team" />
                       </div>
                       <CollapsibleContent>
-                        <SidebarMenuSub>
+                        <SidebarMenuSub className="mx-0 border-0 px-0">
                           <SidebarNavGroups
                             groups={rhTeamGroups}
                             getCount={getCount}
@@ -1116,7 +1089,7 @@ export function AppSidebar() {
                           <SectionTaskDot visible={gestionSectionHasTasks} sectionLabel="Martine Gestion" />
                         </div>
                         <CollapsibleContent>
-                          <SidebarMenuSub>
+                          <SidebarMenuSub className="mx-0 border-0 px-0">
                             <SidebarNavGroups
                               groups={rhGestionGroups}
                               getCount={getCount}

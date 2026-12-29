@@ -17,16 +17,18 @@ describe('workTimeTabRouting', () => {
     expect(parseWorkTimeTab('compte-heures')).toBe('compte-heures');
   });
 
+  it('« Compteur récup » est l’onglet par défaut (28/12)', () => {
+    expect(DEFAULT_WORK_TIME_TAB).toBe('compte-heures');
+  });
+
   it('workTimeHubPath builds canonical and query URLs', () => {
     expect(workTimeHubPath()).toBe('/suivi-temps-travail');
-    expect(workTimeHubPath({ tab: 'compte-heures' })).toBe(
-      '/suivi-temps-travail?tab=compte-heures',
-    );
-    expect(workTimeHubPath({ tab: 'contingent', employee: 'emp-1' })).toBe(
+    expect(workTimeHubPath({ tab: 'contingent' })).toBe('/suivi-temps-travail?tab=contingent');
+    expect(workTimeHubPath({ tab: 'compte-heures', employee: 'emp-1' })).toBe(
       '/suivi-temps-travail?employee=emp-1',
     );
-    expect(workTimeHubPath({ tab: 'compte-heures', employee: 'emp-1' })).toBe(
-      '/suivi-temps-travail?tab=compte-heures&employee=emp-1',
+    expect(workTimeHubPath({ tab: 'contingent', employee: 'emp-1' })).toBe(
+      '/suivi-temps-travail?tab=contingent&employee=emp-1',
     );
   });
 });
