@@ -51,7 +51,7 @@ export function ScheduleModal({ isOpen, onClose, dayData, onSave, selectedDate }
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="bg-background/80 backdrop-blur-xl border-white/20">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>
             Édition du {editableDay.jour} {new Date(selectedDate.year, selectedDate.month - 1).toLocaleString('fr-FR', { month: 'long' })}
