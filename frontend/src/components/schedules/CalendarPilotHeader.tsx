@@ -55,7 +55,7 @@ export function CalendarPilotHeader({
             <Button
               type="button"
               onClick={onOpenAssistedFill}
-              className="h-9 border-0 bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-500 text-white shadow-md shadow-pink-500/30 hover:from-pink-600 hover:via-rose-600 hover:to-fuchsia-600 hover:shadow-lg hover:shadow-pink-500/40 transition-all"
+              className="h-9"
             >
               <Sparkles className="mr-2 h-4 w-4" />
               Remplissage par IA

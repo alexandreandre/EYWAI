@@ -312,7 +312,7 @@ export default function CompanyPage() {
       />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-3 lg:grid-cols-6">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-3 lg:flex lg:flex-wrap lg:[&>button]:flex-auto">
           <TabsTrigger value="indicateurs" className="flex items-center gap-2 text-xs sm:text-sm">
             <BarChart2 className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">Indicateurs</span>

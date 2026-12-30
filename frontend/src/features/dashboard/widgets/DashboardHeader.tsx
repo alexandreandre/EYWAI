@@ -24,7 +24,8 @@ export function DashboardHeader({
           <LaunchPayrollButton />
           <Button
             onClick={onCopilotClick}
-            className="border-0 bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-500 text-white shadow-md shadow-pink-500/30 hover:from-pink-600 hover:via-rose-600 hover:to-fuchsia-600 hover:shadow-lg hover:shadow-pink-500/40 transition-all"
+            variant="outline"
+            className="border-primary/40 text-primary hover:bg-primary/10 hover:text-primary"
           >
             <Sparkles className="h-4 w-4 mr-2" />
             Demander à l&apos;IA

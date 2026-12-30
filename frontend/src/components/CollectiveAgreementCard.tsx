@@ -355,7 +355,7 @@ export default function CollectiveAgreementCard({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center">
-            <Building className="mr-2 h-5 w-5 text-indigo-600" /> Conventions collectives
+            <Building className="mr-2 h-5 w-5 text-primary" /> Conventions collectives
           </CardTitle>
         </CardHeader>
         <CardContent className="flex h-32 items-center justify-center">
@@ -371,7 +371,7 @@ export default function CollectiveAgreementCard({
         <CardHeader className="flex flex-row items-center justify-between pb-2">
           <CardTitle className="flex flex-col items-start gap-0.5 text-base sm:flex-row sm:items-center">
             <span className="flex items-center">
-              <Building className="mr-2 h-5 w-5 text-indigo-600" /> Conventions collectives
+              <Building className="mr-2 h-5 w-5 text-primary" /> Conventions collectives
             </span>
             {companyName ? (
               <span className="text-xs font-normal text-muted-foreground sm:ml-2">
@@ -476,7 +476,7 @@ export default function CollectiveAgreementCard({
         <DialogContent className="flex max-h-[80vh] flex-col sm:max-w-[700px]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <MessageSquare className="h-5 w-5 text-indigo-600" />
+              <MessageSquare className="h-5 w-5 text-primary" />
               Assistant —{' '}
               {formatCatalogConventionName(selectedAgreementForChat?.agreement_details?.name)}
             </DialogTitle>
@@ -495,7 +495,7 @@ export default function CollectiveAgreementCard({
                       className={cn(
                         'rounded-lg p-3',
                         message.role === 'user'
-                          ? 'ml-auto max-w-[80%] bg-indigo-100'
+                          ? 'ml-auto max-w-[80%] bg-primary/10'
                           : 'max-w-[95%] border bg-white'
                       )}
                     >
@@ -509,7 +509,7 @@ export default function CollectiveAgreementCard({
                     <div className="max-w-[95%] rounded-lg border bg-white p-3">
                       <p className="mb-1 text-xs font-medium text-muted-foreground">Assistant</p>
                       <div className="flex items-center gap-2">
-                        <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                        <Loader2 className="h-4 w-4 animate-spin text-primary" />
                         <span className="text-sm text-muted-foreground">En train de répondre...</span>
                       </div>
                     </div>

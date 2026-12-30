@@ -15,7 +15,7 @@ import { AssistantMessageContent } from "@/lib/simpleMarkdown"
 import { Loader2, Send, Sparkles } from "lucide-react"
 
 const AI_BUTTON_CLASS =
-  "border-0 bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-500 text-white shadow-md shadow-pink-500/30 hover:from-pink-600 hover:via-rose-600 hover:to-fuchsia-600 hover:shadow-lg hover:shadow-pink-500/40 transition-all"
+  "bg-primary text-primary-foreground hover:bg-primary/90"
 
 interface CopilotModalProps {
   isOpen: boolean
@@ -111,10 +111,10 @@ export function CopilotModalAgent({ isOpen, onClose }: CopilotModalProps) {
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent className="flex max-h-[85vh] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:rounded-xl">
-        <DialogHeader className="space-y-1.5 border-b bg-gradient-to-r from-pink-50 via-rose-50 to-fuchsia-50 px-6 py-5">
+        <DialogHeader className="space-y-1.5 border-b bg-secondary px-6 py-5">
           <DialogTitle className="flex items-center gap-2 text-foreground">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-pink-100 via-rose-100 to-fuchsia-100">
-              <Sparkles className="h-4 w-4 text-rose-500" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+              <Sparkles className="h-4 w-4 text-primary" />
             </span>
             Assistant RH IA
           </DialogTitle>
@@ -130,8 +130,8 @@ export function CopilotModalAgent({ isOpen, onClose }: CopilotModalProps) {
         <div className="flex min-h-[360px] max-h-[480px] flex-1 flex-col overflow-y-auto px-6 py-5">
           {messages.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-pink-100 via-rose-50 to-fuchsia-100 shadow-sm">
-                <Sparkles className="h-8 w-8 text-rose-500" />
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
+                <Sparkles className="h-8 w-8 text-primary" />
               </div>
             </div>
           ) : (
@@ -145,8 +145,8 @@ export function CopilotModalAgent({ isOpen, onClose }: CopilotModalProps) {
                   )}
                 >
                   {msg.role === 'assistant' && (
-                    <span className="mr-2 mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-pink-100 to-rose-100">
-                      <Sparkles className="h-3.5 w-3.5 text-rose-500" />
+                    <span className="mr-2 mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                      <Sparkles className="h-3.5 w-3.5 text-primary" />
                     </span>
                   )}
                   <div
@@ -168,11 +168,11 @@ export function CopilotModalAgent({ isOpen, onClose }: CopilotModalProps) {
 
               {isLoading && (
                 <div className="flex justify-start">
-                  <span className="mr-2 mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-pink-100 to-rose-100">
-                    <Sparkles className="h-3.5 w-3.5 text-rose-500" />
+                  <span className="mr-2 mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
                   </span>
                   <div className="flex items-center gap-2 rounded-2xl rounded-bl-md border bg-card px-4 py-3 shadow-sm">
-                    <Loader2 className="h-4 w-4 animate-spin text-rose-500" />
+                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
                     <span className="text-sm text-muted-foreground">Analyse en cours…</span>
                   </div>
                 </div>
@@ -186,7 +186,7 @@ export function CopilotModalAgent({ isOpen, onClose }: CopilotModalProps) {
         <div className="border-t bg-muted/30 px-6 py-4">
           <div
             className={cn(
-              "flex items-center gap-2 rounded-xl border bg-card p-2 shadow-sm transition-colors focus-within:border-rose-300 focus-within:ring-1 focus-within:ring-rose-200",
+              "flex items-center gap-2 rounded-xl border bg-card p-2 shadow-sm transition-colors focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/20",
             )}
           >
             <Input

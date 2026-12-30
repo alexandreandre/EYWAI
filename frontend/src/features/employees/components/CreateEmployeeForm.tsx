@@ -898,7 +898,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                         <div
                           className={`mb-6 p-4 border-2 border-dashed rounded-lg transition-all ${
                             isDragging
-                              ? 'border-blue-500 bg-blue-50'
+                              ? 'border-primary bg-primary/5'
                               : 'border-gray-300 bg-gray-50'
                           }`}
                           onDragOver={handleDragOver}
@@ -906,7 +906,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                           onDrop={handleDrop}
                         >
                           <div className="flex items-center gap-3 mb-3">
-                            <FileText className="h-5 w-5 text-blue-600" />
+                            <FileText className="h-5 w-5 text-primary" />
                             <h3 className="font-semibold text-lg">Déposer un contrat PDF</h3>
                           </div>
                           <p className="text-sm text-muted-foreground mb-3">
@@ -937,7 +937,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                             )}
                           </div>
                           {isExtracting && (
-                            <div className="mt-3 flex items-center gap-2 text-blue-600">
+                            <div className="mt-3 flex items-center gap-2 text-primary">
                               <Loader2 className="h-4 w-4 animate-spin" />
                               <span className="text-sm">Extraction des données en cours...</span>
                             </div>
@@ -957,7 +957,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                       <div
                         className={`mb-6 p-3 border-2 border-dashed rounded-lg transition-all ${
                           isRibDragging
-                            ? 'border-green-500 bg-green-50'
+                            ? 'border-primary bg-primary/5'
                             : 'border-gray-300 bg-gray-50'
                         }`}
                         onDragOver={handleRibDragOver}
@@ -965,7 +965,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                         onDrop={handleRibDrop}
                       >
                         <div className="flex items-center gap-3 mb-2">
-                          <FileText className="h-4 w-4 text-green-600" />
+                          <FileText className="h-4 w-4 text-primary" />
                           <h3 className="font-semibold text-base">Déposer un RIB</h3>
                         </div>
                         <p className="text-xs text-muted-foreground mb-3">
@@ -976,7 +976,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                         </p>
                         <div className="flex items-center gap-3">
                           <label htmlFor="rib-pdf-upload" className="cursor-pointer">
-                            <div className="flex items-center gap-2 px-3 py-1.5 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors text-sm">
+                            <div className="flex items-center gap-2 px-3 py-1.5 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors text-sm">
                               <Upload className="h-3 w-3" />
                               <span>{uploadedRibFile ? 'Changer le RIB' : 'Choisir un RIB'}</span>
                             </div>
@@ -996,7 +996,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                           )}
                         </div>
                         {isExtractingRib && (
-                          <div className="mt-2 flex items-center gap-2 text-green-600">
+                          <div className="mt-2 flex items-center gap-2 text-primary">
                             <Loader2 className="h-3 w-3 animate-spin" />
                             <span className="text-xs">Extraction des données bancaires en cours...</span>
                           </div>
@@ -1038,7 +1038,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                       <div
                         className={`mb-6 p-3 border-2 border-dashed rounded-lg transition-all ${
                           isIdDragging
-                            ? 'border-purple-500 bg-purple-50'
+                            ? 'border-primary bg-primary/5'
                             : 'border-gray-300 bg-gray-50'
                         }`}
                         onDragOver={handleIdDragOver}
@@ -1046,7 +1046,7 @@ export function CreateEmployeeForm({ onCreated }: { onCreated?: () => void }) {
                         onDrop={handleIdDrop}
                       >
                         <div className="flex items-center gap-3 mb-2">
-                          <FileText className="h-4 w-4 text-purple-600" />
+                          <FileText className="h-4 w-4 text-primary" />
                           <h3 className="font-semibold text-base">
                             {identityDocumentType === "residence_permit" ? "Titre de séjour" : "Pièce d'identité"}
                           </h3>

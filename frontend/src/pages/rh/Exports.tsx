@@ -89,7 +89,7 @@ export default function Exports() {
       />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7">
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1 sm:grid-cols-2 md:grid-cols-3 lg:flex lg:flex-wrap lg:[&>button]:flex-auto">
           <TabsTrigger value="dsn" className="flex items-center gap-2 text-xs sm:text-sm">
             <Landmark className="h-4 w-4 shrink-0" />
             DSN
