@@ -52,10 +52,10 @@ export function EmployeeCseDashboardCard() {
   const isLowQuota = credit?.is_near_limit === true;
 
   return (
-    <Card className="border-blue-200/80 bg-blue-50/50 dark:border-blue-900/50 dark:bg-blue-950/20">
+    <Card className="border-primary/20 bg-primary/5">
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-lg">
-          <Handshake className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+          <Handshake className="h-5 w-5 text-primary" />
           Mon mandat CSE
         </CardTitle>
       </CardHeader>
@@ -83,7 +83,9 @@ export function EmployeeCseDashboardCard() {
               }`}
             >
               <Clock className="h-4 w-4 shrink-0" />
-              Il reste {formatHeures(remainingHours)} sur {formatHeures(disponible)}
+              {credit?.is_over_limit
+                ? `Crédit dépassé de ${formatHeures(credit.overrun_hours)} (${formatHeures(disponible)} disponibles)`
+                : `Il reste ${formatHeures(remainingHours)} sur ${formatHeures(disponible)}`}
             </p>
           </div>
         ) : null}

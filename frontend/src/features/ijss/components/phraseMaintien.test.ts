@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ArretDuMois } from '@/api/ijssTracking';
-import { phraseMaintien } from './ArretsDuMoisPanel';
+import { arretsDuSalarieDAbord, phraseMaintien } from './ArretsDuMoisPanel';
 
 const arret = (etat: ArretDuMois['maintien']['etat']) =>
   ({ maintien: { etat, montant_verse: 0, montant_en_attente: 0, motif: null } }) as ArretDuMois;
@@ -70,5 +70,13 @@ describe('phraseMaintien', () => {
     const illisible = phraseMaintien(avec('illisible'), mois);
     expect(illisible.texte).toContain("n'a pas de date lisible");
     expect(illisible.ton).toBe('attente');
+  });
+});
+
+describe('arretsDuSalarieDAbord', () => {
+  const liste = [{ employee_id: 'a' }, { employee_id: 'b' }, { employee_id: 'c' }];
+  it('met le salarié de l’alerte en tête et garde tous les autres', () => {
+    expect(arretsDuSalarieDAbord(liste, 'b').map((x) => x.employee_id)).toEqual(['b', 'a', 'c']);
+    expect(arretsDuSalarieDAbord(liste, null)).toBe(liste);
   });
 });

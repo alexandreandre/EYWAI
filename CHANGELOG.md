@@ -32,6 +32,13 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 
 ### Corrigé
+- « Corriger » un bulletin : un lien de la page ou du menu demande avant d'abandonner des corrections non enregistrées. Avant, elles partaient sans rien dire.
+- Entretien : le compte-rendu en cours de frappe reste quand on change d'onglet pour relire les questions. Avant, il disparaissait.
+- Heures de délégation : « 2h30 » ou « 1:45 » se lisent. Avant, Martine enregistrait 2 h ou 1 h. Un crédit déjà dépassé se dit avant la saisie.
+- Alertes : le lien ouvre l'écran que le message nomme (Primes, Arrêts & IJ, avances). Arrêts & IJ s'ouvre au mois du bulletin, sur le salarié.
+- Mois d'avant recalculé : le bouton du bulletin suivant est bleu et s'appelle « Recalculer », comme dans la liste.
+- Actualiser la page Exports ou Analytics Paie ne renvoie plus à l'accueil.
+- Téléphone, une seule société : le bouton du menu est là.
 - Fiche salarié, « Accès à l'espace salarié » : un compte jamais ouvert s'affiche « Compte créé, jamais ouvert par le salarié ». Avant, il était dit « activé ». Quand l'invitation ne peut pas partir, la raison est écrite sous le bouton.
 - CSE : décocher un élu arrête son mandat à la date du jour. Les heures des mois passés restent justes.
 - « Effectif présent » du tableau des charges : un départ annulé ne retire plus le salarié.

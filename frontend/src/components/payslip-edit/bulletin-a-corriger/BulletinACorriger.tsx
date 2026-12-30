@@ -234,7 +234,7 @@ export default function BulletinACorriger(props: Props) {
         <Alert data-testid="saisies-apres-calcul">
           <AlertDescription>
             Saisies du mois enregistrées après le calcul, pas encore sur le bulletin :{' '}
-            {props.saisiesApresCalcul.map((s) => `${s.libelle} (${eurosFr(s.montant)})`).join(', ')}. « Appliquer » ou « Régénérer » les y prend.
+            {props.saisiesApresCalcul.map((s) => `${s.libelle} (${eurosFr(s.montant)})`).join(', ')}. « Appliquer » ou « Recalculer » les y prend.
           </AlertDescription>
         </Alert>
       ) : null}

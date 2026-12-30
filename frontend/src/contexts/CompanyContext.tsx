@@ -82,8 +82,12 @@ export const CompanyProvider = ({ children }: { children: ReactNode }) => {
   });
 
   const accessibleCompanies = companiesQuery.data ?? [];
+  // Sociétés lues, société active pas encore choisie : les pages qui regardent le
+  // rôle renvoyaient à l'accueil à chaque actualisation (relecture du 30/12/2026).
   const isLoading =
-    Boolean(user) && companiesQuery.isLoading && !companiesQuery.data;
+    Boolean(user) &&
+    ((companiesQuery.isLoading && !companiesQuery.data) ||
+      (accessibleCompanies.length > 0 && !activeCompany));
 
   useEffect(() => {
     if (companiesQuery.isError) {

@@ -226,7 +226,7 @@ export default function EmployeeDashboard() {
       )}
 
       <section className="space-y-4" aria-labelledby="dashboard-urgent-heading">
-        <h2 id="dashboard-urgent-heading" className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+        <h2 id="dashboard-urgent-heading" className="only:hidden text-sm font-semibold uppercase tracking-wide text-muted-foreground">
           À traiter
         </h2>
         <ParticipationBulletinsDashboardAlert />

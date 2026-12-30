@@ -26,7 +26,7 @@ CONSIGNE_ANOMALIE = "Corrigez le bulletin, ou acquittez cette alerte dans la rev
 
 MESSAGE_RECALCUL_EN_ATTENTE = (
     "Le bulletin n'a pas été recalculé après la dernière correction : "
-    "régénérez-le avant de le valider."
+    "recalculez-le avant de le valider."
 )
 
 MESSAGE_CORRECTION_EN_ATTENTE = (

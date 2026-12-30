@@ -629,8 +629,8 @@ def alerte_arret_sans_demande(
         phrases.append(
             f"Arrêt maladie posé au calendrier sans demande d'arrêt {quand} : "
             f"{retenue} sans maintien de salaire ni IJSS, et l'arrêt manque à "
-            "la DSN. Enregistrez l'arrêt dans Congés & "
-            "absences (« + Enregistrer un arrêt », avec son type d'arrêt), puis "
+            "la DSN. Enregistrez l'arrêt dans Arrêts & "
+            "IJ (« + Enregistrer un arrêt », avec son type d'arrêt), puis "
             "recalculez ce bulletin."
         )
     if jours_sans_nature:

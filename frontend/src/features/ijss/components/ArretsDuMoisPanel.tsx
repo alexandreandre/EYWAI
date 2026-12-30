@@ -67,6 +67,7 @@ import { useToast } from '@/hooks/use-toast';
 import { libelleTypeArret } from '@/lib/employeeAbsencesUtils';
 import { ModifierArretSection } from './ModifierArretSection';
 import { getUserErrorMessage } from '@/lib/errorMessages';
+import { cn } from '@/lib/utils';
 
 const LIBELLES_NATURE: Record<string, string> = {
   arret_maladie: 'Arrêt maladie',
@@ -240,9 +241,23 @@ interface Props {
   year: number;
   month: number;
   libelleMois: string;
+  /** Salarié de l'alerte qui a mené ici : ses arrêts passent en premier, surlignés. */
+  salarieDemande?: string | null;
 }
 
-export function ArretsDuMoisPanel({ year, month, libelleMois }: Props) {
+/** Les arrêts du salarié demandé d'abord, l'ordre du serveur ensuite. */
+export function arretsDuSalarieDAbord<T extends { employee_id: string }>(
+  arrets: T[],
+  salarie: string | null | undefined,
+): T[] {
+  if (!salarie) return arrets;
+  return [
+    ...arrets.filter((a) => a.employee_id === salarie),
+    ...arrets.filter((a) => a.employee_id !== salarie),
+  ];
+}
+
+export function ArretsDuMoisPanel({ year, month, libelleMois, salarieDemande }: Props) {
   const companyId = useActiveCompanyId();
   const [ouvert, setOuvert] = useState<string | null>(null);
   const query = useQuery({
@@ -256,7 +271,9 @@ export function ArretsDuMoisPanel({ year, month, libelleMois }: Props) {
     staleTime: 60_000,
   });
 
-  const arrets = query.data?.arrets ?? [];
+  const arrets = arretsDuSalarieDAbord(query.data?.arrets ?? [], salarieDemande);
+  const sansArretDemande =
+    Boolean(salarieDemande) && !arrets.some((a) => a.employee_id === salarieDemande);
   const selection = arrets.find((a) => a.absence_id === ouvert) ?? null;
   const cloture = Boolean(query.data?.periode_cloturee);
   const { toast } = useToast();
@@ -297,6 +314,12 @@ export function ArretsDuMoisPanel({ year, month, libelleMois }: Props) {
           </p>
         ) : (
           <div className="w-full overflow-x-auto">
+            {sansArretDemande ? (
+              <p className="mb-3 text-sm text-muted-foreground" role="status">
+                Le salarié de l&apos;alerte n&apos;a aucun arrêt enregistré ce mois-ci. « Enregistrer un
+                arrêt » s&apos;ouvre avec son nom.
+              </p>
+            ) : null}
             <Table>
               <TableHeader>
                 <TableRow>
@@ -315,7 +338,10 @@ export function ArretsDuMoisPanel({ year, month, libelleMois }: Props) {
                   return (
                     <TableRow
                       key={a.absence_id}
-                      className="cursor-pointer hover:bg-muted/50"
+                      className={cn(
+                        'cursor-pointer hover:bg-muted/50',
+                        a.employee_id === salarieDemande && 'bg-primary/5',
+                      )}
                       onClick={() => setOuvert(a.absence_id)}
                       data-testid="ligne-arret"
                     >

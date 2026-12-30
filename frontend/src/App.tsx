@@ -169,20 +169,19 @@ function ProtectedRoutes() {
         <AppSidebar />
         <div className="flex min-w-0 flex-1 flex-col">
           <BandeauSocieteDeTest />
-          {showCompanySwitcher && (
-            <header className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b bg-background px-4 md:hidden">
-              <SidebarTrigger>
-                <Button variant="ghost" size="icon" className="md:hidden">
-                  <Menu className="h-5 w-5" />
-                  <span className="sr-only">Toggle Menu</span>
-                </Button>
-              </SidebarTrigger>
-              <div className="flex-1">
-                <LogoEnTeteRh />
-              </div>
-              <CompanySwitcherCompact />
-            </header>
-          )}
+          {/* Une seule société : l'en-tête reste, sinon rien n'ouvre le menu sur téléphone. */}
+          <header className="sticky top-0 z-10 flex h-14 items-center gap-4 border-b bg-background px-4 md:hidden">
+            <SidebarTrigger>
+              <Button variant="ghost" size="icon" className="md:hidden">
+                <Menu className="h-5 w-5" />
+                <span className="sr-only">Ouvrir le menu</span>
+              </Button>
+            </SidebarTrigger>
+            <div className="flex-1">
+              <LogoEnTeteRh />
+            </div>
+            {showCompanySwitcher ? <CompanySwitcherCompact /> : null}
+          </header>
           <main className="min-w-0 flex-1 overflow-x-auto overflow-y-auto bg-background p-6 lg:p-8">
             <BackgroundDataIndicator />
             <AvisHorsModePaie />

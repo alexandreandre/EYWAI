@@ -795,7 +795,9 @@ export default function AnnualReviewDetail() {
           )}
         </TabsContent>
 
-        <TabsContent value="compte-rendu" className="mt-4">
+        {/* Gardé affiché en coulisse : changer d'onglet pour relire les questions
+            effaçait le compte-rendu en cours de frappe (relecture du 30/12/2026). */}
+        <TabsContent value="compte-rendu" forceMount className="mt-4 data-[state=inactive]:hidden">
           {canEditForm ? (
             <Card>
               <CardHeader className="flex flex-row items-start justify-between gap-4 border-b">

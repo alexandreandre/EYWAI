@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { RhPageHeader } from '@/components/layout';
 import { Button } from '@/components/ui/button';
@@ -11,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useActiveCompanyId } from '@/hooks/queries/useCompanyId';
+import { moisDeLAdresse } from '@/features/payroll/utils/moisDePaie';
 import { ArretsDuMoisPanel } from '@/features/ijss/components/ArretsDuMoisPanel';
 import { AbsenceRequestModal } from '@/components/AbsenceRequestModal';
 
@@ -29,14 +31,18 @@ export default function SuiviIJSSPage() {
   const companyId = useActiveCompanyId();
   const queryClient = useQueryClient();
   const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  // Venu d'une alerte de bulletin : son mois et son salarié (`?month=2026-11&employee=…`).
+  const [params] = useSearchParams();
+  const moisDemande = moisDeLAdresse(params);
+  const salarieDemande = params.get('employee');
+  const [year, setYear] = useState(moisDemande?.year ?? now.getFullYear());
+  const [month, setMonth] = useState(moisDemande?.month ?? now.getMonth() + 1);
   const [saisieArretOuverte, setSaisieArretOuverte] = useState(false);
 
   const yearOptions = useMemo(() => {
     const y = new Date().getFullYear();
-    return [y - 1, y, y + 1];
-  }, []);
+    return [...new Set([y - 1, y, y + 1, year])].sort((a, b) => a - b);
+  }, [year]);
 
   return (
     <div className="space-y-6">
@@ -52,6 +58,7 @@ export default function SuiviIJSSPage() {
       <AbsenceRequestModal
         mode="rh_arret"
         isOpen={saisieArretOuverte}
+        salarieInitial={salarieDemande ?? undefined}
         onClose={() => setSaisieArretOuverte(false)}
         onSuccess={() => {
           setSaisieArretOuverte(false);
@@ -112,7 +119,12 @@ export default function SuiviIJSSPage() {
         </div>
       </div>
 
-      <ArretsDuMoisPanel year={year} month={month} libelleMois={`${MONTHS[month - 1]} ${year}`} />
+      <ArretsDuMoisPanel
+        year={year}
+        month={month}
+        libelleMois={`${MONTHS[month - 1]} ${year}`}
+        salarieDemande={salarieDemande}
+      />
     </div>
   );
 }

@@ -30,6 +30,10 @@ const CODES_VUS = [
   'net_a_payer_negatif',
   'R03',
   'R09',
+  'premier_mai_travaille',
+  'avance_retenue_faute_de_net',
+  'recuperation_non_prise_au_depart',
+  'jour_solidarite_autre_annee',
 ];
 
 describe('lien d’une alerte vers l’écran qui la corrige', () => {
@@ -68,6 +72,35 @@ describe('lien d’une alerte vers l’écran qui la corrige', () => {
     for (const code of ['variables_auto_a_verifier', 'net_a_payer_negatif', 'ppv_plafond_annuel', 'R06']) {
       expect(lienDeLAlerte(code, 'e1', OCTOBRE)?.href).toBe('/employees/e1?tab=saisie&month=2026-10');
     }
+  });
+
+  it('le lien ouvre l’écran que le message nomme : la page Primes', () => {
+    for (const code of [
+      'premier_mai_travaille',
+      'cet_a_payer_au_depart',
+      'repos_compensateur_du_au_depart',
+      'solde_modulation_a_verifier_au_depart',
+      'sortie_sans_indemnite_conges',
+      'rachat_de_jours_sans_nombre',
+      'ij_prevoyance_prime_libre',
+    ]) {
+      expect(lienDeLAlerte(code, 'e1', OCTOBRE)?.href, code).toBe('/employees/e1?tab=saisie&month=2026-10');
+    }
+  });
+
+  it('un arrêt ou des IJ : Arrêts & IJ, au mois du bulletin, avec le salarié', () => {
+    for (const code of ['arret_sans_demande', 'arret_sans_type', 'arrets_illisibles', 'maintien_sans_ijss_deduites']) {
+      expect(lienDeLAlerte(code, 'e1', OCTOBRE), code).toEqual({
+        href: '/suivi-ijss?employee=e1&month=2026-10',
+        libelle: 'Voir Arrêts & IJ',
+      });
+    }
+  });
+
+  it('avances, récupération, solidarité : chacun son écran', () => {
+    expect(lienDeLAlerte('avance_retenue_faute_de_net', 'e1', OCTOBRE)?.href).toBe('/salary-advances');
+    expect(lienDeLAlerte('recuperation_non_prise_au_depart', 'e1', OCTOBRE)?.href).toBe('/suivi-temps-travail');
+    expect(lienDeLAlerte('jour_solidarite_autre_annee', 'e1', OCTOBRE)?.href).toContain('/company?tab=paie');
   });
 
   it('dixième et soldes : les soldes de congés ; sans mois, l’onglet seul', () => {

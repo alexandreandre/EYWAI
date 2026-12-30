@@ -29,6 +29,7 @@ import { getMonthPeriod } from '@/lib/csePeriod';
 import { estTitulaire, libelleRole } from '@/lib/delegation';
 import { nomAffiche } from '@/lib/employeeName';
 import { showErrorToast } from '@/lib/errorMessages';
+import { lireHeures } from '@/lib/nombreSaisi';
 
 interface DelegationTransferModalProps {
   open: boolean;
@@ -66,13 +67,15 @@ export function DelegationTransferModal({
     onError: (error: unknown) => showErrorToast(error, { title: 'Partage non enregistré' }),
   });
 
-  const heures = parseFloat(hours.replace(',', '.'));
+  const heures = lireHeures(hours) ?? 0;
   const manque = !fromId
     ? "Choisissez l'élu qui donne."
     : !toId
       ? "Choisissez l'élu qui reçoit."
       : !(heures > 0)
-        ? "Indiquez le nombre d'heures."
+        ? hours.trim()
+          ? 'Écrivez les heures ainsi : 2,5 ou 2h30.'
+          : "Indiquez le nombre d'heures."
         : null;
 
   const handleSubmit = () => {
@@ -145,7 +148,6 @@ export function DelegationTransferModal({
               <Label htmlFor="partage-heures">Nombre d&apos;heures</Label>
               <Input
                 id="partage-heures"
-                inputMode="decimal"
                 value={hours}
                 onChange={(e) => setHours(e.target.value)}
                 placeholder="Ex. : 4"

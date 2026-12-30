@@ -24,13 +24,13 @@ export function EmployeeCseDelegationBanner({
   return (
     <Card
       className={cn(
-        'border-blue-200/80 bg-blue-50/80 dark:border-blue-900/50 dark:bg-blue-950/20',
+        'border-primary/20 bg-primary/5',
         compact && 'shadow-none'
       )}
     >
       <CardHeader className={cn(compact && 'pb-2')}>
         <CardTitle className="flex items-center gap-2 text-base">
-          <Clock className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+          <Clock className="h-5 w-5 text-primary" />
           Mes heures de délégation : {formatMonthYearLabel(new Date())}
         </CardTitle>
       </CardHeader>

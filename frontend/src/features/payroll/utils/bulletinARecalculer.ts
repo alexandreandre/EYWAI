@@ -134,7 +134,7 @@ function pourBulletinValide(message: string): string {
   const debut = FIN_RECALCULEZ.test(message)
     ? message.replace(FIN_RECALCULEZ, '')
     : 'Une donnée du bulletin a changé';
-  return `${debut} depuis la validation : régénérez le bulletin (l’ancienne version est archivée), puis validez-le de nouveau.`;
+  return `${debut} depuis la validation : recalculez le bulletin (l’ancienne version est archivée), puis validez-le de nouveau.`;
 }
 
 function nombreOuNull(valeur: unknown): number | null {

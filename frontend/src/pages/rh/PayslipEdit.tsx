@@ -92,6 +92,7 @@ import { ongletDemande } from '@/features/payroll/utils/detailDuBulletin';
 import DebloquerBulletinButton from '@/components/payslip-edit/DebloquerBulletinButton';
 import RegeneratePayslipButton from '@/components/payslip-edit/RegeneratePayslipButton';
 import { MaintenanceDetailModal } from '@/components/payslip/MaintenanceDetailModal';
+import { useGardeDesLiens } from '@/features/payroll/hooks/useGardeDesLiens';
 import { PayslipAlertsBanner } from '@/components/payslip/PayslipAlertsBanner';
 import { CorrectionsPerimeesAlerte } from '@/components/payslip/CorrectionsPerimeesAlerte';
 import { ReportNetNegatif } from '@/features/payroll/components/ReportNetNegatif';
@@ -358,6 +359,7 @@ export default function PayslipEdit() {
   const aller = async (lien: string) => {
     if (await abandonnerSiBesoin()) navigate(lien);
   };
+  useGardeDesLiens(modifie, (lien) => void aller(lien));
 
   const enregistrer = async () => {
     if (!payslipId || !payslip || !initial || !etat) return;
@@ -383,7 +385,7 @@ export default function PayslipEdit() {
       } else if (suite.kind === 'regenerer') {
         toast({
           title: 'Corrections enregistrées, bulletin non recalculé',
-          description: `${suite.message} — utilisez « Régénérer ».`,
+          description: `${suite.message} — utilisez « Recalculer ».`,
           variant: 'destructive',
         });
       } else if (reponse.recalcule) {
@@ -455,7 +457,7 @@ export default function PayslipEdit() {
         setRefusApresCorrection(suite.refus);
         toast({ title: 'Bulletin remis, non recalculé', description: suite.refus.message, variant: 'destructive' });
       } else if (suite.kind === 'regenerer') {
-        toast({ title: 'Bulletin remis, non recalculé', description: `${suite.message} — utilisez « Régénérer ».`, variant: 'destructive' });
+        toast({ title: 'Bulletin remis, non recalculé', description: `${suite.message} — utilisez « Recalculer ».`, variant: 'destructive' });
       } else {
         const brouillon = etaitValide && reponse.payslip?.status === 'brouillon';
         toast({
@@ -591,7 +593,7 @@ export default function PayslipEdit() {
             ) : (
               <>
                 Les dernières corrections sont enregistrées, mais le recalcul a échoué (
-                {recalculEnAttente.erreur}). Régénérez le bulletin avant de le valider.
+                {recalculEnAttente.erreur}). Recalculez le bulletin avant de le valider.
               </>
             )}
           </AlertDescription>
@@ -600,7 +602,7 @@ export default function PayslipEdit() {
 
       {payslip.a_regenerer ? (
         <Alert data-testid="a-regenerer">
-          <AlertTitle>À régénérer</AlertTitle>
+          <AlertTitle>À recalculer</AlertTitle>
           <AlertDescription>{payslip.a_regenerer}</AlertDescription>
         </Alert>
       ) : null}
@@ -699,7 +701,7 @@ export default function PayslipEdit() {
                   ? (aRecalculer ??
                     (enVerification(payslip)
                       ? messageEnVerification(payslip)
-                      : 'Régénérez le bulletin avant de le valider'))
+                      : 'Recalculez le bulletin avant de le valider'))
                   : undefined
               }
             >
@@ -734,7 +736,7 @@ export default function PayslipEdit() {
             month={payslip.month}
             contractPeriodId={payslip.contract_period_id}
             manuallyEdited={payslip.manually_edited}
-            aRecalculer={Boolean(aRecalculer)}
+            aRecalculer={Boolean(aRecalculer || payslip.a_regenerer || recalculEnAttente)}
             modificationsNonEnregistrees={modifie}
             employeeName={prenomDuBulletin(payslip.payslip_data)}
             refusInitial={refusApresCorrection}

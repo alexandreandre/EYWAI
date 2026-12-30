@@ -268,7 +268,7 @@ describe('libelleToastRecalcul : élision devant le nom', () => {
 });
 
 describe('messageARecalculer : bulletin déjà validé', () => {
-  const GESTE = ' : régénérez le bulletin (l’ancienne version est archivée), puis validez-le de nouveau.';
+  const GESTE = ' : recalculez le bulletin (l’ancienne version est archivée), puis validez-le de nouveau.';
 
   it('dit le vrai geste au lieu de « recalculez avant de valider »', () => {
     expect(
@@ -294,10 +294,10 @@ describe('messageARecalculer : bulletin déjà validé', () => {
 describe('infobulleARecalculer : la pastille dit la même chose que le bandeau', () => {
   const raison = 'Les variables du mois ont changé depuis le calcul : recalculez avant de valider.';
 
-  it('un bulletin validé : régénérer puis valider de nouveau, pas « recalculez avant de valider »', () => {
+  it('un bulletin validé : recalculer puis valider de nouveau, pas « recalculez avant de valider »', () => {
     const texte = infobulleARecalculer({ status: 'valide', a_recalculer: true, raison_a_recalculer: raison });
     expect(texte).toBe(messageARecalculer({ status: 'valide', a_recalculer: true, raison_a_recalculer: raison }));
-    expect(texte).toContain('régénérez le bulletin');
+    expect(texte).toContain('recalculez le bulletin');
     expect(texte).not.toContain('recalculez avant de valider');
   });
 

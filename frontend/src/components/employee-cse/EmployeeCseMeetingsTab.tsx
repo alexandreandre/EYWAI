@@ -141,7 +141,7 @@ function MeetingRow({ meeting }: { meeting: MeetingListItem }) {
     MEETING_STATUS_BADGE_CLASSES[meeting.status as MeetingStatus] ?? '';
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-l-4 border-l-blue-500 p-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex flex-col gap-3 rounded-lg border border-l-4 border-l-primary p-4 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 flex-1 space-y-2">
         <h3 className="font-semibold">{meeting.title}</h3>
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">

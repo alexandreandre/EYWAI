@@ -32,7 +32,7 @@ MESSAGE_A_RECALCULER = (
 #: Les cumuls du mois d'avant ont changé depuis le calcul de ce bulletin.
 MESSAGE_A_REGENERER = (
     "Le bulletin du mois précédent a changé depuis le calcul de celui-ci : "
-    "leurs cumuls ne se suivent plus. Régénérez ce bulletin."
+    "leurs cumuls ne se suivent plus. Recalculez ce bulletin."
 )
 
 

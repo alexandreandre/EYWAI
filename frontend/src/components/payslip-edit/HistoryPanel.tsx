@@ -103,7 +103,7 @@ export default function HistoryPanel({
       } else if (suite.kind === 'regenerer') {
         toast({
           title: 'Variables rétablies, bulletin non recalculé',
-          description: `${suite.message} — utilisez « Régénérer ».`,
+          description: `${suite.message} — utilisez « Recalculer ».`,
           variant: 'destructive',
         });
       } else {

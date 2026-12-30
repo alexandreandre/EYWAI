@@ -188,7 +188,7 @@ export default function LigneDuBulletin(props: Props) {
       data-motif-manquant={sansMotif ? 'oui' : undefined}
       className={cn(
         'flex flex-col gap-2 border-b px-3 py-2 text-sm sm:flex-row sm:items-start sm:justify-between',
-        ouverte && !sansMotif && 'bg-blue-50 outline outline-2 -outline-offset-2 outline-blue-500 dark:bg-blue-950/30',
+        ouverte && !sansMotif && 'bg-primary/5 outline outline-2 -outline-offset-2 outline-primary',
         sansMotif && 'bg-amber-50 outline outline-2 -outline-offset-2 outline-amber-500 dark:bg-amber-950/30',
         retiree && 'bg-red-50 dark:bg-red-950/20',
         !retiree && enAttente && !ouverte && 'bg-amber-50 dark:bg-amber-950/20'
@@ -248,7 +248,7 @@ export default function LigneDuBulletin(props: Props) {
                 data-testid={`valeur-${code}`}
                 aria-label={libelleDuChamp(ligne, champ.cle)}
                 inputMode="decimal"
-                className="w-28 border-2 border-blue-500 text-right font-semibold"
+                className="w-28 border-2 border-primary text-right font-semibold"
                 value={texte}
                 aria-invalid={aide?.champ === 'valeur'}
                 onChange={(e) => ecrire(e.target.value, motif)}

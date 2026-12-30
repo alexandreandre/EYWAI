@@ -33,6 +33,7 @@ import {
 import { getMonthPeriod, jourLocal } from "@/lib/csePeriod";
 import { effetDeLaSaisie, formatHeures } from "@/lib/delegation";
 import { nomAffiche } from "@/lib/employeeName";
+import { lireHeures } from "@/lib/nombreSaisi";
 import { showErrorToast } from "@/lib/errorMessages";
 import { Loader2 } from "lucide-react";
 
@@ -75,8 +76,8 @@ export function DelegationHourModal({
     enabled: open && dateLisible && eluConnu,
   });
 
-  const heures = parseFloat(durationHours.replace(",", "."));
-  const heuresValides = Number.isFinite(heures) && heures > 0;
+  const heures = lireHeures(durationHours) ?? 0;
+  const heuresValides = heures > 0;
   const effet = credit
     ? effetDeLaSaisie(credit, heuresValides ? heures : 0, enPlusDuCredit)
     : null;
@@ -96,7 +97,9 @@ export function DelegationHourModal({
     : !dateLisible
       ? "Indiquez la date."
       : !heuresValides
-        ? "Indiquez le nombre d'heures."
+        ? durationHours.trim()
+          ? "Écrivez les heures ainsi : 2,5 ou 2h30."
+          : "Indiquez le nombre d'heures."
         : null;
 
   const handleSubmit = () => {
@@ -152,10 +155,9 @@ export function DelegationHourModal({
               <Label htmlFor="delegation-duree">Nombre d&apos;heures</Label>
               <Input
                 id="delegation-duree"
-                inputMode="decimal"
                 value={durationHours}
                 onChange={(e) => setDurationHours(e.target.value)}
-                placeholder="Ex. : 2,5"
+                placeholder="Ex. : 2,5 ou 2h30"
               />
             </div>
           </div>
@@ -192,8 +194,12 @@ export function DelegationHourModal({
               {getMonthPeriod(annee, mois - 1).label} : {formatHeures(credit.available_hours)}{" "}
               disponibles, {formatHeures(credit.consumed_hours)} déjà prises.{" "}
               {effet.depassement > 0
-                ? `Avec cette saisie, le crédit est dépassé de ${formatHeures(effet.depassement)}. Vous pouvez quand même l'enregistrer.`
-                : `Après cette saisie, il reste ${formatHeures(effet.reste)}.`}
+                ? heuresValides
+                  ? `Avec cette saisie, le crédit est dépassé de ${formatHeures(effet.depassement)}. Vous pouvez quand même l'enregistrer.`
+                  : `Le crédit est déjà dépassé de ${formatHeures(effet.depassement)}.`
+                : heuresValides
+                  ? `Après cette saisie, il reste ${formatHeures(effet.reste)}.`
+                  : `Il reste ${formatHeures(effet.reste)}.`}
             </p>
           )}
         </div>

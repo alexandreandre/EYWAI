@@ -93,7 +93,7 @@ export function RecuperationDuMoisCard({
         toast({
           title: `${fait}.`,
           description:
-            'Le bulletin a des retouches à la main : recalculez-le avec « Régénérer » ' +
+            'Le bulletin a des retouches à la main : cliquez sur « Recalculer » ' +
             'pour appliquer ce choix (les retouches seront écrasées).',
         });
       } else if (issue.kind === 'defait') {
@@ -105,7 +105,7 @@ export function RecuperationDuMoisCard({
       } else if (issue.kind === 'non_defait') {
         toast({
           title: `${fait}, mais le bulletin n’a pas été recalculé.`,
-          description: `${getPayrollGenerationErrorMessage(issue.erreur)} Utilisez « Régénérer ».`,
+          description: `${getPayrollGenerationErrorMessage(issue.erreur)} Utilisez « Recalculer ».`,
           variant: 'destructive',
         });
       } else {

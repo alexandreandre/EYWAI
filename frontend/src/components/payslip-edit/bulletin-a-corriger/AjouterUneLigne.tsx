@@ -69,7 +69,7 @@ export default function AjouterUneLigne(props: Props) {
         type="button"
         data-testid="ajouter-une-ligne"
         onClick={() => setOuvert(!ouvert)}
-        className="flex w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-blue-500 bg-blue-50 py-2.5 font-semibold text-blue-700 dark:bg-blue-950/30 dark:text-blue-300"
+        className="flex w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary bg-primary/5 py-2.5 font-semibold text-primary"
       >
         <Plus className="h-4 w-4" /> Ajouter une ligne
       </button>
@@ -84,7 +84,7 @@ export default function AjouterUneLigne(props: Props) {
               onClick={() => setTuile(tuile === cle ? null : cle)}
               className={cn(
                 'rounded-lg border p-3 text-left',
-                tuile === cle ? 'border-2 border-blue-600 bg-blue-50 dark:bg-blue-950/30' : 'bg-background'
+                tuile === cle ? 'border-2 border-primary bg-primary/5' : 'bg-background'
               )}
             >
               <span className="flex items-center gap-2 font-semibold">

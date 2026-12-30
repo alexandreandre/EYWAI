@@ -35,10 +35,20 @@ export function ModifierSoldeCetDialog({ salarie, onClose, onEnregistre }: Props
   const [enCours, setEnCours] = useState(false);
 
   const valeur = lireNombre(jours);
-  const valide = valeur !== null && valeur >= 0 && /^\d{4}-\d{2}$/.test(mois) && mois <= moisCourant();
+  const manque = !jours.trim()
+    ? 'Indiquez le solde en jours, 0 s’il est vide.'
+    : valeur === null
+      ? 'Écrivez le solde en chiffres : 12 ou 12,5.'
+      : valeur < 0
+        ? 'Le solde ne peut pas être négatif.'
+        : !/^\d{4}-\d{2}$/.test(mois)
+          ? 'Choisissez le mois.'
+          : mois > moisCourant()
+            ? 'Le mois ne peut pas être à venir.'
+            : null;
 
   const enregistrer = async () => {
-    if (!salarie || valeur === null || !valide) return;
+    if (!salarie || valeur === null || manque) return;
     setEnCours(true);
     try {
       const [annee, m] = mois.split('-').map(Number);
@@ -109,11 +119,12 @@ export function ModifierSoldeCetDialog({ salarie, onClose, onEnregistre }: Props
             />
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="items-center gap-2">
+          {manque ? <span className="text-sm text-muted-foreground sm:mr-auto">{manque}</span> : null}
           <Button variant="ghost" onClick={onClose}>
             Annuler
           </Button>
-          <Button onClick={() => void enregistrer()} disabled={!valide || enCours}>
+          <Button onClick={() => void enregistrer()} disabled={manque !== null || enCours}>
             Enregistrer
           </Button>
         </DialogFooter>

@@ -204,6 +204,8 @@ export default function RegeneratePayslipButton({
     });
   };
 
+  const geste = aRecalculer ? 'Recalculer' : 'Régénérer';
+
   return (
     <>
       <Button
@@ -219,13 +221,13 @@ export default function RegeneratePayslipButton({
         ) : (
           <RefreshCw className="h-4 w-4 mr-2" />
         )}
-        {aRecalculer ? 'Recalculer' : 'Régénérer'}
+        {geste}
       </Button>
 
       <AlertDialog open={confirmationOuverte} onOpenChange={setConfirmationOuverte}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Régénérer ce bulletin ?</AlertDialogTitle>
+            <AlertDialogTitle>{geste} ce bulletin ?</AlertDialogTitle>
             <AlertDialogDescription>
               Le moteur recalcule le bulletin depuis les variables du mois, le
               calendrier et le contrat : brut, cotisations et net redeviennent
@@ -255,7 +257,7 @@ export default function RegeneratePayslipButton({
                 void lancer();
               }}
             >
-              Régénérer
+              {geste}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

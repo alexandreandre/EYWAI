@@ -319,7 +319,7 @@ test.describe('Corriger un bulletin par ses variables du mois (données fictives
     await page.getByTestId('enregistrer-barre').click();
     await expect(page.getByText('Corrections enregistrées, bulletin non recalculé', { exact: true }))
       .toBeVisible();
-    await expect(page.getByText('Barème introuvable — utilisez « Régénérer ».', { exact: true }))
+    await expect(page.getByText('Barème introuvable — utilisez « Recalculer ».', { exact: true }))
       .toBeVisible();
   });
 

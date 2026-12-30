@@ -61,7 +61,7 @@ export default function LigneDePrime({ prime, etat, onChange, disabled }: Props)
               data-testid={`montant-prime-${id}`}
               aria-label={`Montant de ${prime.libelle}`}
               inputMode="decimal"
-              className="w-28 border-2 border-blue-500 text-right font-semibold"
+              className="w-28 border-2 border-primary text-right font-semibold"
               value={texte}
               onChange={(e) => {
                 setTexte(e.target.value);

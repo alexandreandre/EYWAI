@@ -18,7 +18,20 @@ export interface LienDAlerte {
 
 type Mois = { year: number; month: number } | null | undefined;
 
-type Ecran = 'fiche' | 'calendrier' | 'primes' | 'soldes' | 'absences' | 'ij' | 'saisies' | 'prets' | 'taux' | 'effectif';
+type Ecran =
+  | 'fiche'
+  | 'calendrier'
+  | 'primes'
+  | 'soldes'
+  | 'recup'
+  | 'absences'
+  | 'ij'
+  | 'saisies'
+  | 'avances'
+  | 'prets'
+  | 'taux'
+  | 'periode'
+  | 'effectif';
 
 /**
  * Premier motif qui convient. Les motifs lisent le DÉBUT du code : une alerte
@@ -27,16 +40,25 @@ type Ecran = 'fiche' | 'calendrier' | 'primes' | 'soldes' | 'absences' | 'ij' | 
 const ECRANS: ReadonlyArray<readonly [RegExp, Ecran]> = [
   [/^effectif/, 'effectif'],
   [/^(vm_|taux_at_mp|plafond_ss|smic_reference|pas_|bareme|integrite_(smic|pss))/, 'taux'],
+  // Date de solidarité, période de paie : réglages de la société.
+  [/^(jour_solidarite|modulation_periode)/, 'periode'],
+  // Le message demande d'ajouter une somme « depuis la page Primes » : le lien y mène.
+  [
+    /^(premier_mai|cet_a_payer|repos_compensateur_du|solde_modulation_a_verifier|sortie_sans_indemnite|rachat_de_jours|ij_prevoyance_prime)/,
+    'primes',
+  ],
+  [/^recuperation_non_prise/, 'recup'],
   // Ce qui se lit au calendrier : heures, pointages, jours posés.
   [
-    /^(jours_sans_heure|planning_|mois_sans_pointage|forfait_reduit_planning|mi_temps_therapeutique|heures_|temps_partiel_heures|premier_mai|compensation_semaine|absences_|repli_conges_du_planning|conge_au_dela|rtt_au_dela|r0[89]$)/,
+    /^(jours_sans_heure|planning_|mois_sans_pointage|forfait_reduit_planning|mi_temps_therapeutique|heures_|temps_partiel_heures|modulation_repos|compensation_semaine|absences_|repli_conges_du_planning|conge_au_dela|rtt_au_dela|r0[89]$)/,
     'calendrier',
   ],
-  // Indemnités journalières : elles se saisissent dans « Arrêts & IJ ».
-  [/^(maintien_|arret_reporte|ijss|ij_|repli_(maintien|bruts_ijss|taux_horaire))/, 'ij'],
-  // Arrêts et congés : la demande se corrige dans Absences.
-  [/^(arret_|repli_(arrets|reprise)|conge_parental|absence_)/, 'absences'],
+  // Arrêts et indemnités journalières : ils s'enregistrent dans « Arrêts & IJ ».
+  [/^(maintien_|arrets?_|ijss|ij_|repli_(maintien|bruts_ijss|taux_horaire|arrets|reprise))/, 'ij'],
+  // Congés : la demande se corrige dans Absences.
+  [/^(conge_parental|absence_)/, 'absences'],
   [/^saisie_/, 'saisies'],
+  [/^avance_/, 'avances'],
   [/^(pret_|repli_prets|repli_avantage_pret)/, 'prets'],
   [
     /^(conges_|dixieme_|compteur|rtt_|repos_|recuperation_|repli_(conges|soldes|reglages|reference|dixieme|forfait_conges|repos))/,
@@ -71,6 +93,9 @@ export function lienDeLAlerte(
   if (ecran === 'taux') {
     return { href: '/company?tab=paie&section=taux-paie', libelle: 'Voir les taux de la société' };
   }
+  if (ecran === 'periode') {
+    return { href: '/company?tab=paie&section=taux-paie', libelle: 'Voir les réglages de la société' };
+  }
   if (!employeeId) return null;
   const id = encodeURIComponent(employeeId);
   switch (ecran) {
@@ -80,12 +105,19 @@ export function lienDeLAlerte(
       return { href: onglet(employeeId, TAB_SAISIE, mois), libelle: 'Corriger dans Primes et autres' };
     case 'soldes':
       return { href: onglet(employeeId, TAB_SOLDE_CONGES, mois), libelle: 'Voir ses soldes de congés' };
+    case 'recup':
+      return { href: '/suivi-temps-travail', libelle: 'Voir le compteur récup' };
     case 'absences':
       return { href: `/leaves?employee=${id}`, libelle: 'Voir ses absences' };
-    case 'ij':
-      return { href: '/suivi-ijss', libelle: 'Voir Arrêts & IJ' };
+    case 'ij': {
+      const params = new URLSearchParams({ employee: employeeId });
+      if (mois) params.set('month', periodeDuMois(mois));
+      return { href: `/suivi-ijss?${params.toString()}`, libelle: 'Voir Arrêts & IJ' };
+    }
     case 'saisies':
       return { href: '/salary-seizures', libelle: 'Voir les saisies sur salaire' };
+    case 'avances':
+      return { href: '/salary-advances', libelle: 'Voir les avances' };
     case 'prets':
       return { href: '/employee-loans', libelle: 'Voir les prêts' };
     default:
