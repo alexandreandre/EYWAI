@@ -161,10 +161,7 @@ def generate_annual_review_pdf(
                 story.append(Paragraph(_texte(review_data[key]), styles["CorpsTexte"]))
                 story.append(Spacer(1, 0.2 * cm))
 
-    if review_data.get("rh_notes"):
-        story.append(Paragraph("<b>Notes RH complémentaires</b>", styles["Important"]))
-        story.append(Paragraph(_texte(review_data["rh_notes"]), styles["CorpsTexte"]))
-        story.append(Spacer(1, 0.3 * cm))
+    # Les notes RH (``rh_notes``) sont internes : jamais dans la fiche remise et signée.
 
     story.append(Spacer(1, 0.8 * cm))
     today = datetime.now().date()

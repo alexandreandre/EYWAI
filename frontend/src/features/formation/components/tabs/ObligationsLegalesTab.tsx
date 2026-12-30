@@ -1,4 +1,4 @@
-// Obligations légales : entretien professionnel 2 ans, bilan 6 ans (Pack Talent T8)
+// Obligations légales : entretien de parcours (4 ans), état des lieux (8 ans), L. 6315-1
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -254,7 +254,7 @@ export default function ObligationsLegalesTab({ compactTable = false }: Obligati
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Entretien professionnel (tous les 2 ans)</CardTitle>
+            <CardTitle className="text-base">Entretien de parcours professionnel (tous les 4 ans)</CardTitle>
             <CardDescription>Statut et prochaine échéance.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
@@ -272,7 +272,7 @@ export default function ObligationsLegalesTab({ compactTable = false }: Obligati
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Bilan de compétences (6 ans)</CardTitle>
+            <CardTitle className="text-base">État des lieux du parcours (tous les 8 ans)</CardTitle>
             <CardDescription>Critères cumulés sur la période.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
@@ -294,8 +294,8 @@ export default function ObligationsLegalesTab({ compactTable = false }: Obligati
         <div>
           <p className="text-sm text-muted-foreground">
             {overdueQuery.data != null && overdueQuery.data.count > 0
-              ? `${overdueQuery.data.count} collaborateur${overdueQuery.data.count > 1 ? "s" : ""} en retard sur l’entretien professionnel.`
-              : "Aucun retard critique sur l’entretien professionnel (vue synthétique)."}
+              ? `${overdueQuery.data.count} collaborateur${overdueQuery.data.count > 1 ? "s" : ""} en retard sur l’entretien de parcours professionnel. Un entretien tenu hors de Martine n’est pas connu ici.`
+              : "Aucun retard sur l’entretien de parcours professionnel."}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -359,9 +359,9 @@ export default function ObligationsLegalesTab({ compactTable = false }: Obligati
               <TableRow>
                 <TableHead>Collaborateur</TableHead>
                 {!compactTable ? <TableHead>Ancienneté</TableHead> : null}
-                <TableHead>Entretien prof.</TableHead>
+                <TableHead>Entretien de parcours</TableHead>
                 <TableHead>Prochaine échéance</TableHead>
-                <TableHead>Bilan 6 ans</TableHead>
+                <TableHead>État des lieux</TableHead>
                 {!compactTable ? <TableHead>Critères</TableHead> : null}
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -395,12 +395,12 @@ export default function ObligationsLegalesTab({ compactTable = false }: Obligati
         <SheetContent className="overflow-y-auto sm:max-w-md">
           <SheetHeader>
             <SheetTitle>
-              Critères bilan 6 ans — {sheetRow?.employee_name ?? ""}
+              Critères de l’état des lieux — {sheetRow?.employee_name ?? ""}
             </SheetTitle>
           </SheetHeader>
           <div className="mt-6 space-y-6 px-1">
             <p className="text-sm text-muted-foreground">
-              Ces critères peuvent être cochés manuellement si le bilan s’est tenu hors Martine.
+              Ces critères peuvent être cochés manuellement si l’état des lieux s’est tenu hors de Martine.
             </p>
             <div className="flex items-center justify-between gap-4">
               <Label htmlFor="lo-train" className="flex-1 cursor-pointer">

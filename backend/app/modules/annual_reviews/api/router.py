@@ -233,7 +233,9 @@ def update_annual_review(
         )
         if updated is None:
             raise HTTPException(status_code=404, detail="Entretien non trouvé.")
-        return row_to_annual_review_read(updated)
+        return row_to_annual_review_read(
+            updated, pour_salarie=not _is_rh(current_user)
+        )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e) or "Entretien non trouvé.")
     except PermissionError as e:

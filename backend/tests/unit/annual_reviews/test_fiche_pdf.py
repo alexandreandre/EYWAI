@@ -9,6 +9,7 @@ import pytest
 import pdfplumber
 
 from app.modules.annual_reviews.application import commands
+from app.modules.annual_reviews.infrastructure.mappers import row_to_annual_review_read
 from app.modules.annual_reviews.infrastructure.pdf_generator import (
     generate_annual_review_pdf,
 )
@@ -86,3 +87,18 @@ def test_le_document_signe_porte_toute_la_fiche(monkeypatch):
     commands.send_annual_review_for_signature("r", "soc", None, 15, repo)
     lignes = _lignes(envoi.call_args.kwargs["document_content"])
     assert "Habilitation électrique" in lignes
+
+
+def test_les_notes_internes_ne_sortent_pas_de_la_rh():
+    """Le champ s'appelle « Notes RH (internes à la fiche) » : ni PDF, ni salarié."""
+    ligne = {
+        **ENTRETIEN,
+        "rh_notes": "À surveiller",
+        "created_at": "2026-12-01T09:00:00",
+        "updated_at": "2026-12-01T09:00:00",
+    }
+    assert "surveiller" not in " ".join(
+        _lignes(generate_annual_review_pdf(ligne, SALARIE, {}))
+    )
+    assert row_to_annual_review_read(ligne).rh_notes == "À surveiller"
+    assert row_to_annual_review_read(ligne, pour_salarie=True).rh_notes is None

@@ -150,7 +150,7 @@ export default function PilotageTab() {
         id: `legal-${row.employee_id}`,
         kind: "obligation",
         label: row.employee_name,
-        detail: "Entretien professionnel en retard",
+        detail: "Entretien de parcours en retard",
         severity: "red",
         navigateTo: { hash: "conformite", search: "sub=obligations" },
       });
