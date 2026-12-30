@@ -75,10 +75,6 @@ class TestExportDelegationHoursFile:
         """Sans period_start/end, utilise le mois en cours."""
         with (
             patch(
-                "app.modules.cse.application.service.queries.get_elected_members",
-                return_value=[],
-            ),
-            patch(
                 "app.modules.cse.application.service.queries.get_delegation_summary",
                 return_value=[],
             ),
@@ -95,12 +91,8 @@ class TestExportDelegationHoursFile:
         """Avec period_start et period_end, les utilise."""
         start = date(2024, 2, 1)
         end = date(2024, 2, 29)
-        mock_summary = MagicMock()
+        mock_summary = MagicMock(return_value=[])
         with (
-            patch(
-                "app.modules.cse.application.service.queries.get_elected_members",
-                return_value=[],
-            ),
             patch(
                 "app.modules.cse.application.service.queries.get_delegation_hours",
                 return_value=[],

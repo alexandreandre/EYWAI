@@ -122,7 +122,8 @@ class DelegationHourCreate(BaseModel):
     employee_id: Optional[str] = None
     date: date_type
     duration_hours: float = Field(..., gt=0, description="Durée en heures")
-    reason: str = Field(..., min_length=1, description="Motif de l'heure de délégation")
+    # Facultatif : les articles L. 2315-7 à L. 2315-10 n'imposent aucun motif.
+    reason: str = Field("", description="Précision libre")
     meeting_id: Optional[str] = None
     source: Optional[DelegationHourSource] = Field(
         None, description="Origine de l'heure (propre, reportée, mutualisée, exceptionnelle)"
@@ -137,8 +138,6 @@ class DelegationConfigUpdate(BaseModel):
 
     reference_headcount: Optional[int] = Field(None, ge=0)
     reference_date: Optional[date_type] = None
-    report_enabled: Optional[bool] = None
-    mutualisation_enabled: Optional[bool] = None
     initialize_from_current_headcount: bool = False
 
 

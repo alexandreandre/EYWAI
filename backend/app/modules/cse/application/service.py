@@ -70,14 +70,14 @@ def export_delegation_hours_file(
     period_start = _parse_date(period_start, default_start)
     period_end = _parse_date(period_end, default_end)
 
-    members = queries.get_elected_members(company_id, active_only=True)
+    # Les élus du récapitulatif, terminés compris si leur mandat couvrait la période.
+    summary = queries.get_delegation_summary(company_id, period_start, period_end)
     all_hours: List = []
-    for member in members:
+    for row in summary:
         hours = queries.get_delegation_hours(
-            company_id, member.employee_id, period_start, period_end
+            company_id, row.employee_id, period_start, period_end
         )
         all_hours.extend(hours)
-    summary = queries.get_delegation_summary(company_id, period_start, period_end)
 
     hours_dict = [_to_dict(h) for h in all_hours]
     summary_dict = [_to_dict(s) for s in summary]

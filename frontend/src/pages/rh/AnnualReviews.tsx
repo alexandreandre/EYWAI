@@ -269,6 +269,12 @@ export default function AnnualReviews({
     [interviewTemplates, planningInterviewType],
   );
 
+  // Un seul modèle actif pour ce type : il est choisi d'office, on peut l'enlever.
+  useEffect(() => {
+    if (!planningModalOpen || templatesForType.length !== 1) return;
+    setPlanningTemplateId(templatesForType[0].id);
+  }, [planningModalOpen, templatesForType]);
+
   const planningTargetYear = useMemo(() => {
     if (planningDate) return new Date(planningDate).getFullYear();
     return currentYear;

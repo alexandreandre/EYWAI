@@ -11,11 +11,19 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.database import supabase
 
+from app.modules.annual_reviews.domain.interview_types import L6315_INTERVIEW_TYPES
 from app.modules.legal_obligations.domain.interfaces import AbstractLegalObligationsRepository
 
 COMPLETED_REVIEW_STATUSES = frozenset({"cloture", "realise"})
-INTERVIEW_PROFESSIONAL = "professional_2ans"
 INTERVIEW_SIX_YEAR = "competency_6ans"
+
+# Article L. 6315-1, loi n° 2025-989 du 24 octobre 2025 : premier entretien dans l'année
+# de l'embauche, puis tous les quatre ans ; état des lieux tous les huit ans. Un salarié
+# embauché avant gardait deux ans pour le premier. Les codes en base et les noms de champs
+# (« 2ans », « six_year ») datent de l'ancienne règle.
+PERIODICITE_ENTRETIEN_ANS = 4
+PERIODICITE_ETAT_DES_LIEUX_ANS = 8
+ENTREE_EN_VIGUEUR_2025 = date(2025, 10, 26)
 
 
 def _parse_date(val: Any) -> Optional[date]:
@@ -65,18 +73,17 @@ def _professional_status(
 ) -> Tuple[str, Optional[date], Optional[date]]:
     """
     Retourne (status, last_prof_date, next_due).
-    date_ref = dernier entretien pro complété, sinon hire_date.
+    Quatre ans après le dernier entretien réalisé, sinon le premier après l'embauche.
     """
-    date_ref: Optional[date] = None
     if last_prof_date is not None:
-        date_ref = last_prof_date
+        next_due = _add_calendar_years(last_prof_date, PERIODICITE_ENTRETIEN_ANS)
     elif hire_date is not None:
-        date_ref = hire_date
-
-    if date_ref is None:
+        next_due = _add_calendar_years(
+            hire_date, 1 if hire_date >= ENTREE_EN_VIGUEUR_2025 else 2
+        )
+    else:
         return "unknown", last_prof_date, None
 
-    next_due = _add_calendar_years(date_ref, 2)
     horizon = today + timedelta(days=90)
 
     if next_due < today:
@@ -104,40 +111,31 @@ def _six_year_block(
     if hire_date is None:
         return "unknown", False, None, None, False, False, False
 
-    six_due = _add_calendar_years(hire_date, 6)
-
-    last_six: Optional[date] = None
-    auto_train = False
-    for row in reviews:
-        if str(row.get("interview_type") or "") != INTERVIEW_SIX_YEAR:
-            continue
-        if str(row.get("status") or "") not in COMPLETED_REVIEW_STATUSES:
-            continue
-        ed = _review_effective_date(row)
-        if ed is None:
-            continue
-        if hire_date <= ed <= six_due:
-            auto_train = True
-        if last_six is None or ed > last_six:
-            last_six = ed
+    faits = sorted(
+        d
+        for row in reviews
+        if str(row.get("interview_type") or "") == INTERVIEW_SIX_YEAR
+        and str(row.get("status") or "") in COMPLETED_REVIEW_STATUSES
+        and (d := _review_effective_date(row)) is not None
+    )
+    last_six = faits[-1] if faits else None
+    # Huit ans après le dernier état des lieux, sinon après l'embauche.
+    six_due = _add_calendar_years(last_six or hire_date, PERIODICITE_ETAT_DES_LIEUX_ANS)
 
     o_train = bool(override.get("criteria_training_completed")) if override else False
     o_cert = bool(override.get("criteria_certification_obtained")) if override else False
     o_career = bool(override.get("criteria_career_evolution")) if override else False
 
-    crit_train = auto_train or o_train
-    crit_cert = o_cert
-    crit_career = o_career
-    criteria_met = crit_train or crit_cert or crit_career
+    criteria_met = o_train or o_cert or o_career
 
     if today < six_due:
-        status = "in_progress"
+        status = "validated" if last_six else "in_progress"
     elif criteria_met:
         status = "validated"
     else:
         status = "not_validated"
 
-    return status, criteria_met, six_due, last_six, crit_train, crit_cert, o_career
+    return status, criteria_met, six_due, last_six, o_train, o_cert, o_career
 
 
 def _compute_status_for_employee(
@@ -153,7 +151,8 @@ def _compute_status_for_employee(
     for row in reviews:
         if str(row.get("employee_id")) != eid:
             continue
-        if str(row.get("interview_type") or "") != INTERVIEW_PROFESSIONAL:
+        # L'état des lieux et l'entretien de reprise sont aussi des entretiens de parcours.
+        if str(row.get("interview_type") or "") not in L6315_INTERVIEW_TYPES:
             continue
         if str(row.get("status") or "") not in COMPLETED_REVIEW_STATUSES:
             continue

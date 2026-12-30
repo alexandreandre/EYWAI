@@ -11,6 +11,8 @@ from app.modules.interview_templates.schemas import (
     InterviewTemplate,
     InterviewTemplateCreate,
     InterviewTemplateUpdate,
+    ModeleFourniRead,
+    ModelesFournisAjout,
 )
 from app.modules.users.schemas.responses import User
 
@@ -56,6 +58,36 @@ def list_templates(current_user: User = Depends(get_current_user)):
         raise HTTPException(status_code=403, detail="Accès réservé aux RH.")
     try:
         return queries.get_templates(_company_id(current_user))
+    except HTTPException:
+        raise
+    except Exception as e:
+        _handle_application_errors(e)
+
+
+@router.get("/fournis", response_model=List[ModeleFourniRead])
+def list_modeles_fournis(current_user: User = Depends(get_current_user)):
+    """Les modèles prêts à l'emploi que la société n'a pas encore ajoutés."""
+    if not _is_rh(current_user):
+        raise HTTPException(status_code=403, detail="Accès réservé aux RH.")
+    try:
+        return queries.get_modeles_fournis(_company_id(current_user))
+    except HTTPException:
+        raise
+    except Exception as e:
+        _handle_application_errors(e)
+
+
+@router.post("/fournis", response_model=List[InterviewTemplate], status_code=201)
+def ajouter_modeles_fournis_route(
+    data: ModelesFournisAjout,
+    current_user: User = Depends(get_current_user),
+):
+    if not _is_rh(current_user):
+        raise HTTPException(status_code=403, detail="Accès réservé aux RH.")
+    try:
+        return commands.ajouter_modeles_fournis(
+            _company_id(current_user), data.cles, str(current_user.id)
+        )
     except HTTPException:
         raise
     except Exception as e:

@@ -27,6 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -73,6 +74,7 @@ import {
   type QuestionType,
   type TemplateSectionCreate,
 } from "@/api/interviewTemplates";
+import { ModelesFournisPanel } from "@/features/formation/components/ModelesFournisPanel";
 import { cn } from "@/lib/utils";
 
 type StatusFilter = "all" | "active" | "archived";
@@ -107,8 +109,7 @@ function templateToLocal(t: InterviewTemplate): LocalSection[] {
         clientId: q.id,
         label: q.label,
         question_type: q.question_type as QuestionType,
-        optionsText:
-          q.options != null ? (typeof q.options === "string" ? q.options : JSON.stringify(q.options)) : "",
+        optionsText: Array.isArray(q.options) ? q.options.map(String).join("\n") : "",
         is_required: q.is_required,
         is_self_evaluation: q.is_self_evaluation,
       })),
@@ -120,15 +121,9 @@ function localToPayload(sections: LocalSection[]): TemplateSectionCreate[] {
     title: s.title,
     position: si,
     questions: s.questions.map((q, qi) => {
-      let options: unknown = undefined;
-      const t = q.optionsText.trim();
-      if (t && (q.question_type === "single_select" || q.question_type === "multi_select")) {
-        try {
-          options = JSON.parse(t);
-        } catch {
-          options = t.split("\n").map((x) => x.trim()).filter(Boolean);
-        }
-      }
+      const aDesChoix = q.question_type === "single_select" || q.question_type === "multi_select";
+      const choix = q.optionsText.split("\n").map((x) => x.trim()).filter(Boolean);
+      const options = aDesChoix && choix.length > 0 ? choix : undefined;
       return {
         label: q.label,
         question_type: q.question_type,
@@ -279,9 +274,12 @@ function SortableSectionCard({
             </Select>
             {(q.question_type === "single_select" || q.question_type === "multi_select") && (
               <div className="space-y-1">
-                <Label className="text-xs">Options (JSON ou une option par ligne)</Label>
-                <Input
-                  placeholder='["A","B"] ou une ligne par choix'
+                <Label htmlFor={`choix-${q.clientId}`} className="text-xs">
+                  Choix possibles, un par ligne
+                </Label>
+                <Textarea
+                  id={`choix-${q.clientId}`}
+                  rows={3}
                   value={q.optionsText}
                   onChange={(e) =>
                     onQuestionChange(section.clientId, q.clientId, {
@@ -564,20 +562,14 @@ export default function InterviewTemplatesTab() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border border-blue-200 bg-blue-50/80 px-4 py-3 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-100">
-        <p className="font-medium">Paramétrage recommandé</p>
-        <p className="mt-1 text-blue-900/90 dark:text-blue-100/90">
-          Créez un modèle <strong>actif</strong> par type d&apos;entretien (cadres, forfait jour,
-          entretien pro 2 ans, bilan 6 ans, reprise d&apos;absence…). Lors de la planification, le
-          modèle correspondant est proposé automatiquement. Recopiez le contenu de vos documents Word
-          existants section par section.
-        </p>
-      </div>
+      <ModelesFournisPanel companyId={activeCompanyId} />
+
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Modèles de trames</h2>
           <p className="text-sm text-muted-foreground">
-            Trames réutilisables pour préparer et conduire les entretiens.
+            Les questions à poser, par type d&apos;entretien. S&apos;il n&apos;y a qu&apos;un modèle
+            actif pour un type, il est choisi d&apos;office quand vous planifiez.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 justify-end">
@@ -623,7 +615,7 @@ export default function InterviewTemplatesTab() {
         ) : filtered.length === 0 ? (
           <div className="p-12 text-center text-muted-foreground text-sm">
             {templates.length === 0
-              ? "Aucun modèle pour cette entreprise. Créez votre premier modèle."
+              ? "Aucun modèle pour l'instant. Ajoutez un modèle prêt à l'emploi ci-dessus, ou créez le vôtre."
               : "Aucun modèle ne correspond au filtre."}
           </div>
         ) : (
@@ -691,7 +683,7 @@ export default function InterviewTemplatesTab() {
           <div className="flex-1 space-y-4 py-4">
             <div className="space-y-2">
               <Label>Nom *</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Entretien annuel 2026" />
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Entretien annuel" />
             </div>
             {!editing && (
               <div className="space-y-2">
@@ -715,7 +707,8 @@ export default function InterviewTemplatesTab() {
             )}
             {editing && (
               <p className="text-xs text-muted-foreground">
-                Le type d&apos;entretien ne peut pas être modifié après création. Dupliquez le modèle pour en changer.
+                Le type d&apos;entretien ne se change pas après la création : pour un autre type, créez un
+                autre modèle.
               </p>
             )}
             <div className="space-y-2">

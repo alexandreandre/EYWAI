@@ -85,6 +85,21 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
 export const getTemplates = () =>
   apiClient.get<InterviewTemplate[]>("/api/interview-templates");
 
+/** Un modèle prêt à l'emploi que la société n'a pas encore ajouté. */
+export interface ModeleFourni {
+  cle: string;
+  name: string;
+  description: string;
+  interview_type: InterviewType;
+  nb_questions: number;
+}
+
+export const getModelesFournis = () =>
+  apiClient.get<ModeleFourni[]>("/api/interview-templates/fournis");
+
+export const ajouterModelesFournis = (cles: string[]) =>
+  apiClient.post<InterviewTemplate[]>("/api/interview-templates/fournis", { cles });
+
 export const getTemplate = (id: string) =>
   apiClient.get<InterviewTemplate>(`/api/interview-templates/${id}`);
 

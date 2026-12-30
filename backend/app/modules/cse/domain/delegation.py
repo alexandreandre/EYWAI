@@ -1,13 +1,13 @@
 # app/modules/cse/domain/delegation.py
 """
-Calcul pur des heures de délégation CSE — conforme art. R. 2314-1, L/R. 2315-5/6/8/9.
+Calcul pur des heures de délégation CSE — art. R. 2314-1, R. 2315-5 et R. 2315-6.
 Sans I/O : testable unitairement.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Dict, List, Literal, Optional, Sequence, Tuple
 
 from app.modules.cse.domain.delegation_bareme import (
@@ -56,16 +56,21 @@ class DelegationRequestRecord:
 
 @dataclass
 class MonthlyBalanceInput:
-    """Données d'entrée pour le calcul d'un mois."""
+    """Données d'entrée pour le calcul d'un mois.
+
+    ``consumed_hours`` : heures prises sur le crédit. ``exceptional_hours`` : heures
+    prises en plus du crédit pour des circonstances exceptionnelles (R. 2314-1),
+    comptées à part. ``prior_monthly_unused`` : ce qui reste du crédit propre de
+    chaque mois passé, sans les reports déjà reçus par ce mois.
+    """
 
     year: int
     month: int
     role: str
     reference_headcount: int
     monthly_hours_override: Optional[float] = None
-    report_enabled: bool = True
-    mutualisation_enabled: bool = True
     consumed_hours: float = 0.0
+    exceptional_hours: float = 0.0
     transfers_in: float = 0.0
     transfers_out: float = 0.0
     prior_monthly_unused: Dict[Tuple[int, int], float] = field(default_factory=dict)
@@ -89,6 +94,9 @@ class MonthlyCreditDetail:
     is_near_limit: bool
     is_over_limit: bool
     warnings: Tuple[str, ...] = ()
+    exceptional_hours: float = 0.0
+    reported_used: float = 0.0
+    own_unused: float = 0.0
 
 
 def credit_base(
@@ -110,9 +118,14 @@ def credit_base(
     return 0.0
 
 
-def monthly_cap(credit_base_hours: float) -> float:
-    """Plafond mensuel (1,5 × crédit de base)."""
-    return round(credit_base_hours * PLAFOND_MULTIPLIER, 2)
+def monthly_cap(credit_base_hours: float, titulaire_credit_hours: float = 0.0) -> float:
+    """
+    Plafond du mois : 1,5 fois le crédit de l'élu (R. 2315-5). L'élu sans crédit
+    propre (suppléant) qui reçoit des heures est plafonné à 1,5 fois le crédit
+    d'un titulaire (R. 2315-6).
+    """
+    base = credit_base_hours if credit_base_hours > 0 else titulaire_credit_hours
+    return round(base * PLAFOND_MULTIPLIER, 2)
 
 
 def _month_key(year: int, month: int) -> Tuple[int, int]:
@@ -138,52 +151,51 @@ def _months_in_report_window(ref_year: int, ref_month: int) -> List[Tuple[int, i
 def reported_available(
     ref_year: int,
     ref_month: int,
-    credit_base_hours: float,
-    report_enabled: bool,
     prior_monthly_unused: Dict[Tuple[int, int], float],
 ) -> float:
-    """
-    Heures reportables disponibles pour le mois ref (somme des soldes non consommés
-    des 12 mois précédents, chaque mois plafonné individuellement).
-    """
-    if not report_enabled or credit_base_hours <= 0:
-        return 0.0
-    total = 0.0
-    for key in _months_in_report_window(ref_year, ref_month):
-        total += max(0.0, prior_monthly_unused.get(key, 0.0))
+    """Crédit propre non utilisé des 12 mois précédents (R. 2315-5)."""
+    total = sum(
+        max(0.0, prior_monthly_unused.get(key, 0.0))
+        for key in _months_in_report_window(ref_year, ref_month)
+    )
     return round(total, 2)
 
 
 def compute_monthly_balance(inp: MonthlyBalanceInput) -> MonthlyCreditDetail:
-    """Calcule le détail crédit/solde pour un mois."""
-    base = credit_base(inp.role, inp.reference_headcount, inp.monthly_hours_override)
-    cap = monthly_cap(base)
-    rep = reported_available(
-        inp.year,
-        inp.month,
-        base,
-        inp.report_enabled,
-        inp.prior_monthly_unused,
-    )
-    tin = inp.transfers_in if inp.mutualisation_enabled else 0.0
-    tout = inp.transfers_out if inp.mutualisation_enabled else 0.0
+    """
+    Calcule le détail crédit/solde pour un mois.
 
-    raw_available = base + rep + tin
-    capped_available = min(raw_available, cap) if cap > 0 else raw_available
-    available = round(max(0.0, capped_available - tout), 2)
+    Les heures prises s'imputent d'abord sur les heures reçues d'un autre élu
+    (elles ne valent que pour le mois), puis sur le crédit du mois, puis sur le
+    report.
+    """
+    base = credit_base(inp.role, inp.reference_headcount, inp.monthly_hours_override)
+    cap = monthly_cap(base, heures_mensuelles_legales(inp.reference_headcount))
+    rep = reported_available(inp.year, inp.month, inp.prior_monthly_unused)
+    tin = inp.transfers_in
+    tout = inp.transfers_out
+    own = max(0.0, base - tout)
+
+    raw_available = own + rep + tin
+    available = round(min(raw_available, cap) if cap > 0 else raw_available, 2)
     consumed = round(inp.consumed_hours, 2)
     remaining = round(max(0.0, available - consumed), 2)
     overrun = round(max(0.0, consumed - available), 2)
 
+    imputable = min(consumed, available)
+    after_received = max(0.0, imputable - tin)
+    own_used = min(after_received, own)
+    reported_used = round(min(after_received - own_used, rep), 2)
+
     warnings: List[str] = []
     if overrun > 0:
         warnings.append(
-            f"Dépassement de {overrun:.1f} h (circonstances exceptionnelles possibles)."
+            f"{_heures(overrun)} de plus que le crédit du mois. Au-delà du crédit, "
+            "seules des circonstances exceptionnelles justifient des heures."
         )
-    near_threshold = available * 0.8 if available > 0 else 0
-    is_near = consumed >= near_threshold and overrun == 0 and available > 0
+    is_near = overrun == 0 and available > 0 and consumed >= available * 0.8
     if is_near:
-        warnings.append("Approche du plafond mensuel.")
+        warnings.append(f"Il reste {_heures(remaining)} ce mois-ci.")
 
     return MonthlyCreditDetail(
         year=inp.year,
@@ -200,26 +212,48 @@ def compute_monthly_balance(inp: MonthlyBalanceInput) -> MonthlyCreditDetail:
         is_near_limit=is_near,
         is_over_limit=overrun > 0,
         warnings=tuple(warnings),
+        exceptional_hours=round(inp.exceptional_hours, 2),
+        reported_used=reported_used,
+        own_unused=round(own - own_used, 2),
     )
+
+
+def _heures(valeur: float) -> str:
+    """« 2,5 h », « 10 h »."""
+    return f"{valeur:g}".replace(".", ",") + " h"
+
+
+def _consume_oldest_first(
+    unused: Dict[Tuple[int, int], float], year: int, month: int, hours: float
+) -> None:
+    """Retire des reliquats les heures reportées utilisées, le plus ancien d'abord."""
+    for key in reversed(_months_in_report_window(year, month)):
+        if hours <= 0:
+            return
+        taken = min(hours, unused.get(key, 0.0))
+        if taken > 0:
+            unused[key] = round(unused[key] - taken, 2)
+            hours = round(hours - taken, 2)
 
 
 def compute_rolling_balances(
     role: str,
     reference_headcount: int,
     monthly_hours_override: Optional[float],
-    report_enabled: bool,
-    mutualisation_enabled: bool,
     monthly_consumed: Dict[Tuple[int, int], float],
     monthly_transfers_in: Dict[Tuple[int, int], float],
     monthly_transfers_out: Dict[Tuple[int, int], float],
     months: Sequence[Tuple[int, int]],
+    monthly_exceptional: Optional[Dict[Tuple[int, int], float]] = None,
 ) -> Dict[Tuple[int, int], MonthlyCreditDetail]:
     """
-    Calcule les soldes pour une séquence de mois (ordre chronologique).
-    Chaque mois utilise les soldes non consommés des mois précédents pour le report.
+    Calcule les soldes des mois d'un mandat (ordre chronologique).
+
+    Chaque mois ne laisse en report que son propre crédit non utilisé : le report
+    reçu n'est pas reporté une deuxième fois.
     """
-    credit_base(role, reference_headcount, monthly_hours_override)
-    prior_unused: Dict[Tuple[int, int], float] = {}
+    exceptional = monthly_exceptional or {}
+    unused: Dict[Tuple[int, int], float] = {}
     results: Dict[Tuple[int, int], MonthlyCreditDetail] = {}
 
     for year, month in sorted(months):
@@ -231,16 +265,16 @@ def compute_rolling_balances(
                 role=role,
                 reference_headcount=reference_headcount,
                 monthly_hours_override=monthly_hours_override,
-                report_enabled=report_enabled,
-                mutualisation_enabled=mutualisation_enabled,
                 consumed_hours=monthly_consumed.get(key, 0.0),
+                exceptional_hours=exceptional.get(key, 0.0),
                 transfers_in=monthly_transfers_in.get(key, 0.0),
                 transfers_out=monthly_transfers_out.get(key, 0.0),
-                prior_monthly_unused=dict(prior_unused),
+                prior_monthly_unused=unused,
             )
         )
         results[key] = detail
-        prior_unused[key] = detail.remaining_hours
+        _consume_oldest_first(unused, year, month, detail.reported_used)
+        unused[key] = detail.own_unused
 
     return results
 
@@ -248,17 +282,20 @@ def compute_rolling_balances(
 def validate_transfer(
     from_role: str,
     from_credit_base: float,
+    from_month_transfers_out: float,
+    from_month_consumed: float,
     to_credit_base: float,
+    titulaire_credit: float,
     hours: float,
-    to_month_consumed: float,
     to_month_transfers_in: float,
-    to_month_reported: float,
     employer_notified_at: Optional[date],
     usage_date: date,
 ) -> Tuple[bool, List[str]]:
     """
-    Valide une mutualisation. Retourne (ok, warnings).
-    Ne bloque pas les dépassements — avertit seulement.
+    Valide une répartition d'heures entre élus (R. 2315-6). Retourne (ok, messages).
+
+    Refuse seulement ce qui n'existe pas : un cédant sans crédit, ou plus d'heures
+    que son crédit du mois. Le reste avertit.
     """
     warnings: List[str] = []
     from_role_norm = (from_role or "").strip().lower()
@@ -266,26 +303,32 @@ def validate_transfer(
         return False, ["Seul un titulaire peut céder des heures de délégation."]
     if hours <= 0:
         return False, ["Le nombre d'heures doit être strictement positif."]
-    if hours > from_credit_base:
+    left_to_give = round(max(0.0, from_credit_base - from_month_transfers_out), 2)
+    if hours > left_to_give:
+        return False, [
+            f"Cet élu peut encore céder {_heures(left_to_give)} pour ce mois : "
+            "seul le crédit du mois se partage."
+        ]
+    if from_month_consumed > left_to_give - hours:
         warnings.append(
-            "La cession dépasse le crédit mensuel de base du cédant "
-            "(heures reportées non cédables)."
+            "Cet élu a déjà pris des heures ce mois-ci : vérifiez son compteur."
         )
-    to_cap = monthly_cap(to_credit_base)
-    to_total = to_credit_base + to_month_reported + to_month_transfers_in + hours
-    if to_total > to_cap:
+    to_cap = monthly_cap(to_credit_base, titulaire_credit)
+    if to_credit_base + to_month_transfers_in + hours > to_cap:
         warnings.append(
-            f"Le bénéficiaire dépasserait le plafond mensuel de {to_cap:.1f} h."
+            f"Un élu ne peut pas disposer de plus de {_heures(to_cap)} dans le mois : "
+            "les heures au-delà ne pourront pas être prises."
         )
     if employer_notified_at is None:
         warnings.append(
-            f"L'employeur doit être informé par écrit au moins "
-            f"{EMPLOYER_NOTICE_DAYS} jours avant utilisation."
+            "L'employeur doit être informé par écrit au moins "
+            f"{EMPLOYER_NOTICE_DAYS} jours avant l'utilisation des heures."
         )
     elif (usage_date - employer_notified_at).days < EMPLOYER_NOTICE_DAYS:
         warnings.append(
-            f"Information employeur insuffisante "
-            f"(minimum {EMPLOYER_NOTICE_DAYS} jours calendaires)."
+            "Les heures reçues peuvent être prises à partir du "
+            f"{(employer_notified_at + timedelta(days=EMPLOYER_NOTICE_DAYS)):%d/%m/%Y} "
+            f"({EMPLOYER_NOTICE_DAYS} jours après l'information de l'employeur)."
         )
     return True, warnings
 
@@ -293,7 +336,20 @@ def validate_transfer(
 def aggregate_hours_by_month(
     hours: Sequence[DelegationHourRecord],
 ) -> Dict[Tuple[int, int], float]:
-    """Agrège les heures consommées par (année, mois)."""
+    """Heures prises sur le crédit par (année, mois), hors circonstances exceptionnelles."""
+    return _sum_by_month([h for h in hours if h.source != "exceptionnelle"])
+
+
+def aggregate_exceptional_by_month(
+    hours: Sequence[DelegationHourRecord],
+) -> Dict[Tuple[int, int], float]:
+    """Heures prises en plus du crédit (circonstances exceptionnelles) par (année, mois)."""
+    return _sum_by_month([h for h in hours if h.source == "exceptionnelle"])
+
+
+def _sum_by_month(
+    hours: Sequence[DelegationHourRecord],
+) -> Dict[Tuple[int, int], float]:
     out: Dict[Tuple[int, int], float] = {}
     for h in hours:
         key = (h.usage_date.year, h.usage_date.month)
@@ -322,21 +378,12 @@ def annual_register_row(
     monthly_details: Dict[Tuple[int, int], MonthlyCreditDetail],
 ) -> Dict[str, float]:
     """Ligne de registre annuel pour un élu."""
-    year_details = [d for (y, _), d in monthly_details.items() if y == year]
-    if not year_details:
-        return {
-            "theoretical_credit": 0.0,
-            "consumed": 0.0,
-            "reported_used": 0.0,
-            "mutualised_received": 0.0,
-            "mutualised_given": 0.0,
-            "overrun": 0.0,
-            "remaining_end_year": 0.0,
-        }
+    year_details = [d for (y, _), d in sorted(monthly_details.items()) if y == year]
     return {
         "theoretical_credit": round(sum(d.credit_base for d in year_details), 2),
         "consumed": round(sum(d.consumed_hours for d in year_details), 2),
-        "reported_used": round(sum(d.reported_available for d in year_details), 2),
+        "exceptional": round(sum(d.exceptional_hours for d in year_details), 2),
+        "reported_used": round(sum(d.reported_used for d in year_details), 2),
         "mutualised_received": round(sum(d.transfers_in for d in year_details), 2),
         "mutualised_given": round(sum(d.transfers_out for d in year_details), 2),
         "overrun": round(sum(d.overrun_hours for d in year_details), 2),

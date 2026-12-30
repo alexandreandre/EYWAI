@@ -1,42 +1,25 @@
 import { Clock } from 'lucide-react';
+import type { DelegationCredit } from '@/api/cse';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { formatHeures, partPrise } from '@/lib/delegation';
 import { formatMonthYearLabel } from '@/lib/employeeCseUtils';
 import { cn } from '@/lib/utils';
 
 interface EmployeeCseDelegationBannerProps {
-  creditBase: number;
-  reportedAvailable: number;
-  transfersIn: number;
-  monthlyCap: number;
-  quotaHours: number;
-  consumedHours: number;
-  remainingHours: number;
-  isNearLimit: boolean;
-  isOverLimit: boolean;
-  warnings?: string[];
+  credit: DelegationCredit | undefined;
   onSaisirHeure: () => void;
   compact?: boolean;
 }
 
 export function EmployeeCseDelegationBanner({
-  creditBase,
-  reportedAvailable,
-  transfersIn,
-  monthlyCap,
-  quotaHours,
-  consumedHours,
-  remainingHours,
-  isNearLimit,
-  isOverLimit,
-  warnings = [],
+  credit,
   onSaisirHeure,
   compact = false,
 }: EmployeeCseDelegationBannerProps) {
-  const monthLabel = formatMonthYearLabel(new Date());
-  const progressValue =
-    monthlyCap > 0 ? Math.min(100, (consumedHours / monthlyCap) * 100) : 0;
+  const depasse = credit?.is_over_limit === true;
+  const presque = credit?.is_near_limit === true && !depasse;
 
   return (
     <Card
@@ -48,89 +31,68 @@ export function EmployeeCseDelegationBanner({
       <CardHeader className={cn(compact && 'pb-2')}>
         <CardTitle className="flex items-center gap-2 text-base">
           <Clock className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-          Délégation — {monthLabel}
+          Mes heures de délégation : {formatMonthYearLabel(new Date())}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="space-y-2">
-          <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">
-              {consumedHours.toFixed(1)} h consommées — plafond {monthlyCap.toFixed(1)} h
-            </span>
-            <span
-              className={cn(
-                'font-medium',
-                isOverLimit && 'text-destructive',
-                isNearLimit && !isOverLimit && 'text-amber-600'
-              )}
-            >
-              {remainingHours.toFixed(1)} h restantes
-            </span>
-          </div>
-          <Progress
-            value={progressValue}
-            className={cn(
-              'h-2',
-              isOverLimit && '[&>div]:bg-destructive',
-              isNearLimit && !isOverLimit && '[&>div]:bg-amber-500'
-            )}
-          />
-        </div>
+        {credit && (
+          <>
+            <div className="space-y-2">
+              <p
+                className={cn(
+                  'text-2xl font-bold',
+                  depasse && 'text-destructive',
+                  presque && 'text-amber-600'
+                )}
+              >
+                {depasse
+                  ? `Dépassé de ${formatHeures(credit.overrun_hours)}`
+                  : `Il reste ${formatHeures(credit.remaining_hours)}`}
+              </p>
+              <Progress
+                value={partPrise(credit)}
+                className={cn(
+                  'h-2',
+                  depasse && '[&>div]:bg-destructive',
+                  presque && '[&>div]:bg-amber-500'
+                )}
+              />
+              <p className="text-sm text-muted-foreground">
+                {formatHeures(credit.consumed_hours)} prises sur{' '}
+                {formatHeures(credit.available_hours)} disponibles
+                {(credit.exceptional_hours ?? 0) > 0 &&
+                  `, et ${formatHeures(credit.exceptional_hours)} en plus du crédit`}
+              </p>
+            </div>
 
-        <div className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4 sm:gap-4">
-          <div>
-            <p className="text-xs text-muted-foreground">Crédit base</p>
-            <p className="text-lg font-bold">{creditBase} h</p>
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground">Reporté</p>
-            <p className="text-lg font-bold">{reportedAvailable.toFixed(1)} h</p>
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground">Mutualisé</p>
-            <p className="text-lg font-bold">{transfersIn.toFixed(1)} h</p>
-          </div>
-          <div>
-            <p className="text-xs text-muted-foreground">Restant</p>
-            <p
-              className={cn(
-                'text-lg font-bold',
-                isOverLimit && 'text-destructive',
-                isNearLimit && !isOverLimit && 'text-amber-600'
-              )}
-            >
-              {remainingHours.toFixed(1)} h
-            </p>
-          </div>
-        </div>
+            <dl className="grid grid-cols-2 gap-3 text-center sm:grid-cols-4 sm:gap-4">
+              {[
+                ['Crédit du mois', credit.credit_base],
+                ['Report', credit.reported_available],
+                ['Reçu', credit.transfers_in],
+                ['Donné', credit.transfers_out],
+              ].map(([nom, valeur]) => (
+                <div key={nom}>
+                  <dt className="text-xs text-muted-foreground">{nom}</dt>
+                  <dd className="text-lg font-bold">{formatHeures(valeur as number)}</dd>
+                </div>
+              ))}
+            </dl>
 
-        {warnings.length > 0 && (
-          <ul className="space-y-1 text-sm text-amber-800 dark:text-amber-100">
-            {warnings.map((w) => (
-              <li key={w} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 dark:border-amber-900 dark:bg-amber-950/40">
-                {w}
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {(isNearLimit || isOverLimit) && (
-          <p
-            className={cn(
-              'rounded-md border px-3 py-2 text-sm',
-              isOverLimit
-                ? 'border-destructive/30 bg-destructive/10 text-destructive'
-                : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100'
-            )}
-          >
-            {isOverLimit
-              ? `Vous avez dépassé votre quota mensuel de ${Math.abs(remainingHours).toFixed(1)} h.`
-              : `Vous approchez de votre quota mensuel (${remainingHours.toFixed(1)} h restantes).`}
-          </p>
+            {depasse &&
+              credit.warnings.map((phrase) => (
+                <p
+                  key={phrase}
+                  className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+                >
+                  {phrase}
+                </p>
+              ))}
+          </>
         )}
 
         <Button onClick={onSaisirHeure} className="w-full sm:w-auto">
-          Saisir une heure de délégation
+          Saisir des heures
         </Button>
       </CardContent>
     </Card>

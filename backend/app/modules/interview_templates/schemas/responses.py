@@ -46,3 +46,13 @@ class InterviewTemplate(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class ModeleFourniRead(BaseModel):
+    """Un modèle prêt à l'emploi que la société n'a pas encore."""
+
+    cle: str
+    name: str
+    description: str
+    interview_type: InterviewType
+    nb_questions: int

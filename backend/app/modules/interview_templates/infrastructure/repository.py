@@ -5,6 +5,9 @@ Repository Supabase pour interview_templates, sections et questions.
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, cast
+from uuid import uuid4
+
+from postgrest.exceptions import APIError
 
 from app.core.database import supabase
 
@@ -20,6 +23,15 @@ from app.modules.interview_templates.schemas.responses import (
     TemplateQuestion,
     TemplateSection,
 )
+
+
+def _dire_le_refus_de_la_base(exc: Exception) -> None:
+    """Une valeur que la base n'accepte pas encore devient une phrase claire."""
+    if isinstance(exc, APIError) and exc.code == "23514":
+        raise ValueError(
+            "La base n'accepte pas encore ce type d'entretien ou de réponse. "
+            "Le modèle n'a pas été enregistré : signalez-le au support."
+        ) from exc
 
 
 def _sort_sections_and_questions(sections: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -125,6 +137,16 @@ class SupabaseInterviewTemplateRepository:
         nested = _fetch_sections_and_questions(tids)
         return [_template_row_to_model(dict(r), nested.get(str(r["id"]), [])) for r in rows]
 
+    def active_names(self, company_id: str) -> List[str]:
+        resp = (
+            supabase.table("interview_templates")
+            .select("name")
+            .eq("company_id", company_id)
+            .eq("status", "active")
+            .execute()
+        )
+        return [str(r.get("name") or "") for r in list(resp.data or [])]
+
     def get_by_id(self, template_id: str, company_id: str) -> Optional[InterviewTemplate]:
         t_resp = (
             supabase.table("interview_templates")
@@ -140,77 +162,95 @@ class SupabaseInterviewTemplateRepository:
         nested = _fetch_sections_and_questions([str(row["id"])])
         return _template_row_to_model(dict(row), nested.get(str(row["id"]), []))
 
-    def _delete_sections_questions(self, template_id: str) -> None:
-        sec_resp = (
+    def _section_ids(self, template_id: str) -> List[str]:
+        resp = (
             supabase.table("interview_template_sections")
             .select("id")
             .eq("template_id", template_id)
             .execute()
         )
-        for s in list(sec_resp.data or []):
-            sid = str(s["id"])
-            supabase.table("interview_template_questions").delete().eq(
-                "section_id", sid
+        return [str(s["id"]) for s in list(resp.data or [])]
+
+    def _delete_sections(self, section_ids: List[str]) -> None:
+        """Supprime ces sections ; leurs questions partent avec elles (cascade)."""
+        if section_ids:
+            supabase.table("interview_template_sections").delete().in_(
+                "id", section_ids
             ).execute()
-        supabase.table("interview_template_sections").delete().eq(
-            "template_id", template_id
-        ).execute()
 
     def _insert_sections_questions(
         self, template_id: str, sections: List[Any]
     ) -> None:
+        """Écrit les sections puis les questions, en deux envois : tout ou rien."""
+        sections_rows: List[Dict[str, Any]] = []
+        questions_rows: List[Dict[str, Any]] = []
         for sec in sections:
-            sec_payload = {
-                "template_id": template_id,
-                "title": sec.title,
-                "position": sec.position,
-            }
-            ins_sec = (
-                supabase.table("interview_template_sections")
-                .insert(sec_payload)
-                .execute()
-            )
-            if not ins_sec.data:
-                raise RuntimeError("Erreur lors de la création d'une section.")
-            section_id = str(ins_sec.data[0]["id"])
-            for q in sec.questions or []:
-                q_payload = {
-                    "section_id": section_id,
-                    "label": q.label,
-                    "question_type": q.question_type,
-                    "options": q.options,
-                    "is_required": q.is_required,
-                    "is_self_evaluation": q.is_self_evaluation,
-                    "position": q.position,
+            section_id = str(uuid4())
+            sections_rows.append(
+                {
+                    "id": section_id,
+                    "template_id": template_id,
+                    "title": sec.title,
+                    "position": sec.position,
                 }
-                ins_q = (
-                    supabase.table("interview_template_questions")
-                    .insert(q_payload)
-                    .execute()
+            )
+            for q in sec.questions or []:
+                questions_rows.append(
+                    {
+                        "section_id": section_id,
+                        "label": q.label,
+                        "question_type": q.question_type,
+                        "options": q.options,
+                        "is_required": q.is_required,
+                        "is_self_evaluation": q.is_self_evaluation,
+                        "position": q.position,
+                    }
                 )
-                if not ins_q.data:
-                    raise RuntimeError("Erreur lors de la création d'une question.")
+        if not sections_rows:
+            return
+        supabase.table("interview_template_sections").insert(sections_rows).execute()
+        if not questions_rows:
+            return
+        try:
+            supabase.table("interview_template_questions").insert(
+                questions_rows
+            ).execute()
+        except Exception:
+            self._delete_sections([str(r["id"]) for r in sections_rows])
+            raise
 
     def create(
         self, company_id: str, data: InterviewTemplateCreate, created_by: str
     ) -> InterviewTemplate:
-        ins = (
-            supabase.table("interview_templates")
-            .insert(
-                {
-                    "company_id": company_id,
-                    "name": data.name,
-                    "interview_type": data.interview_type,
-                    "status": "active",
-                    "created_by": created_by,
-                }
+        try:
+            ins = (
+                supabase.table("interview_templates")
+                .insert(
+                    {
+                        "company_id": company_id,
+                        "name": data.name,
+                        "interview_type": data.interview_type,
+                        "status": "active",
+                        "created_by": created_by,
+                    }
+                )
+                .execute()
             )
-            .execute()
-        )
+        except APIError as e:
+            _dire_le_refus_de_la_base(e)
+            raise
         if not ins.data:
             raise RuntimeError("Erreur lors de la création du modèle.")
         template_id = str(ins.data[0]["id"])
-        self._insert_sections_questions(template_id, data.sections)
+        try:
+            self._insert_sections_questions(template_id, data.sections)
+        except Exception as e:
+            # Pas de modèle vide laissé derrière un refus.
+            supabase.table("interview_templates").delete().eq(
+                "id", template_id
+            ).execute()
+            _dire_le_refus_de_la_base(e)
+            raise
         loaded = self.get_by_id(template_id, company_id)
         if not loaded:
             raise RuntimeError("Erreur lors du rechargement du modèle créé.")
@@ -220,6 +260,17 @@ class SupabaseInterviewTemplateRepository:
         existing = self.get_by_id(template_id, company_id)
         if not existing:
             raise LookupError("Modèle non trouvé.")
+
+        # Les nouvelles questions d'abord : si la base les refuse, le modèle garde
+        # les anciennes au lieu de se retrouver vide.
+        if data.sections is not None:
+            anciennes = self._section_ids(template_id)
+            try:
+                self._insert_sections_questions(template_id, data.sections)
+            except APIError as e:
+                _dire_le_refus_de_la_base(e)
+                raise
+            self._delete_sections(anciennes)
 
         upd: Dict[str, Any] = {}
         if data.name is not None:
@@ -236,10 +287,6 @@ class SupabaseInterviewTemplateRepository:
             )
             if not u.data:
                 raise RuntimeError("Erreur lors de la mise à jour du modèle.")
-
-        if data.sections is not None:
-            self._delete_sections_questions(template_id)
-            self._insert_sections_questions(template_id, data.sections)
 
         loaded = self.get_by_id(template_id, company_id)
         if not loaded:

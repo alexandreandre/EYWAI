@@ -355,11 +355,8 @@ export function EmployeeDetailAnnualReviewsTab({
 
   useEffect(() => {
     if (!planningModalOpen || templatesForType.length !== 1) return;
-    const only = templatesForType[0];
-    if (only && planningTemplateId !== only.id) {
-      setPlanningTemplateId(only.id);
-    }
-  }, [planningModalOpen, templatesForType, planningTemplateId]);
+    setPlanningTemplateId(templatesForType[0].id);
+  }, [planningModalOpen, templatesForType]);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({

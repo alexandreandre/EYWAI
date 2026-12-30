@@ -46,7 +46,7 @@ def get_annual_review_by_id(
         return None
     if not is_rh and row["employee_id"] != current_user_id:
         return None
-    return row_to_annual_review_read(row)
+    return row_to_annual_review_read(row, pour_salarie=not is_rh)
 
 
 def list_employee_annual_reviews(
@@ -69,7 +69,7 @@ def get_my_annual_reviews(
 ) -> List[AnnualReviewRead]:
     """Liste les entretiens de l'utilisateur connecté."""
     rows = repository.list_by_employee(employee_id, company_id)
-    return [row_to_annual_review_read(r) for r in rows]
+    return [row_to_annual_review_read(r, pour_salarie=True) for r in rows]
 
 
 def get_my_current_annual_review(
@@ -82,7 +82,7 @@ def get_my_current_annual_review(
     row = repository.get_my_current(employee_id, company_id, year)
     if not row:
         return None
-    return row_to_annual_review_read(row)
+    return row_to_annual_review_read(row, pour_salarie=True)
 
 
 def get_annual_review_for_pdf(

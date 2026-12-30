@@ -6,7 +6,7 @@ Orchestration heures de délégation conformes — domain + infrastructure.
 from __future__ import annotations
 
 from calendar import monthrange
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.modules.cse.domain.exceptions import (
@@ -16,22 +16,24 @@ from app.modules.cse.domain.exceptions import (
 from app.modules.cse.domain.delegation import (
     DelegationHourRecord,
     DelegationTransferRecord,
-    MonthlyBalanceInput,
+    MonthlyCreditDetail,
+    aggregate_exceptional_by_month,
     aggregate_hours_by_month,
     aggregate_transfers_by_month,
     annual_register_row,
-    compute_monthly_balance,
     compute_rolling_balances,
-    credit_base,
     validate_transfer,
 )
+from app.modules.cse.domain.delegation_bareme import heures_mensuelles_legales
 from app.modules.cse.infrastructure.delegation_queries import (
     count_active_employees,
-    fetch_active_mandate_with_override,
+    delete_delegation_hour_row,
+    delete_delegation_transfer_row,
     fetch_delegation_config,
     fetch_delegation_hours_raw,
     fetch_delegation_requests,
     fetch_delegation_transfers,
+    fetch_mandates_with_override,
     insert_delegation_request,
     insert_delegation_transfer,
     insert_payroll_entry,
@@ -71,57 +73,93 @@ def _months_range(start: date, end: date) -> List[Tuple[int, int]]:
     return months
 
 
-def _resolve_reference_headcount(company_id: str) -> Tuple[int, Optional[date], bool, bool]:
+def _to_date(value: Any) -> Optional[date]:
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date()
+
+
+def _resolve_reference_headcount(company_id: str) -> Tuple[int, Optional[date]]:
     config = fetch_delegation_config(company_id)
     if config:
-        ref_date = config.get("reference_date")
-        if isinstance(ref_date, str):
-            ref_date = datetime.fromisoformat(ref_date).date()
-        return (
-            int(config["reference_headcount"]),
-            ref_date,
-            bool(config.get("report_enabled", True)),
-            bool(config.get("mutualisation_enabled", True)),
+        return int(config["reference_headcount"]), _to_date(config.get("reference_date"))
+    return count_active_employees(company_id), None
+
+
+def _mandates(company_id: str, employee_id: str) -> List[Dict[str, Any]]:
+    """
+    Mandats de l'élu, du plus ancien au plus récent. Un mandat clos avant son terme
+    (décoché « Mandat actif ») ne compte plus ; un mandat arrivé à son terme compte
+    encore pour ses mois.
+    """
+    today = date.today()
+    mandates = []
+    for row in fetch_mandates_with_override(company_id, employee_id):
+        start, end = _to_date(row.get("start_date")), _to_date(row.get("end_date"))
+        if not start or not end:
+            continue
+        if not row.get("is_active", True) and end >= today:
+            continue
+        override = row.get("monthly_hours_override")
+        mandates.append(
+            {
+                "role": row.get("role") or "autre",
+                "monthly_hours_override": float(override)
+                if override is not None
+                else None,
+                "start_date": start,
+                "end_date": end,
+            }
         )
-    return count_active_employees(company_id), None, True, True
+    return sorted(mandates, key=lambda m: m["start_date"])
 
 
-def _mandate_context(company_id: str, employee_id: str) -> Dict[str, Any]:
-    mandate = fetch_active_mandate_with_override(company_id, employee_id)
-    if not mandate:
-        return {"role": "autre", "monthly_hours_override": None}
-    override = mandate.get("monthly_hours_override")
-    return {
-        "role": mandate.get("role") or "autre",
-        "monthly_hours_override": float(override) if override is not None else None,
-    }
+def _month_of(day: date) -> Tuple[int, int]:
+    return day.year, day.month
 
 
-def _load_monthly_data(
+def _mandate_for_month(
+    mandates: List[Dict[str, Any]], month: Tuple[int, int]
+) -> Optional[Dict[str, Any]]:
+    """Le mandat en cours ce mois-là (le plus récent si deux se suivent)."""
+    for mandate in reversed(mandates):
+        if _month_of(mandate["start_date"]) <= month <= _month_of(mandate["end_date"]):
+            return mandate
+    return None
+
+
+def _monthly_details(
     company_id: str,
     employee_id: str,
-    months: List[Tuple[int, int]],
-) -> Tuple[Dict[Tuple[int, int], float], Dict[Tuple[int, int], float], Dict[Tuple[int, int], float]]:
-    if not months:
-        return {}, {}, {}
-    first_y, first_m = months[0]
-    last_y, last_m = months[-1]
-    start, _ = _month_bounds(first_y, first_m)
-    _, end = _month_bounds(last_y, last_m)
+    mandates: List[Dict[str, Any]],
+    reference_headcount: int,
+    until: Tuple[int, int],
+) -> Dict[Tuple[int, int], MonthlyCreditDetail]:
+    """
+    Soldes mois par mois, du début du premier mandat jusqu'à ``until`` compris.
 
-    raw_hours = fetch_delegation_hours_raw(company_id, employee_id, start, end)
-    hour_records = [
+    Partir du début du mandat (quatre ans au plus) est nécessaire pour savoir quels
+    reliquats ont déjà été utilisés. Un mois sans mandat n'ouvre aucun crédit.
+    """
+    started = [m for m in mandates if _month_of(m["start_date"]) <= until]
+    first_month = min([_month_of(m["start_date"]) for m in started] + [until])
+    hours = [
         DelegationHourRecord(
-            usage_date=datetime.fromisoformat(h["date"]).date()
-            if isinstance(h["date"], str)
-            else h["date"],
+            usage_date=_to_date(h["date"]),
             duration_hours=float(h["duration_hours"]),
             source=h.get("source") or "propre",
-            origin_month=None,
         )
-        for h in raw_hours
+        for h in fetch_delegation_hours_raw(
+            company_id,
+            employee_id,
+            _month_bounds(*first_month)[0],
+            _month_bounds(*until)[1],
+        )
     ]
-    transfers_raw = fetch_delegation_transfers(company_id, employee_id)
     transfers = [
         DelegationTransferRecord(
             period_year=int(t["period_year"]),
@@ -129,17 +167,58 @@ def _load_monthly_data(
             from_employee_id=str(t["from_employee_id"]),
             to_employee_id=str(t["to_employee_id"]),
             hours=float(t["hours"]),
-            employer_notified_at=datetime.fromisoformat(t["employer_notified_at"]).date()
-            if t.get("employer_notified_at")
-            else None,
         )
-        for t in transfers_raw
+        for t in fetch_delegation_transfers(company_id, employee_id)
     ]
-    return (
-        aggregate_hours_by_month(hour_records),
-        aggregate_transfers_by_month(transfers, "in", employee_id),
-        aggregate_transfers_by_month(transfers, "out", employee_id),
-    )
+    monthly = {
+        "monthly_consumed": aggregate_hours_by_month(hours),
+        "monthly_exceptional": aggregate_exceptional_by_month(hours),
+        "monthly_transfers_in": aggregate_transfers_by_month(transfers, "in", employee_id),
+        "monthly_transfers_out": aggregate_transfers_by_month(
+            transfers, "out", employee_id
+        ),
+    }
+
+    details: Dict[Tuple[int, int], MonthlyCreditDetail] = {}
+    for mandate in started:
+        last_month = min(until, _month_of(mandate["end_date"]))
+        details.update(
+            compute_rolling_balances(
+                role=mandate["role"],
+                reference_headcount=reference_headcount,
+                monthly_hours_override=mandate["monthly_hours_override"],
+                months=_months_range(
+                    mandate["start_date"].replace(day=1), date(*last_month, 1)
+                ),
+                **monthly,
+            )
+        )
+    if until not in details:
+        details.update(
+            compute_rolling_balances(
+                role="autre",
+                reference_headcount=reference_headcount,
+                monthly_hours_override=None,
+                months=[until],
+                **monthly,
+            )
+        )
+    return details
+
+
+def _elected_in_period(company_id: str, start: date, end: date) -> List[Any]:
+    """Une ligne par élu dont un mandat couvre tout ou partie de la période."""
+    from app.modules.cse.infrastructure.cse_service_impl import get_elected_members
+
+    today = date.today()
+    by_employee: Dict[str, Any] = {}
+    for member in get_elected_members(company_id, active_only=False):
+        member_start, member_end = _to_date(member.start_date), _to_date(member.end_date)
+        if not member.is_active and member_end >= today:
+            continue
+        if member_start <= end and member_end >= start:
+            by_employee.setdefault(member.employee_id, member)
+    return list(by_employee.values())
 
 
 def get_delegation_config(company_id: str) -> DelegationConfigRead:
@@ -151,44 +230,41 @@ def get_delegation_config(company_id: str) -> DelegationConfigRead:
             company_id=company_id,
             reference_headcount=headcount_fallback,
             reference_date=date.today(),
-            report_enabled=True,
-            mutualisation_enabled=True,
             is_configured=False,
             current_headcount=headcount_fallback,
+            credit_titulaire=heures_mensuelles_legales(headcount_fallback),
         )
-    ref_date = config.get("reference_date")
-    if isinstance(ref_date, str):
-        ref_date = datetime.fromisoformat(ref_date).date()
     return DelegationConfigRead(
         id=config["id"],
         company_id=company_id,
         reference_headcount=int(config["reference_headcount"]),
-        reference_date=ref_date,
-        report_enabled=bool(config.get("report_enabled", True)),
-        mutualisation_enabled=bool(config.get("mutualisation_enabled", True)),
+        reference_date=_to_date(config.get("reference_date")) or date.today(),
         is_configured=True,
         current_headcount=headcount_fallback,
+        credit_titulaire=heures_mensuelles_legales(int(config["reference_headcount"])),
     )
 
 
 def upsert_delegation_config(
     company_id: str, data: DelegationConfigUpdate, updated_by: str
 ) -> DelegationConfigRead:
+    existing = fetch_delegation_config(company_id)
     headcount = data.reference_headcount
-    if data.initialize_from_current_headcount and headcount is None:
-        headcount = count_active_employees(company_id)
+    if headcount is None and existing and not data.initialize_from_current_headcount:
+        headcount = int(existing["reference_headcount"])
     if headcount is None:
-        existing = fetch_delegation_config(company_id)
-        headcount = int(existing["reference_headcount"]) if existing else count_active_employees(company_id)
-    ref_date = data.reference_date or date.today()
+        headcount = count_active_employees(company_id)
+    # Sans date envoyée, la date déjà enregistrée est gardée : elle ne passe pas à
+    # aujourd'hui en silence.
+    ref_date = (
+        data.reference_date
+        or (_to_date(existing.get("reference_date")) if existing else None)
+        or date.today()
+    )
     upsert_delegation_config_row(
         company_id=company_id,
         reference_headcount=int(headcount),
         reference_date=ref_date,
-        report_enabled=data.report_enabled if data.report_enabled is not None else True,
-        mutualisation_enabled=data.mutualisation_enabled
-        if data.mutualisation_enabled is not None
-        else True,
         created_by=updated_by,
     )
     return get_delegation_config(company_id)
@@ -197,46 +273,18 @@ def upsert_delegation_config(
 def get_delegation_credit(
     company_id: str, employee_id: str, year: int, month: int
 ) -> DelegationCreditRead:
-    ref_headcount, ref_date, report_enabled, mutua_enabled = _resolve_reference_headcount(
-        company_id
-    )
-    ctx = _mandate_context(company_id, employee_id)
-    role = ctx["role"]
-    override = ctx["monthly_hours_override"]
-
-    window_start = date(year, month, 1) - timedelta(days=365)
-    months = _months_range(window_start.replace(day=1), date(year, month, 1))
-    consumed, tin, tout = _load_monthly_data(company_id, employee_id, months)
-    balances = compute_rolling_balances(
-        role=role,
-        reference_headcount=ref_headcount,
-        monthly_hours_override=override,
-        report_enabled=report_enabled,
-        mutualisation_enabled=mutua_enabled,
-        monthly_consumed=consumed,
-        monthly_transfers_in=tin,
-        monthly_transfers_out=tout,
-        months=months,
-    )
-    detail = balances.get((year, month))
-    if not detail:
-        detail = compute_monthly_balance(
-            MonthlyBalanceInput(
-                year=year,
-                month=month,
-                role=role,
-                reference_headcount=ref_headcount,
-                monthly_hours_override=override,
-                report_enabled=report_enabled,
-                mutualisation_enabled=mutua_enabled,
-            )
-        )
+    ref_headcount, ref_date = _resolve_reference_headcount(company_id)
+    mandates = _mandates(company_id, employee_id)
+    mandate = _mandate_for_month(mandates, (year, month))
+    detail = _monthly_details(
+        company_id, employee_id, mandates, ref_headcount, (year, month)
+    )[(year, month)]
 
     return DelegationCreditRead(
         employee_id=employee_id,
         year=year,
         month=month,
-        role=role,
+        role=mandate["role"] if mandate else "autre",
         reference_headcount=ref_headcount,
         reference_date=ref_date,
         credit_base=detail.credit_base,
@@ -246,6 +294,7 @@ def get_delegation_credit(
         monthly_cap=detail.monthly_cap,
         available_hours=detail.available_hours,
         consumed_hours=detail.consumed_hours,
+        exceptional_hours=detail.exceptional_hours,
         remaining_hours=detail.remaining_hours,
         overrun_hours=detail.overrun_hours,
         is_near_limit=detail.is_near_limit,
@@ -261,11 +310,10 @@ def get_delegation_quota_computed(
     """Compatibilité : quota = crédit de base calculé (barème + rôle + override)."""
     today = date.today()
     credit = get_delegation_credit(company_id, employee_id, today.year, today.month)
-    ctx = _mandate_context(company_id, employee_id)
-    if credit.credit_base <= 0 and ctx["monthly_hours_override"] is None:
-        mandate = fetch_active_mandate_with_override(company_id, employee_id)
-        if not mandate:
-            return None
+    if credit.credit_base <= 0 and not _mandate_for_month(
+        _mandates(company_id, employee_id), (today.year, today.month)
+    ):
+        return None
     config = fetch_delegation_config(company_id)
     return DelegationQuotaRead(
         id=config["id"] if config else employee_id,
@@ -288,9 +336,7 @@ def get_delegation_quota_computed(
 def get_delegation_summary_enriched(
     company_id: str, period_start: date, period_end: date
 ) -> List[DelegationSummary]:
-    from app.modules.cse.infrastructure.cse_service_impl import get_elected_members
-
-    elected = get_elected_members(company_id, active_only=True)
+    elected = _elected_in_period(company_id, period_start, period_end)
     summaries: List[DelegationSummary] = []
     ref_year, ref_month = period_end.year, period_end.month
 
@@ -301,14 +347,20 @@ def get_delegation_summary_enriched(
         hours = fetch_delegation_hours_raw(
             company_id, member.employee_id, period_start, period_end
         )
-        consumed = sum(float(h["duration_hours"]) for h in hours)
+        consumed = sum(
+            float(h["duration_hours"])
+            for h in hours
+            if (h.get("source") or "propre") != "exceptionnelle"
+        )
         summaries.append(
             DelegationSummary(
                 employee_id=member.employee_id,
                 first_name=member.first_name,
                 last_name=member.last_name,
+                nom_usage=member.nom_usage,
                 quota_hours_per_month=credit.credit_base,
                 consumed_hours=round(consumed, 2),
+                exceptional_hours=credit.exceptional_hours,
                 remaining_hours=credit.remaining_hours,
                 period_start=period_start,
                 period_end=period_end,
@@ -330,29 +382,35 @@ def get_delegation_summary_enriched(
 def create_delegation_transfer(
     company_id: str, data: DelegationTransferCreate, created_by: str
 ) -> DelegationTransferRead:
-    from_ctx = _mandate_context(company_id, data.from_employee_id)
-    to_ctx = _mandate_context(company_id, data.to_employee_id)
-    ref_headcount, _, report_enabled, mutua_enabled = _resolve_reference_headcount(company_id)
-    if not mutua_enabled:
-        raise DelegationValidationError("La mutualisation est désactivée")
+    if data.from_employee_id == data.to_employee_id:
+        raise DelegationValidationError(
+            "Choisissez deux élus différents : un élu ne se cède pas d'heures à lui-même."
+        )
+    period = (data.period_year, data.period_month)
+    if not _mandate_for_month(_mandates(company_id, data.to_employee_id), period):
+        raise DelegationValidationError(
+            "Les heures de délégation se partagent seulement entre élus du CSE dont "
+            "le mandat est en cours ce mois-là."
+        )
+    ref_headcount, _ = _resolve_reference_headcount(company_id)
 
-    from_base = credit_base(from_ctx["role"], ref_headcount, from_ctx["monthly_hours_override"])
-    to_base = credit_base(to_ctx["role"], ref_headcount, to_ctx["monthly_hours_override"])
-
+    from_credit = get_delegation_credit(
+        company_id, data.from_employee_id, data.period_year, data.period_month
+    )
     to_credit = get_delegation_credit(
         company_id, data.to_employee_id, data.period_year, data.period_month
     )
-    usage_date = date(data.period_year, data.period_month, 1)
     ok, warnings = validate_transfer(
-        from_role=from_ctx["role"],
-        from_credit_base=from_base,
-        to_credit_base=to_base,
+        from_role=from_credit.role,
+        from_credit_base=from_credit.credit_base,
+        from_month_transfers_out=from_credit.transfers_out,
+        from_month_consumed=from_credit.consumed_hours,
+        to_credit_base=to_credit.credit_base,
+        titulaire_credit=heures_mensuelles_legales(ref_headcount),
         hours=data.hours,
-        to_month_consumed=to_credit.consumed_hours,
         to_month_transfers_in=to_credit.transfers_in,
-        to_month_reported=to_credit.reported_available,
         employer_notified_at=data.employer_notified_at,
-        usage_date=usage_date,
+        usage_date=date(data.period_year, data.period_month, 1),
     )
     if not ok:
         raise DelegationValidationError(" ; ".join(warnings))
@@ -423,40 +481,49 @@ def list_delegation_transfers(
 
 
 def get_annual_register(company_id: str, year: int) -> List[DelegationRegisterRow]:
-    from app.modules.cse.infrastructure.cse_service_impl import get_elected_members
-
-    elected = get_elected_members(company_id, active_only=True)
-    months = [(year, m) for m in range(1, 13)]
+    elected = _elected_in_period(company_id, date(year, 1, 1), date(year, 12, 31))
+    ref_headcount, _ = _resolve_reference_headcount(company_id)
+    today = date.today()
+    # Les mois à venir n'ont encore ouvert aucun crédit : le registre s'arrête au
+    # mois en cours.
+    until = min((year, 12), (today.year, today.month))
     rows: List[DelegationRegisterRow] = []
     for member in elected:
-        ctx = _mandate_context(company_id, member.employee_id)
-        ref_headcount, _, report_enabled, mutua_enabled = _resolve_reference_headcount(
-            company_id
+        details = _monthly_details(
+            company_id,
+            member.employee_id,
+            _mandates(company_id, member.employee_id),
+            ref_headcount,
+            until,
         )
-        consumed, tin, tout = _load_monthly_data(company_id, member.employee_id, months)
-        balances = compute_rolling_balances(
-            role=ctx["role"],
-            reference_headcount=ref_headcount,
-            monthly_hours_override=ctx["monthly_hours_override"],
-            report_enabled=report_enabled,
-            mutualisation_enabled=mutua_enabled,
-            monthly_consumed=consumed,
-            monthly_transfers_in=tin,
-            monthly_transfers_out=tout,
-            months=months,
-        )
-        reg = annual_register_row(year, balances)
         rows.append(
             DelegationRegisterRow(
                 employee_id=member.employee_id,
                 first_name=member.first_name,
                 last_name=member.last_name,
+                nom_usage=member.nom_usage,
                 year=year,
-                role=ctx["role"],
-                **reg,
+                role=member.role,
+                **annual_register_row(year, details),
             )
         )
     return rows
+
+
+def delete_delegation_hour(
+    company_id: str, hour_id: str, employee_id: Optional[str] = None
+) -> None:
+    """Supprime une saisie. ``employee_id`` limite l'élu à ses propres heures."""
+    if not delete_delegation_hour_row(company_id, hour_id, employee_id):
+        raise DelegationNotFoundError("Heure de délégation introuvable")
+
+
+def delete_delegation_transfer(
+    company_id: str, transfer_id: str, from_employee_id: Optional[str] = None
+) -> None:
+    """Supprime une répartition. ``from_employee_id`` limite l'élu à ce qu'il a cédé."""
+    if not delete_delegation_transfer_row(company_id, transfer_id, from_employee_id):
+        raise DelegationNotFoundError("Répartition d'heures introuvable")
 
 
 def sync_payroll_entry_for_hour(
@@ -482,16 +549,37 @@ def sync_payroll_entry_for_hour(
     )
 
 
+def _phrase_hors_mandat(day: date, mandate: Optional[Dict[str, Any]]) -> str:
+    if not mandate:
+        return (
+            "Cette personne n'a pas de mandat au CSE. Ajoutez-la d'abord dans "
+            "l'onglet Élus."
+        )
+    return (
+        f"Le {day:%d/%m/%Y} n'est pas dans son mandat (du "
+        f"{mandate['start_date']:%d/%m/%Y} au {mandate['end_date']:%d/%m/%Y})."
+    )
+
+
 def enrich_delegation_hour_create(
     company_id: str, employee_id: str, data: DelegationHourCreate
 ) -> Dict[str, Any]:
     """Prépare l'insertion d'une heure avec source et détection dépassement."""
+    mandates = _mandates(company_id, employee_id)
+    if not any(m["start_date"] <= data.date <= m["end_date"] for m in mandates):
+        # Hors mandat, l'heure n'apparaîtrait dans aucun compteur.
+        raise DelegationValidationError(
+            _phrase_hors_mandat(data.date, mandates[-1] if mandates else None)
+        )
     credit = get_delegation_credit(
         company_id, employee_id, data.date.year, data.date.month
     )
-    projected = credit.consumed_hours + data.duration_hours
-    is_overrun = projected > credit.available_hours
-    source = data.source or ("exceptionnelle" if is_overrun else "propre")
+    source = data.source or "propre"
+    # Un dépassement reste un dépassement : il n'est jamais rangé de lui-même dans les
+    # circonstances exceptionnelles, sinon le compteur le cacherait.
+    is_overrun = source != "exceptionnelle" and (
+        credit.consumed_hours + data.duration_hours > credit.available_hours
+    )
     return {
         "source": source,
         "origin_month": data.origin_month.isoformat() if data.origin_month else None,
@@ -548,8 +636,8 @@ def update_delegation_request_status(
         updates["realized_hours"] = str(data.realized_hours)
     if data.delegation_hour_id is not None:
         updates["delegation_hour_id"] = data.delegation_hour_id
-    row = update_delegation_request(request_id, updates)
-    if str(row.get("company_id")) != company_id:
+    row = update_delegation_request(company_id, request_id, updates)
+    if not row:
         raise DelegationNotFoundError("Bon de délégation introuvable")
     planned = row.get("planned_date")
     if isinstance(planned, str):

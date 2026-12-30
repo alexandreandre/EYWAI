@@ -234,10 +234,10 @@ class DelegationConfigRead(BaseModel):
     company_id: str
     reference_headcount: int
     reference_date: date_type
-    report_enabled: bool = True
-    mutualisation_enabled: bool = True
     is_configured: bool = False
     current_headcount: int = 0
+    # Heures par mois d'un titulaire pour cet effectif (barème R. 2314-1).
+    credit_titulaire: float = 0.0
 
 
 class DelegationCreditRead(BaseModel):
@@ -256,6 +256,7 @@ class DelegationCreditRead(BaseModel):
     monthly_cap: float
     available_hours: float
     consumed_hours: float
+    exceptional_hours: float = 0.0
     remaining_hours: float
     overrun_hours: float
     is_near_limit: bool = False
@@ -301,10 +302,12 @@ class DelegationRegisterRow(BaseModel):
     employee_id: str
     first_name: str
     last_name: str
+    nom_usage: Optional[str] = None
     year: int
     role: str
     theoretical_credit: float
     consumed: float
+    exceptional: float = 0.0
     reported_used: float
     mutualised_received: float
     mutualised_given: float
@@ -318,6 +321,7 @@ class DelegationSummary(BaseModel):
     employee_id: str
     first_name: str
     last_name: str
+    nom_usage: Optional[str] = None
     quota_hours_per_month: float
     consumed_hours: float
     remaining_hours: float
@@ -329,6 +333,7 @@ class DelegationSummary(BaseModel):
     transfers_out: float = 0.0
     monthly_cap: float = 0.0
     available_hours: float = 0.0
+    exceptional_hours: float = 0.0
     overrun_hours: float = 0.0
     is_near_limit: bool = False
     is_over_limit: bool = False

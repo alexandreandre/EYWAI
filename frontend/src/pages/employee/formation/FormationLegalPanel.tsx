@@ -27,7 +27,7 @@ export function FormationLegalPanel({ employeeId }: { employeeId: string }) {
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Entretien professionnel (2 ans)</CardTitle>
+          <CardTitle className="text-base">Entretien de parcours professionnel (tous les 4 ans)</CardTitle>
           <CardDescription>Suivi réglementaire en lecture seule.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
@@ -51,7 +51,7 @@ export function FormationLegalPanel({ employeeId }: { employeeId: string }) {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Bilan de compétences (6 ans)</CardTitle>
+          <CardTitle className="text-base">État des lieux du parcours (tous les 8 ans)</CardTitle>
           <CardDescription>Critères cumulés sur la période.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
@@ -62,13 +62,13 @@ export function FormationLegalPanel({ employeeId }: { employeeId: string }) {
           </p>
           {s.last_six_year_review_date && (
             <p>
-              <span className="text-muted-foreground">Dernier bilan : </span>
+              <span className="text-muted-foreground">Dernier état des lieux : </span>
               {fmtDate(s.last_six_year_review_date)}
             </p>
           )}
           <p className="font-medium">
             {criteriaCount} critère{criteriaCount > 1 ? "s" : ""} sur 3 rempli{criteriaCount > 1 ? "s" : ""}
-            {s.six_year_criteria_met ? " — bilan validé" : ""}
+            
           </p>
           <div className="space-y-2 border-t pt-3">
             <CriterionReadOnly ok={s.criteria_training_completed} label="Formation non obligatoire suivie" />

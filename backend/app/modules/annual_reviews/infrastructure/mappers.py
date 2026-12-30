@@ -12,8 +12,10 @@ from app.modules.annual_reviews.schemas.responses import (
 )
 
 
-def row_to_annual_review_read(row: Dict[str, Any]) -> AnnualReviewRead:
-    """Convertit une ligne DB (annual_reviews) en AnnualReviewRead."""
+def row_to_annual_review_read(
+    row: Dict[str, Any], *, pour_salarie: bool = False
+) -> AnnualReviewRead:
+    """Convertit une ligne DB en AnnualReviewRead ; le salarié n'a pas les notes RH."""
     return AnnualReviewRead(
         id=row["id"],
         employee_id=row["employee_id"],
@@ -28,7 +30,7 @@ def row_to_annual_review_read(row: Dict[str, Any]) -> AnnualReviewRead:
         employee_acceptance_status=row.get("employee_acceptance_status"),
         employee_acceptance_date=row.get("employee_acceptance_date"),
         meeting_report=row.get("meeting_report"),
-        rh_notes=row.get("rh_notes"),
+        rh_notes=None if pour_salarie else row.get("rh_notes"),
         evaluation_summary=row.get("evaluation_summary"),
         objectives_achieved=row.get("objectives_achieved"),
         objectives_next_year=row.get("objectives_next_year"),

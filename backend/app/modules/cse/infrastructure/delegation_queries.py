@@ -26,8 +26,6 @@ def upsert_delegation_config_row(
     company_id: str,
     reference_headcount: int,
     reference_date: date,
-    report_enabled: bool,
-    mutualisation_enabled: bool,
     created_by: Optional[str] = None,
 ) -> Dict[str, Any]:
     existing = fetch_delegation_config(company_id)
@@ -35,8 +33,6 @@ def upsert_delegation_config_row(
         "company_id": company_id,
         "reference_headcount": reference_headcount,
         "reference_date": reference_date.isoformat(),
-        "report_enabled": report_enabled,
-        "mutualisation_enabled": mutualisation_enabled,
     }
     if existing:
         response = (
@@ -54,9 +50,10 @@ def upsert_delegation_config_row(
     return response.data[0]
 
 
-def fetch_active_mandate_with_override(
+def fetch_mandates_with_override(
     company_id: str, employee_id: str
-) -> Optional[Dict[str, Any]]:
+) -> List[Dict[str, Any]]:
+    """Tous les mandats du salarié dans la société, terminés compris."""
     response = (
         supabase.table("cse_elected_members")
         .select(
@@ -64,13 +61,10 @@ def fetch_active_mandate_with_override(
         )
         .eq("company_id", company_id)
         .eq("employee_id", employee_id)
-        .eq("is_active", True)
-        .gte("end_date", date.today().isoformat())
-        .order("end_date", desc=True)
-        .limit(1)
+        .order("start_date")
         .execute()
     )
-    return response.data[0] if response.data else None
+    return response.data or []
 
 
 def fetch_delegation_hours_raw(
@@ -155,16 +149,56 @@ def insert_delegation_request(row: Dict[str, Any]) -> Dict[str, Any]:
     return response.data[0]
 
 
-def update_delegation_request(request_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+def update_delegation_request(
+    company_id: str, request_id: str, updates: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    """Met à jour un bon de la société ; None s'il n'y en a pas."""
     response = (
         supabase.table("cse_delegation_requests")
         .update(updates)
         .eq("id", request_id)
+        .eq("company_id", company_id)
         .execute()
     )
-    if not response.data:
-        raise RuntimeError("Bon de délégation introuvable")
-    return response.data[0]
+    return response.data[0] if response.data else None
+
+
+def delete_delegation_hour_row(
+    company_id: str, hour_id: str, employee_id: Optional[str] = None
+) -> bool:
+    """Supprime une heure saisie et sa trace de paie ; False si elle n'existe pas."""
+    query = (
+        supabase.table("cse_delegation_hours")
+        .select("id")
+        .eq("id", hour_id)
+        .eq("company_id", company_id)
+    )
+    if employee_id:
+        query = query.eq("employee_id", employee_id)
+    if not query.execute().data:
+        return False
+    supabase.table("cse_delegation_payroll_entries").delete().eq(
+        "delegation_hour_id", hour_id
+    ).eq("company_id", company_id).execute()
+    supabase.table("cse_delegation_hours").delete().eq("id", hour_id).eq(
+        "company_id", company_id
+    ).execute()
+    return True
+
+
+def delete_delegation_transfer_row(
+    company_id: str, transfer_id: str, from_employee_id: Optional[str] = None
+) -> bool:
+    """Supprime une répartition d'heures ; False si elle n'existe pas."""
+    query = (
+        supabase.table("cse_delegation_transfers")
+        .delete()
+        .eq("id", transfer_id)
+        .eq("company_id", company_id)
+    )
+    if from_employee_id:
+        query = query.eq("from_employee_id", from_employee_id)
+    return bool(query.execute().data)
 
 
 def insert_payroll_entry(row: Dict[str, Any]) -> Dict[str, Any]:

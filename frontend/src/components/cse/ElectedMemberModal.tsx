@@ -109,7 +109,7 @@ export function ElectedMemberModal({
   const createMutation = useMutation({
     mutationFn: (data: ElectedMemberCreate) => createElectedMember(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cse", "elected-members"] });
+      queryClient.invalidateQueries({ queryKey: ["cse"] });
       toast({
         title: "Élu créé",
         description: "Le mandat a été créé avec succès.",
@@ -129,7 +129,7 @@ export function ElectedMemberModal({
     mutationFn: ({ memberId, data }: { memberId: string; data: ElectedMemberUpdate }) =>
       updateElectedMember(memberId, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["cse", "elected-members"] });
+      queryClient.invalidateQueries({ queryKey: ["cse"] });
       toast({
         title: "Mandat mis à jour",
         description: "Le mandat a été modifié avec succès.",

@@ -1,12 +1,11 @@
 """
-Génération PDF pour les entretiens annuels (fiche d'entretien clôturé).
-
-Logique déplacée depuis services/annual_review_pdf_generator pour autonomie du module.
-Utilise app.shared.infrastructure.pdf.helpers (setup_custom_styles, format_date).
-Comportement identique au legacy.
+Génération PDF de la fiche d'entretien clôturée : la même au téléchargement et à la
+signature électronique.
 """
 
+import html
 import io
+import re
 from datetime import datetime
 from typing import Any, Dict
 
@@ -16,7 +15,10 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from app.modules.annual_reviews.domain.interview_types import L6315_INTERVIEW_TYPES
+from app.modules.annual_reviews.domain.interview_types import (
+    L6315_INTERVIEW_TYPES,
+    interview_type_label,
+)
 from app.shared.infrastructure.pdf.helpers import (
     build_branding_header_reportlab,
     format_date,
@@ -25,10 +27,18 @@ from app.shared.infrastructure.pdf.helpers import (
 )
 
 _L6315_MENTION = (
-    "Conformément à l'article L.6315-1 du Code du travail, le présent entretien "
-    "professionnel permet de faire le point sur les compétences et les perspectives "
-    "d'évolution professionnelle du salarié."
+    "Conformément à l'article L. 6315-1 du Code du travail, cet entretien fait le point "
+    "sur les compétences et les perspectives d'évolution professionnelle du salarié. "
+    "Il ne porte pas sur l'évaluation de son travail. Une copie lui est remise."
 )
+
+
+def _texte(valeur: Any) -> str:
+    """Un texte saisi, avec ses retours à la ligne et ses signes « < » ou « & »."""
+    texte = re.sub(r"\n{3,}", "\n\n", str(valeur).strip())
+    # Le « ? » ou le « : » ne part pas seul à la ligne suivante.
+    texte = re.sub(r" (?=[?:;!»])", "\u00a0", texte).replace("« ", "«\u00a0")
+    return html.escape(texte).replace("\n", "<br/>")
 
 
 def generate_annual_review_pdf(
@@ -57,13 +67,11 @@ def generate_annual_review_pdf(
         story.append(Spacer(1, 0.5 * cm))
 
     interview_type = review_data.get("interview_type") or "annual_performance"
-    title = "FICHE D'ENTRETIEN"
-    if interview_type in L6315_INTERVIEW_TYPES or interview_type == "professional_2ans":
-        title = "ENTRETIEN PROFESSIONNEL"
-    elif interview_type == "annual_cadres":
-        title = "ENTRETIEN ANNUEL DES CADRES"
-    elif interview_type == "annual_forfait_jour":
-        title = "ENTRETIEN ANNUEL FORFAIT JOUR"
+    title = (
+        "FICHE D'ENTRETIEN"
+        if interview_type == "other"
+        else interview_type_label(interview_type).upper()
+    )
     story.append(Paragraph(title, styles["TitrePrincipal"]))
     story.append(Spacer(1, 0.3 * cm))
 
@@ -73,9 +81,15 @@ def generate_annual_review_pdf(
     job_title = employee_data.get("job_title", "")
     info_lines = []
     if employee_name:
-        info_lines.append(f"<b>Employé :</b> {employee_name}")
+        info_lines.append(f"<b>Employé :</b> {_texte(employee_name)}")
     if job_title:
-        info_lines.append(f"<b>Poste :</b> {job_title}")
+        info_lines.append(f"<b>Poste :</b> {_texte(job_title)}")
+    if employee_data.get("hire_date"):
+        info_lines.append(
+            f"<b>Date d'embauche :</b> {format_date(employee_data['hire_date'])}"
+        )
+    if review_data.get("year"):
+        info_lines.append(f"<b>Année de l'entretien :</b> {review_data['year']}")
     if review_data.get("planned_date"):
         info_lines.append(
             f"<b>Date prévue :</b> {format_date(review_data['planned_date'])}"
@@ -88,25 +102,31 @@ def generate_annual_review_pdf(
         story.append(Paragraph("<br/>".join(info_lines), styles["CorpsTexte"]))
         story.append(Spacer(1, 0.5 * cm))
 
-    if interview_type in L6315_INTERVIEW_TYPES or interview_type == "professional_2ans":
+    if interview_type in L6315_INTERVIEW_TYPES:
         story.append(Paragraph(_L6315_MENTION, styles["CorpsTexte"]))
         story.append(Spacer(1, 0.4 * cm))
 
     if review_data.get("rh_preparation_template"):
         story.append(Paragraph("<b>Notes de préparation RH</b>", styles["Important"]))
         story.append(
-            Paragraph(review_data["rh_preparation_template"], styles["CorpsTexte"])
+            Paragraph(
+                _texte(review_data["rh_preparation_template"]), styles["CorpsTexte"]
+            )
         )
         story.append(Spacer(1, 0.3 * cm))
     if review_data.get("employee_preparation_notes"):
         story.append(Paragraph("<b>Préparation de l'employé</b>", styles["Important"]))
         story.append(
-            Paragraph(review_data["employee_preparation_notes"], styles["CorpsTexte"])
+            Paragraph(
+                _texte(review_data["employee_preparation_notes"]), styles["CorpsTexte"]
+            )
         )
         story.append(Spacer(1, 0.3 * cm))
     if review_data.get("meeting_report"):
         story.append(Paragraph("<b>Compte-rendu d'entretien</b>", styles["Important"]))
-        story.append(Paragraph(review_data["meeting_report"], styles["CorpsTexte"]))
+        story.append(
+            Paragraph(_texte(review_data["meeting_report"]), styles["CorpsTexte"])
+        )
         story.append(Spacer(1, 0.3 * cm))
 
     has_evaluation = any(
@@ -138,13 +158,10 @@ def generate_annual_review_pdf(
         ]:
             if review_data.get(key):
                 story.append(Paragraph(f"<b>{label}</b>", styles["CorpsTexte"]))
-                story.append(Paragraph(review_data[key], styles["CorpsTexte"]))
+                story.append(Paragraph(_texte(review_data[key]), styles["CorpsTexte"]))
                 story.append(Spacer(1, 0.2 * cm))
 
-    if review_data.get("rh_notes"):
-        story.append(Paragraph("<b>Notes RH complémentaires</b>", styles["Important"]))
-        story.append(Paragraph(review_data["rh_notes"], styles["CorpsTexte"]))
-        story.append(Spacer(1, 0.3 * cm))
+    # Les notes RH (``rh_notes``) sont internes : jamais dans la fiche remise et signée.
 
     story.append(Spacer(1, 0.8 * cm))
     today = datetime.now().date()
@@ -159,7 +176,10 @@ def generate_annual_review_pdf(
         ["Signature du salarié", "Signature du responsable RH"],
         [
             '(Précédée de la mention "Lu et approuvé")',
-            f"{signatory}<br/><i>{signatory_title}</i>",
+            Paragraph(
+                f"{_texte(signatory)}<br/><i>{_texte(signatory_title)}</i>",
+                styles["Normal"],
+            ),
         ],
     ]
     sig_table = Table(sig_data, colWidths=[8 * cm, 8 * cm])

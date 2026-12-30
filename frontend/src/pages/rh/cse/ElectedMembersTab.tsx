@@ -134,7 +134,11 @@ export default function ElectedMembersTab() {
           {isLoading ? (
             <Chargement label="Chargement des élus…" />
           ) : filteredMembers.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">Aucun élu trouvé</div>
+            <div className="text-center py-8 text-muted-foreground">
+              {members.length > 0
+                ? "Aucun élu ne correspond à cette recherche."
+                : "Aucun élu enregistré. Cliquez sur « Ajouter un élu » : son compteur d'heures de délégation s'ouvre avec son mandat."}
+            </div>
           ) : (
             <Table>
               <TableHeader>
