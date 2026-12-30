@@ -9,7 +9,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Suivi CET : « Modifier le solde » sur la ligne d'un salarié. Le solde saisi remplace l'ancien à la fin du mois choisi, solde de reprise compris.
 - Bulletin : chaque jour de RTT, de récupération ou de repos JTC est écrit avec sa date, sans montant. Le net ne change pas.
 - Liste de paie, bulletin et validation : chaque alerte porte un lien vers l'écran où corriger (fiche, calendrier du mois, primes, soldes, arrêts, taux).
-- Réglages des congés payés : un troisième choix, « Maintien avec régularisation au dixième une fois par an ». Il paie comme le maintien et compare au dixième une fois par an.
+- Réglages des congés payés : un troisième choix, « Maintien, avec régularisation au dixième une fois par an ». Il paie comme le maintien et compare au dixième une fois par an.
 
 ### Modifié
 - Couleurs de Martine : fond crème, boutons terre cuite, menu clair. Aucun écran ne change de place.
@@ -24,6 +24,9 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Note « Choix de la société » : mots neutres et date, sans nommer qui l'a demandé.
 - Alerte sur le code PCS-ESE : elle dit le statut et où le changer.
 - Tableau de bord : « Signatures en attente » retiré, la signature électronique n'est pas branchée.
+- Exports, « Charges sociales par caisse », modèle « Détail par organisme » : le PDF reprend la présentation du tableau des charges de Quadra. Base, charges totales, salariales et patronales ; un total par organisme, l'AGS et le chômage à part, l'URSSAF avec et sans le solde de la taxe d'apprentissage ; l'effectif payé et présent, femmes et hommes. Avant, le PDF perdait ses titres de colonnes et arrondissait les taux à deux décimales.
+- Même export : la réduction salariale sur heures sup tient sur une ligne, dans les deux modèles. Avant, elle en prenait une par salarié ou presque.
+
 
 ### Corrigé
 - Formation & Entretiens : un sous-onglet (Catalogue, Budget, Obligations légales, Compétences…) s'ouvre. Avant, chaque clic ramenait à « Pilotage ».

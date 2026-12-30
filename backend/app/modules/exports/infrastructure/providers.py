@@ -34,8 +34,10 @@ from .export_journal_paie import (
     preview_journal_paie as _preview_journal_paie,
 )
 from .export_charges_sociales import (
+    MODELE_EXPERT_COMPTABLE,
     generate_charges_sociales_export as _generate_charges_sociales_export,
     preview_charges_sociales as _preview_charges_sociales,
+    tableau_par_organisme_en_pdf as _tableau_par_organisme_en_pdf,
 )
 from .export_notes_frais import (
     generate_notes_frais_export as _generate_notes_frais_export,
@@ -128,7 +130,7 @@ def preview_charges_sociales(
 
 
 @pdf_depuis_le_classeur("Charges sociales par caisse")
-def generate_charges_sociales_export(
+def _charges_sociales_depuis_le_classeur(
     company_id: str,
     period: str,
     employee_ids: Optional[List[str]],
@@ -138,6 +140,29 @@ def generate_charges_sociales_export(
     modele_tableau: str = "quadra",
 ) -> bytes:
     return _generate_charges_sociales_export(
+        company_id,
+        period,
+        employee_ids,
+        format,
+        caisses,
+        include_consolidated,
+        modele_tableau=modele_tableau,
+    )
+
+
+def generate_charges_sociales_export(
+    company_id: str,
+    period: str,
+    employee_ids: Optional[List[str]],
+    format: str,
+    caisses: Optional[List[str]] = None,
+    include_consolidated: bool = True,
+    modele_tableau: str = "quadra",
+) -> bytes:
+    if format == "pdf" and modele_tableau != MODELE_EXPERT_COMPTABLE:
+        # Le modèle de la gestionnaire de paie a sa propre mise en page.
+        return _tableau_par_organisme_en_pdf(company_id, period, employee_ids, caisses)
+    return _charges_sociales_depuis_le_classeur(
         company_id,
         period,
         employee_ids,

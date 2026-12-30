@@ -131,9 +131,12 @@ def test_la_feuille_porte_le_titre_les_sous_totaux_et_l_effectif():
     textes = [str(v) for r in valeurs for v in r if v is not None]
     assert "TABLEAU DES CHARGES DE 08/26 - En Euros" in textes
     assert "Le : 09/09/2026 à 13:52" in textes
+    assert tuple(valeurs[7][:8]) == (None, None, "CHARGES TOTALES", None, "CHARGES SALARIALES", None, "CHARGES PATRONALES", None)
+    assert tuple(valeurs[8][1:8]) == ("BASE", "Taux", "Montant", "Taux", "Montant", "Taux", "Montant")
     total_general = next(r for r in valeurs if r[0] == ">>>> TOTAUX GÉNÉRAUX")
-    assert total_general[4:9] == (130.0, None, 51.3, None, 78.7)
+    assert total_general[1:8] == (None, None, 130.0, None, 51.3, None, 78.7)
     assert any(str(r[0]).startswith(">>>> URSSAF") for r in valeurs)
+    assert not any("Écart" in t for t in textes)
     assert "Employés payés sur la période : 1 (Femmes : 1 Hommes : 0)" in textes
 
 
@@ -280,3 +283,166 @@ def test_feuille_expert_comptable_et_son_pdf():
     tampon = io.BytesIO()
     wb.save(tampon)
     assert xlsx_en_pdf(tampon.getvalue(), "Charges sociales par caisse").startswith(b"%PDF")
+
+
+# --- Détail par organisme, modèle de la gestionnaire de paie (reçu le 28/12/2026) ---
+
+
+def _blocs(lignes, period="2026-10", pas=None):
+    from app.modules.exports.domain.tableau_par_organisme import blocs_par_organisme
+
+    t = construire_tableau([_bulletin(lignes, pas=pas)])
+    blocs = blocs_par_organisme(t, period)
+    return t, blocs
+
+
+def test_un_taux_d_heures_sup_par_salarie_fait_une_seule_ligne():
+    """Le bulletin imprime le taux retrouvé de son montant arrondi (11,3109 %, 11,3092 %) :
+    43 lignes pour une même réduction en octobre 2026. Quadra : une ligne, 11,31 %."""
+    t = construire_tableau([
+        _bulletin([_ligne("reduction_hs_salariale", "Réduction HS", 470.96, sal=-53.27, taux_sal=-0.113109)], employee_id="e1"),
+        _bulletin([_ligne("reduction_hs_salariale", "Réduction HS", 1581.72, sal=-178.88, taux_sal=-0.113092)], employee_id="e2"),
+        _bulletin([_ligne("reduction_hs_salariale", "Réduction HS", 14.03, sal=-1.59, taux_sal=-0.113329)], employee_id="e3"),
+    ])
+    [l] = t.sections[0].lignes
+    assert (l.base, l.montant_salarial, l.taux_salarial, l.nb_salaries) == (2066.71, -233.74, -11.31, 3)
+
+
+def test_deux_vrais_taux_du_meme_libelle_restent_deux_lignes():
+    t = construire_tableau([
+        _bulletin([_ligne("assurance_chomage", "Assurance Chômage", 44901.61, pat=1324.60, taux_pat=0.0295)], employee_id="e1"),
+        _bulletin([_ligne("assurance_chomage", "Assurance Chômage", 1045.81, pat=41.83, taux_pat=0.04)], employee_id="e2"),
+    ])
+    assert sorted(l.taux_patronal for l in t.sections[0].lignes) == [2.95, 4.0]
+
+
+def test_l_urssaf_se_lit_hors_solde_de_taxe_puis_avec_et_l_ags_chomage_a_part():
+    t, blocs = _blocs([
+        _ligne("at_mp", "Accidents du travail", 1000.0, pat=31.5, taux_pat=0.0315),
+        _ligne("ags", "Cotisation AGS", 1000.0, pat=2.5, taux_pat=0.0025),
+        _ligne("assurance_chomage", "Assurance Chômage", 1000.0, pat=40.0, taux_pat=0.04),
+        _ligne("taxe_apprentissage_solde", "Taxe d'apprentissage (solde)", 1000.0, pat=0.9, taux_pat=0.0009),
+    ])
+    assert [(b.titre, b.patronal) for b in blocs] == [
+        ("Total URSSAF hors solde de la taxe d'apprentissage", 31.5),
+        ("URSSAF (solde de la taxe d'apprentissage compris, payé en avril 2027)", 32.4),
+        ("URSSAF - AGS et assurance chômage", 42.5),
+    ]
+    assert t.patronal == 74.9 == round(blocs[1].patronal + blocs[2].patronal, 2)
+
+
+def test_le_bonus_malus_du_chomage_a_sa_ligne_a_l_urssaf():
+    """Modèle : « ASSURANCE CHOMAGE » à 4 % et « BONUS MALUS » à −1,05 % dans l'URSSAF."""
+    t, blocs = _blocs([_ligne("assurance_chomage", "Assurance Chômage", 1000.0, pat=29.5, taux_pat=0.0295)])
+    [malus] = blocs[0].lignes
+    [chomage] = blocs[1].lignes
+    assert (malus.libelle, malus.taux_patronal, malus.montant_patronal) == ("Assurance chômage, bonus-malus", -1.05, -10.5)
+    assert (chomage.taux_patronal, chomage.montant_patronal) == (4.0, 40.0)
+    assert round(sum(b.total for b in blocs), 2) == t.total == 29.5
+
+
+def test_le_taux_de_droit_commun_du_chomage_est_date():
+    from app.modules.exports.domain.tableau_par_organisme import taux_chomage_de_droit_commun
+
+    assert taux_chomage_de_droit_commun("2025-04") == 4.05
+    assert taux_chomage_de_droit_commun("2025-05") == 4.0
+
+
+def test_maladie_famille_et_csg_se_detaillent_au_centime_pres():
+    t, blocs = _blocs([
+        _ligne("securite_sociale_maladie", "Maladie", 1033.33, pat=134.33, taux_pat=0.13),
+        _ligne("allocations_familiales", "Allocations familiales", 1033.33, pat=54.25, taux_pat=0.0525),
+        _ligne("csg_non_deductible", "CSG/CRDS non déductible", 1015.25, sal=29.44, taux_sal=0.029),
+        _ligne("csg_non_deductible", "CSG/CRDS sur HS non déductible", 100.0, sal=9.7, taux_sal=0.097),
+    ])
+    [urssaf] = blocs
+    assert [l.taux_total for l in urssaf.lignes] == [7.0, 6.0, 3.45, 1.8, 2.4, 0.5, 9.2, 0.5]
+    assert (urssaf.salarial, urssaf.patronal) == (39.14, 188.58) == (t.salarial, t.patronal)
+
+
+def test_un_taux_inconnu_ou_une_regularisation_reste_sur_une_ligne():
+    _, blocs = _blocs([
+        _ligne("securite_sociale_maladie", "Maladie", 1000.0, pat=125.0, taux_pat=0.125),
+        # Régularisation : le montant n'est pas base × taux.
+        _ligne("allocations_familiales", "Allocations familiales", 1000.0, pat=12.0, taux_pat=0.0525),
+    ])
+    assert [(l.libelle, l.montant_patronal) for l in blocs[0].lignes] == [("Maladie", 125.0), ("Allocations familiales", 12.0)]
+
+
+def test_une_ligne_inconnue_va_dans_autres_et_compte_dans_le_total():
+    t, blocs = _blocs([
+        _ligne("autre", "Ligne jamais vue", 100.0, sal=1.0, pat=2.0),
+        _ligne("at_mp", "Accidents du travail", 1000.0, pat=31.5, taux_pat=0.0315),
+    ])
+    assert blocs[-1].titre == "Autres (organisme non rattaché)"
+    assert (blocs[-1].salarial, blocs[-1].patronal) == (1.0, 2.0)
+    assert round(sum(b.total for b in blocs), 2) == t.total == 34.5
+
+
+def test_la_prevoyance_dit_sa_categorie_et_oublie_d_ou_vient_le_reglage():
+    _, [bloc] = _blocs([
+        _ligne("prevoyance_non_cadre", "Prévoyance X (bulletin)", 3000.0, sal=30.0, pat=30.0, taux_sal=0.01, taux_pat=0.01),
+        _ligne("prevoyance_cadre", "Prévoyance X (import DSN)", 1000.0, pat=15.0, taux_pat=0.015),
+        _ligne("prevoyance_cadre", "Prévoyance cadre TB", 100.0, pat=2.0, taux_pat=0.02),
+    ])
+    assert [l.libelle for l in bloc.lignes] == ["Prévoyance X, cadres", "Prévoyance cadre TB", "Prévoyance X, non-cadres"]
+
+
+def test_les_lignes_gardent_le_meme_ordre_quel_que_soit_le_premier_bulletin():
+    lignes = [
+        _ligne("fnal", "FNAL", 1000.0, pat=1.0, taux_pat=0.001),
+        _ligne("at_mp", "Accidents du travail", 1000.0, pat=31.5, taux_pat=0.0315),
+        _ligne("vieillesse_plafonnee", "Vieillesse", 1000.0, sal=69.0, pat=85.5, taux_sal=0.069, taux_pat=0.0855),
+    ]
+    _, [a] = _blocs(lignes)
+    _, [b] = _blocs(list(reversed(lignes)))
+    assert [l.libelle for l in a.lignes] == [l.libelle for l in b.lignes] == ["Accidents du travail", "Vieillesse", "FNAL"]
+
+
+def test_un_ecart_avec_les_bulletins_se_montre():
+    from app.modules.exports.infrastructure.export_tableau_des_charges import _rangees
+
+    bulletin = _bulletin([_ligne("at_mp", "Accidents du travail", 1000.0, pat=31.5, taux_pat=0.0315)])
+    juste = construire_tableau([{**bulletin, "cotisations_salariales": 0.0, "cotisations_patronales": 31.5}])
+    faux = construire_tableau([{**bulletin, "cotisations_salariales": 0.0, "cotisations_patronales": 40.0}])
+    assert not any("Écart" in libelle for libelle, _, _ in _rangees(juste, "2026-10"))
+    libelle, valeurs, _ = _rangees(faux, "2026-10")[-1]
+    assert "Écart avec le total imprimé sur les bulletins" in libelle
+    assert (valeurs[2], valeurs[6]) == (8.5, 8.5)
+
+
+def test_effectif_dit_les_sexes_non_renseignes_et_les_presents():
+    from app.modules.exports.domain.tableau_des_charges import Effectif
+    from app.modules.exports.infrastructure.export_tableau_des_charges import _pied, _sexe
+
+    t = construire_tableau([_bulletin([], sexe="F", employee_id="e1"), _bulletin([], sexe=None, employee_id="e2")])
+    t.presents = Effectif(total=3, femmes=1, hommes=2)
+    assert _pied(t) == [
+        "Employés payés sur la période : 2 (Femmes : 1 Hommes : 0 Non renseigné : 1)",
+        "Effectif présent sur la période : 3 (Femmes : 1 Hommes : 2)",
+    ]
+    # Le numéro de sécurité sociale fait foi ; sans lui, la fiche.
+    assert _sexe({"nir": "2", "sexe": "M"}) == "F"
+    assert _sexe({"nir": None, "sexe": "M"}) == "M"
+
+
+def test_le_pdf_porte_les_colonnes_a_chaque_page_et_les_taux_a_quatre_decimales():
+    import io
+    from datetime import datetime
+
+    from PyPDF2 import PdfReader
+
+    from app.modules.exports.infrastructure.export_tableau_des_charges import tableau_des_charges_en_pdf
+
+    t = construire_tableau(
+        [_bulletin([_ligne("dialogue_social", "Dialogue social", 38802.01, pat=6.21, taux_pat=0.00016)])]
+        + [_bulletin([], pas={"base": 1000.0, "taux": i / 10, "montant": float(i)}, employee_id=f"e{i}") for i in range(1, 80)]
+    )
+    contenu = tableau_des_charges_en_pdf(t, "2026-10", {"company_name": "SOCIÉTÉ <A>"}, datetime(2026, 11, 9, 13, 52))
+    pages = [p.extract_text() for p in PdfReader(io.BytesIO(contenu)).pages]
+    assert len(pages) == 2
+    for page in pages:
+        assert "TABLEAU DES CHARGES DE 10/26 - En Euros" in page
+        assert "CHARGES SALARIALES" in page and "SOCIÉTÉ <A>" in page
+    assert "0,0160" in pages[0]
+    assert "TOTAUX GÉNÉRAUX" in pages[-1]

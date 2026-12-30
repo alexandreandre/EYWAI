@@ -138,8 +138,19 @@ class TestDecorateur:
         assert "Société Exemple" in _texte(pdf)
 
     def test_la_facade_des_exports_porte_le_decorateur(self):
-        for nom in ("generate_journal_paie_export", "generate_charges_sociales_export", "generate_od_export_file"):
+        for nom in ("generate_journal_paie_export", "_charges_sociales_depuis_le_classeur", "generate_od_export_file"):
             assert hasattr(getattr(providers, nom), "__wrapped__"), nom
+
+    def test_le_tableau_des_charges_a_sa_mise_en_page_sauf_pour_l_expert_comptable(self):
+        """« Détail par organisme » : le PDF au modèle reçu le 28/12/2026, pas l'Excel imprimé."""
+        with patch.object(providers, "_tableau_par_organisme_en_pdf", return_value=b"modele") as modele, \
+                patch.object(providers, "_charges_sociales_depuis_le_classeur", return_value=b"classeur"):
+            appel = lambda format, m: providers.generate_charges_sociales_export(  # noqa: E731
+                "co-1", "2026-10", None, format, modele_tableau=m)
+            assert appel("pdf", "quadra") == b"modele"
+            assert appel("pdf", "expert_comptable") == b"classeur"
+            assert appel("xlsx", "quadra") == b"classeur"
+            modele.assert_called_once_with("co-1", "2026-10", None, None)
 
 
 class TestService:
