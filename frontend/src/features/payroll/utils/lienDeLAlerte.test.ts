@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { trouverReglage } from '@/features/company/lib/indexDesReglages';
 import { isPayrollFocusAllowed } from '@/lib/payrollFocus';
 import { lienDeLAlerte } from './lienDeLAlerte';
 
@@ -97,19 +98,31 @@ describe('lien d’une alerte vers l’écran qui la corrige', () => {
     }
   });
 
-  it('avances, récupération, solidarité : chacun son écran', () => {
+  it('avances et récupération : chacun son écran', () => {
     expect(lienDeLAlerte('avance_retenue_faute_de_net', 'e1', OCTOBRE)?.href).toBe('/salary-advances');
     expect(lienDeLAlerte('recuperation_non_prise_au_depart', 'e1', OCTOBRE)?.href).toBe('/suivi-temps-travail');
-    expect(lienDeLAlerte('jour_solidarite_autre_annee', 'e1', OCTOBRE)?.href).toContain('/company?tab=paie');
   });
 
   it('dixième et soldes : les soldes de congés ; sans mois, l’onglet seul', () => {
     expect(lienDeLAlerte('dixieme_conges_a_verifier', 'e1')?.href).toBe('/employees/e1?tab=solde-conges');
   });
 
-  it('l’effectif et les taux : les paramètres de paie de la société', () => {
-    expect(lienDeLAlerte('effectif_annee_non_saisi', null)?.href).toBe('/company?tab=paie&section=taux-paie');
-    expect(lienDeLAlerte('taux_at_mp_manquant', 'e1')?.href).toBe('/company?tab=paie&section=taux-paie');
+  it.each([
+    ['effectif_annee_non_saisi', 'Effectif retenu pour les seuils en'],
+    ['taux_at_mp_manquant', 'Taux AT/MP (%)'],
+    ['vm_ecart_taux', 'Taux Versement Mobilité (VM)'],
+    ['jour_solidarite_autre_annee', "Journée de solidarité (date de l'année en cours)"],
+    ['modulation_periode_semaines_entieres', 'Arrêté de la période de paie'],
+  ])('%s : la case exacte, qui existe dans les réglages de la société', (code, case_) => {
+    const lien = new URL(lienDeLAlerte(code, null)?.href ?? '', 'https://martine.test');
+    expect(lien.pathname).toBe('/company');
+    expect(trouverReglage(lien.searchParams.get('reglage') ?? '')?.libelle).toBe(case_);
+  });
+
+  it('SMIC, plafond, grille de l’impôt : le suivi des taux, pas la société', () => {
+    for (const code of ['smic_reference_reduction_absent', 'plafond_ss_base_differe', 'pas_grille_sans_date_d_effet']) {
+      expect(lienDeLAlerte(code, 'e1')?.href, code).toBe('/rates');
+    }
   });
 
   it('un code inconnu ou absent mène à la fiche : jamais une alerte sans lien', () => {

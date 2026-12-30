@@ -6,9 +6,10 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 ## Pas encore déployé
 
 ### Ajouté
+- Mon Entreprise : « Rechercher un paramètre » en haut de la page. Un mot suffit ; Martine dit ce que fait la case, ouvre la bonne carte et y descend.
 - Suivi CET : « Modifier le solde » sur la ligne d'un salarié. Le solde saisi remplace l'ancien à la fin du mois choisi, solde de reprise compris.
 - Bulletin : chaque jour de RTT, de récupération ou de repos JTC est écrit avec sa date, sans montant. Le net ne change pas.
-- Liste de paie, bulletin et validation : chaque alerte porte un lien vers l'écran où corriger (fiche, calendrier du mois, primes, soldes, arrêts, taux).
+- Liste de paie, bulletin et validation : chaque alerte porte un lien vers l'écran où corriger (fiche, calendrier du mois, primes, soldes, arrêts, taux). Effectif, taux AT/MP, journée de solidarité : le lien descend jusqu'à la case.
 - Formation & Entretiens, Paramètres : cinq modèles d'entretien prêts à l'emploi (collaborateur, cadre, suivi du forfait jours, reprise après une longue absence, état des lieux). Un clic les ajoute à la société, chaque question se modifie. Leurs questions s'écrivent toutes seules dans le compte-rendu.
 - CSE, heures de délégation : un compteur par élu et par mois, avec le crédit, le report, les heures reçues ou données et ce qui reste. Une erreur se supprime d'un clic, le titulaire partage ses heures avec un autre élu.
 - Réglages des congés payés : un troisième choix, « Maintien, avec régularisation au dixième une fois par an ». Il paie comme le maintien et compare au dixième une fois par an.
@@ -29,9 +30,10 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Tableau de bord : « Signatures en attente » retiré, la signature électronique n'est pas branchée.
 - Exports, « Charges sociales par caisse », modèle « Détail par organisme » : le PDF reprend la présentation du tableau des charges de Quadra. Base, charges totales, salariales et patronales ; un total par organisme, l'AGS et le chômage à part, l'URSSAF avec et sans le solde de la taxe d'apprentissage ; l'effectif payé et présent, femmes et hommes. Avant, le PDF perdait ses titres de colonnes et arrondissait les taux à deux décimales.
 - Même export : la réduction salariale sur heures sup tient sur une ligne, dans les deux modèles. Avant, elle en prenait une par salarié ou presque.
-
+- Réglages DSN : une ligne par personne à contacter, les organismes destinataires se cochent.
 
 ### Corrigé
+- CET : le choix « Débit HS épargnées : À la validation » est retiré. Le bulletin aurait payé des heures déjà épargnées. Aucune société ne l'avait choisi.
 - « Corriger » un bulletin : un lien de la page ou du menu demande avant d'abandonner des corrections non enregistrées. Avant, elles partaient sans rien dire.
 - Entretien : le compte-rendu en cours de frappe reste quand on change d'onglet pour relire les questions. Avant, il disparaissait.
 - Heures de délégation : « 2h30 » ou « 1:45 » se lisent. Avant, Martine enregistrait 2 h ou 1 h. Un crédit déjà dépassé se dit avant la saisie.

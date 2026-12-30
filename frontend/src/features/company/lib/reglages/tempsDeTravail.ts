@@ -213,7 +213,6 @@ export const CARTES_ORGANISATION: CarteDeReglages[] = [
       { libelle: "Plafond CP / an (jours)", fait: "Le nombre de congés que l'on peut épargner par an.", effet: "Au-delà, la demande est refusée.", quand: "Seulement si les congés vont au CET." },
       { libelle: "Unité CP", fait: "L'unité des jours de congés mis au CET : ouvrés ou ouvrables.", effet: "Change le nombre de jours retirés du compteur de congés.", quand: "Seulement si les congés vont au CET.", motsCles: ["ouvrés", "ouvrables"] },
       { libelle: "Ratio ouvrés → ouvrables", fait: "Convertit en jours ouvrables les jours ouvrés mis au CET.", effet: "Change le nombre de jours retirés du compteur de congés.", defaut: "1,2.", quand: "Normalement jamais." },
-      { libelle: "Débit HS épargnées", fait: "Le moment où les heures épargnées sortent de la paie.", effet: "Gardez « À la paie du mois ».", defaut: "À la paie du mois." },
       { libelle: "Débit du solde CP", fait: "Le moment où les congés épargnés sortent du compteur : dès l'accord de la RH, ou à la paie du mois.", effet: "Change la date où le compteur de congés baisse." },
     ],
   },

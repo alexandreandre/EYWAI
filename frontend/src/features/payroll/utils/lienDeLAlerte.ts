@@ -1,3 +1,4 @@
+import { lienVersReglage } from '@/features/company/lib/lienVersReglage';
 import { lienModifierFiche } from '@/features/employee-detail/utils/lienModification';
 import { TAB_CALENDRIER, TAB_SAISIE, TAB_SOLDE_CONGES } from '@/features/employee-detail/utils/tabs';
 import { periodeDuMois } from '@/features/payroll/utils/moisDePaie';
@@ -30,6 +31,9 @@ type Ecran =
   | 'avances'
   | 'prets'
   | 'taux'
+  | 'at'
+  | 'mobilite'
+  | 'solidarite'
   | 'periode'
   | 'effectif';
 
@@ -39,9 +43,12 @@ type Ecran =
  */
 const ECRANS: ReadonlyArray<readonly [RegExp, Ecran]> = [
   [/^effectif/, 'effectif'],
-  [/^(vm_|taux_at_mp|plafond_ss|smic_reference|pas_|bareme|integrite_(smic|pss))/, 'taux'],
-  // Date de solidarité, période de paie : réglages de la société.
-  [/^(jour_solidarite|modulation_periode)/, 'periode'],
+  [/^taux_at_mp/, 'at'],
+  [/^vm_/, 'mobilite'],
+  // Barèmes nationaux : ils se lisent dans « Suivi des taux », pas chez la société.
+  [/^(plafond_ss|smic_reference|pas_|bareme|integrite_(smic|pss))/, 'taux'],
+  [/^jour_solidarite/, 'solidarite'],
+  [/^modulation_periode/, 'periode'],
   // Le message demande d'ajouter une somme « depuis la page Primes » : le lien y mène.
   [
     /^(premier_mai|cet_a_payer|repos_compensateur_du|solde_modulation_a_verifier|sortie_sans_indemnite|rachat_de_jours|ij_prevoyance_prime)/,
@@ -71,6 +78,27 @@ const ECRANS: ReadonlyArray<readonly [RegExp, Ecran]> = [
   ],
 ];
 
+/** Carte et libellé exacts de l'index des réglages : le test tombe si la case change de nom. */
+const REGLAGES: Partial<Record<Ecran, { case: [carte: string, libelle: string]; libelle: string }>> = {
+  effectif: {
+    case: ['parametres-paie', 'Effectif retenu pour les seuils en'],
+    libelle: 'Saisir l’effectif de la société',
+  },
+  at: { case: ['parametres-paie', 'Taux AT/MP (%)'], libelle: 'Saisir le taux AT/MP' },
+  mobilite: {
+    case: ['taux-affiches', 'Taux Versement Mobilité (VM)'],
+    libelle: 'Voir le versement mobilité',
+  },
+  solidarite: {
+    case: ['parametres-paie', "Journée de solidarité (date de l'année en cours)"],
+    libelle: 'Régler la journée de solidarité',
+  },
+  periode: {
+    case: ['parametres-paie', 'Arrêté de la période de paie'],
+    libelle: 'Voir la période de paie',
+  },
+};
+
 const SUR_LA_FICHE =
   /^(prevoyance|mutuelle|iban|rib|nir|pcs|classification|cc_|salaire_|apprenti|alternant|stage_|retraite_progressive|mois_passe_recalcule|prime_anciennete)/;
 
@@ -87,15 +115,9 @@ export function lienDeLAlerte(
 ): LienDAlerte | null {
   const c = String(code ?? '').trim().toLowerCase();
   const ecran = ECRANS.find(([motif]) => motif.test(c))?.[1] ?? 'fiche';
-  if (ecran === 'effectif') {
-    return { href: '/company?tab=paie&section=taux-paie', libelle: 'Saisir l’effectif de la société' };
-  }
-  if (ecran === 'taux') {
-    return { href: '/company?tab=paie&section=taux-paie', libelle: 'Voir les taux de la société' };
-  }
-  if (ecran === 'periode') {
-    return { href: '/company?tab=paie&section=taux-paie', libelle: 'Voir les réglages de la société' };
-  }
+  const reglage = REGLAGES[ecran];
+  if (reglage) return { href: lienVersReglage(...reglage.case), libelle: reglage.libelle };
+  if (ecran === 'taux') return { href: '/rates', libelle: 'Voir le suivi des taux' };
   if (!employeeId) return null;
   const id = encodeURIComponent(employeeId);
   switch (ecran) {

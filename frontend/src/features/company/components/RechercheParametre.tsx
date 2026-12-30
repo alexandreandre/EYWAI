@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   Command,
@@ -13,17 +13,24 @@ import {
 } from "@/features/company/hooks/useAllerAuReglage";
 import {
   chercherReglages,
+  trouverReglage,
   type ContexteDeRecherche,
+  type EntreeDeLIndex,
 } from "@/features/company/lib/indexDesReglages";
 import { useToast } from "@/hooks/use-toast";
 
 const EXEMPLES = ["taux AT", "congés payés", "panier", "mutuelle", "maintien de salaire", "subrogation"];
 const RESULTATS_MAX = 12;
 
-type Props = ContexteDeRecherche & { onChoisir: (cible: CibleDeReglage) => void };
+type Props = ContexteDeRecherche & {
+  /** Case demandée par un lien (« …&reglage= ») : on y va comme si elle venait d'être choisie. */
+  demande?: string | null;
+  onChoisir: (cible: CibleDeReglage) => void;
+};
 
 /** Le champ « Rechercher un paramètre » de la page société, visible sur tous les onglets. */
 export default function RechercheParametre({
+  demande = null,
   onChoisir,
   utilisateursVisibles,
   cseVisible,
@@ -40,6 +47,18 @@ export default function RechercheParametre({
       variant: "destructive",
     }),
   );
+
+  const choisir = (entree: EntreeDeLIndex) => {
+    const choix = { carte: entree.carte, libelle: entree.libelle, groupe: entree.groupe };
+    setCible(choix);
+    onChoisir(choix);
+  };
+  const choisirRef = useRef(choisir);
+  choisirRef.current = choisir;
+  useEffect(() => {
+    const entree = demande ? trouverReglage(demande) : null;
+    if (entree) choisirRef.current(entree);
+  }, [demande]);
 
   const resultats = useMemo(
     () => chercherReglages(requete, { utilisateursVisibles, cseVisible }),
@@ -112,9 +131,7 @@ export default function RechercheParametre({
                   onSelect={() => {
                     setOuvert(false);
                     setRequete("");
-                    const choix = { carte: r.carte, libelle: r.libelle, groupe: r.groupe };
-                    setCible(choix);
-                    onChoisir(choix);
+                    choisir(r);
                   }}
                   className="flex-col items-start gap-0.5 py-2"
                 >

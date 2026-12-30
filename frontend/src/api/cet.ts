@@ -20,7 +20,6 @@ export interface CetSettings {
   cp_unit: 'ouvres' | 'ouvrables';
   ouvres_to_ouvrables_ratio: number;
   cp_debit_timing: 'on_validation' | 'on_payroll';
-  hs_debit_timing: 'on_validation' | 'on_payroll';
 }
 
 export type CetSettingsUpdate = Partial<Omit<CetSettings, 'company_id'>>;

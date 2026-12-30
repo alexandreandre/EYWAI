@@ -248,18 +248,8 @@ def approve_by_manager(
     return updated
 
 
-def mark_movements_applied_payroll(movement_ids: list[str]) -> None:
-    if not movement_ids:
-        return
-    now = datetime.now(timezone.utc).isoformat()
-    for mid in movement_ids:
-        supabase.table("employee_cet_movements").update(
-            {"status": "applied_payroll", "updated_at": now}
-        ).eq("id", mid).execute()
-
-
-# Posée dans `metadata` par la paie seule : un dépôt d'heures « débité à la
-# validation » passe aussi `applied_payroll`, mais sans elle, et ne se rouvre pas.
+# Posée dans `metadata` par la paie seule : un mouvement `applied_payroll` sans elle
+# ne se rouvre pas.
 MARQUE_APPLIQUE_EN_PAIE = "applique_en_paie"
 
 

@@ -89,7 +89,6 @@ export default function CetSettingsCard() {
       cp_unit: form.cp_unit,
       ouvres_to_ouvrables_ratio: form.ouvres_to_ouvrables_ratio,
       cp_debit_timing: form.cp_debit_timing,
-      hs_debit_timing: form.hs_debit_timing,
     });
   };
 
@@ -319,24 +318,6 @@ export default function CetSettingsCard() {
                         })
                       }
                     />
-                  </div>
-                  <div className="space-y-2 sm:col-span-2">
-                    <Label>Débit HS épargnées</Label>
-                    <Select
-                      disabled={!canEdit}
-                      value={form.hs_debit_timing}
-                      onValueChange={(v: 'on_validation' | 'on_payroll') =>
-                        setForm({ ...form, hs_debit_timing: v })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="on_validation">À la validation</SelectItem>
-                        <SelectItem value="on_payroll">À la paie du mois</SelectItem>
-                      </SelectContent>
-                    </Select>
                   </div>
                   <div className="space-y-2 sm:col-span-2">
                     <Label>Débit du solde CP</Label>

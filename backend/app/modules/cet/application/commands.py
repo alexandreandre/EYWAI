@@ -61,11 +61,6 @@ def _enforce_deadline(settings: dict[str, Any]) -> None:
     validate_request_deadline(today.day, settings.get("request_deadline_day_of_month"))
 
 
-def _apply_hs_debit_on_validation(movement_id: str, settings: dict[str, Any]) -> None:
-    if settings.get("hs_debit_timing") == "on_validation":
-        cet_repo.mark_movements_applied_payroll([movement_id])
-
-
 def _notify_after_creation(
     movement: dict[str, Any],
     settings: dict[str, Any],
@@ -176,8 +171,6 @@ def create_deposit(
         hours=hours,
     )
     movement = cet_repo.insert_movement(payload)
-    if movement.get("status") == "validated":
-        _apply_hs_debit_on_validation(str(movement["id"]), settings)
     _notify_after_creation(movement, settings, employee_id, company_id)
     return movement
 
@@ -341,9 +334,6 @@ def validate_movement(
     )
     result = updated or mvt
 
-    if approved and movement_type == "deposit_hs":
-        _apply_hs_debit_on_validation(movement_id, settings)
-
     cet_notif.notify_cet_rh_decision(
         employee_id,
         company_id,
@@ -395,9 +385,6 @@ def approve_by_manager(
         days=days,
         reason=rejection_reason,
     )
-
-    if approved and updated.get("status") == "validated" and movement_type == "deposit_hs":
-        _apply_hs_debit_on_validation(movement_id, settings)
 
     return updated
 

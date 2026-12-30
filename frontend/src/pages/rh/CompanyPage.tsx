@@ -146,6 +146,7 @@ export default function CompanyPage() {
       setPayrollScrollAnchor(null);
       const params = new URLSearchParams(searchParams);
       params.set("tab", tab);
+      params.delete("reglage");
       if (tab !== "paie") {
         params.delete("section");
       }
@@ -161,8 +162,9 @@ export default function CompanyPage() {
       setCible(choix);
       const params = new URLSearchParams(searchParams);
       params.set("tab", choix.carte.onglet);
-      // Un ancien lien vers une section ferait défiler ailleurs.
+      // Un ancien lien vers une section ou une case ferait défiler ailleurs.
       params.delete("section");
+      params.delete("reglage");
       setSearchParams(params, { replace: true });
     },
     [searchParams, setSearchParams],
@@ -332,6 +334,7 @@ export default function CompanyPage() {
 
       <Suspense fallback={<div className="h-[46px] rounded-lg border bg-card" aria-hidden />}>
         <RechercheParametre
+          demande={searchParams.get("reglage")}
           onChoisir={allerAuReglage}
           utilisateursVisibles={utilisateursVisibles}
           cseVisible={Boolean(overview?.compliance.cse_obligation)}

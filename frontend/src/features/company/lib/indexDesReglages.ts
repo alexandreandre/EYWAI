@@ -97,6 +97,11 @@ export const ENTREES_DE_L_INDEX: EntreeDeLIndex[] = CARTES_DE_REGLAGES.flatMap((
   }));
 });
 
+/** La case d'un lien « /company?…&reglage=<carte>.<libellé> » (voir `lienVersReglage`). */
+export function trouverReglage(demande: string): EntreeDeLIndex | null {
+  return ENTREES_DE_L_INDEX.find((e) => `${e.carte.id}.${e.libelle}` === demande) ?? null;
+}
+
 // ---------------------------------------------------------------------------
 // Recherche
 
@@ -191,13 +196,15 @@ export function chercherReglages(
 ): ResultatDeRecherche[] {
   const mots = motsDeLaRequete(requete);
   if (mots.length === 0) return [];
+  // À égalité, la case qui se modifie avant le tableau qui la rappelle.
+  const rappel = (entree: EntreeDeLIndex) => Number(Boolean(entree.carte.lectureSeule));
   return ENTREES_EN_MOTS.map(({ entree, champs }, rang) => {
     const points = mots.map((mot) => pointsDuMot(mot, champs));
     const total = points.some((p) => p === 0) ? 0 : points.reduce((somme, p) => somme + p, 0);
     return { entree, total, rang };
   })
     .filter(({ total }) => total > 0)
-    .sort((a, b) => b.total - a.total || a.rang - b.rang)
+    .sort((a, b) => b.total - a.total || rappel(a.entree) - rappel(b.entree) || a.rang - b.rang)
     .map(({ entree }) => ({
       ...entree,
       indisponible: raisonIndisponible(entree.carte, contexte),

@@ -134,6 +134,10 @@ describe("recherche d'un réglage", () => {
     expect(libelles(requete).slice(0, 8)).toContain(attendu);
   });
 
+  it("à égalité, la case qui se modifie passe avant son rappel", () => {
+    expect(libelles("taux AT").slice(0, 2)).toEqual(["Taux AT/MP (%)", "Taux Accident Travail (AT/MP)"]);
+  });
+
   it("tous les mots doivent y être, et rien ne sort pour rien", () => {
     expect(chercherReglages("zzz", TOUT_VISIBLE)).toEqual([]);
     expect(chercherReglages("   ", TOUT_VISIBLE)).toEqual([]);
