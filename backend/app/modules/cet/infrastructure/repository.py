@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.core.database import supabase
+from app.modules.absences.infrastructure.pagination import fetch_all_rows
 from app.modules.cet.domain.rules import (
     HOURS_PER_REST_DAY_DEFAULT,
     OUVRES_TO_OUVRABLES_DEFAULT,
@@ -110,6 +111,34 @@ def list_movements_for_employee(
         q = q.eq("month", month)
     resp = q.execute()
     return list(resp.data or [])
+
+
+def list_movements_for_company(company_id: str) -> list[dict[str, Any]]:
+    """Tous les mouvements de la société, du plus récent au plus ancien, en pages."""
+    return fetch_all_rows(
+        lambda debut, taille: supabase.table("employee_cet_movements")
+        .select("*")
+        .eq("company_id", company_id)
+        .order("created_at", desc=True)
+        .order("id")
+        .range(debut, debut + taille - 1)
+        .execute()
+        .data
+        or []
+    )
+
+
+def list_managers_by_team(company_id: str) -> dict[str, str]:
+    """{équipe: manager} pour les équipes de la société qui en ont un."""
+    rows = (
+        supabase.table("teams")
+        .select("id, manager_employee_id")
+        .eq("company_id", company_id)
+        .execute()
+        .data
+        or []
+    )
+    return {str(t["id"]): str(t["manager_employee_id"]) for t in rows if t.get("manager_employee_id")}
 
 
 def list_pending_movements_for_company(

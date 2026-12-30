@@ -162,8 +162,7 @@ export default function SuiviCetPage() {
                 <p className="text-sm text-muted-foreground">Chargement…</p>
               ) : overview.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  Aucun salarié : le CET n&apos;est pas activé dans les paramètres de la société, ou tous
-                  sont au forfait jours.
+                  Aucun salarié : le CET n&apos;est pas activé dans les paramètres de la société.
                 </p>
               ) : (
                 <Table>

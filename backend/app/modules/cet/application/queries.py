@@ -365,35 +365,42 @@ def get_cet_overview(company_id: str, year: int | None = None) -> list[dict[str,
 
     emp_resp = (
         supabase.table("employees")
-        .select("id, first_name, last_name, statut, is_forfait_jour, team_id")
+        .select("id, first_name, last_name, team_id")
         .eq("company_id", company_id)
         .in_("employment_status", ["actif", "active"])
         .execute()
     )
+    # Lus une fois pour la société : salarié par salarié, l'écran mettait 34 s
+    # pour 31 salariés (30/12/2026).
+    managers = cet_repo.list_managers_by_team(company_id)
+    par_salarie: dict[str, list[dict[str, Any]]] = {}
+    for m in cet_repo.list_movements_for_company(company_id):
+        par_salarie.setdefault(str(m["employee_id"]), []).append(m)
+    hprd = settings["hours_per_rest_day"]
+
     overview: list[dict[str, Any]] = []
     for emp in emp_resp.data or []:
-        employee_id = str(emp["id"])
-        if is_forfait_jour(emp.get("statut"), emp.get("is_forfait_jour")):
-            continue
-        try:
-            summary = build_employee_summary(employee_id, year=ref_year)
-        except LookupError:
-            continue
-        movements = cet_repo.list_movements_for_employee(employee_id)
-        pending_count = sum(1 for m in movements if m.get("status") == "pending")
-        last_at = movements[0].get("created_at") if movements else None
+        # Forfait jours compris : ils ont aussi un compte (3 des 4 soldes repris de
+        # Quadra), et la RH ne pouvait ni voir ni corriger ce solde.
+        movements = par_salarie.get(str(emp["id"]), [])
+        rows = _movement_rows(movements)
+        cp_transferred = compute_cp_transferred_days_year(
+            [r for r in rows if r.year == ref_year], ref_year
+        )
         overview.append(
             {
-                "employee_id": employee_id,
+                "employee_id": str(emp["id"]),
                 "first_name": emp.get("first_name") or "",
                 "last_name": emp.get("last_name") or "",
-                "balance_hours": summary["balance_hours"],
-                "balance_days": summary["balance_days"],
-                "cp_transfer_used_days": summary["cp_transfer_used_days"],
-                "cp_transfer_remaining_days": summary["cp_transfer_remaining_days"],
-                "pending_count": pending_count,
-                "has_manager": summary["has_manager"],
-                "last_movement_at": last_at,
+                "balance_hours": compute_cet_balance_hours(rows, hours_per_rest_day=hprd),
+                "balance_days": compute_cet_balance_days(rows, hours_per_rest_day=hprd),
+                "cp_transfer_used_days": cp_transferred,
+                "cp_transfer_remaining_days": remaining_cp_transfer_quota(
+                    settings["max_cp_days_per_year"], cp_transferred
+                ),
+                "pending_count": sum(1 for m in movements if m.get("status") == "pending"),
+                "has_manager": str(emp.get("team_id")) in managers,
+                "last_movement_at": movements[0].get("created_at") if movements else None,
             }
         )
     overview.sort(key=lambda r: (r["last_name"], r["first_name"]))

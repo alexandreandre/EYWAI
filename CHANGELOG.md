@@ -5,6 +5,12 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+### Corrigé
+- Suivi CET : la page s'ouvre en moins d'une seconde. Avant, elle relisait tout salarié par salarié : 11 à 29 secondes selon la société.
+- Suivi CET : les salariés au forfait jours ont leur ligne. Avant, leur solde repris n'apparaissait pas sur cette page.
+
+## paie-2026-12-30.1
+
 ### Ajouté
 - Mon Entreprise : « Rechercher un paramètre » en haut de la page. Un mot suffit ; Martine dit ce que fait la case, ouvre la bonne carte et y descend.
 - Suivi CET : « Modifier le solde » sur la ligne d'un salarié. Le solde saisi remplace l'ancien à la fin du mois choisi, solde de reprise compris.
