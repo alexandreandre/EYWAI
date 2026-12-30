@@ -32,6 +32,9 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 
 ### Corrigé
+- Fiche salarié, « Accès à l'espace salarié » : un compte jamais ouvert s'affiche « Compte créé, jamais ouvert par le salarié ». Avant, il était dit « activé ». Quand l'invitation ne peut pas partir, la raison est écrite sous le bouton.
+- CSE : décocher un élu arrête son mandat à la date du jour. Les heures des mois passés restent justes.
+- « Effectif présent » du tableau des charges : un départ annulé ne retire plus le salarié.
 - Formation & Entretiens : un sous-onglet (Catalogue, Budget, Obligations légales, Compétences…) s'ouvre. Avant, chaque clic ramenait à « Pilotage ».
 - Entretien : les notes RH internes ne sortent plus dans la fiche remise et signée. Le compte-rendu enregistré se rouvre avec son texte ; avant, il se rouvrait vide.
 - « Saisir une prime » et « Horaire » : les deux fenêtres ne laissent plus voir l'écran derrière.
