@@ -41,6 +41,9 @@ import TrialPeriodSettingsCard from "@/features/company/components/TrialPeriodSe
 import InterviewCampaignSettingsCard from "@/features/company/components/InterviewCampaignSettingsCard";
 import NetEntreprisesConfigCard from "@/features/net-entreprises/components/NetEntreprisesConfigCard";
 import type { ComplianceAnchor } from "@/features/company/components/CompanyComplianceBand";
+import { RepereCarte } from "@/features/company/components/RepereCarte";
+import type { CibleDeReglage } from "@/features/company/hooks/useAllerAuReglage";
+import type { SousSection } from "@/features/company/lib/reglages/types";
 import { WorkTimeHubIntro } from "@/features/work-time-tracking/components/WorkTimeHubIntro";
 import { PlanningHubIntro } from "@/features/work-time-tracking/components/PlanningHubIntro";
 import { formatCollectiveAgreementLabel } from "@/features/company/lib/companyPageTabs";
@@ -97,6 +100,7 @@ function PayrollSectionsToolbar({
 export function CompanyPayrollTab({
   company,
   scrollAnchor,
+  cible = null,
   cseObligation,
   dsnCoverage = null,
   canEditDsn = false,
@@ -106,6 +110,8 @@ export function CompanyPayrollTab({
 }: {
   company: CompanyDetails;
   scrollAnchor?: ComplianceAnchor | null;
+  /** Carte choisie dans la recherche : sa section et sa sous-section s'ouvrent. */
+  cible?: CibleDeReglage | null;
   cseObligation?: boolean;
   dsnCoverage?: DsnCoverage | null;
   canEditDsn?: boolean;
@@ -120,6 +126,10 @@ export function CompanyPayrollTab({
 
   const [openSections, setOpenSections] = useState<Set<PayrollSectionKey>>(
     () => new Set(DEFAULT_OPEN_PAYROLL_SECTIONS),
+  );
+
+  const [sousSectionsOuvertes, setSousSectionsOuvertes] = useState<Set<SousSection>>(
+    () => new Set<SousSection>(["feries-conges"]),
   );
 
   const expandAll = useCallback(() => {
@@ -157,6 +167,13 @@ export function CompanyPayrollTab({
     return () => window.clearTimeout(timer);
   }, [scrollAnchor]);
 
+  useEffect(() => {
+    const section = cible?.carte.section;
+    const sousSection = cible?.carte.sousSection;
+    if (section) setOpenSections((prev) => new Set(prev).add(section));
+    if (sousSection) setSousSectionsOuvertes((prev) => new Set(prev).add(sousSection));
+  }, [cible]);
+
   const setAnchorRef = (anchor: ComplianceAnchor) => (el: HTMLElement | null) => {
     anchorRefs.current[anchor] = el;
   };
@@ -173,6 +190,30 @@ export function CompanyPayrollTab({
       description={description}
       open={openSections.has(key)}
       onOpenChange={(open) => setSectionOpen(key, open)}
+    >
+      {children}
+    </PayrollSettingsSection>
+  );
+
+  const renderSousSection = (
+    key: SousSection,
+    title: string,
+    description: string,
+    children: ReactNode,
+  ) => (
+    <PayrollSettingsSection
+      nested
+      title={title}
+      description={description}
+      open={sousSectionsOuvertes.has(key)}
+      onOpenChange={(open) =>
+        setSousSectionsOuvertes((prev) => {
+          const next = new Set(prev);
+          if (open) next.add(key);
+          else next.delete(key);
+          return next;
+        })
+      }
     >
       {children}
     </PayrollSettingsSection>
@@ -197,9 +238,13 @@ export function CompanyPayrollTab({
             </Alert>
           ) : null}
           <div id="convention-collective" ref={setAnchorRef("convention-collective")}>
-            <CollectiveAgreementCard companyId={company.id} companyName={company.company_name} />
+            <RepereCarte id="conventions">
+              <CollectiveAgreementCard companyId={company.id} companyName={company.company_name} />
+            </RepereCarte>
           </div>
-          <PrimeAncienneteSettingsCard />
+          <RepereCarte id="prime-anciennete">
+            <PrimeAncienneteSettingsCard />
+          </RepereCarte>
         </>,
       )}
 
@@ -210,11 +255,53 @@ export function CompanyPayrollTab({
         <>
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <div id="taux-at-mp" ref={setAnchorRef("taux-at-mp")}>
+              <RepereCarte id="taux-affiches">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center text-base">
+                      <Percent className="mr-2 h-5 w-5 text-amber-600" />
+                      Taux spécifiques
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <Table>
+                      <TableBody>
+                        <TableRow>
+                          <TableCell className="font-medium text-muted-foreground">
+                            Taux Accident Travail (AT/MP)
+                          </TableCell>
+                          <TableCell className="font-semibold">
+                            {formatPercentage(company.taux_at_mp)}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell className="font-medium text-muted-foreground">
+                            Taux Versement Mobilité (VM)
+                          </TableCell>
+                          <TableCell className="font-semibold">
+                            {formatPercentage(company.taux_vm)}
+                          </TableCell>
+                        </TableRow>
+                        <TableRow>
+                          <TableCell className="font-medium text-muted-foreground">Taux FNAL</TableCell>
+                          <TableCell className="font-semibold">
+                            {formatPercentage(company.taux_fnal)}
+                          </TableCell>
+                        </TableRow>
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              </RepereCarte>
+            </div>
+            <div id="taux-vm" ref={setAnchorRef("taux-vm")} className="sr-only" aria-hidden />
+
+            <RepereCarte id="periode-affichee">
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center text-base">
-                    <Percent className="mr-2 h-5 w-5 text-amber-600" />
-                    Taux spécifiques
+                    <CalendarDays className="mr-2 h-5 w-5 text-muted-foreground" />
+                    Paramètres de période de paie
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
@@ -222,94 +309,58 @@ export function CompanyPayrollTab({
                     <TableBody>
                       <TableRow>
                         <TableCell className="font-medium text-muted-foreground">
-                          Taux Accident Travail (AT/MP)
+                          Arrêté des variables
                         </TableCell>
-                        <TableCell className="font-semibold">
-                          {formatPercentage(company.taux_at_mp)}
+                        <TableCell className="font-medium">
+                          {
+                            LIBELLES_REGIME_PERIODE_PAIE[
+                              regimePeriodePaie(
+                                company.paie_jour_de_fin,
+                                company.paie_occurrence,
+                              )
+                            ]
+                          }
                         </TableCell>
                       </TableRow>
                       <TableRow>
                         <TableCell className="font-medium text-muted-foreground">
-                          Taux Versement Mobilité (VM)
+                          Jour de fin de période
                         </TableCell>
-                        <TableCell className="font-semibold">
-                          {formatPercentage(company.taux_vm)}
+                        <TableCell className="font-medium">
+                          {formatJourDeFin(company.paie_jour_de_fin)}
                         </TableCell>
                       </TableRow>
                       <TableRow>
-                        <TableCell className="font-medium text-muted-foreground">Taux FNAL</TableCell>
-                        <TableCell className="font-semibold">
-                          {formatPercentage(company.taux_fnal)}
+                        <TableCell className="font-medium text-muted-foreground">
+                          Occurrence de la paie
+                        </TableCell>
+                        <TableCell className="font-medium">
+                          {formatOccurrence(company.paie_occurrence)}
                         </TableCell>
                       </TableRow>
                     </TableBody>
                   </Table>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {
+                      DESCRIPTIONS_REGIME_PERIODE_PAIE[
+                        regimePeriodePaie(
+                          company.paie_jour_de_fin,
+                          company.paie_occurrence,
+                        )
+                      ]
+                    }
+                  </p>
                 </CardContent>
               </Card>
-            </div>
-            <div id="taux-vm" ref={setAnchorRef("taux-vm")} className="sr-only" aria-hidden />
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center text-base">
-                  <CalendarDays className="mr-2 h-5 w-5 text-muted-foreground" />
-                  Paramètres de période de paie
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <Table>
-                  <TableBody>
-                    <TableRow>
-                      <TableCell className="font-medium text-muted-foreground">
-                        Arrêté des variables
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {
-                          LIBELLES_REGIME_PERIODE_PAIE[
-                            regimePeriodePaie(
-                              company.paie_jour_de_fin,
-                              company.paie_occurrence,
-                            )
-                          ]
-                        }
-                      </TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell className="font-medium text-muted-foreground">
-                        Jour de fin de période
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {formatJourDeFin(company.paie_jour_de_fin)}
-                      </TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell className="font-medium text-muted-foreground">
-                        Occurrence de la paie
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {formatOccurrence(company.paie_occurrence)}
-                      </TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {
-                    DESCRIPTIONS_REGIME_PERIODE_PAIE[
-                      regimePeriodePaie(
-                        company.paie_jour_de_fin,
-                        company.paie_occurrence,
-                      )
-                    ]
-                  }
-                </p>
-              </CardContent>
-            </Card>
+            </RepereCarte>
           </div>
-          <CompanyPayrollParamsEditCard
-            company={company}
-            canEdit={canEditPayrollParams}
-            onSaved={onPayrollParamsUpdated}
-          />
+          <RepereCarte id="parametres-paie">
+            <CompanyPayrollParamsEditCard
+              company={company}
+              canEdit={canEditPayrollParams}
+              onSaved={onPayrollParamsUpdated}
+            />
+          </RepereCarte>
         </>,
       )}
 
@@ -318,14 +369,20 @@ export function CompanyPayrollTab({
         "Déclarations",
         "Synchronisation DSN, réglages DSN, télétransmission Net-entreprises",
         <>
-          <DsnSyncModeCard
-            company={company}
-            coverage={dsnCoverage}
-            readOnly={!canEditDsn}
-            onUpdated={onDsnUpdated}
-          />
-          <DsnParametrageCard readOnly={!canEditDsn} />
-          <NetEntreprisesConfigCard />
+          <RepereCarte id="synchronisation-dsn">
+            <DsnSyncModeCard
+              company={company}
+              coverage={dsnCoverage}
+              readOnly={!canEditDsn}
+              onUpdated={onDsnUpdated}
+            />
+          </RepereCarte>
+          <RepereCarte id="reglages-dsn">
+            <DsnParametrageCard readOnly={!canEditDsn} />
+          </RepereCarte>
+          <RepereCarte id="depot-dsn">
+            <NetEntreprisesConfigCard />
+          </RepereCarte>
         </>,
       )}
 
@@ -343,50 +400,84 @@ export function CompanyPayrollTab({
         <div id="temps-travail" ref={setAnchorRef("temps-travail")} className="space-y-4">
           <WorkTimeHubIntro />
 
-          <PayrollSettingsSection
-            nested
-            title="Jours fériés & congés"
-            description="Fériés légaux, CP, RTT, CP ancienneté, fractionnement"
-            defaultOpen
-          >
-            <PublicHolidaysSettingsCard />
-            <TrialPeriodSettingsCard />
-            <InterviewCampaignSettingsCard />
-            <LeaveSettingsCard />
-            <CpSenioritySettingsCard />
-            <CpFractionnementSettingsCard />
-          </PayrollSettingsSection>
+          {renderSousSection(
+            "feries-conges",
+            "Jours fériés & congés",
+            "Fériés légaux, CP, RTT, CP ancienneté, fractionnement",
+            <>
+              <RepereCarte id="feries">
+                <PublicHolidaysSettingsCard />
+              </RepereCarte>
+              <RepereCarte id="periodes-essai">
+                <TrialPeriodSettingsCard />
+              </RepereCarte>
+              <RepereCarte id="entretiens">
+                <InterviewCampaignSettingsCard />
+              </RepereCarte>
+              <RepereCarte id="conges-rtt">
+                <LeaveSettingsCard />
+              </RepereCarte>
+              <RepereCarte id="cp-anciennete">
+                <CpSenioritySettingsCard />
+              </RepereCarte>
+              <RepereCarte id="fractionnement">
+                <CpFractionnementSettingsCard />
+              </RepereCarte>
+            </>,
+          )}
 
-          <PayrollSettingsSection
-            nested
-            title="Organisation du temps & compte d'heures"
-            description="Heures sup payées ou au compteur, activité partielle, modulation, périodes horaires, CET"
-            defaultOpen={false}
-          >
-            <HeuresSupRecuperationCard />
-            <ActivitePartielleSettingsCard />
-            <ModulationSettingsCard />
-            <WorkTimePeriodsCard />
-            <OvertimeContingentSettingsCard />
-            <CompensationSemainesSettingsCard />
-            <CetSettingsCard />
-          </PayrollSettingsSection>
+          {renderSousSection(
+            "organisation",
+            "Organisation du temps & compte d'heures",
+            "Heures sup payées ou au compteur, activité partielle, modulation, périodes horaires, CET",
+            <>
+              <RepereCarte id="heures-sup">
+                <HeuresSupRecuperationCard />
+              </RepereCarte>
+              <RepereCarte id="activite-partielle">
+                <ActivitePartielleSettingsCard />
+              </RepereCarte>
+              <RepereCarte id="organisation-temps">
+                <ModulationSettingsCard />
+              </RepereCarte>
+              <RepereCarte id="periodes-reference">
+                <WorkTimePeriodsCard />
+              </RepereCarte>
+              <RepereCarte id="contingent">
+                <OvertimeContingentSettingsCard />
+              </RepereCarte>
+              <RepereCarte id="compensation-semaines">
+                <CompensationSemainesSettingsCard />
+              </RepereCarte>
+              <RepereCarte id="cet">
+                <CetSettingsCard />
+              </RepereCarte>
+            </>,
+          )}
 
-          <PayrollSettingsSection
-            nested
-            title="Pointages & imports"
-            description="Comptabilisation, imports CSV, profils IJSS"
-            defaultOpen={false}
-          >
-            <IjssImportProfileCard />
-            <PunchAccountingSettingsCard />
-            <ArrondiPointagesCard
-              company={company}
-              canEdit={canEditPayrollParams}
-              onSaved={onPayrollParamsUpdated}
-            />
-            <TimesheetImportSettingsCard />
-          </PayrollSettingsSection>
+          {renderSousSection(
+            "pointages",
+            "Pointages & imports",
+            "Comptabilisation, imports CSV, profils IJSS",
+            <>
+              <RepereCarte id="profils-ijss">
+                <IjssImportProfileCard />
+              </RepereCarte>
+              <RepereCarte id="comptabilisation-pointages">
+                <PunchAccountingSettingsCard />
+              </RepereCarte>
+              <RepereCarte id="arrondi-pointages">
+                <ArrondiPointagesCard
+                  company={company}
+                  canEdit={canEditPayrollParams}
+                  onSaved={onPayrollParamsUpdated}
+                />
+              </RepereCarte>
+              <RepereCarte id="import-pointages">
+                <TimesheetImportSettingsCard />
+              </RepereCarte>
+            </>,
+          )}
         </div>,
       )}
 
@@ -395,7 +486,9 @@ export function CompanyPayrollTab({
         "Dispositifs d'exonération",
         "Statut JEI et personnel R&D éligible",
         <div id="jei" ref={setAnchorRef("jei")}>
-          <JeiSettingsCard />
+          <RepereCarte id="jei">
+            <JeiSettingsCard />
+          </RepereCarte>
         </div>,
       )}
 
@@ -405,7 +498,9 @@ export function CompanyPayrollTab({
             "Dialogue social",
             "CSE, élections et obligations légales",
             <div id="cse" ref={setAnchorRef("cse")} className="space-y-4">
-              <CseStatusCard />
+              <RepereCarte id="cse">
+                <CseStatusCard />
+              </RepereCarte>
               <Card>
                 <CardContent className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm text-muted-foreground">
@@ -431,8 +526,12 @@ export function CompanyPayrollTab({
         "Primes et distinctions",
         "Médailles du travail et dossiers en attente",
         <>
-          <WorkMedalSettingsCard />
-          <WorkMedalCasesList statusFilter="awaiting_rh" />
+          <RepereCarte id="medailles">
+            <WorkMedalSettingsCard />
+          </RepereCarte>
+          <RepereCarte id="dossiers-medailles">
+            <WorkMedalCasesList statusFilter="awaiting_rh" />
+          </RepereCarte>
         </>,
       )}
 
@@ -440,7 +539,9 @@ export function CompanyPayrollTab({
         "oeth",
         "OETH / DOETH",
         "Obligation d'emploi TH et déclaration annuelle",
-        <OethSettingsCard />,
+        <RepereCarte id="oeth">
+          <OethSettingsCard />
+        </RepereCarte>,
       )}
 
       {renderSection(
@@ -449,9 +550,15 @@ export function CompanyPayrollTab({
         "Modèles de semaine, types de poste, paniers et nuit",
         <>
           <PlanningHubIntro />
-          <WeekTemplatesSettingsCard />
-          <CompanySetupCalendarsPanel companyId={company.id} />
-          <PlanningSettingsCard />
+          <RepereCarte id="modeles-semaine">
+            <WeekTemplatesSettingsCard />
+          </RepereCarte>
+          <RepereCarte id="calendriers">
+            <CompanySetupCalendarsPanel companyId={company.id} />
+          </RepereCarte>
+          <RepereCarte id="planning-equipes">
+            <PlanningSettingsCard />
+          </RepereCarte>
         </>,
       )}
 
@@ -460,8 +567,12 @@ export function CompanyPayrollTab({
         "Variables de paie",
         "Jours spéciaux, règles récurrentes et génération mensuelle",
         <>
-          <PayrollSpecialDaysCard />
-          <PayrollVariableRulesCard />
+          <RepereCarte id="jours-speciaux">
+            <PayrollSpecialDaysCard />
+          </RepereCarte>
+          <RepereCarte id="variables-paie">
+            <PayrollVariableRulesCard />
+          </RepereCarte>
         </>,
       )}
 
@@ -469,7 +580,9 @@ export function CompanyPayrollTab({
         "avance",
         "Avancé",
         "Maintien de salaire et paramètres expert",
-        <MaintenanceSettingsCard />,
+        <RepereCarte id="maintien">
+          <MaintenanceSettingsCard />
+        </RepereCarte>,
       )}
     </div>
   );

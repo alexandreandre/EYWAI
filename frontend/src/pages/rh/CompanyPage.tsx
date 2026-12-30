@@ -25,6 +25,8 @@ import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CompanyPiecesCard } from "@/features/company/components/CompanyPiecesCard";
+import { RepereCarte } from "@/features/company/components/RepereCarte";
+import type { CibleDeReglage } from "@/features/company/hooks/useAllerAuReglage";
 import {
   CompanyPageHeader,
   CompanyComplianceBand,
@@ -60,6 +62,8 @@ const CompanyPayrollTab = lazy(() =>
 const MutuelleManagementTab = lazy(() => import("@/features/company/components/MutuelleManagementTab"));
 const DocumentLibraryTab = lazy(() => import("@/features/company/components/DocumentLibraryTab"));
 const UserManagement = lazy(() => import("@/pages/rh/UserManagement"));
+// L'index des réglages (une phrase par case) ne se charge qu'avec le champ.
+const RechercheParametre = lazy(() => import("@/features/company/components/RechercheParametre"));
 const chargementOnglet = <Chargement label="Chargement de l’onglet…" />;
 
 function trimOrNull(value: string | null | undefined): string | null {
@@ -116,6 +120,7 @@ export default function CompanyPage() {
   const [exporting, setExporting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [payrollScrollAnchor, setPayrollScrollAnchor] = useState<ComplianceAnchor | null>(null);
+  const [cible, setCible] = useState<CibleDeReglage | null>(null);
 
   useEffect(() => {
     const fromQuery = tabFromSearchParam(searchParams.get("tab"));
@@ -144,6 +149,20 @@ export default function CompanyPage() {
       if (tab !== "paie") {
         params.delete("section");
       }
+      setSearchParams(params, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
+
+  const allerAuReglage = useCallback(
+    (choix: CibleDeReglage) => {
+      setActiveTab(choix.carte.onglet);
+      setPayrollScrollAnchor(null);
+      setCible(choix);
+      const params = new URLSearchParams(searchParams);
+      params.set("tab", choix.carte.onglet);
+      // Un ancien lien vers une section ferait défiler ailleurs.
+      params.delete("section");
       setSearchParams(params, { replace: true });
     },
     [searchParams, setSearchParams],
@@ -311,8 +330,16 @@ export default function CompanyPage() {
         onGoToPayrollTab={() => goToPayrollTab("convention-collective")}
       />
 
+      <Suspense fallback={<div className="h-[46px] rounded-lg border bg-card" aria-hidden />}>
+        <RechercheParametre
+          onChoisir={allerAuReglage}
+          utilisateursVisibles={utilisateursVisibles}
+          cseVisible={Boolean(overview?.compliance.cse_obligation)}
+        />
+      </Suspense>
+
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-3 lg:grid-cols-6">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-3 lg:flex lg:flex-wrap lg:[&>button]:flex-auto">
           <TabsTrigger value="indicateurs" className="flex items-center gap-2 text-xs sm:text-sm">
             <BarChart2 className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">Indicateurs</span>
@@ -392,18 +419,22 @@ export default function CompanyPage() {
         </TabsContent>
 
         <TabsContent value="fiche" className="mt-0 space-y-4">
-          <CompanyIdentityTab
-            company={company}
-            canEdit={canEdit}
-            editOpen={editOpen}
-            onEditOpenChange={handleEditOpenChange}
-            draft={draft}
-            onDraftChange={setDraft}
-            onSave={handleSaveIdentity}
-            saving={saving}
-            onGoToPayrollTab={() => goToPayrollTab("convention-collective")}
-          />
-          <CompanyPiecesCard canEdit={canEdit} />
+          <RepereCarte id="identite">
+            <CompanyIdentityTab
+              company={company}
+              canEdit={canEdit}
+              editOpen={editOpen}
+              onEditOpenChange={handleEditOpenChange}
+              draft={draft}
+              onDraftChange={setDraft}
+              onSave={handleSaveIdentity}
+              saving={saving}
+              onGoToPayrollTab={() => goToPayrollTab("convention-collective")}
+            />
+          </RepereCarte>
+          <RepereCarte id="pieces">
+            <CompanyPiecesCard canEdit={canEdit} />
+          </RepereCarte>
         </TabsContent>
 
         <TabsContent value="paie" className="mt-0">
@@ -411,6 +442,7 @@ export default function CompanyPage() {
             <CompanyPayrollTab
               company={company}
               scrollAnchor={payrollScrollAnchor}
+              cible={cible}
               cseObligation={overview?.compliance.cse_obligation}
               dsnCoverage={overview?.dsn_coverage ?? null}
               canEditDsn={canEdit}
@@ -429,14 +461,18 @@ export default function CompanyPage() {
 
         <TabsContent value="modeles" className="mt-0">
           <Suspense fallback={chargementOnglet}>
-            <DocumentLibraryTab />
+            <RepereCarte id="bibliotheque">
+              <DocumentLibraryTab />
+            </RepereCarte>
           </Suspense>
         </TabsContent>
 
         {utilisateursVisibles ? (
           <TabsContent value="utilisateurs" className="mt-0">
             <Suspense fallback={chargementOnglet}>
-              <UserManagement />
+              <RepereCarte id="acces">
+                <UserManagement />
+              </RepereCarte>
             </Suspense>
           </TabsContent>
         ) : null}

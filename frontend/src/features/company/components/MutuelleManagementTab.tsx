@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { useAuth } from '@/contexts/AuthContext';
 import { CompanyMutuelleSection } from '@/features/company/components/CompanyMutuelleSection';
 import { CompanyPrevoyanceFormulesSection } from '@/features/company/components/CompanyPrevoyanceFormulesSection';
+import { RepereCarte } from '@/features/company/components/RepereCarte';
 import { estRoleRh } from '@/lib/rolesRh';
 
 /**
@@ -18,21 +19,25 @@ export default function MutuelleManagementTab() {
 
   return (
     <div className="space-y-6">
-      <CompanyMutuelleSection canEdit={canEdit} />
-      <Card id="prevoyance">
-        <CardHeader>
-          <CardTitle className="flex items-center">
-            <ShieldCheck className="mr-2 h-5 w-5" />
-            Prévoyance
-          </CardTitle>
-          <CardDescription className="mt-1.5">
-            Formules de la société, à choisir sur la fiche du salarié
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <CompanyPrevoyanceFormulesSection canEdit={canEditPrevoyance} />
-        </CardContent>
-      </Card>
+      <RepereCarte id="mutuelle">
+        <CompanyMutuelleSection canEdit={canEdit} />
+      </RepereCarte>
+      <RepereCarte id="prevoyance">
+        <Card id="prevoyance">
+          <CardHeader>
+            <CardTitle className="flex items-center">
+              <ShieldCheck className="mr-2 h-5 w-5" />
+              Prévoyance
+            </CardTitle>
+            <CardDescription className="mt-1.5">
+              Formules de la société, à choisir sur la fiche du salarié
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <CompanyPrevoyanceFormulesSection canEdit={canEditPrevoyance} />
+          </CardContent>
+        </Card>
+      </RepereCarte>
     </div>
   );
 }
