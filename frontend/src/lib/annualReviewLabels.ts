@@ -83,10 +83,10 @@ export function formatAnnualReviewDate(value: string | null | undefined): string
 
 const INTERVIEW_TYPE_SHORT_LABELS: Record<InterviewType, string> = {
   annual_performance: "Annuel",
-  professional_2ans: "Pro. 2 ans",
-  competency_6ans: "Comp. 6 ans",
+  professional_2ans: "Parcours",
+  competency_6ans: "État des lieux",
   annual_cadres: "Cadres",
-  annual_forfait_jour: "Forfait jour",
+  annual_forfait_jour: "Forfait jours",
   return_absence: "Reprise abs.",
   mid_year: "Mi-année",
   other: "Autre",

@@ -1,7 +1,7 @@
 // frontend/src/components/AnnualReviewForm.tsx
 // Formulaire de saisie RH pour la fiche d'entretien
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,12 +23,15 @@ import {
   isPresetOverallRating,
   OVERALL_RATING_PRESETS,
 } from "@/lib/annualReviewFormUtils";
+import { estTrameVierge } from "@/lib/trameEntretien";
 
 interface AnnualReviewFormProps {
   review: AnnualReview;
   onSave: (data: AnnualReviewUpdate) => Promise<void>;
   onClose?: () => void;
   isLoading?: boolean;
+  /** Le modèle choisi, écrit en toutes lettres : il remplit un compte-rendu vide. */
+  trame?: { nom: string; texte: string } | null;
 }
 
 function toDateInputValue(value: string | null | undefined): string {
@@ -41,9 +44,10 @@ export function AnnualReviewForm({
   onSave,
   onClose,
   isLoading = false,
+  trame = null,
 }: AnnualReviewFormProps) {
   const [formData, setFormData] = useState<AnnualReviewUpdate>({
-    meeting_report: review.meeting_report || "",
+    meeting_report: review.meeting_report || trame?.texte || "",
     rh_notes: review.rh_notes || "",
     evaluation_summary: review.evaluation_summary || "",
     objectives_achieved: review.objectives_achieved || "",
@@ -62,6 +66,15 @@ export function AnnualReviewForm({
       ? "preset"
       : "custom"
   );
+
+  // Le modèle peut arriver après l'ouverture du formulaire.
+  const texteTrame = trame?.texte ?? "";
+  useEffect(() => {
+    if (!texteTrame) return;
+    setFormData((prev) =>
+      prev.meeting_report?.trim() ? prev : { ...prev, meeting_report: texteTrame }
+    );
+  }, [texteTrame]);
 
   const completionPreview = useMemo(
     () =>
@@ -85,7 +98,8 @@ export function AnnualReviewForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await onSave(formData);
+    const vierge = estTrameVierge(formData.meeting_report, texteTrame || null);
+    await onSave(vierge ? { ...formData, meeting_report: "" } : formData);
   };
 
   const handleChange = (field: keyof AnnualReviewUpdate, value: string | null) => {
@@ -94,13 +108,15 @@ export function AnnualReviewForm({
 
   return (
     <form onSubmit={handleSubmit} className="relative pb-20">
-      <div className="mb-4 space-y-2">
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-muted-foreground">Complétion de la fiche</span>
-          <span className="font-medium text-foreground">{completionPreview} %</span>
+      {!trame && (
+        <div className="mb-4 space-y-2">
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted-foreground">Complétion de la fiche</span>
+            <span className="font-medium text-foreground">{completionPreview} %</span>
+          </div>
+          <Progress value={completionPreview} className="h-2" />
         </div>
-        <Progress value={completionPreview} className="h-2" />
-      </div>
+      )}
 
       <Card>
         <CardHeader className="pb-3">
@@ -110,11 +126,17 @@ export function AnnualReviewForm({
         <CardContent className="space-y-6">
           <div className="space-y-2">
             <Label htmlFor="meeting_report">Compte-rendu</Label>
+            {trame && (
+              <p className="text-sm text-muted-foreground">
+                Les questions du modèle « {trame.nom} » sont déjà écrites : répondez à la suite de
+                chacune. Les autres rubriques, plus bas, sont facultatives.
+              </p>
+            )}
             <Textarea
               id="meeting_report"
               value={formData.meeting_report || ""}
               onChange={(e) => handleChange("meeting_report", e.target.value)}
-              rows={6}
+              rows={trame ? 26 : 6}
               placeholder="Rédigez le compte-rendu de l'entretien..."
             />
           </div>

@@ -12,7 +12,11 @@ export function AnnualReviewReadOnlySections({
   review,
   className,
 }: AnnualReviewReadOnlySectionsProps) {
-  const sections = buildAnnualReviewReadOnlySections(review);
+  // Avec un modèle, tout tient dans le compte-rendu : les rubriques vides se taisent.
+  const sections = buildAnnualReviewReadOnlySections(review).filter(
+    (section) =>
+      !review.template_id || section.id === "meeting_report" || Boolean(section.value?.trim())
+  );
 
   return (
     <div className={cn("space-y-4", className)}>

@@ -16,6 +16,7 @@ import { AnnualReviewForm } from "@/components/AnnualReviewForm";
 import { AnnualReviewWorkflowStepper } from "@/components/annual-reviews/AnnualReviewWorkflowStepper";
 import { AnnualReviewReadOnlySections } from "@/components/annual-reviews/AnnualReviewReadOnlySections";
 import { SignatureStatusBadge } from "@/components/annual-reviews/SignatureStatusBadge";
+import { TrameEntretienCard } from "@/components/annual-reviews/TrameEntretienCard";
 import {
   Dialog,
   DialogContent,
@@ -78,6 +79,7 @@ import {
   previewConvocationPdf,
 } from "@/lib/annualReviewPdf";
 import { annualReviewFormCompletionPercent } from "@/lib/annualReviewFormUtils";
+import { trameEnTexte } from "@/lib/trameEntretien";
 import {
   Loader2,
   ArrowLeft,
@@ -164,7 +166,7 @@ export default function AnnualReviewDetail() {
     enabled: !!review?.employee_id,
   });
 
-  const { data: linkedTemplate } = useQuery({
+  const { data: linkedTemplate, isLoading: attenteDuModele } = useQuery({
     queryKey: ["interview-template", review?.template_id],
     queryFn: async () => {
       const res = await getTemplate(review!.template_id!);
@@ -172,6 +174,14 @@ export default function AnnualReviewDetail() {
     },
     enabled: !!review?.template_id,
   });
+
+  const trame = useMemo(
+    () =>
+      linkedTemplate && linkedTemplate.sections.length > 0
+        ? { nom: linkedTemplate.name, texte: trameEnTexte(linkedTemplate) }
+        : null,
+    [linkedTemplate]
+  );
 
   const { data: metaTemplates = [] } = useQuery({
     queryKey: ["interview-templates"],
@@ -252,7 +262,10 @@ export default function AnnualReviewDetail() {
 
   const updateMutation = useMutation({
     mutationFn: (data: AnnualReviewUpdate) => updateAnnualReview(reviewId!, data),
-    onSuccess: () => {
+    onSuccess: (res) => {
+      // La fiche enregistrée s'affiche tout de suite : rouverte sur l'ancienne
+      // version, elle paraissait vide et un second enregistrement l'effaçait.
+      queryClient.setQueryData(["annual-review", reviewId], res.data);
       queryClient.invalidateQueries({ queryKey: ["annual-review", reviewId] });
       queryClient.invalidateQueries({ queryKey: ["annual-reviews"] });
       toast({ title: "Fiche mise à jour", description: "Les modifications ont été enregistrées." });
@@ -292,11 +305,11 @@ export default function AnnualReviewDetail() {
     setIsEditingReport(false);
   };
 
+  // Un entretien réalisé sans compte-rendu s'ouvre en saisie ; « Annuler » le referme.
+  const compteRenduAFaire = review?.status === "realise" && !review.meeting_report;
   useEffect(() => {
-    if (review?.status === "realise" && !review.meeting_report && !isEditingReport) {
-      setIsEditingReport(true);
-    }
-  }, [review?.status, review?.meeting_report, isEditingReport]);
+    if (compteRenduAFaire) setIsEditingReport(true);
+  }, [compteRenduAFaire]);
 
   const handleClose = () => {
     const fromHub = (location.state as { fromFormationHub?: boolean } | null)?.fromFormationHub;
@@ -513,7 +526,11 @@ export default function AnnualReviewDetail() {
   const interviewTypeLabel =
     INTERVIEW_TYPE_LABELS[(review.interview_type as InterviewType) ?? "annual_performance"];
   const dateDisplay = getReviewDateDisplay(review);
-  const completionPercent = annualReviewFormCompletionPercent(review);
+  // Avec un modèle, tout se note dans le compte-rendu : compter les autres
+  // rubriques donnerait « 8 % » à une fiche complète.
+  const completionPercent = review.template_id
+    ? null
+    : annualReviewFormCompletionPercent(review);
   const acceptanceLabel = employeeAcceptanceShortLabel(review.employee_acceptance_status);
 
   const employeeHref = `/employees/${review.employee_id}?tab=entretiens`;
@@ -551,7 +568,7 @@ export default function AnnualReviewDetail() {
               <span>
                 {dateDisplay.label} {dateDisplay.value}
               </span>
-              {review.completed_date ? (
+              {review.completed_date && !dateDisplay.label.startsWith("Réalisé") ? (
                 <>
                   <span>·</span>
                   <span>Réalisé le {formatAnnualReviewDate(review.completed_date)}</span>
@@ -681,7 +698,7 @@ export default function AnnualReviewDetail() {
           <TabsTrigger value="preparation">Préparation</TabsTrigger>
           <TabsTrigger value="compte-rendu" disabled={!canEditForm}>
             Compte-rendu
-            {canEditForm ? (
+            {canEditForm && completionPercent != null ? (
               <span className="ml-1.5 text-xs text-muted-foreground">({completionPercent}%)</span>
             ) : null}
           </TabsTrigger>
@@ -697,6 +714,13 @@ export default function AnnualReviewDetail() {
         </TabsList>
 
         <TabsContent value="preparation" className="mt-4 space-y-4">
+          {!attenteDuModele && (linkedTemplate || !["cloture", "refuse"].includes(review.status)) && (
+            <TrameEntretienCard
+              modele={linkedTemplate}
+              onChoisir={() => setMetaDialogOpen(true)}
+            />
+          )}
+
           <Card>
             <CardHeader className="flex flex-row items-start justify-between gap-4">
               <div>
@@ -779,10 +803,16 @@ export default function AnnualReviewDetail() {
                   <CardTitle className="text-xl">Compte-rendu complet</CardTitle>
                   <CardDescription>
                     {isEditingReport
-                      ? "Remplissez la fiche — les sections vides restent visibles en lecture"
+                      ? trame
+                        ? "Pensez à enregistrer avant de quitter la page"
+                        : "Remplissez la fiche — les sections vides restent visibles en lecture"
                       : review.status === "cloture"
                         ? "Entretien clôturé"
-                        : `${completionPercent} % complété`}
+                        : completionPercent != null
+                          ? `${completionPercent} % complété`
+                          : review.meeting_report
+                            ? "Compte-rendu enregistré"
+                            : "À remplir"}
                   </CardDescription>
                 </div>
                 {!isEditingReport && (
@@ -799,6 +829,7 @@ export default function AnnualReviewDetail() {
                     onSave={handleSaveForm}
                     onClose={() => setIsEditingReport(false)}
                     isLoading={updateMutation.isPending}
+                    trame={trame}
                   />
                 ) : (
                   <AnnualReviewReadOnlySections review={review} />
@@ -964,7 +995,14 @@ export default function AnnualReviewDetail() {
             <AlertDialogTitle>Clôturer cet entretien ?</AlertDialogTitle>
             <AlertDialogDescription>
               La fiche passera au statut « Clôturé » et un PDF de synthèse sera généré. Vérifiez
-              que le compte-rendu est complet ({completionPercent} % renseigné).
+              que le compte-rendu est complet
+              {completionPercent != null ? ` (${completionPercent} % renseigné)` : ""}.
+              {isEditingReport ? (
+                <span className="mt-2 block font-medium text-foreground">
+                  Le compte-rendu est ouvert en modification : enregistrez-le d&apos;abord, sinon vos
+                  derniers changements ne seront pas dans le PDF.
+                </span>
+              ) : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
