@@ -114,20 +114,29 @@ MESSAGE_INVITATION_SOCIETE_DE_TEST = (
 # ----- Commande RH -----
 
 
-def invite_employee(
-    employee_id: str,
-    company_id: str,
-    invited_by_user_id: str,
-) -> Dict[str, Any]:
-    """
-    Invite (ou ré-invite) un salarié : invalide les jetons vivants, crée un
-    jeton neuf (empreinte seule en base) et envoie l'e-mail d'activation.
-    """
-    employee = providers.get_employee_for_activation(employee_id)
-    if not employee or str(employee.get("company_id")) != str(company_id):
-        # 404 sans distinction : pas de fuite d'existence hors périmètre.
-        raise EmployeeNotFoundError("Salarié introuvable.")
+def compte_deja_active(employee: Dict[str, Any]) -> bool:
+    """La fiche porte-t-elle un compte que son salarié utilise déjà ?
 
+    Non pour un compte fabriqué à la reprise (adresse que personne ne reçoit), ni pour un
+    compte créé à l'adresse de la fiche mais jamais ouvert : l'invitation n'y prend rien à
+    personne. Oui dans tout autre cas, compte illisible compris : jamais de détournement.
+    """
+    user_id = str(employee.get("user_id") or "").strip()
+    if not user_id:
+        return False
+    auth_email = providers.get_auth_user_email(user_id)
+    if is_dsn_import_placeholder_email(auth_email):
+        return False
+    return not emails_match(auth_email, employee.get("email")) or bool(
+        providers.compte_deja_servi(user_id)
+    )
+
+
+def controler_invitation(employee: Dict[str, Any], company_id: str) -> None:
+    """Lève la raison qui empêche d'inviter ce salarié ; ne fait rien s'il est invitable.
+
+    La fiche RH appelle la même fonction : elle dit la raison avant le clic.
+    """
     # Société de test : aucun e-mail à ses salariés (le transport le retient aussi).
     if marque.est_societe_de_test(str(company_id)):
         raise SocieteDeTestError(MESSAGE_INVITATION_SOCIETE_DE_TEST)
@@ -137,19 +146,12 @@ def invite_employee(
             "Ce salarié n'est plus actif : il n'est pas invitable."
         )
 
-    # Compte lié : refus SEULEMENT si son adresse auth est réelle (protection
-    # contre le détournement d'un compte utilisé). Un compte fabriqué par
-    # l'import DSN (adresse placeholder, jamais utilisable par le salarié)
-    # reste invitable : l'activation le rendra enfin sien. Adresse illisible
-    # → refus (fail-closed).
-    if employee.get("user_id"):
-        auth_email = providers.get_auth_user_email(str(employee["user_id"]))
-        if not is_dsn_import_placeholder_email(auth_email):
-            raise AlreadyActivatedError(
-                "Ce salarié a déjà activé son compte. Pour un mot de passe "
-                "oublié, il doit passer par « Mot de passe oublié » sur "
-                "l'écran de connexion."
-            )
+    if compte_deja_active(employee):
+        raise AlreadyActivatedError(
+            "Ce salarié a déjà activé son compte. Pour un mot de passe "
+            "oublié, il doit passer par « Mot de passe oublié » sur "
+            "l'écran de connexion."
+        )
 
     email = (employee.get("email") or "").strip()
     if not is_invitable_email(email):
@@ -180,10 +182,27 @@ def invite_employee(
         parse_email_allowlist(settings.ACTIVATION_EMAIL_ALLOWLIST) | adresses_rh([email]),
     ):
         raise DirectDeliveryBlockedError(
-            "Les e-mails sortants sont actuellement redirigés : cette adresse "
-            "n'est pas encore autorisée à recevoir son invitation en direct. "
-            "Ajoutez-la à la liste d'envoi direct avant d'inviter."
+            "Les e-mails aux salariés ne sont pas encore ouverts : Martine n'écrit "
+            "pour l'instant qu'aux comptes RH. L'invitation ne peut pas partir."
         )
+
+
+def invite_employee(
+    employee_id: str,
+    company_id: str,
+    invited_by_user_id: str,
+) -> Dict[str, Any]:
+    """
+    Invite (ou ré-invite) un salarié : invalide les jetons vivants, crée un
+    jeton neuf (empreinte seule en base) et envoie l'e-mail d'activation.
+    """
+    employee = providers.get_employee_for_activation(employee_id)
+    if not employee or str(employee.get("company_id")) != str(company_id):
+        # 404 sans distinction : pas de fuite d'existence hors périmètre.
+        raise EmployeeNotFoundError("Salarié introuvable.")
+
+    controler_invitation(employee, str(company_id))
+    email = (employee.get("email") or "").strip()
 
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(days=TOKEN_VALIDITY_DAYS)

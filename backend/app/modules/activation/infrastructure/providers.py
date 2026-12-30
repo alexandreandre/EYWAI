@@ -113,6 +113,17 @@ def get_auth_user_email(user_id: str) -> str:
     return str(user.email) if user is not None and user.email else ""
 
 
+def compte_deja_servi(user_id: str) -> bool:
+    """La personne s'est-elle déjà connectée ? Compte illisible → oui (fail-closed)."""
+    try:
+        response = supabase.auth.admin.get_user_by_id(str(user_id))
+    except Exception:
+        logger.warning("Activation : compte auth %s illisible", user_id)
+        return True
+    user = getattr(response, "user", None)
+    return user is None or bool(getattr(user, "last_sign_in_at", None))
+
+
 def _raise_if_email_conflict(exc: Exception) -> None:
     """AuthApiError « adresse déjà enregistrée » → EmailAlreadyRegisteredError."""
     message = str(exc).lower()
@@ -128,8 +139,16 @@ def update_auth_user_password(
 
     Si l'adresse cible est déjà portée par un AUTRE compte auth, Supabase
     refuse atomiquement (rien n'est modifié) : on traduit en erreur dédiée.
+
+    Le blocage est levé : les comptes venus de la copie de la production sont
+    bloqués, et un salarié invité par sa RH aurait activé un compte qui refuse
+    ensuite son mot de passe.
     """
-    attrs: Dict[str, Any] = {"password": password, "email_confirm": True}
+    attrs: Dict[str, Any] = {
+        "password": password,
+        "email_confirm": True,
+        "ban_duration": "none",
+    }
     if email:
         attrs["email"] = email
     try:

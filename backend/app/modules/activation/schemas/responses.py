@@ -14,11 +14,12 @@ class InvitationSentResponse(BaseModel):
 
 
 class InvitationStatusResponse(BaseModel):
-    status: str  # jamais_invite | invite | active
+    status: str  # jamais_invite | compte_cree | invite | active
     invited_at: Optional[str] = None
     expires_at: Optional[str] = None
     expired: bool = False
     email: Optional[str] = None  # toujours masqué
+    blocage: Optional[str] = None  # ce qui empêche d'inviter, en clair
 
 
 class ActivationVerifyResponse(BaseModel):

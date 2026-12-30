@@ -5,11 +5,12 @@
 import apiClient from '@/api/apiClient';
 
 export interface InvitationStatus {
-  status: 'jamais_invite' | 'invite' | 'active';
+  status: 'jamais_invite' | 'compte_cree' | 'invite' | 'active';
   invited_at?: string | null;
   expires_at?: string | null;
   expired: boolean;
   email?: string | null; // toujours masqué par le backend
+  blocage?: string | null; // ce qui empêche d'inviter, en clair
 }
 
 export interface InvitationSent {

@@ -1,7 +1,6 @@
 // Carte « Accès à l'espace salarié » sur la fiche RH : état d'invitation
 // (jamais invité / invité le X / activé) et bouton Inviter / Renvoyer.
-// Le bouton est désactivé, avec info-bulle, tant que la fiche n'a pas
-// d'adresse e-mail réelle (jamais d'adresse fabriquée).
+// Le bouton est désactivé tant que l'invitation ne peut pas partir ; la raison est écrite dessous.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getInvitationStatus, inviteEmployee } from '@/api/activation';
@@ -18,11 +17,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { toast } from '@/components/ui/use-toast';
 import { CheckCircle2, Loader2, Mail } from 'lucide-react';
 
@@ -97,7 +91,7 @@ export function EmployeeInvitationCard({
   const emailReason = getInvitationDisabledReason(email);
   const disabledReason = inactiveEmployee
     ? "Ce salarié n'est plus actif : il n'est pas invitable."
-    : emailReason;
+    : (emailReason ?? status?.blocage ?? null);
   const canInvite =
     !isActive && !disabledReason && isEmployeeInvitable(email);
 
@@ -135,7 +129,11 @@ export function EmployeeInvitationCard({
     );
   } else {
     statusNode = (
-      <span className="text-sm text-muted-foreground">Jamais invité</span>
+      <span className="text-sm text-muted-foreground">
+        {status?.status === 'compte_cree'
+          ? 'Compte créé, jamais ouvert par le salarié'
+          : 'Jamais invité'}
+      </span>
     );
   }
 
@@ -167,18 +165,10 @@ export function EmployeeInvitationCard({
       </CardHeader>
       <CardContent className="flex flex-wrap items-center justify-between gap-3">
         {statusNode}
-        {isActive ? null : disabledReason ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span tabIndex={0}>{inviteButton}</span>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-xs">
-              {disabledReason}
-            </TooltipContent>
-          </Tooltip>
-        ) : (
-          inviteButton
-        )}
+        {isActive ? null : inviteButton}
+        {!isActive && disabledReason ? (
+          <p className="w-full text-sm text-muted-foreground">{disabledReason}</p>
+        ) : null}
       </CardContent>
     </Card>
   );

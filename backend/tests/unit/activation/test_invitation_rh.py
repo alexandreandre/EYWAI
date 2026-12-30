@@ -9,8 +9,9 @@ e-mail) — jamais deux fonctions dont l'interaction est le sujet.
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -237,6 +238,17 @@ class TestInvitationRhSucces:
         assert hashes[0] != hashes[1]
 
 
+@contextmanager
+def _providers_de_l_etat():
+    """Le même double pour l'état et pour le contrôle d'invitation qu'il appelle."""
+    prov = MagicMock()
+    with (
+        patch("app.modules.activation.application.queries.providers", prov),
+        patch("app.modules.activation.application.commands.providers", prov),
+    ):
+        yield prov
+
+
 class TestEtatInvitation:
     def test_jamais_invite(self, client: TestClient):
         _as("rh")
@@ -245,9 +257,7 @@ class TestEtatInvitation:
                 patch(
                     "app.modules.activation.application.queries._token_repository"
                 ) as repo,
-                patch(
-                    "app.modules.activation.application.queries.providers"
-                ) as prov,
+                _providers_de_l_etat() as prov,
             ):
                 prov.get_employee_for_activation.return_value = _employee()
                 prov.auth_email_deja_pris.return_value = False
@@ -268,9 +278,7 @@ class TestEtatInvitation:
                 patch(
                     "app.modules.activation.application.queries._token_repository"
                 ) as repo,
-                patch(
-                    "app.modules.activation.application.queries.providers"
-                ) as prov,
+                _providers_de_l_etat() as prov,
             ):
                 prov.get_employee_for_activation.return_value = _employee()
                 prov.auth_email_deja_pris.return_value = False
@@ -301,9 +309,7 @@ class TestEtatInvitation:
                 patch(
                     "app.modules.activation.application.queries._token_repository"
                 ) as repo,
-                patch(
-                    "app.modules.activation.application.queries.providers"
-                ) as prov,
+                _providers_de_l_etat() as prov,
             ):
                 prov.get_employee_for_activation.return_value = _employee()
                 prov.auth_email_deja_pris.return_value = False
@@ -328,13 +334,13 @@ class TestEtatInvitation:
                 patch(
                     "app.modules.activation.application.queries._token_repository"
                 ) as repo,
-                patch(
-                    "app.modules.activation.application.queries.providers"
-                ) as prov,
+                _providers_de_l_etat() as prov,
             ):
                 prov.get_employee_for_activation.return_value = _employee(
                     user_id="880e8400-e29b-41d4-a716-446655440777"
                 )
+                prov.get_auth_user_email.return_value = "jean.dupont@exemple.fr"
+                prov.compte_deja_servi.return_value = True
                 prov.auth_email_deja_pris.return_value = False
                 repo.get_latest_for_employee.return_value = None
                 response = client.get(INVITE_URL)
@@ -342,6 +348,91 @@ class TestEtatInvitation:
             _teardown()
         assert response.status_code == 200
         assert response.json()["status"] == "active"
+        assert response.json()["blocage"] is None
+
+    @pytest.mark.parametrize(
+        ("adresse_du_compte", "deja_servi", "attendu"),
+        [
+            # Compte fabriqué à la reprise : jamais « activé », la RH peut inviter.
+            ("import.x.y.123@951474782.dsn-import.local", False, "compte_cree"),
+            # Compte à l'adresse de la fiche, jamais ouvert.
+            ("Jean.Dupont@exemple.fr", False, "compte_cree"),
+            # Compte à une autre adresse : jamais détourné.
+            ("rh@entreprise.fr", False, "active"),
+            # Compte illisible : fail-closed.
+            ("", True, "active"),
+        ],
+    )
+    def test_un_compte_jamais_ouvert_reste_a_inviter(
+        self, client: TestClient, adresse_du_compte, deja_servi, attendu
+    ):
+        _as("rh")
+        try:
+            with (
+                patch(
+                    "app.modules.activation.application.queries._token_repository"
+                ) as repo,
+                _providers_de_l_etat() as prov,
+            ):
+                prov.get_employee_for_activation.return_value = _employee(
+                    user_id="880e8400-e29b-41d4-a716-446655440777"
+                )
+                prov.get_auth_user_email.return_value = adresse_du_compte
+                prov.compte_deja_servi.return_value = deja_servi
+                prov.auth_email_deja_pris.return_value = False
+                repo.get_latest_for_employee.return_value = None
+                body = client.get(INVITE_URL).json()
+        finally:
+            _teardown()
+        assert body["status"] == attendu
+        assert body["blocage"] is None
+
+    @pytest.mark.parametrize("cas", ["conflit", "redirection"])
+    def test_la_raison_est_dite_avant_le_clic(
+        self, client: TestClient, monkeypatch, cas
+    ):
+        _as("rh")
+        if cas == "redirection":
+            monkeypatch.setattr(
+                "app.core.settings.EMAIL_FORCE_REDIRECT_TO", "interne@exemple.fr"
+            )
+            monkeypatch.setattr("app.core.settings.ACTIVATION_EMAIL_ALLOWLIST", "")
+        try:
+            with (
+                patch(
+                    "app.modules.activation.application.queries._token_repository"
+                ) as repo,
+                patch(
+                    "app.modules.activation.application.commands.adresses_rh",
+                    return_value=frozenset(),
+                ),
+                _providers_de_l_etat() as prov,
+            ):
+                prov.get_employee_for_activation.return_value = _employee()
+                prov.auth_email_deja_pris.return_value = cas == "conflit"
+                repo.get_latest_for_employee.return_value = None
+                body = client.get(INVITE_URL).json()
+        finally:
+            _teardown()
+        attendu = "autre compte" if cas == "conflit" else "pas encore ouverts"
+        assert attendu in body["blocage"]
+
+
+def test_activer_leve_le_blocage_du_compte():
+    """Un compte venu de la copie de la production est bloqué : l'activation le rouvre."""
+    from app.modules.activation.infrastructure import providers
+
+    with patch.object(providers, "supabase") as base:
+        providers.update_auth_user_password("u1", "MotDePasse1", email="a@b.fr")
+    assert base.auth.admin.update_user_by_id.call_args.args == (
+        "u1",
+        {
+            "password": "MotDePasse1",
+            "email_confirm": True,
+            "ban_duration": "none",
+            "email": "a@b.fr",
+        },
+    )
 
     def test_etat_403_sans_profil_rh(self, client: TestClient):
         _as("collaborateur")
