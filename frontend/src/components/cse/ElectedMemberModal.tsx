@@ -309,7 +309,7 @@ export function ElectedMemberModal({
                   Mandat actif
                 </Label>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Désactivez pour clôturer le mandat sans supprimer l&apos;historique.
+                  Désactivez pour clôturer le mandat aujourd&apos;hui, sans supprimer l&apos;historique.
                 </p>
               </div>
               <Switch id="is-active" checked={isActive} onCheckedChange={setIsActive} />

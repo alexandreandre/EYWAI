@@ -110,6 +110,7 @@ def calculer_indemnite_conges(
     valeur_maintien = maintien.total / a_indemniser if a_indemniser > 0 else 0.0
     total = dixieme = 0.0
     alertes = list(reference.get("alertes") or [])
+    non_compare = False
     for cle in ("periode_precedente", "periode_en_cours"):
         periode = reference.get(cle) or {}
         jours = min(a_indemniser, max(float(periode.get("restants") or 0), 0.0))
@@ -119,6 +120,7 @@ def calculer_indemnite_conges(
         maintien_partiel = round(jours * valeur_maintien, 2)
         total += max(maintien_partiel, montant or 0.0)
         dixieme += montant or 0.0
+        non_compare = non_compare or montant is None
         alertes.extend(periode.get("alertes") or [])
         if montant is None and (cle == "periode_precedente" or not periode.get("alertes")):
             alertes.append(DIXIEME_NON_COMPARE)
@@ -126,6 +128,7 @@ def calculer_indemnite_conges(
     if a_indemniser > 0:
         total += round(a_indemniser * valeur_maintien, 2)
         alertes.append(DIXIEME_NON_COMPARE)
+        non_compare = True
     resultat = arbitrer_iccp(float(nombre_jours_conges), maintien.total, round(dixieme, 2), maintien_horaire=maintien, alertes=alertes)
     resultat = replace(resultat, montant_final=round(max(total, maintien.total), 2),
                        methode_retenue="dixieme" if round(total, 2) > maintien.total else "maintien")
@@ -140,10 +143,12 @@ def calculer_indemnite_conges(
             cle: round(float(deja.get(cle) or 0.0) + du_mois[cle], 2) for cle in du_mois
         }
         resultat = replace(resultat, montant_final=round(maintien.total, 2), methode_retenue="maintien")
-    if alertes and paye_au_maintien:
-        # Pas d'alerte le mois du congé : le bulletin le garde, et le dernier mois
-        # de la période le rappelle (valorisation_conges.py).
-        contexte.dixieme_conges_a_verifier = True
+    if paye_au_maintien:
+        # Pas d'alerte le mois du congé. Seul un dixième non calculé est gardé, et le
+        # dernier mois de la période le rappelle (valorisation_conges.py) : une prime
+        # comptée dans la base n'empêche pas la comparaison.
+        if non_compare:
+            contexte.dixieme_conges_a_verifier = True
     elif alertes:
         existantes = getattr(contexte, "alertes_baremes", None)
         if not isinstance(existantes, list):

@@ -57,10 +57,10 @@ def _presents_dans_le_mois(company_id: str, period: str) -> Effectif:
     ids = [s["id"] for s in salaries]
     if ids:
         for sortie in (
-            supabase.table("employee_exits").select("employee_id, last_working_day")
+            supabase.table("employee_exits").select("employee_id, last_working_day, status")
             .in_("employee_id", ids).execute().data or []
         ):
-            if sortie.get("last_working_day"):
+            if sortie.get("last_working_day") and sortie.get("status") != "annulee":
                 departs.setdefault(sortie["employee_id"], []).append(
                     date.fromisoformat(str(sortie["last_working_day"])[:10])
                 )

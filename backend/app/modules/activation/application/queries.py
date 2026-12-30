@@ -35,7 +35,9 @@ def get_invitation_status(employee_id: str, company_id: str) -> Dict[str, Any]:
 
     email = (employee.get("email") or "").strip()
 
-    if compte_deja_active(employee):
+    latest = _token_repository.get_latest_for_employee(str(employee["id"]))
+    # Mot de passe choisi par le lien : le compte est à lui, même avant sa première connexion.
+    if compte_deja_active(employee) or (employee.get("user_id") and (latest or {}).get("used_at")):
         return {
             "status": "active",
             "invited_at": None,
@@ -51,7 +53,6 @@ def get_invitation_status(employee_id: str, company_id: str) -> Dict[str, Any]:
     except ActivationError as exc:
         blocage = exc.message
 
-    latest = _token_repository.get_latest_for_employee(str(employee["id"]))
     if not latest:
         return {
             "status": "compte_cree" if employee.get("user_id") else "jamais_invite",

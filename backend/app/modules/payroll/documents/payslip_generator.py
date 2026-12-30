@@ -1478,7 +1478,8 @@ def process_payslip_generation(
         saisies_data = {"periode": {"mois": month, "annee": year}, "primes": []}
         # RTT, récupérations… : payés, sans ligne du moteur ; le bulletin les dit un par un.
         absences_payees = lire_absences_payees(
-            supabase, employee_id, planned_data_all_months, absences_rows, year, month
+            supabase, employee_id, planned_data_all_months, absences_rows, year, month,
+            contrat=bornes_du_contrat(employee_data.get("hire_date"), employee_data.get("exit_last_working_day")),
         )
         if absences_payees:
             saisies_data[CLE_ABSENCES_PAYEES] = absences_payees

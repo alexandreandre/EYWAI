@@ -140,6 +140,39 @@ class TestCreditDuMois:
         base.mandats["tit"][0]["is_active"] = False
         assert service.get_delegation_credit("co", "tit", 2026, 6).credit_base == 0.0
 
+    def test_mandat_interrompu_garde_ses_heures_et_s_arrete(self, base):
+        """La date de fin posée à l'interruption tient avant et après l'ancien terme."""
+        base.mandats["tit"][0].update(is_active=False, end_date="2026-05-20")
+        base.heures["tit"] = [_h("2026-04-02", 8)]
+        ligne = service.get_annual_register("co", 2026)[0]
+        assert (ligne.theoretical_credit, ligne.consumed) == (30.0, 8.0)
+        assert service.get_delegation_credit("co", "tit", 2026, 6).credit_base == 0.0
+
+    def test_le_mois_ou_deux_mandats_se_suivent(self, base):
+        """Des heures prises avant l'élection ne font pas un dépassement sur le nouveau mandat."""
+        base.mandats["tit"] = [
+            {"role": "titulaire", "start_date": "2022-06-16", "end_date": "2026-06-15", "is_active": True},
+            {"role": "titulaire", "start_date": "2026-06-16", "end_date": "2030-06-15", "is_active": True},
+        ]
+        base.heures["tit"] = [_h("2026-06-05", 12)]
+        juin = service.get_delegation_credit("co", "tit", 2026, 6)
+        assert (juin.available_hours, juin.overrun_hours) == (15.0, 0.0)
+        assert service.get_delegation_credit("co", "tit", 2026, 7).reported_available == 0.0
+
+    @pytest.mark.parametrize(
+        ("mandat", "actif", "attendu"),
+        [
+            ({"start_date": "2026-03-10", "end_date": "2030-03-09"}, False, date.today().isoformat()),
+            ({"start_date": "2026-03-10", "end_date": "2030-03-09"}, True, None),
+            ({"start_date": "2022-03-10", "end_date": "2026-03-09"}, False, None),
+            ({"start_date": "2090-03-10", "end_date": "2094-03-09"}, False, None),
+        ],
+    )
+    def test_date_de_fin_a_l_interruption(self, mandat, actif, attendu):
+        from app.modules.cse.infrastructure.cse_service_impl import _fin_du_mandat_interrompu
+
+        assert _fin_du_mandat_interrompu(mandat, actif) == attendu
+
 
 class TestRecapitulatif:
     def test_les_elus_du_mois(self, base):
@@ -161,6 +194,15 @@ class TestRecapitulatif:
         )[0]
         assert (ligne.consumed_hours, ligne.exceptional_hours) == (4.0, 3.0)
         assert ligne.remaining_hours == 11.0
+
+    def test_exceptionnelles_de_toute_la_periode(self, base):
+        base.heures["tit"] = [
+            _h("2026-04-03", 3, "exceptionnelle"), _h("2026-05-04", 2, "exceptionnelle"), _h("2026-05-05", 1),
+        ]
+        ligne = service.get_delegation_summary_enriched(
+            "co", date(2026, 4, 1), date(2026, 6, 30)
+        )[0]
+        assert (ligne.consumed_hours, ligne.exceptional_hours) == (1.0, 5.0)
 
 
 class TestRegistre:

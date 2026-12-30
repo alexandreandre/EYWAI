@@ -61,6 +61,7 @@ from app.modules.payroll.documents.bac_a_sable import (
     cumuls_de_depart,
     saisies_du_mois,
 )
+from app.modules.payroll.application.compensation_semaines import bornes_du_contrat
 from app.modules.payroll.documents.absences_payees import CLE_ABSENCES_PAYEES, lire_absences_payees
 from app.modules.payroll.documents.pdf_du_bulletin import (
     PdfNonImprime,
@@ -432,7 +433,8 @@ def process_payslip_generation_forfait(
         saisies_data = {"periode": {"mois": month, "annee": year}, "primes": []}
         # RTT, récupérations… : payés, sans ligne du moteur ; le bulletin les dit un par un.
         absences_payees = lire_absences_payees(
-            supabase, employee_id, planned_data_all_months, absences_rows, year, month
+            supabase, employee_id, planned_data_all_months, absences_rows, year, month,
+            contrat=bornes_du_contrat(employee_data.get("hire_date"), employee_data.get("exit_last_working_day")),
         )
         if absences_payees:
             saisies_data[CLE_ABSENCES_PAYEES] = absences_payees

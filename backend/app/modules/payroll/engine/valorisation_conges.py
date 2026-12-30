@@ -312,9 +312,10 @@ def alerte_du_dixieme_non_compare(
         "critique": False,
         "a_arbitrer": True,
         "message": (
-            "Congés payés au maintien : le dixième n'a pas pu être comparé pour "
+            "Congés payés au maintien : le dixième n'est pas comparé pour les congés de "
             + ", ".join(f"{m:02d}/{a}" for a, m in concernes)
-            + " (salaires de la période d'acquisition incomplets dans Martine)."
+            + " (pris sur la période en cours, ou salaires de la période d'acquisition "
+            "incomplets dans Martine)."
         ),
     }
 

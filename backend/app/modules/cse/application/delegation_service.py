@@ -92,9 +92,9 @@ def _resolve_reference_headcount(company_id: str) -> Tuple[int, Optional[date]]:
 
 def _mandates(company_id: str, employee_id: str) -> List[Dict[str, Any]]:
     """
-    Mandats de l'élu, du plus ancien au plus récent. Un mandat clos avant son terme
-    (décoché « Mandat actif ») ne compte plus ; un mandat arrivé à son terme compte
-    encore pour ses mois.
+    Mandats de l'élu, du plus ancien au plus récent. Un mandat fini, à son terme ou
+    interrompu (sa date de fin devient celle du jour), compte encore pour ses mois.
+    Un mandat décoché dont la fin reste à venir (import ancien) ne compte pas.
     """
     today = date.today()
     mandates = []
@@ -102,7 +102,7 @@ def _mandates(company_id: str, employee_id: str) -> List[Dict[str, Any]]:
         start, end = _to_date(row.get("start_date")), _to_date(row.get("end_date"))
         if not start or not end:
             continue
-        if not row.get("is_active", True) and end >= today:
+        if not row.get("is_active", True) and end > today:
             continue
         override = row.get("monthly_hours_override")
         mandates.append(
@@ -182,17 +182,21 @@ def _monthly_details(
     details: Dict[Tuple[int, int], MonthlyCreditDetail] = {}
     for mandate in started:
         last_month = min(until, _month_of(mandate["end_date"]))
-        details.update(
-            compute_rolling_balances(
-                role=mandate["role"],
-                reference_headcount=reference_headcount,
-                monthly_hours_override=mandate["monthly_hours_override"],
-                months=_months_range(
-                    mandate["start_date"].replace(day=1), date(*last_month, 1)
-                ),
-                **monthly,
-            )
+        soldes = compute_rolling_balances(
+            role=mandate["role"],
+            reference_headcount=reference_headcount,
+            monthly_hours_override=mandate["monthly_hours_override"],
+            months=_months_range(
+                mandate["start_date"].replace(day=1), date(*last_month, 1)
+            ),
+            **monthly,
         )
+        for month, solde in soldes.items():
+            # Le mois où deux mandats se suivent, l'élu garde le plus élevé des deux :
+            # les heures prises avant l'élection l'ont été sur l'ancien mandat.
+            deja = details.get(month)
+            if deja is None or solde.available_hours >= deja.available_hours:
+                details[month] = solde
     if until not in details:
         details.update(
             compute_rolling_balances(
@@ -214,7 +218,7 @@ def _elected_in_period(company_id: str, start: date, end: date) -> List[Any]:
     by_employee: Dict[str, Any] = {}
     for member in get_elected_members(company_id, active_only=False):
         member_start, member_end = _to_date(member.start_date), _to_date(member.end_date)
-        if not member.is_active and member_end >= today:
+        if not member.is_active and member_end > today:
             continue
         if member_start <= end and member_end >= start:
             by_employee.setdefault(member.employee_id, member)
@@ -347,11 +351,12 @@ def get_delegation_summary_enriched(
         hours = fetch_delegation_hours_raw(
             company_id, member.employee_id, period_start, period_end
         )
-        consumed = sum(
+        exceptional = sum(
             float(h["duration_hours"])
             for h in hours
-            if (h.get("source") or "propre") != "exceptionnelle"
+            if h.get("source") == "exceptionnelle"
         )
+        consumed = sum(float(h["duration_hours"]) for h in hours) - exceptional
         summaries.append(
             DelegationSummary(
                 employee_id=member.employee_id,
@@ -360,7 +365,7 @@ def get_delegation_summary_enriched(
                 nom_usage=member.nom_usage,
                 quota_hours_per_month=credit.credit_base,
                 consumed_hours=round(consumed, 2),
-                exceptional_hours=credit.exceptional_hours,
+                exceptional_hours=round(exceptional, 2),
                 remaining_hours=credit.remaining_hours,
                 period_start=period_start,
                 period_end=period_end,

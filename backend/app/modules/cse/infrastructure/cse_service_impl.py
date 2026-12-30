@@ -193,6 +193,14 @@ def create_elected_member(
     return get_elected_member_by_id(member_data["id"])
 
 
+def _fin_du_mandat_interrompu(mandat: Dict[str, Any], actif: bool) -> Optional[str]:
+    """Un mandat décoché avant son terme finit aujourd'hui : ses heures d'avant restent
+    au compteur, et aucun crédit ne court après. None si la date de fin ne change pas."""
+    aujourd_hui = date.today().isoformat()
+    debut, fin = str(mandat.get("start_date") or "")[:10], str(mandat.get("end_date") or "")[:10]
+    return aujourd_hui if not actif and debut <= aujourd_hui < fin else None
+
+
 def update_elected_member(
     member_id: str, data: ElectedMemberUpdate, company_id: str
 ) -> ElectedMemberRead:
@@ -202,7 +210,7 @@ def update_elected_member(
     # Vérifier que le mandat existe et appartient à l'entreprise
     existing = (
         supabase.table("cse_elected_members")
-        .select("id, company_id")
+        .select("id, company_id, is_active, start_date, end_date")
         .eq("id", member_id)
         .eq("company_id", company_id)
         .execute()
@@ -223,6 +231,10 @@ def update_elected_member(
         update_data["end_date"] = data.end_date.isoformat()
     if data.is_active is not None:
         update_data["is_active"] = data.is_active
+        etait_actif = existing.data[0].get("is_active") is not False
+        fin = _fin_du_mandat_interrompu({**existing.data[0], **update_data}, data.is_active)
+        if etait_actif and fin:
+            update_data["end_date"] = fin
     if data.notes is not None:
         update_data["notes"] = data.notes
 

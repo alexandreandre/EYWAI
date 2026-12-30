@@ -463,6 +463,12 @@ def test_moteur_au_maintien_le_dixieme_inconnu_ne_fait_pas_d_alerte(mode):
     ctx, resultat = calcul({"valorisation_conges": mode})
     assert resultat["montant_indemnite"] == 576.93
     assert ctx.alertes_baremes == [] and ctx.dixieme_conges_a_verifier is True
+    # Une prime comptée dans la base est à vérifier, mais le dixième, lui, est comparé.
+    compare = _contexte({"valorisation_conges": mode})
+    compare.cumuls["reference_dixieme_conges"]["periode_precedente"]["alertes"] = ["Prime x : à vérifier."]
+    calculer_indemnite_conges(compare, 5.0, 16.4836)
+    assert compare.valorisation_conges_du_mois["ecart"] > 0
+    assert not hasattr(compare, "dixieme_conges_a_verifier")
     au_defaut, _ = calcul({})
     [alerte] = au_defaut.alertes_baremes
     assert alerte["message"] == (

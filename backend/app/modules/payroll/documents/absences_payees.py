@@ -14,6 +14,7 @@ la fenêtre des variables de la société.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import date
 from typing import Any
 
 #: Clé du bulletin et de la saisie du mois (`saisies/MM.json`), posée seulement
@@ -130,9 +131,11 @@ def libelle_de_l_absence(absence: Mapping[str, Any]) -> str:
 def lire_absences_payees(
     client: Any, employee_id: str, prevus: Iterable[Mapping[str, Any]],
     demandes: Iterable[Mapping[str, Any]], year: int, month: int,
+    *, contrat: tuple[date | None, date | None] = (None, None),
 ) -> list[dict[str, Any]]:
     """Les absences payées du mois, en relisant la demi-journée et les heures des
-    demandes seulement quand une demande du salarié en porte."""
+    demandes seulement quand une demande du salarié en porte. Un jour d'avant l'entrée
+    ou d'après la sortie n'est pas payé par ce contrat : il n'est pas dit."""
     demandes = list(demandes or [])
     if demandes_a_relire(demandes):
         demandes = (
@@ -142,4 +145,9 @@ def lire_absences_payees(
             .eq("status", "validated")
             .execute()
         ).data or []
-    return absences_payees_du_mois(prevus, demandes, year, month)
+    entree, sortie = contrat
+    return [
+        a for a in absences_payees_du_mois(prevus, demandes, year, month)
+        if (entree is None or a["date"] >= entree.isoformat())
+        and (sortie is None or a["date"] <= sortie.isoformat())
+    ]

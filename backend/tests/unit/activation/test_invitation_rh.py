@@ -387,6 +387,24 @@ class TestEtatInvitation:
         assert body["status"] == attendu
         assert body["blocage"] is None
 
+    def test_mot_de_passe_choisi_mais_pas_encore_connecte(self, client: TestClient):
+        _as("rh")
+        try:
+            with (
+                patch(
+                    "app.modules.activation.application.queries._token_repository"
+                ) as repo,
+                _providers_de_l_etat() as prov,
+            ):
+                prov.get_employee_for_activation.return_value = _employee(user_id="u1")
+                prov.get_auth_user_email.return_value = "jean.dupont@exemple.fr"
+                prov.compte_deja_servi.return_value = False
+                repo.get_latest_for_employee.return_value = {"used_at": "2026-12-30T10:00:00Z"}
+                body = client.get(INVITE_URL).json()
+        finally:
+            _teardown()
+        assert body["status"] == "active"
+
     @pytest.mark.parametrize("cas", ["conflit", "redirection"])
     def test_la_raison_est_dite_avant_le_clic(
         self, client: TestClient, monkeypatch, cas

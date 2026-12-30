@@ -3,12 +3,15 @@ bulletin, avec sa date et sa nature, sans rien changer au brut ni au net."""
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
 from app.modules.payroll.documents.absences_payees import (
     CLE_ABSENCES_PAYEES,
     absences_payees_du_mois,
     libelle_de_l_absence,
+    lire_absences_payees,
 )
 from app.modules.payroll.documents.bulletin_view import construire_vue_bulletin
 from tests.unit.payroll.profils_salaries import DEUX_GENERATEURS, banc, fiche  # noqa: F401
@@ -64,6 +67,27 @@ def test_recuperation_repos_conge_et_demandes_hors_calendrier():
         "Repos senior 16/10",
         "Récupération 28/10 (2,5 h)",
     ]
+
+
+def test_un_jour_hors_du_contrat_n_est_pas_dit():
+    """Entrée le 6, sortie le 26 : le RTT du 5 et celui du 27 ne sont pas payés par ce contrat."""
+    prevus = [_jour(j, "rtt") for j in (5, 6, 26, 27)]
+    lues = lire_absences_payees(
+        None, "e1", prevus, [], 2026, 10, contrat=(date(2026, 10, 6), date(2026, 10, 26))
+    )
+    assert [a["date"] for a in lues] == ["2026-10-06", "2026-10-26"]
+    assert len(lire_absences_payees(None, "e1", prevus, [], 2026, 10)) == 4
+
+
+@pytest.mark.parametrize("profil", DEUX_GENERATEURS)
+def test_un_jtc_d_apres_la_sortie_n_est_pas_au_bulletin(banc, profil):  # noqa: F811
+    absences = [{
+        "id": "jtc-1", "employee_id": fiche(profil)["id"], "type": "jtc", "status": "validated",
+        "selected_days": ["2026-10-27"],
+    }]
+    assert CLE_ABSENCES_PAYEES not in banc.generer(
+        profil, absences=absences, fiche_en_plus={"contract_end_date": "2026-10-15"}
+    )
 
 
 @pytest.mark.parametrize("profil", DEUX_GENERATEURS)
