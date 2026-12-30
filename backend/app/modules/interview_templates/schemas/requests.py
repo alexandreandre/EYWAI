@@ -44,3 +44,9 @@ class InterviewTemplateUpdate(BaseModel):
     name: Optional[str] = None
     status: Optional[TemplateStatus] = None
     sections: Optional[List[TemplateSectionCreate]] = None
+
+
+class ModelesFournisAjout(BaseModel):
+    """Les modèles prêts à l'emploi à copier dans la société."""
+
+    cles: List[str] = Field(min_length=1)
