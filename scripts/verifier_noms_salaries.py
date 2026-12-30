@@ -22,8 +22,23 @@ import sys
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
-TABLE = RACINE / "data/_outils/pseudonymes.json"
-REGLES = RACINE / "data/_outils/noms_regles.json"
+
+
+def dossier_des_listes(racine: Path = RACINE) -> Path:
+    """`data/_outils` du dépôt. Un worktree n'a pas de `data/` (hors git) : on
+    prend celui du dossier principal, sinon le contrôle passerait sans liste."""
+    ici = racine / "data/_outils"
+    if (ici / "pseudonymes.json").exists():
+        return ici
+    commun = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True, text=True, cwd=racine,
+    ).stdout.strip()
+    return Path(commun).parent / "data/_outils" if commun else ici
+
+
+TABLE = dossier_des_listes() / "pseudonymes.json"
+REGLES = dossier_des_listes() / "noms_regles.json"
 L = r"A-Za-zÀ-ÿ"
 
 

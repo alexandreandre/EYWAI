@@ -81,7 +81,7 @@ class TestPrimeAncienneteMetallurgieGolden:
     """Bulletins d'avril 2026 de l'ancien logiciel (tableur de contrôle).
 
     L'ancien logiciel proratisait la prime sur 151,67 + heures sup, sans majoration
-    (BONNET : 112,86 × 153,77 ÷ 151,67 = 114,42). La CCN, art. 142, veut que la prime
+    (un cas réel : 112,86 × 153,77 ÷ 151,67 = 114,42). La CCN, art. 142, veut que la prime
     « supporte […] les majorations pour heures supplémentaires » : Martine compte chaque
     heure sup avec sa majoration (26/11/2026), d'où quelques centimes de plus.
     """
