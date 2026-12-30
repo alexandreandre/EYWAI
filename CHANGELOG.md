@@ -5,7 +5,28 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+### Ajouté
+- Suivi CET : « Modifier le solde » sur la ligne d'un salarié. Le solde saisi remplace l'ancien à la fin du mois choisi, solde de reprise compris.
+- Bulletin : chaque jour de RTT, de récupération ou de repos JTC est écrit avec sa date, sans montant. Le net ne change pas.
+- Liste de paie, bulletin et validation : chaque alerte porte un lien vers l'écran où corriger (fiche, calendrier du mois, primes, soldes, arrêts, taux).
+- Réglages des congés payés : un troisième choix, « Maintien avec régularisation au dixième une fois par an ». Il paie comme le maintien et compare au dixième une fois par an.
+
+### Modifié
+- Couleurs de Martine : fond crème, boutons terre cuite, menu clair. Aucun écran ne change de place.
+- Menu « Martine Gestion » : le calendrier et le planning n'y sont plus, le calendrier vit dans « Martine Paie ». « Entretiens » et « Formation & talents » ne font plus qu'une entrée, « Formation & Entretiens ». « Augmentations & Promotions » passe avec les outils de paie, les utilisateurs dans l'onglet « Utilisateurs » de Mon Entreprise. Les noms s'affichent en entier, sans « … ».
+- Menu « Martine Paie » : le mois n'est plus écrit à côté de « Calendrier » ; il se lit en passant la souris dessus.
+- « Exporter la paie » s'appelle « Déclaration / Paiement / Export ».
+- Données changées depuis le calcul : le bouton « Recalculer » est bleu. Le bulletin ne se valide pas avant, seul ou en groupe.
+- Congés payés au maintien : plus d'alerte sur le dixième en cours d'année. S'il reste dû, il se dit au dernier mois de la période et à la sortie du salarié. Les bulletins absents tiennent en une phrase.
+- Bulletin d'un forfait jours : le nombre de jours du forfait est dans la ligne du salaire.
+- Temps de travail & HS : « Compteur récup » passe devant et s'ouvre en premier, les onglets ont la même taille.
+- Collaborateurs : les personnes parties sont en bas de la liste.
+- Note « Choix de la société » : mots neutres et date, sans nommer qui l'a demandé.
+- Alerte sur le code PCS-ESE : elle dit le statut et où le changer.
+- Tableau de bord : « Signatures en attente » retiré, la signature électronique n'est pas branchée.
+
 ### Corrigé
+- Formation & Entretiens : un sous-onglet (Catalogue, Budget, Obligations légales, Compétences…) s'ouvre. Avant, chaque clic ramenait à « Pilotage ».
 - Fiche d'un apprenti : l'enregistrer n'efface plus la date de fin de son contrat. Avant, elle disparaissait à chaque enregistrement, et le bulletin de son dernier mois pouvait compter le mois entier.
 - Fiche d'un contrat de professionnalisation : la date de fin du contrat s'y saisit, à la création comme à la modification. La DSN la réclame.
 - Changer le type d'un contrat sur la fiche : la date de fin reste quand le nouveau type en a une, et part quand il n'en a pas. À la création, une date saisie avant de repasser en CDI ne part plus.

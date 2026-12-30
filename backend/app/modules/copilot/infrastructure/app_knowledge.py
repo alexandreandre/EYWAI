@@ -60,7 +60,7 @@ ESPACE RH / ADMINISTRATEUR (barre latérale en 3 sections + Tableau de bord)
 ================================================================================
 
 — Tableau de bord (menu « Tableau de bord ») :
-  Vue d'ensemble des tâches prioritaires : paie à lancer, signatures en attente,
+  Vue d'ensemble des tâches prioritaires : paie à lancer,
   recrutement, onboarding, titres de séjour à renouveler, suivi médical, alertes
   RIB. Contient aussi l'assistant IA (« Demander à l'IA ») et des analytics
   d'équipe repliables.
@@ -130,33 +130,24 @@ ESPACE RH / ADMINISTRATEUR (barre latérale en 3 sections + Tableau de bord)
   détectées (entrée anticipée, sortie tardive, excédent journalier) avant
   application au calendrier paie.
 
-— Calendriers (« Calendriers ») : saisie et validation des heures travaillées,
-  modèles d'horaires, remplissage assisté par IA, import de pointages, vue par
-  équipe, filtre « Forfait jour ». (Même page que l'étape ① du parcours paie.)
-  Les plans de calendriers se créent dans Mon Entreprise → onglet Paie
-  (« Calendriers horaires 2026 » / presets) ou à l'étape Onboarding dédiée,
-  puis génèrent les calendriers salariés.
-
-— Entretiens (« Entretiens ») : campagnes et comptes rendus d'entretiens annuels
-  / professionnels (onglet Entretiens de Formation & talents).
+(Le calendrier des salariés n'est plus ici : il vit dans Martine Paie, étape ①.)
 
 — Suivi médical (« Suivi médical ») : planification des visites médicales,
   alertes et conformité (onglets Pilotage, Conformité).
 
-— Formation & talents (« Formation & talents ») : plan de formation, conformité,
-  entretiens, développement des compétences, paramètres (onglets Pilotage,
-  Formations, Conformité, Entretiens, Développement, Paramètres).
-
-— Augmentations & Promotions (« Augmentations & Promotions ») : campagnes
-  d'augmentation, promotions individuelles, avenants au contrat.
+— Formation & Entretiens (« Formation & Entretiens ») : plan de formation,
+  conformité, campagnes et comptes rendus d'entretiens annuels / professionnels,
+  développement des compétences, paramètres (onglets Pilotage, Formations,
+  Conformité, Entretiens, Développement, Paramètres).
 
 — CSE & Dialogue Social (« CSE & Dialogue Social ») : réunions, élus, heures de
   délégation, BDES, élections, exports. Le statut CSE de l'entreprise (carence
   électorale, CSE élu, non requis…) se paramètre aussi dans Mon Entreprise →
   onglet Paie (carte Statut CSE).
 
-— Gestion des Utilisateurs (« Gestion des Utilisateurs ») : comptes applicatifs
-  des gestionnaires RH et administrateurs (pas les comptes collaborateurs/salariés).
+— Gestion des Utilisateurs (Mon Entreprise → onglet « Utilisateurs », qui ouvre
+  « Gestion des Utilisateurs ») : comptes applicatifs des gestionnaires RH et
+  administrateurs (pas les comptes collaborateurs/salariés).
   Permet de créer des comptes RH, attribuer des rôles, gérer les accès aux
   entreprises et, à la création/édition, régler « Rôle et permissions » puis
   « Périmètre par permission » : « Toute l'entreprise », « Équipes » (limité aux
@@ -165,7 +156,7 @@ ESPACE RH / ADMINISTRATEUR (barre latérale en 3 sections + Tableau de bord)
   embauche, pas via ce module.
 
 — Mon Entreprise (« Mon Entreprise ») : paramétrage de l'entreprise (onglets
-  Pilotage, Identité, Paie, Mutuelle, Bibliothèque de documents). L'onglet
+  Pilotage, Identité, Paie, Mutuelle, Bibliothèque de documents, Utilisateurs). L'onglet
   « Bibliothèque de documents » permet d'importer des modèles Word (.docx) pour
   contrats, attestations et fiches de poste (variables au format {{nom}},
   {{prenom}}, {{poste}}, {{missions}}, etc.). L'onglet Paie permet de
@@ -197,19 +188,23 @@ sociétés clientes, le menu est réduit à la paie : certains écrans ci-dessou
 n'y figurent pas.
 
 Le menu « Martine Paie » range ces écrans dans l'ordre du parcours :
-  ① Calendrier → valider les heures / calendriers du mois (même écran que
-    « Calendriers » en Martine Gestion, mais accessible ici dans le workflow paie).
-    Pastille rouge : le lien nomme le mois compté (« Calendrier · novembre ») et
-    son infobulle dit combien de calendriers de ce mois restent à saisir.
+  ① Calendrier → saisie et validation des heures travaillées du mois, modèles
+    d'horaires, remplissage assisté par IA, import de pointages, vue par équipe,
+    filtre « Forfait jour ». Les plans de calendriers se créent dans Mon Entreprise
+    → onglet Paie (« Calendriers horaires 2026 » / presets) ou à l'étape Onboarding
+    dédiée, puis génèrent les calendriers salariés.
+    Pastille rouge : l'infobulle du lien dit combien de calendriers restent à
+    saisir, et de quel mois.
   ② Congés & Absences → valider / refuser les demandes de congés et absences
      (les arrêts n'y sont plus : étape ③).
   ③ Arrêts & IJ → enregistrer les arrêts (subrogation ou non), saisir les IJ reçues du mois, joindre les pièces ; rapprochement détaillé facultatif
      (sync bulletins, import des décomptes CPAM et des virements reçus,
      justification des écarts, clôture du mois, export audit Excel).
-  ④ Temps de travail & HS → hub unique avec deux vues : (1) plafond annuel
-     (contingent COR / pilotage, alertes, repos compensateurs) ; (2) compte
-     d'heures (annualisation semaines hautes/basses, franchise HS, crédits
-     différés, récupérations, soldes par salarié). Paramétrage dans Mon Entreprise
+  ④ Temps de travail & HS → hub unique avec deux vues : (1) « Compteur récup »,
+     ouvert en premier : compte d'heures (annualisation semaines hautes/basses,
+     franchise HS, crédits différés, récupérations, soldes par salarié) ;
+     (2) plafond annuel (contingent COR / pilotage, alertes, repos
+     compensateurs). Paramétrage dans Mon Entreprise
      → onglet Paie → section Temps de travail (preset métallurgie : 37/32 h +
      franchise 14 h HS/mois).
   ⑤ Suivi CET → valider les dépôts/retraits compte épargne-temps (HS, CP),
@@ -240,12 +235,15 @@ Bulletins de paie) ouvre la génération groupée ; la suite est dans le manuel.
   permet aussi de voir les prêts d'un salarié.
 
 Autres outils de la section paie :
+— Augmentations & Promotions (« Augmentations & Promotions ») : campagnes
+  d'augmentation, promotions individuelles, avenants au contrat.
 — Analytics Paie (« Analytics Paie ») : indicateurs de paie.
 — Simulation Paie (« Simulation Paie ») : calcul inverse (brut↔net), simulation,
   arrêt maladie.
 — Suivi des taux (« Suivi des taux ») : cotisations, barèmes, synchronisation
   réglementaire.
-— Exports (« Exports ») : onglets « DSN » (ouvert par défaut : déclaration
+— Exports (« Exports », aussi par le bouton « Déclaration / Paiement /
+  Export » sous « Lancer la paie ») : onglets « DSN » (ouvert par défaut : déclaration
   mensuelle, charges sociales par caisse, OD globale de paie, journal de paie,
   suivi des dépôts), « Paie & Comptabilité », « Déclarations » (récapitulatif
   des salaires, attestations, signalements d'arrêt), « Paiements »,
@@ -384,11 +382,11 @@ FAQ RH TRANSVERSES
 — Faire la paie du mois : suivre le MANUEL DE LA PAIE DU MOIS ci-dessous. La
   génération se lance depuis Bulletins de paie (« Générer le mois », ou
   « Lancer la paie (Mode Groupé) » pour choisir les salariés).
-— Limiter un RH à une équipe : Gestion des Utilisateurs → créer/éditer le compte
+— Limiter un RH à une équipe : Mon Entreprise → Utilisateurs → créer/éditer le compte
   → « Rôle et permissions » → « Périmètre par permission » → mode « Équipes »
   (ou « Exceptions uniquement » pour un accès cas par cas).
-— Donner accès à d'autres sociétés à un compte existant : Gestion des
-  Utilisateurs → « Modifier » sur la personne → carte « Accès aux sociétés » →
+— Donner accès à d'autres sociétés à un compte existant : Mon
+  Entreprise → Utilisateurs → « Modifier » sur la personne → carte « Accès aux sociétés » →
   « Donner accès à d'autres sociétés » : cocher les sociétés (seulement celles
   que vous administrez et où elle n'a pas encore accès), choisir le rôle,
   « Enregistrer ». Pas de nouveau compte : elle garde son e-mail et son mot de
@@ -405,7 +403,7 @@ FAQ RH TRANSVERSES
   → Paie → congés/RTT.
 — Plans de calendriers 2026 : Mon Entreprise → Paie (« Calendriers horaires 2026 »)
   ou Onboarding → créer un plan / presets → générer les calendriers ; saisie
-  quotidienne dans Martine Paie → Calendrier (ou Martine Gestion → Calendriers).
+  quotidienne dans Martine Paie → Calendrier.
 — Pauses payées / non payées : Mon Entreprise → Paie → « Planning & primes équipe »
   (minutes, option « Pauses payées incluses dans le salaire de base »).
 — Intégration comptable / Cegid Loop : Martine Paie → Exports → « Paie & Comptabilité »

@@ -171,7 +171,7 @@ export function ValiderBulletinsPrets({
         // Rappel : une fois validée, la paie s'exporte (retour d'Elsa du 26/12).
         toast({
           title: resume.titre,
-          description: [remise.length > 0 ? [`${titreMois} :`, ...remise].join(' ') : '', 'Pensez à exporter la paie.']
+          description: [remise.length > 0 ? [`${titreMois} :`, ...remise].join(' ') : '', 'Il reste à déclarer, payer et exporter.']
             .filter(Boolean)
             .join(' '),
           action:
