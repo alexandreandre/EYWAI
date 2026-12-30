@@ -4,6 +4,7 @@ import { deleteDelegationHour, type DelegationHour } from '@/api/cse';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/components/ui/use-toast';
+import { useConfirmation } from '@/hooks/useConfirmation';
 import { formatHeures } from '@/lib/delegation';
 import { formatCseDate } from '@/lib/employeeCseUtils';
 import { showErrorToast } from '@/lib/errorMessages';
@@ -22,6 +23,7 @@ export function EmployeeCseDelegationTab({
 }: EmployeeCseDelegationTabProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { demander, fenetre } = useConfirmation();
   const suppression = useMutation({
     mutationFn: deleteDelegationHour,
     onSuccess: () => {
@@ -30,6 +32,16 @@ export function EmployeeCseDelegationTab({
     },
     onError: (error: unknown) => showErrorToast(error, { title: 'Ligne non supprimée' }),
   });
+
+  const supprimer = async (hour: DelegationHour) => {
+    const ok = await demander({
+      titre: 'Supprimer ces heures ?',
+      description: `${formatHeures(hour.duration_hours)} du ${formatCseDate(hour.date)}. Votre compteur sera recalculé.`,
+      confirmer: 'Supprimer',
+      destructif: true,
+    });
+    if (ok) suppression.mutate(hour.id);
+  };
 
   if (isError) {
     return (
@@ -43,6 +55,7 @@ export function EmployeeCseDelegationTab({
 
   return (
     <Card>
+      {fenetre}
       <CardHeader>
         <CardTitle>Heures saisies ce mois-ci</CardTitle>
       </CardHeader>
@@ -74,15 +87,7 @@ export function EmployeeCseDelegationTab({
                     size="sm"
                     aria-label={`Supprimer les heures du ${formatCseDate(hour.date)}`}
                     disabled={suppression.isPending}
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `Supprimer ${formatHeures(hour.duration_hours)} du ${formatCseDate(hour.date)} ?`
-                        )
-                      ) {
-                        suppression.mutate(hour.id);
-                      }
-                    }}
+                    onClick={() => void supprimer(hour)}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
