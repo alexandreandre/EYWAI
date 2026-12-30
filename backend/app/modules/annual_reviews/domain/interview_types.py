@@ -17,15 +17,15 @@ InterviewType = Literal[
     "other",
 ]
 
+# Sans durée dans les libellés : l'article L. 6315-1 l'a changée en 2025 (deux et six
+# ans, devenus quatre et huit). Les codes gardent l'ancienne durée, ils sont en base.
 INTERVIEW_TYPE_LABELS: dict[str, str] = {
     "annual_performance": "Entretien annuel",
-    "professional_2ans": "Entretien professionnel (2 ans)",
-    "competency_6ans": "Bilan de compétences (6 ans)",
+    "professional_2ans": "Entretien de parcours professionnel",
+    "competency_6ans": "État des lieux du parcours professionnel",
     "annual_cadres": "Entretien annuel des cadres",
-    "annual_forfait_jour": "Entretien annuel de suivi forfait jour",
-    "return_absence": (
-        "Entretien professionnel de reprise d'activité suite à absence longue durée"
-    ),
+    "annual_forfait_jour": "Entretien annuel de suivi forfait jours",
+    "return_absence": "Entretien de reprise après une longue absence",
     "mid_year": "Entretien de mi-année",
     "other": "Autre",
 }

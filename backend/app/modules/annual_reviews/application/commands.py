@@ -153,7 +153,9 @@ def send_annual_review_for_signature(
     Génère le PDF, crée la procédure Yousign (AES), enregistre yousign_procedure_id et signature_status=pending.
     L'entretien doit être au statut « cloture » (équivalent métier « completed »).
     """
-    from app.services.annual_review_pdf_service import generate_review_pdf
+    from app.modules.annual_reviews.infrastructure.pdf_generator import (
+        generate_annual_review_pdf,
+    )
     from app.services.yousign_service import yousign_service
 
     row = repository.get_by_id(review_id)
@@ -182,9 +184,8 @@ def send_annual_review_for_signature(
         )
 
     company = repository.get_company_by_id(company_id) or {}
-    review_for_pdf = dict(row)
-    review_for_pdf["company"] = company
-    pdf_bytes = generate_review_pdf(review_for_pdf, employee)
+    # Le document signé est celui que l'écran montre : un seul générateur.
+    pdf_bytes = generate_annual_review_pdf(row, employee, company)
 
     second = (second_signer_email or "").strip() or None
 

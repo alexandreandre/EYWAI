@@ -145,7 +145,7 @@ def query_employee_by_id(employee_id: str) -> Optional[Dict[str, Any]]:
     """Retourne les champs employé pour le PDF et la signature (email inclus)."""
     resp = (
         supabase.table("employees")
-        .select("id, first_name, last_name, job_title, email")
+        .select("id, first_name, last_name, job_title, hire_date, email")
         .eq("id", employee_id)
         .single()
         .execute()
