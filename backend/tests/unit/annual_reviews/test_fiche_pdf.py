@@ -90,7 +90,7 @@ def test_le_document_signe_porte_toute_la_fiche(monkeypatch):
 
 
 def test_les_notes_internes_ne_sortent_pas_de_la_rh():
-    """Le champ s'appelle « Notes RH (internes à la fiche) » : ni PDF, ni salarié."""
+    """Le champ dit « internes, le salarié ne les voit pas » : ni PDF, ni salarié."""
     ligne = {
         **ENTRETIEN,
         "rh_notes": "À surveiller",

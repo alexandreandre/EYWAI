@@ -9,6 +9,8 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Suivi CET : « Modifier le solde » sur la ligne d'un salarié. Le solde saisi remplace l'ancien à la fin du mois choisi, solde de reprise compris.
 - Bulletin : chaque jour de RTT, de récupération ou de repos JTC est écrit avec sa date, sans montant. Le net ne change pas.
 - Liste de paie, bulletin et validation : chaque alerte porte un lien vers l'écran où corriger (fiche, calendrier du mois, primes, soldes, arrêts, taux).
+- Formation & Entretiens, Paramètres : cinq modèles d'entretien prêts à l'emploi (collaborateur, cadre, suivi du forfait jours, reprise après une longue absence, état des lieux). Un clic les ajoute à la société, chaque question se modifie. Leurs questions s'écrivent toutes seules dans le compte-rendu.
+- CSE, heures de délégation : un compteur par élu et par mois, avec le crédit, le report, les heures reçues ou données et ce qui reste. Une erreur se supprime d'un clic, le titulaire partage ses heures avec un autre élu.
 - Réglages des congés payés : un troisième choix, « Maintien, avec régularisation au dixième une fois par an ». Il paie comme le maintien et compare au dixième une fois par an.
 
 ### Modifié
@@ -23,6 +25,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - Collaborateurs : les personnes parties sont en bas de la liste.
 - Note « Choix de la société » : mots neutres et date, sans nommer qui l'a demandé.
 - Alerte sur le code PCS-ESE : elle dit le statut et où le changer.
+- Entretiens de parcours professionnel : tous les 4 ans, le premier dans l'année de l'embauche, et l'état des lieux tous les 8 ans (loi du 24 octobre 2025). Avant, Martine comptait 2 et 6 ans, et signalait des retards à tort.
 - Tableau de bord : « Signatures en attente » retiré, la signature électronique n'est pas branchée.
 - Exports, « Charges sociales par caisse », modèle « Détail par organisme » : le PDF reprend la présentation du tableau des charges de Quadra. Base, charges totales, salariales et patronales ; un total par organisme, l'AGS et le chômage à part, l'URSSAF avec et sans le solde de la taxe d'apprentissage ; l'effectif payé et présent, femmes et hommes. Avant, le PDF perdait ses titres de colonnes et arrondissait les taux à deux décimales.
 - Même export : la réduction salariale sur heures sup tient sur une ligne, dans les deux modèles. Avant, elle en prenait une par salarié ou presque.
@@ -30,6 +33,8 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ### Corrigé
 - Formation & Entretiens : un sous-onglet (Catalogue, Budget, Obligations légales, Compétences…) s'ouvre. Avant, chaque clic ramenait à « Pilotage ».
+- Entretien : les notes RH internes ne sortent plus dans la fiche remise et signée. Le compte-rendu enregistré se rouvre avec son texte ; avant, il se rouvrait vide.
+- « Saisir une prime » et « Horaire » : les deux fenêtres ne laissent plus voir l'écran derrière.
 - Fiche d'un apprenti : l'enregistrer n'efface plus la date de fin de son contrat. Avant, elle disparaissait à chaque enregistrement, et le bulletin de son dernier mois pouvait compter le mois entier.
 - Fiche d'un contrat de professionnalisation : la date de fin du contrat s'y saisit, à la création comme à la modification. La DSN la réclame.
 - Changer le type d'un contrat sur la fiche : la date de fin reste quand le nouveau type en a une, et part quand il n'en a pas. À la création, une date saisie avant de repasser en CDI ne part plus.

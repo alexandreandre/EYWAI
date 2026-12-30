@@ -156,7 +156,7 @@ export function AnnualReviewForm({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="rh_notes">Notes RH (internes à la fiche)</Label>
+              <Label htmlFor="rh_notes">Notes RH (internes, le salarié ne les voit pas)</Label>
               <Textarea
                 id="rh_notes"
                 value={formData.rh_notes || ""}
