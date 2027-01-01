@@ -6,6 +6,7 @@ from . import legal_constants as lc
 import unicodedata
 from datetime import date, timedelta
 from typing import Dict, Any, Iterable, List, Optional
+from .avantage_logement import valeur_du_logement
 from .calcul_conges import calculer_indemnite_conges
 from .iccp_fin_contrat import (
     PeriodeConges,
@@ -1125,16 +1126,11 @@ def _construire_ligne_avantages_en_nature(
         total_avantages += situation_repas["nombre_par_mois"] * valeur_forfaitaire_repas
     situation_logement = situation_salarie_aen.get("logement", {})
     if situation_logement.get("beneficie"):
-        bareme_logement = regles_aen.get("logement_bareme_forfaitaire", [])
-        salaire_mensuel = contexte.salaire_base_mensuel
-        nb_pieces = situation_logement.get("nombre_pieces_principales", 1)
-        for tranche in bareme_logement:
-            if salaire_mensuel <= tranche.get("remuneration_max", float("inf")):
-                valeur = tranche["valeur_1_piece"]
-                if nb_pieces > 1:
-                    valeur += tranche["valeur_par_piece"] * (nb_pieces - 1)
-                total_avantages += valeur
-                break
+        total_avantages += valeur_du_logement(
+            regles_aen.get("logement_bareme_forfaitaire") or [],
+            contexte.salaire_base_mensuel,
+            situation_logement.get("nombre_pieces_principales"),
+        )
     situation_pret = situation_salarie_aen.get("pret_employeur", {})
     if isinstance(situation_pret, dict):
         montant_pret = situation_pret.get("montant_mensuel", 0) or 0

@@ -113,7 +113,8 @@ def enrich_payslip_loans(
         lambda: get_unsettled_installments_for_payroll(employee_id, year, month),
         "Les échéances de prêt du salarié n'ont pas pu être lues",
     )
-    legal_rate = get_legal_interest_rate()
+    # Sans échéance due, le taux ne sert à rien : ne pas le lire.
+    legal_rate = get_legal_interest_rate(year) if loans_due else Decimal("0")
 
     total_capital = Decimal("0")
     total_interest = Decimal("0")

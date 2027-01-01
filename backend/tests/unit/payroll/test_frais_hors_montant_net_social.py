@@ -33,6 +33,7 @@ import pytest
 from app.modules.payroll.engine.calcul_net import calculer_net_et_impot
 from app.modules.payroll.engine.frais_professionnels import (
     entree_de_note_de_frais,
+    frais_du_bulletin,
     ligne_de_frais_professionnels,
     notes_de_frais_dans_le_mns,
 )
@@ -90,6 +91,13 @@ class TestReglageDeLaSociete:
         sans = _nets([])
         avec = _nets([{"libelle": "x", "montant": entree["montant"], "prime_id": entree["prime_id"]}])
         assert avec["montant_net_social"] == pytest.approx(sans["montant_net_social"] + 42.0)
+
+    def test_l_ecart_de_net_se_juge_sans_la_note_meme_avec_le_reglage(self):
+        entree = entree_de_note_de_frais(NOTE_RESTAURANT, dans_le_mns=True)
+        ligne = {"libelle": entree["libelle"], "montant": entree["montant"], "prime_id": entree["prime_id"]}
+
+        assert frais_du_bulletin({"primes_non_soumises": [ligne]}) == 42.0
+        assert frais_du_bulletin({"primes_non_soumises": [{"prime_id": "ppv", "montant": 500.0}]}) == 0.0
 
     def test_le_reglage_se_lit_dans_les_reglages_de_la_societe(self):
         assert notes_de_frais_dans_le_mns({"settings": {"notes_de_frais_dans_mns": True}}) is True

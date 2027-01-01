@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from app.core.database import supabase
 from app.modules.employee_loans.domain.constants import DEFAULT_LEGAL_INTEREST_RATE
@@ -16,32 +16,46 @@ from app.modules.employee_loans.infrastructure.queries import (
     TABLE_EMPLOYEE_LOAN_REPAYMENTS,
     TABLE_EMPLOYEE_LOANS,
 )
+from app.modules.payroll.engine.baremes_loader import PREFIXE_BAREMES_FIGES
 from app.modules.payroll.engine.lectures import lire_ou_arreter
 
 
-def get_legal_interest_rate() -> Decimal:
-    """Taux d'intérêt légal annuel depuis payroll_config.
+def _bareme_actif(cle: str) -> Dict[str, Any]:
+    """La version active d'un barème commun à toutes les sociétés, {} sans ligne.
 
-    Sans ligne en base, le taux par défaut. Une lecture ratée n'est pas une
-    ligne absente : relue, puis `LectureIndispensable` (l'avantage en nature
-    du prêt ne se calcule pas sur un taux supposé).
-    """
+    Les versions d'avant restent en base, désactivées : sans ce filtre, la
+    première mise à jour du taux arrêtait le bulletin de chaque salarié."""
     res = lire_ou_arreter(
         lambda: (
             supabase.table("payroll_config")
             .select("config_data")
-            .eq("config_key", "taux_interet_legal")
+            .eq("config_key", cle)
+            .eq("is_active", True)
             .is_("company_id", "null")
             .maybe_single()
             .execute()
         ),
         "Le taux de l'intérêt légal n'a pas pu être lu",
     )
-    if res and res.data:
-        rate = (res.data.get("config_data") or {}).get("taux_annuel")
-        if rate is not None:
-            return Decimal(str(rate))
-    return DEFAULT_LEGAL_INTEREST_RATE
+    return (res.data.get("config_data") or {}) if res and res.data else {}
+
+
+def get_legal_interest_rate(annee: Optional[int] = None) -> Decimal:
+    """Taux d'intérêt légal annuel depuis payroll_config.
+
+    Sans ligne en base, le taux par défaut. Une lecture ratée n'est pas une
+    ligne absente : relue, puis `LectureIndispensable` (l'avantage en nature
+    du prêt ne se calcule pas sur un taux supposé).
+
+    `annee` : celle du bulletin. Un mois d'une année passée prend le taux figé
+    avec les barèmes de cette année (`scripts/figer_baremes.py`), s'il y est.
+    """
+    bareme = _bareme_actif("taux_interet_legal")
+    semestre = str(bareme.get("semestre") or "")[:4]  # « 2027-S1 »
+    if annee is not None and semestre.isdigit() and int(semestre) > annee:
+        bareme = _bareme_actif(f"{PREFIXE_BAREMES_FIGES}{annee}").get("taux_interet_legal") or bareme
+    rate = bareme.get("taux_annuel")
+    return DEFAULT_LEGAL_INTEREST_RATE if rate is None else Decimal(str(rate))
 
 
 def get_active_loans_for_employee(employee_id: str) -> List[Dict[str, Any]]:
@@ -171,7 +185,7 @@ def compute_total_loan_benefit_in_kind(
     if not loans:
         # Sans prêt, rien à lire de plus : le taux légal ne servirait à rien.
         return 0.0
-    legal_rate = get_legal_interest_rate()
+    legal_rate = get_legal_interest_rate(year)
     repayments = lire_ou_arreter(
         lambda: get_capital_repayments([str(loan["id"]) for loan in loans]),
         "Les remboursements des prêts du salarié n'ont pas pu être lus",

@@ -30,6 +30,13 @@ def est_un_frais_professionnel(ligne: Mapping[str, Any]) -> bool:
     return bool(ligne.get(CLE_FRAIS_PROFESSIONNELS))
 
 
+def est_une_note_de_frais(ligne: Any) -> bool:
+    """Une note de frais du module : `entree_de_note_de_frais` lui donne
+    l'identifiant « remb_<type>_<date> », avec ou sans la marque des frais
+    professionnels (Colorplast les garde dans le montant net social)."""
+    return isinstance(ligne, Mapping) and str(ligne.get("prime_id") or "").startswith("remb_")
+
+
 def frais_du_bulletin(payslip_data: Any) -> float:
     """Les frais professionnels remboursés par ce bulletin, compris dans son net."""
     lignes = payslip_data.get("primes_non_soumises") if isinstance(payslip_data, Mapping) else None
@@ -39,7 +46,8 @@ def frais_du_bulletin(payslip_data: Any) -> float:
         sum(
             float(ligne.get("montant") or 0.0)
             for ligne in lignes
-            if isinstance(ligne, Mapping) and est_un_frais_professionnel(ligne)
+            if isinstance(ligne, Mapping)
+            and (est_un_frais_professionnel(ligne) or est_une_note_de_frais(ligne))
         ),
         2,
     )

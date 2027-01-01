@@ -355,7 +355,7 @@ def test_pret_capital_du_mois_illisible_ne_retombe_plus_en_silence():
 def _requete_taux(resultat=None, erreur=None):
     sb = MagicMock()
     execute = (
-        sb.table.return_value.select.return_value.eq.return_value.is_.return_value
+        sb.table.return_value.select.return_value.eq.return_value.eq.return_value.is_.return_value
         .maybe_single.return_value.execute
     )
     if erreur is not None:
@@ -382,7 +382,7 @@ def test_taux_legal_relu_sur_coupure_passagere():
     reponse = MagicMock(data={"config_data": {"taux_annuel": 0.0662}})
     sb = _requete_taux()
     (
-        sb.table.return_value.select.return_value.eq.return_value.is_.return_value
+        sb.table.return_value.select.return_value.eq.return_value.eq.return_value.is_.return_value
         .maybe_single.return_value.execute
     ).side_effect = [_passagere(), reponse]
     with patch.object(payroll_queries, "supabase", sb):

@@ -330,3 +330,35 @@ def test_un_licenciement_de_2027_au_dela_du_plafond_rappelle_l_exception_des_pla
     regime = calculer_indemnites_sortie(salarie, depart, _base_n_1())["indemnite_licenciement"]["regime_social"]
     assert regime["soumise_cotisations"] == round(regime["montant"] - PASS_2027, 2) > 0
     assert any("plan de sauvegarde de l'emploi" in a for a in regime["alertes"])
+
+
+@patch(_ICCP, return_value={"montant": 0.0, "description": "ICCP", "details": {}})
+def test_2026_au_dela_d_un_plafond_annuel_l_impot_se_dit_a_verifier(_iccp):
+    """Loi de finances pour 2027, art. 2 : la limite d'un plafond annuel, sans date d'effet propre."""
+    depart = _rupture(montant_negocie=60000.0, exit_request_date="2026-12-01", last_working_day="2026-12-31")
+    regime = calculer_indemnites_sortie(_salarie(), depart, _base_n_1())[
+        "indemnite_rupture_conventionnelle"
+    ]["regime_social"]
+    assert regime["exoneree_impot"] == 60000.0
+    assert any("à vérifier avant de déclarer le montant imposable" in a for a in regime["alertes"])
+    assert any("48 060,00 €" in a for a in regime["alertes"])
+    sous_la_limite = calculer_indemnites_sortie(_salarie(), _rupture(), _base_n_1())
+    assert not sous_la_limite["indemnite_rupture_conventionnelle"]["regime_social"].get("alertes")
+
+
+@patch(_ICCP, return_value={"montant": 0.0, "description": "ICCP", "details": {}})
+def test_inaptitude_non_professionnelle_le_regime_suit_la_notification(_iccp):
+    """L1226-4 : rompu à la notification ; le préavis ne compte que pour le montant."""
+    salarie = {**_salarie(), "hire_date": "1992-01-01", "salaire_de_base": {"valeur": 7000.0}}
+    depart = {
+        "id": "exit-3", "exit_type": "licenciement", "exit_request_date": "2026-12-10",
+        "last_working_day": "2026-12-10", "notice_period_days": 60,
+        "notice_indemnity_type": "not_applicable",
+        "exit_notes": {"inaptitude_origine": "non_professionnelle"},
+    }
+    regime = calculer_indemnites_sortie(salarie, depart, _base_n_1())["indemnite_licenciement"]["regime_social"]
+    assert regime["limite_unique"] is False
+    assert regime["soumise_cotisations"] == 0.0
+    sans_inaptitude = {**depart, "exit_notes": {}}
+    regime = calculer_indemnites_sortie(salarie, sans_inaptitude, _base_n_1())["indemnite_licenciement"]["regime_social"]
+    assert regime["limite_unique"] is True

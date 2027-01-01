@@ -20,6 +20,7 @@ from app.modules.payroll.domain.report_nap_negatif import (
 from app.modules.payroll.domain.ijss_deduites import mention_ijss_deduites
 from app.modules.payroll.domain.net_avant_impot_imprime import net_avant_impot_imprime
 from app.modules.payroll.domain.libelle_affiche import classification_lisible, libelle_sans_origine
+from app.modules.payroll.engine.frais_professionnels import est_une_note_de_frais
 
 CIVILITES_MASCULINES = {"M", "H", "MR", "MASCULIN", "1"}
 CIVILITES_FEMININES = {"F", "MME", "FEMININ", "FÉMININ", "2"}
@@ -708,13 +709,6 @@ def _lignes_modele_definitif(
 LIBELLE_NOTES_DE_FRAIS = "Remboursement de frais"
 
 
-def _est_une_note_de_frais(prime: Any) -> bool:
-    """Une note de frais du module : `entree_de_note_de_frais` lui donne
-    l'identifiant « remb_<type>_<date> », avec ou sans la marque des frais
-    professionnels (Colorplast les garde dans le montant net social)."""
-    return isinstance(prime, dict) and str(prime.get("prime_id") or "").startswith("remb_")
-
-
 def _lignes_hors_brut(bulletin: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Ce qui s'ajoute ou se retient après le net imposable."""
     lignes: List[Dict[str, Any]] = []
@@ -727,7 +721,7 @@ def _lignes_hors_brut(bulletin: Dict[str, Any]) -> List[Dict[str, Any]]:
         sum(
             float(p.get("montant") or 0.0)
             for p in bulletin.get("primes_non_soumises") or []
-            if _est_une_note_de_frais(p)
+            if est_une_note_de_frais(p)
         )
         + sum(
             float(n.get("montant") or 0.0)
@@ -742,7 +736,7 @@ def _lignes_hors_brut(bulletin: Dict[str, Any]) -> List[Dict[str, Any]]:
     for prime in bulletin.get("primes_non_soumises") or []:
         if not isinstance(prime, dict):
             continue
-        if _est_une_note_de_frais(prime):
+        if est_une_note_de_frais(prime):
             if not frais_poses:
                 lignes.append(ligne_frais)
                 frais_poses = True

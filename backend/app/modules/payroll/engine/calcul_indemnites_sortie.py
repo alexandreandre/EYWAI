@@ -1204,6 +1204,14 @@ MESSAGE_PSE_ANCIEN_REGIME = (
 )
 
 
+MESSAGE_IMPOT_2026 = (
+    "Impôt : la loi de finances pour 2027 (art. 2) n'exonère plus que dans la limite d'un "
+    "plafond annuel de la Sécurité sociale, {pass_annuel}, et ne dit pas si elle vaut pour "
+    "une indemnité versée en 2026. Martine garde la limite de 2026 : à vérifier avant de "
+    "déclarer le montant imposable."
+)
+
+
 def _regime_social(
     nature: str,
     montant: float,
@@ -1237,6 +1245,8 @@ def _regime_social(
         # en 2027, et Martine ne sait pas qu'un départ entre dans un tel plan.
         if fin_du_contrat.year == 2027:
             alertes = [*alertes, MESSAGE_PSE_ANCIEN_REGIME]
+    if fin_du_contrat.year == 2026 and regime["exoneree_impot"] > pass_annuel > 0:
+        alertes = [*alertes, MESSAGE_IMPOT_2026.format(pass_annuel=_euros(pass_annuel))]
     if alertes:
         regime["alertes"] = list(alertes)
     return regime
@@ -1811,7 +1821,7 @@ def calculer_indemnites_sortie(
     alertes_reference: list[str] = [alerte_reprise] if alerte_reprise else []
     phrase_arret: Optional[str] = None
     mois_a_la_notification: Optional[int] = None
-    fin_du_contrat = exit_date
+    fin_du_contrat = prise_d_effet = exit_date
     mois_d_anciennete: Optional[int] = None
     mise_a_la_retraite = exit_type == "depart_retraite" and _initiative_retraite(exit_data) == "employer"
     origine = origine_inaptitude(exit_data.get("exit_notes")) if exit_type == "licenciement" else None
@@ -1826,6 +1836,9 @@ def calculer_indemnites_sortie(
         fin_du_contrat = (
             notification if inaptitude_pro else _fin_du_contrat(exit_data, exit_date, notification)
         )
+        # Inaptitude non professionnelle : rompu à la notification aussi, le préavis
+        # ne compte que pour le montant (L1226-4). Décide du régime social.
+        prise_d_effet = notification if inaptitude_non_pro else fin_du_contrat
         mois_d_anciennete = anciennete_en_mois(debut_anciennete, fin_du_contrat)
         mois_a_la_notification = anciennete_en_mois(debut_anciennete, notification)
         anciennete = mois_d_anciennete / 12
@@ -2077,7 +2090,7 @@ def calculer_indemnites_sortie(
     # contribution patronale de 40 % (engine/regime_indemnites_rupture).
     if indemnite_licenciement or indemnite_rupture or indemnite_mise_retraite:
         pass_annuel, remuneration_n_1, alertes_regime = _donnees_du_regime_social(
-            employee_data, exit_date, supabase_client, fin_du_contrat
+            employee_data, exit_date, supabase_client, prise_d_effet
         )
         # Le montant versé (légal ou conventionnel de branche) est le minimum
         # du régime : seuil de la CSG/CRDS et troisième critère des limites.
@@ -2090,7 +2103,7 @@ def calculer_indemnites_sortie(
                 pass_annuel,
                 alertes_regime,
                 conventionnelle=indemnite_mise_retraite.get("base_calcul") == "Conventionnelle",
-                fin_du_contrat=fin_du_contrat,
+                fin_du_contrat=prise_d_effet,
             )
         if indemnite_licenciement and indemnite_licenciement.get("montant", 0) > 0:
             indemnite_licenciement["regime_social"] = _regime_social(
@@ -2101,7 +2114,7 @@ def calculer_indemnites_sortie(
                 pass_annuel,
                 alertes_regime,
                 conventionnelle=indemnite_licenciement.get("base_calcul") == "Conventionnelle",
-                fin_du_contrat=fin_du_contrat,
+                fin_du_contrat=prise_d_effet,
             )
         if indemnite_rupture and indemnite_rupture.get("montant_negocie", 0) > 0:
             indemnite_rupture["regime_social"] = _regime_social(
@@ -2112,7 +2125,7 @@ def calculer_indemnites_sortie(
                 pass_annuel,
                 alertes_regime,
                 pension_de_retraite=_pension_liquidable(exit_data),
-                fin_du_contrat=fin_du_contrat,
+                fin_du_contrat=prise_d_effet,
             )
 
     # 7. Calculer les totaux

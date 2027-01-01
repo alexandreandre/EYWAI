@@ -19,14 +19,15 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - CSG des arrêts maladie, des accidents du travail et de l'activité partielle versés dès janvier 2027 : 9,7 % CRDS comprise, dont 6,8 % déductibles. La maternité, la paternité et l'adoption gardent l'ancien taux.
 - Réduction générale de 2027 : elle se calcule toujours sur le SMIC du 1er janvier 2026 (12,02 €), comme le décret le demande. Le bulletin l'écrit sous la ligne, sans alerte.
 - Prime de partage de la valeur : l'exonération totale continue jusqu'à fin 2027 sous 50 salariés ; à partir de 50, elle joue du 1er janvier au 30 juin 2027. Le plafond de 2027 n'est pas publié : Martine garde 3 000 et 6 000 €, et le dit.
-- Indemnités de rupture, départs dès le 1er janvier 2027 : une seule limite d'exonération, 48 900 €, pour l'impôt, les cotisations et la CSG.
+- Indemnités de rupture, départs dès le 1er janvier 2027 : une seule limite d'exonération, 48 900 €, pour l'impôt, les cotisations et la CSG. Pour un départ de 2026 au-delà de 48 060 €, le dossier signale que l'impôt est à vérifier : la loi ne donne pas de date.
 - DSN de 2027 : cotisation maladie et réduction générale déclarées aux taux de 2027.
 
 ### Corrigé
 - Impôt à la source : un taux transmis depuis trop longtemps par la DGFiP se dit au bulletin, et la DSN déclare la grille appliquée. Avant, le bulletin passait à la grille sans le dire et la DSN annonçait le taux personnel.
 - DSN, transfert d'un salarié dans une autre société du groupe : la fin de contrat se déclare au motif 100, comme le faisait Quadra. Avant, le motif manquait.
 - RTT, listes et clôture de la RH : le forfait réduit de la fiche compte. Un forfait de 43 jours embauché en mai a 1,46 RTT en 2026, pas 7,33.
-- Avantage en nature logement : au-delà de la dernière tranche de salaire, l'avantage compte. Avant, il tombait à zéro. Aucun salarié n'était concerné.
+- Avantage en nature logement : au-delà de la dernière tranche de salaire, l'avantage compte ; à plusieurs pièces, il vaut leur nombre fois la valeur par pièce. Aucun salarié n'était concerné.
+- Prêts aux salariés : une mise à jour du taux d'intérêt légal ne bloque plus les bulletins, et un mois de 2026 refait garde le taux de 2026.
 - Congés payés au 1er juin : ce qui reste du N-1 s'ajoute au N-1 suivant, comme chez Quadra, et le droit de l'année close s'arrondit au jour supérieur. Avant, le N-1 non pris aurait disparu le 1er juin 2027, et les jours pris auraient compté deux fois un an plus tard. Aucun solde ne change avant cette date.
 - Congés pris d'avance : ils se retirent des droits de l'année suivante au lieu d'être oubliés au 1er juin.
 - Jours de fractionnement validés : ils restent au compteur jusqu'à leur prise. Avant, ils s'affichaient en novembre puis disparaissaient en décembre.
