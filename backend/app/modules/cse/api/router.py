@@ -705,11 +705,14 @@ def create_delegation_request_endpoint(
     """Crée un bon de délégation."""
     company_id = _get_company_id(current_user)
     queries.check_module_active(company_id)
-    if not _is_rh(current_user):
-        scoped = _scoped_employee_id_for_current_user(current_user)
-        if body.employee_id and body.employee_id != scoped:
+    if _is_rh(current_user):
+        cible = _employee_id_pour_rh(current_user, body.employee_id)
+    else:
+        cible = _scoped_employee_id_for_current_user(current_user)
+        if body.employee_id and body.employee_id != cible:
             raise HTTPException(status_code=403, detail="Accès refusé")
-        body = body.model_copy(update={"employee_id": scoped})
+        _require_elected_or_rh(current_user, company_id, cible)
+    body = body.model_copy(update={"employee_id": cible})
     return commands.create_delegation_request(
         company_id, body, created_by=str(current_user.id)
     )
@@ -721,13 +724,17 @@ def update_delegation_request_endpoint(
     body: DelegationRequestUpdate,
     current_user: User = Depends(get_current_user),
 ):
-    """Met à jour un bon de délégation (réalisation / annulation)."""
+    """Met à jour un bon (réalisation / annulation). RH : tous ; élu : les siens."""
     company_id = _get_company_id(current_user)
     queries.check_module_active(company_id)
+    own_only = None
     if not _is_rh(current_user):
-        _require_elected_or_rh(current_user, company_id)
+        own_only = _scoped_employee_id_for_current_user(current_user)
+        _require_elected_or_rh(current_user, company_id, own_only)
     try:
-        return commands.update_delegation_request(company_id, request_id, body)
+        return commands.update_delegation_request(
+            company_id, request_id, body, own_only
+        )
     except (DelegationNotFoundError, DelegationValidationError) as exc:
         _map_delegation_app_errors(exc)
 

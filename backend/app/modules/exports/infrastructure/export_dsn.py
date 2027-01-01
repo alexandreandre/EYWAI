@@ -1151,6 +1151,7 @@ def generate_dsn_file(
     year, month = map(int, period.split("-"))
     if month == 4:
         try:
+            oeth_queries.enregistrer_bilan_non_declare(company_id, year - 1)
             dsn_oeth = oeth_queries.build_dsn_payload(company_id, year - 1)
             if dsn_oeth.complement_oeth or dsn_oeth.cotisations_etablissement:
                 build_warnings.append(

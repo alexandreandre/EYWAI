@@ -100,7 +100,9 @@ export function DelegationHourModal({
         ? durationHours.trim()
           ? "Écrivez les heures ainsi : 2,5 ou 2h30."
           : "Indiquez le nombre d'heures."
-        : null;
+        : heures > 24
+          ? "Une journée n'a que 24 heures. Saisissez une ligne par jour."
+          : null;
 
   const handleSubmit = () => {
     if (manque) return;

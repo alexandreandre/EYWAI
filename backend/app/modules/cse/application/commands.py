@@ -125,12 +125,12 @@ def create_delegation_request(company_id: str, data: Any, created_by: str) -> An
 
 
 def update_delegation_request(
-    company_id: str, request_id: str, data: Any
+    company_id: str, request_id: str, data: Any, employee_id: Any = None
 ) -> Any:
     from app.modules.cse.application import delegation_service
 
     return delegation_service.update_delegation_request_status(
-        company_id, request_id, data
+        company_id, request_id, data, employee_id
     )
 
 

@@ -55,7 +55,6 @@ def list_work_medal_cases(
     status: str | None = None,
     medal_level: str | None = None,
 ) -> List[WorkMedalCase]:
-    work_medal_cases_repository.migrate_legacy_employee_pending(company_id)
     statuses: List[str] | None = None
     status_filter = status
     if status == "awaiting_rh":
@@ -72,9 +71,6 @@ def list_work_medal_cases(
 
 def list_employee_work_medal_cases(employee_id: str) -> List[WorkMedalCase]:
     rows = work_medal_cases_repository.list_by_employee(employee_id)
-    if rows:
-        work_medal_cases_repository.migrate_legacy_employee_pending(str(rows[0]["company_id"]))
-        rows = work_medal_cases_repository.list_by_employee(employee_id)
     return [WorkMedalCase.model_validate(r) for r in rows]
 
 
@@ -87,9 +83,8 @@ def get_work_medal_summary(company_id: str) -> WorkMedalSummary:
     settings = get_work_medal_settings(company_id)
     if not settings.enabled:
         return WorkMedalSummary()
-    work_medal_cases_repository.migrate_legacy_employee_pending(company_id)
     awaiting_rh = work_medal_cases_repository.count_by_status(
-        company_id, ["awaiting_rh"]
+        company_id, list(RH_PENDING_STATUSES)
     )
     upcoming = work_medal_cases_repository.count_by_status(company_id, ["upcoming"])
     return WorkMedalSummary(

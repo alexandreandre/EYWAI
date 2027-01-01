@@ -41,9 +41,17 @@ def _require_company(user: User) -> str:
     return cid
 
 
+def _societe_lue_par_la_rh(user: User) -> str:
+    """La société active, pour un compte RH : noms, anciennetés et primes."""
+    cid = _require_company(user)
+    if not (user.is_platform_admin or user.has_rh_access_in_company(cid)):
+        raise HTTPException(status_code=403, detail="Accès réservé aux RH")
+    return cid
+
+
 @settings_router.get("/", response_model=WorkMedalSettings)
 def get_settings_route(current_user: User = Depends(get_current_user)) -> WorkMedalSettings:
-    return queries.get_work_medal_settings(_require_company(current_user))
+    return queries.get_work_medal_settings(_societe_lue_par_la_rh(current_user))
 
 
 @settings_router.put("/", response_model=WorkMedalSettings)
@@ -66,13 +74,13 @@ def list_cases_route(
     medal_level: Optional[str] = Query(default=None),
     current_user: User = Depends(get_current_user),
 ) -> List[WorkMedalCase]:
-    cid = _require_company(current_user)
+    cid = _societe_lue_par_la_rh(current_user)
     return queries.list_work_medal_cases(cid, status=status, medal_level=medal_level)
 
 
 @router.get("/summary", response_model=WorkMedalSummary)
 def summary_route(current_user: User = Depends(get_current_user)) -> WorkMedalSummary:
-    return queries.get_work_medal_summary(_require_company(current_user))
+    return queries.get_work_medal_summary(_societe_lue_par_la_rh(current_user))
 
 
 @router.post("/scan", response_model=WorkMedalScanResult)
@@ -88,7 +96,7 @@ def employee_cases_route(
     employee_id: str,
     current_user: User = Depends(get_current_user),
 ) -> List[WorkMedalCase]:
-    cid = _require_company(current_user)
+    cid = _societe_lue_par_la_rh(current_user)
     cases = queries.list_employee_work_medal_cases(employee_id)
     if cases and cases[0].company_id != cid:
         raise HTTPException(status_code=403, detail="Accès non autorisé")

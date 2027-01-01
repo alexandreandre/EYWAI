@@ -44,12 +44,20 @@ def _company_id(user: User) -> str:
     return cid
 
 
+def _societe_lue_par_la_rh(user: User) -> str:
+    """La société active, pour un compte RH : effectif handicapé et contribution."""
+    cid = _company_id(user)
+    if not (user.is_platform_admin or user.has_rh_access_in_company(cid)):
+        raise HTTPException(status_code=403, detail="Accès réservé aux administrateurs et RH")
+    return cid
+
+
 def _require_rh_on_employee(user: User, employee_id: str) -> str:
     """Donnée de santé d'un salarié : RH de la société active, salarié de cette société.
 
     L'historique du statut BOETH était lisible par tout compte connecté, pour
     n'importe quel salarié de n'importe quelle société (audit du 25/09/2026,
-    E6). 403 sans droit RH ; 404 pour un salarié d'une autre société, comme
+    E6) ; le statut du jour l'était encore par tout salarié de la société. 403 sans droit RH ; 404 pour un salarié d'une autre société, comme
     require_employee_access (l'existence n'est pas révélée).
     """
     cid = _company_id(user)
@@ -63,7 +71,7 @@ def _require_rh_on_employee(user: User, employee_id: str) -> str:
 
 @router.get("/", response_model=OethSettings)
 def get_settings(current_user: User = Depends(get_current_user)) -> OethSettings:
-    return queries.get_oeth_settings(_company_id(current_user))
+    return queries.get_oeth_settings(_societe_lue_par_la_rh(current_user))
 
 
 @router.put("/", response_model=OethSettings)
@@ -82,7 +90,7 @@ def put_settings(
 
 @router.get("/compliance", response_model=OethCompliance)
 def get_compliance(current_user: User = Depends(get_current_user)) -> OethCompliance:
-    return queries.get_compliance(_company_id(current_user))
+    return queries.get_compliance(_societe_lue_par_la_rh(current_user))
 
 
 @router.get("/employees/{employee_id}/boeth", response_model=EmployeeBoethProfile | None)
@@ -90,7 +98,9 @@ def get_employee_boeth(
     employee_id: str,
     current_user: User = Depends(get_current_user),
 ) -> EmployeeBoethProfile | None:
-    return queries.get_employee_boeth(employee_id, _company_id(current_user))
+    return queries.get_employee_boeth(
+        employee_id, _require_rh_on_employee(current_user, employee_id)
+    )
 
 
 @router.put("/employees/{employee_id}/boeth", response_model=EmployeeBoethProfile)
@@ -136,7 +146,7 @@ def get_annual_review(
     year: int,
     current_user: User = Depends(get_current_user),
 ) -> OethAnnualReview:
-    return queries.get_annual_review(_company_id(current_user), year)
+    return queries.get_annual_review(_societe_lue_par_la_rh(current_user), year)
 
 
 @router.post("/annual-reviews/{year}/compute", response_model=OethAnnualReview)
@@ -221,4 +231,4 @@ def get_dsn_payload(
     year: int,
     current_user: User = Depends(get_current_user),
 ) -> OethDsnPayload:
-    return queries.build_dsn_payload(_company_id(current_user), year)
+    return queries.build_dsn_payload(_societe_lue_par_la_rh(current_user), year)

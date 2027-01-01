@@ -128,16 +128,6 @@ class SupabaseWorkMedalCasesRepository(AbstractWorkMedalCasesRepository):
         )
         return int(res.count or 0)
 
-    def migrate_legacy_employee_pending(self, company_id: str) -> int:
-        res = (
-            supabase.table("employee_work_medal_cases")
-            .update({"status": "awaiting_rh"})
-            .eq("company_id", company_id)
-            .eq("status", "awaiting_employee")
-            .execute()
-        )
-        return len(res.data or [])
-
     @staticmethod
     def _normalize_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
