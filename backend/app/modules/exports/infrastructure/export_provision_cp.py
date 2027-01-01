@@ -326,7 +326,8 @@ def _lire_conges_ouvres(
     employee_id: str, company_id: str, ref_date: date
 ) -> Tuple[PeriodeProvision, PeriodeProvision]:
     """Congés N-1 et N à la date, en jours ouvrés : restants (le solde de l'écran) et droits
-    légaux acquis (sans les jours d'ancienneté), sans encore de base du dixième."""
+    légaux acquis (sans les jours d'ancienneté ni de fractionnement), sans encore de base
+    du dixième."""
     vide = PeriodeProvision(restants=0.0, droits=0.0, base=None)
     hire_date = _parse_hire_date(employee_id)
     if not hire_date:
@@ -354,9 +355,14 @@ def _lire_conges_ouvres(
     # Le solde est dans l'unité de la société : seul un solde en ouvrables se convertit.
     unite = getattr(policy, "cp_counting_unit", None)
 
-    def periode(cle: str, cle_anciennete: str) -> PeriodeProvision:
+    def periode(cle: str, rang: str) -> PeriodeProvision:
         p = periodes[cle]
-        acquis = float(p.get("acquis") or 0) - float(periodes.get(cle_anciennete) or 0)
+        # Le dixième se partage sur les droits légaux, sans les jours en plus.
+        acquis = (
+            float(p.get("acquis") or 0)
+            - float(periodes.get(f"cp_seniority_{rang}") or 0)
+            - float(periodes.get(f"cp_fractionnement_{rang}") or 0)
+        )
         return PeriodeProvision(
             restants=en_jours_ouvres(float(p.get("solde") or 0), unite, ratio),
             droits=en_jours_ouvres(max(acquis, 0.0), unite, ratio),
@@ -364,8 +370,8 @@ def _lire_conges_ouvres(
         )
 
     return (
-        periode("periode_precedente", "cp_seniority_n1"),
-        periode("periode_courante", "cp_seniority_n"),
+        periode("periode_precedente", "n1"),
+        periode("periode_courante", "n"),
     )
 
 

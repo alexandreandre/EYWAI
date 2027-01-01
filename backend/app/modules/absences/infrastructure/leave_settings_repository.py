@@ -26,11 +26,30 @@ from app.modules.absences.infrastructure.short_cache import ShortLivedCache
 
 # Les écrans de campagne relisent la politique pour chaque salarié.
 _idcc_cache = ShortLivedCache()
+# Le début du suivi ne change qu'à une reprise et ne compte que deux périodes plus tard.
+_suivi_cache = ShortLivedCache(ttl_seconds=300)
 
 
 def oublier_les_conventions() -> None:
-    """Oublie les IDCC mémorisés (tests, changement de convention)."""
+    """Oublie les IDCC et débuts de suivi mémorisés (tests, changement de
+    convention)."""
     _idcc_cache.clear()
+    _suivi_cache.clear()
+
+
+def _debut_du_suivi(company_id: str) -> date | None:
+    """Plus ancienne reprise de soldes de la société (cf. `cp_suivi_depuis`)."""
+    resp = (
+        supabase.table("employee_leave_adjustments")
+        .select("cp_opening_reference_date")
+        .eq("company_id", company_id)
+        .not_.is_("cp_opening_reference_date", "null")
+        .order("cp_opening_reference_date")
+        .limit(1)
+        .execute()
+    )
+    rows = resp.data if isinstance(resp.data, list) else []
+    return _date_de_reference(rows[0]) if rows and isinstance(rows[0], dict) else None
 
 
 def _idcc_de_la_societe(company_id: str) -> str | None:
@@ -166,6 +185,52 @@ def resoudre_ajustement_applicable(
     )
 
 
+def _fractionnement_par_salarie(
+    employee_ids: list[str],
+) -> dict[str, tuple[tuple[date, float], ...]]:
+    """Jours de fractionnement validés, au 1er novembre de leur année. Ni société
+    où le fractionnement est éteint, ni salarié décoché (renonciation écrite)."""
+    droits = (
+        supabase.table("employee_cp_fractionnement_grants")
+        .select("employee_id, company_id, grant_year, days_granted")
+        .in_("employee_id", employee_ids)
+        .eq("status", "validated")
+        .gt("days_granted", 0)
+        .execute()
+    ).data
+    if not isinstance(droits, list) or not droits:
+        return {}
+    allumees = {
+        str(r["company_id"])
+        for r in supabase.table("company_cp_fractionnement_settings")
+        .select("company_id, fractionnement_enabled")
+        .in_("company_id", sorted({str(d["company_id"]) for d in droits}))
+        .execute()
+        .data
+        or []
+        if r.get("fractionnement_enabled")
+    }
+    decoches = {
+        str(r["id"])
+        for r in supabase.table("employees")
+        .select("id, cp_fractionnement_actif")
+        .in_("id", sorted({str(d["employee_id"]) for d in droits}))
+        .execute()
+        .data
+        or []
+        if r.get("cp_fractionnement_actif") is False
+    }
+    par_salarie: dict[str, tuple[tuple[date, float], ...]] = {}
+    for d in droits:
+        eid = str(d["employee_id"])
+        if str(d["company_id"]) not in allumees or eid in decoches:
+            continue
+        par_salarie[eid] = par_salarie.get(eid, ()) + (
+            (date(int(d["grant_year"]), 11, 1), float(d["days_granted"])),
+        )
+    return par_salarie
+
+
 def get_applicable_adjustment(employee_id: str, year: int) -> EmployeeLeaveAdjustment:
     """Ajustement applicable au calcul des soldes d'une année (reprise datée
     des années précédentes comprise). L'écran de saisie, lui, lit la ligne de
@@ -177,7 +242,12 @@ def get_applicable_adjustment(employee_id: str, year: int) -> EmployeeLeaveAdjus
         .lte("year", year)
         .execute()
     )
-    return resoudre_ajustement_applicable(resp.data or [], year)
+    return dataclasses.replace(
+        resoudre_ajustement_applicable(resp.data or [], year),
+        cp_fractionnement=_fractionnement_par_salarie([employee_id]).get(
+            employee_id, ()
+        ),
+    )
 
 
 def get_applicable_adjustments_by_employees(
@@ -195,9 +265,13 @@ def get_applicable_adjustments_by_employees(
     par_salarie: dict[str, list[dict[str, Any]]] = {}
     for row in resp.data or []:
         par_salarie.setdefault(str(row["employee_id"]), []).append(row)
+    fractionnement = _fractionnement_par_salarie(employee_ids)
     return {
-        eid: resoudre_ajustement_applicable(lignes, year)
-        for eid, lignes in par_salarie.items()
+        eid: dataclasses.replace(
+            resoudre_ajustement_applicable(par_salarie.get(eid, []), year),
+            cp_fractionnement=fractionnement.get(eid, ()),
+        )
+        for eid in {*par_salarie, *fractionnement}
     }
 
 
@@ -212,7 +286,12 @@ def get_leave_policy(company_id: str) -> LeavePolicySettings:
     rows = resp.data or []
     policy = _row_to_policy(rows[0] if rows else None)
     idcc = _idcc_cache.get_or_load(company_id, _idcc_de_la_societe)
-    return avec_la_convention(policy, idcc)
+    policy = avec_la_convention(policy, idcc)
+    if not policy.cp_carryover_enabled:
+        return policy
+    return dataclasses.replace(
+        policy, cp_suivi_depuis=_suivi_cache.get_or_load(company_id, _debut_du_suivi)
+    )
 
 
 def get_leave_policy_row(company_id: str) -> dict[str, Any] | None:

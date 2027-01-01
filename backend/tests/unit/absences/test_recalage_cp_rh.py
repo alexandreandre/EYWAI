@@ -226,9 +226,8 @@ def test_le_solde_affiche_est_relu_avec_la_nouvelle_date_de_reprise(monkeypatch)
 
 
 def test_au_1er_juin_le_n_recale_devient_le_n_1_sans_perte():
-    """Recalage au 30/09/2026 : comme toute reprise datée, il roule au 1er juin
-    2027 (le N de clôture devient le N-1) ; le double compte connu du modèle ne
-    s'y ajoute pas tant que la reprise vaut."""
+    """Recalage au 30/09/2026 : comme toute reprise datée, il se déroule au 1er
+    juin 2027 (ce qui reste du N-1 et du N de clôture devient le N-1)."""
     politique = LeavePolicySettings(cp_reference_period_start_month=6, cp_carryover_enabled=True)
     entree = date(2020, 1, 1)
     demandes = [{"type": "conge_paye", "status": "validated", "jours_payes": 5.0,
@@ -246,7 +245,10 @@ def test_au_1er_juin_le_n_recale_devient_le_n_1_sans_perte():
 
     assert compute_cp_period_balances(entree, demandes, FIN_SEPTEMBRE, policy=politique,
                                       adjustment=recale)["n1_remaining"] == 27.0
-    assert fin_juin["n1_remaining"] == fin_mai["n_remaining"]
+    assert fin_mai["n1_remaining"] == 27.0
+    assert fin_mai["n_remaining"] == 26.24
+    # Le droit de la période close s'arrondit à l'entier supérieur : 27 + 27.
+    assert fin_juin["n1_remaining"] == 54.0
 
 
 # --- La route RH ------------------------------------------------------------------

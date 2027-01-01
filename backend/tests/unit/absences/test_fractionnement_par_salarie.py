@@ -63,7 +63,7 @@ def _salarie(actif):
 def _calcul(actif):
     with patch.object(fq, "get_fractionnement_settings", return_value=SETTINGS), patch.object(
         fq.supabase, "table", return_value=_Table([_salarie(actif)])
-    ), patch.object(fq, "_solde_cp_n1_ouvres_at_date", return_value=0.0), patch.object(
+    ), patch.object(fq, "_n1_et_report_ouvres_at_date", return_value=(0.0, 0.0)), patch.object(
         fq, "resolve_fractionnement_inputs",
         return_value={"cp_reported_june_ouvres": 0.0, "cp_seniority_deduction_ouvres": 0.0},
     ), patch.object(fq.frac_repo, "get_fractionnement_input", return_value={"manual_solde_ouvrables": 6.0}):

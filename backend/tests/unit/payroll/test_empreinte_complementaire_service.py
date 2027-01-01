@@ -162,6 +162,15 @@ def test_un_ajustement_d_une_annee_suivante_ne_compte_pas():
     assert not _change("conges_ajustements", ajustements_conges=[*COMPLEMENTS.ajustements_conges, suivante])
 
 
+def test_des_jours_de_fractionnement_valides_comptent_des_novembre():
+    """Ils s'ajoutent au solde le 1er novembre ; sans eux, l'empreinte ne bouge pas."""
+    sans = _du_mois()["conges_ajustements"]
+    assert sans == _du_mois(replace(COMPLEMENTS, fractionnement=[]))["conges_ajustements"]
+    de_l_annee = [{"grant_year": 2026, "days_granted": 2}]
+    assert not _change("conges_ajustements", fractionnement=de_l_annee)
+    assert _change("conges_ajustements", fractionnement=[{"grant_year": 2025, "days_granted": 2}])
+
+
 def test_les_reglages_de_conges_comptent_pas_leurs_horodatages_ni_les_rappels():
     reglages = COMPLEMENTS.reglages_conges
     assert _change("conges_reglages", reglages_conges={**reglages, "cp_acquisition_days_per_month": 2.08})
@@ -510,6 +519,10 @@ def test_la_lecture_groupee_lit_les_complements():
                 return SimpleNamespace(data=[{
                     "id": "e1", "employee_exits": [DEPART], "salary_history": historique,
                     "employee_leave_adjustments": COMPLEMENTS.ajustements_conges,
+                    "employee_cp_fractionnement_grants": [
+                        {"grant_year": 2026, "days_granted": 2, "status": "validated"},
+                        {"grant_year": 2025, "days_granted": 1, "status": "pending"},
+                    ],
                 }])
             if self.table == "employees":
                 return SimpleNamespace(data={**EMPLOYEE, "current_exit_id": None})
@@ -537,6 +550,7 @@ def test_la_lecture_groupee_lit_les_complements():
     assert complements.mutuelles == [MUTUELLE_M1]
     assert complements.sorties == [DEPART]
     assert complements.ajustements_conges == COMPLEMENTS.ajustements_conges
+    assert complements.fractionnement == [{"grant_year": 2026, "days_granted": 2}]
     # Le salaire daté d'une autre société n'est pas celui que le moteur lit.
     assert [h["company_id"] for h in complements.historique_salaire] == ["c1"]
     assert complements.reglages_conges == COMPLEMENTS.reglages_conges

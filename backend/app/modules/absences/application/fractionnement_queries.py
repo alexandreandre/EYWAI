@@ -22,7 +22,7 @@ from app.modules.absences.domain.fractionnement_legal import (
     FractionnementLegalInput,
     compute_fractionnement_legal,
 )
-from app.modules.absences.domain.rules import compute_cp_balances_for_bulletin
+from app.modules.absences.domain.rules import compute_cp_period_balances
 from app.modules.absences.infrastructure import fractionnement_repository as frac_repo
 from app.modules.absences.infrastructure.repository import absence_repository
 from app.modules.payroll.application.payslip_commands import is_forfait_jour
@@ -58,17 +58,19 @@ def update_fractionnement_settings(
     return _settings_to_api(row)
 
 
-def _solde_cp_n1_ouvres_at_date(
+def _n1_et_report_ouvres_at_date(
     employee_id: str,
     company_id: str,
     ref_date: date,
     *,
     ratio: float,
     cp_unit: str,
-) -> float:
+) -> tuple[float, float]:
+    """Solde N-1 à la date, et la part reportée d'avant la période précédente au
+    1er juin (0 dans la période de la reprise : elle n'est pas connue)."""
     hire_date = _parse_hire_date(employee_id)
     if not hire_date:
-        return 0.0
+        return 0.0, 0.0
     policy, adjustment, _, cp_seniority = _leave_context(
         employee_id, ref_date.year, company_id
     )
@@ -78,7 +80,7 @@ def _solde_cp_n1_ouvres_at_date(
 
     ctx = build_employee_cp_seniority_context_from_db(employee_id)
     validated = absence_repository.list_validated_for_employees([employee_id])
-    cp_lines = compute_cp_balances_for_bulletin(
+    periodes = compute_cp_period_balances(
         hire_date,
         validated,
         ref_date,
@@ -87,10 +89,11 @@ def _solde_cp_n1_ouvres_at_date(
         cp_seniority=cp_seniority,
         employee_ctx=ctx,
     )
-    solde = float(cp_lines["periode_precedente"].get("solde") or 0)
+    solde = float(periodes["periode_precedente"].get("solde") or 0)
+    report = float(periodes.get("report_anterieur") or 0)
     if cp_unit == "ouvres":
-        return ouvrables_to_ouvres(solde, ratio)
-    return round(solde, 2)
+        return ouvrables_to_ouvres(solde, ratio), ouvrables_to_ouvres(report, ratio)
+    return round(solde, 2), round(report, 2)
 
 
 def compute_fractionnement_for_employee(
@@ -126,7 +129,7 @@ def compute_fractionnement_for_employee(
     cp_unit = settings["cp_unit"]
     method = settings.get("calculation_method") or frac_repo.DEFAULT_CALCULATION_METHOD
 
-    solde_n1 = _solde_cp_n1_ouvres_at_date(
+    solde_n1, report_connu = _n1_et_report_ouvres_at_date(
         employee_id,
         company_id,
         date(grant_year, 10, 31),
@@ -141,6 +144,15 @@ def compute_fractionnement_for_employee(
         ratio=ratio,
         cp_unit=cp_unit,
     )
+    if report_connu and not inputs.get("report_june_manual_override"):
+        # Les congés d'avant reportés au 1er juin sont dans le solde N-1 : la
+        # formule les retire, sans attendre une saisie.
+        inputs = {
+            **inputs,
+            "cp_reported_june_ouvres": report_connu,
+            "auto_report_june_ouvres": report_connu,
+            "prefill_source": {**(inputs.get("prefill_source") or {}), "report_june": "auto"},
+        }
     reported = inputs["cp_reported_june_ouvres"]
     seniority = inputs["cp_seniority_deduction_ouvres"]
     inp_row = frac_repo.get_fractionnement_input(company_id, employee_id, grant_year)
@@ -224,7 +236,9 @@ def apply_fractionnement_to_payslip_balances(
     balances: dict[str, Any],
 ) -> dict[str, Any]:
     """
-    Reporte sur le bulletin de novembre les jours de fractionnement validés.
+    Nomme sur le bulletin de novembre les jours de fractionnement validés. Le
+    compteur, lui, les porte de novembre à leur prise (`cp_fractionnement`) :
+    ajoutés ici, ils disparaissaient du bulletin de décembre.
 
     Lecture seule : construire un bulletin ne crée aucun droit. Un droit naît
     de la validation RH (« Valider tout » sur la campagne congés), jamais d'un
@@ -247,10 +261,6 @@ def apply_fractionnement_to_payslip_balances(
     snapshot = existing.get("calculation_snapshot") or {}
 
     if days > 0:
-        cp = dict(balances.get("conges_payes") or {})
-        cp["acquis"] = round(float(cp.get("acquis") or 0) + days, 2)
-        cp["solde"] = round(float(cp.get("solde") or 0) + days, 2)
-        balances["conges_payes"] = cp
         validated_at = (existing or {}).get("validated_at")
         balances["fractionnement"] = {
             "jours_acquis": days,

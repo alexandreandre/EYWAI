@@ -874,6 +874,61 @@ def _resolve_cp_adjustment_for_ref_date(
     )
 
 
+def _droits_arrondis_a_la_cloture(droits: float) -> float:
+    """Le droit d'une période close, à l'entier supérieur (C. trav. L3141-7).
+
+    Quadra fait de même au 1er juin : 24,96 devient 25, 10,19 devient 11. Un
+    solde repris mêle le droit et les jours pris chez l'ancien logiciel, parfois
+    une demi-journée : à moins de 0,05 d'un demi-jour, on s'y arrête (22,46
+    vient de 24,96 moins 2,5 et vaut 22,5)."""
+    if droits <= 0:
+        return round(droits, 2)
+    demi = round(droits * 2) / 2
+    if abs(demi - droits) < 0.055:
+        return demi
+    return float(math.ceil(droits))
+
+
+def _jours_de_fractionnement(
+    adjustment: EmployeeLeaveAdjustment, debut: date, fin: date
+) -> float:
+    """Jours de fractionnement validés, ajoutés entre ces deux dates ; ceux d'avant
+    la reprise des soldes y sont déjà."""
+    reprise = adjustment.cp_opening_reference_date
+    return sum(
+        jours
+        for le, jours in adjustment.cp_fractionnement
+        if debut <= le <= fin and (reprise is None or le > reprise)
+    )
+
+
+def debut_du_deroule_cp(
+    hire_date: date,
+    adjustment: EmployeeLeaveAdjustment | None,
+    policy: LeavePolicySettings | None,
+) -> date | None:
+    """Ouverture de la période d'où Martine connaît tous les congés du salarié.
+
+    La période de sa reprise de soldes ; sans reprise, celle de son entrée quand
+    il est arrivé après le début du suivi de la société. None pour un ancien
+    sans solde repris : ses congés d'avant sont inconnus, et sans report : rien
+    ne passe d'une période à l'autre."""
+    policy = policy or DEFAULT_LEAVE_POLICY
+    adjustment = adjustment or EmployeeLeaveAdjustment.empty()
+    if not policy.cp_carryover_enabled:
+        return None
+    origine = adjustment.cp_opening_reference_date
+    if origine is None:
+        repris = adjustment.cp_n1_opening_balance or adjustment.cp_n_opening_balance
+        suivi = policy.cp_suivi_depuis
+        if repris or suivi is None or hire_date <= suivi:
+            return None
+        origine = hire_date
+    return get_cp_reference_period(
+        origine, start_month=policy.cp_reference_period_start_month
+    )[0]
+
+
 def compute_cp_period_balances(
     hire_date: date,
     validated_requests: list[dict],
@@ -890,6 +945,12 @@ def compute_cp_period_balances(
 ) -> dict[str, dict[str, float]]:
     """Soldes CP période N-1 et N avec report optionnel.
 
+    Depuis la reprise des soldes (ou l'entrée, cf. `debut_du_deroule_cp`), chaque
+    période s'ouvre sur la clôture de la précédente : ce qui reste du N-1 et du N
+    devient le N-1, un congé pris d'avance reste dû sur le N. Repartir d'un
+    acquis théorique effaçait le N-1 non pris au 1er juin 2027 et comptait deux
+    fois les jours pris au 1er juin 2028.
+
     `date_de_sortie` : le salarié part ce jour-là (`ref_date`) ; le dernier mois
     n'acquiert que sa part travaillée.
 
@@ -905,18 +966,40 @@ def compute_cp_period_balances(
     # à zéro : sinon un compteur repris serait proratisé l'année suivante.
     prorata_entree = _prorata_du_mois_d_entree(hire_date, adjustment)
     reprise_des_arrets = _date_de_reprise_des_arrets(adjustment, reprise_au)
+    start_month = policy.cp_reference_period_start_month
+    current_start, current_end = get_cp_reference_period(
+        ref_date, start_month=start_month
+    )
+    prev_start, prev_end = get_cp_previous_reference_period(
+        ref_date, start_month=start_month
+    )
+    cloture: dict | None = None
     if not _skip_adjustment_roll:
-        adjustment = _resolve_cp_adjustment_for_ref_date(
-            ref_date,
-            hire_date,
-            validated_requests,
-            adjustment,
-            policy,
-            cp_seniority=cp_seniority,
-            employee_ctx=employee_ctx,
-            reprise_au=reprise_au,
-            jours_non_assimiles=jours_non_assimiles,
-        )
+        debut_du_deroule = debut_du_deroule_cp(hire_date, adjustment, policy)
+        if debut_du_deroule is not None and debut_du_deroule < current_start:
+            cloture = compute_cp_period_balances(
+                hire_date,
+                validated_requests,
+                prev_end,
+                policy=policy,
+                adjustment=adjustment,
+                cp_seniority=cp_seniority,
+                employee_ctx=employee_ctx,
+                reprise_au=reprise_au,
+                jours_non_assimiles=jours_non_assimiles,
+            )
+        else:
+            adjustment = _resolve_cp_adjustment_for_ref_date(
+                ref_date,
+                hire_date,
+                validated_requests,
+                adjustment,
+                policy,
+                cp_seniority=cp_seniority,
+                employee_ctx=employee_ctx,
+                reprise_au=reprise_au,
+                jours_non_assimiles=jours_non_assimiles,
+            )
     absences_non_assimilees = frozenset(
         jours_non_assimiles
     ) | jours_non_assimiles_des_demandes(validated_requests)
@@ -924,33 +1007,30 @@ def compute_cp_period_balances(
         absences_non_assimilees = frozenset(
             j for j in absences_non_assimilees if j <= date_de_sortie
         )
-    start_month = policy.cp_reference_period_start_month
 
-    current_start, current_end = get_cp_reference_period(
-        ref_date, start_month=start_month
-    )
-    prev_start, prev_end = get_cp_previous_reference_period(
-        ref_date, start_month=start_month
-    )
-
-    prev_acquis = calculate_acquired_cp_for_period(
-        hire_date,
-        prev_start,
-        prev_end,
-        policy=policy,
-        prorata_mois_d_entree=prorata_entree,
-        mois_d_arret_maladie=_mois_d_arret_maladie(
+    def acquis_de_la_periode_precedente(periode_close: bool) -> float:
+        return calculate_acquired_cp_for_period(
             hire_date,
-            validated_requests,
             prev_start,
             prev_end,
             policy=policy,
-            employee_ctx=employee_ctx,
-            reprise_des_arrets=reprise_des_arrets,
-        ),
-        jours_non_assimiles=absences_non_assimilees,
-        reprise_des_absences=reprise_des_arrets,
-    )
+            periode_close=periode_close,
+            prorata_mois_d_entree=prorata_entree,
+            mois_d_arret_maladie=_mois_d_arret_maladie(
+                hire_date,
+                validated_requests,
+                prev_start,
+                prev_end,
+                policy=policy,
+                employee_ctx=employee_ctx,
+                reprise_des_arrets=reprise_des_arrets,
+            ),
+            jours_non_assimiles=absences_non_assimilees,
+            reprise_des_absences=reprise_des_arrets,
+        )
+
+    prev_fractionnement = _jours_de_fractionnement(adjustment, prev_start, prev_end)
+    prev_acquis = acquis_de_la_periode_precedente(True) + prev_fractionnement
     # Jours d'ancienneté : le droit s'apprécie « à la date d'expiration de la
     # période de référence » (convention de la métallurgie, art. 89, texte
     # consolidé du GIM, 10/06/2024) ; ils s'ajoutent au N-1 le 1er juin. Un solde
@@ -973,6 +1053,28 @@ def compute_cp_period_balances(
         period_end=prev_end,
     )
     n1_raw = prev_acquis - prev_pris + adjustment.cp_n1_opening_balance
+    n_ouverture = adjustment.cp_n_opening_balance
+    report_anterieur = 0.0
+    if cloture is not None:
+        # Les jours pris sur les droits de la période close ; ceux imputés au
+        # report d'avant ne se retirent pas une seconde fois.
+        prev_pris = float(cloture["periode_courante"]["pris"])
+        acquis_clos = float(cloture["periode_courante"]["acquis"])
+        droits_clos = float(cloture["n_remaining_brut"]) + prev_pris
+        if abs(droits_clos - acquis_clos) >= 0.005:
+            # Un écart de reprise se mesure sur l'acquis non arrondi du mois
+            # repris ; l'arrondi légal vient ensuite, sur le droit entier.
+            if adjustment.cp_opening_reference_date != prev_end:
+                droits_clos += (
+                    acquis_de_la_periode_precedente(False)
+                    + prev_fractionnement
+                    - acquis_clos
+                )
+            droits_clos = _droits_arrondis_a_la_cloture(droits_clos)
+        report_anterieur = float(cloture["n1_remaining"])
+        n1_raw = round(report_anterieur + droits_clos - prev_pris + prev_supp, 2)
+        # Congés pris d'avance : dus sur les droits de la période qui s'ouvre.
+        n_ouverture = min(0.0, n1_raw)
     n1_available = _apply_cp_carryover_cap(max(0.0, n1_raw), policy)
 
     current_acquis = calculate_acquired_cp(
@@ -994,6 +1096,10 @@ def compute_cp_period_balances(
         jours_non_assimiles=absences_non_assimilees,
         reprise_des_absences=reprise_des_arrets,
     )
+    fractionnement = _jours_de_fractionnement(
+        adjustment, current_start, min(ref_date, current_end)
+    )
+    current_acquis += fractionnement
     days_taken_current = count_absence_days_taken(
         validated_requests,
         "conge_paye",
@@ -1007,14 +1113,14 @@ def compute_cp_period_balances(
         taken_from_n = days_taken_current - taken_from_n1
         n1_remaining = round(n1_available - taken_from_n1, 2)
         n_remaining = round(
-            current_acquis + adjustment.cp_n_opening_balance - taken_from_n, 2
+            current_acquis + n_ouverture - taken_from_n, 2
         )
     else:
         taken_from_n1 = 0.0
         n1_remaining = round(n1_available, 2) if n1_available > 0 else 0.0
         taken_from_n = days_taken_current
         n_remaining = round(
-            current_acquis + adjustment.cp_n_opening_balance - taken_from_n, 2
+            current_acquis + n_ouverture - taken_from_n, 2
         )
 
     n1_pris = round(prev_pris + taken_from_n1, 2)
@@ -1038,6 +1144,10 @@ def compute_cp_period_balances(
         "cp_seniority_n1": prev_supp,
         "cp_seniority_n": 0.0,
         "cp_seniority_en_vigueur": anciennete_en_vigueur,
+        "cp_fractionnement_n1": prev_fractionnement,
+        "cp_fractionnement_n": fractionnement,
+        # Jours d'avant la période précédente, reportés au 1er juin.
+        "report_anterieur": report_anterieur,
     }
 
 

@@ -56,7 +56,8 @@ def test_fractionnement_legal_twelve_consecutive_keeps_right():
 
 
 def test_apply_fractionnement_november_wiring():
-    """Bulletin novembre : crédit des jours validés sur les soldes CP.
+    """Bulletin novembre : les jours validés sont nommés ; le compteur les porte
+    déjà (`cp_fractionnement`), les ajouter ici les compterait deux fois.
 
     Le crédit vient d'un droit validé par les RH. Le cas d'un droit absent ou
     seulement calculé, et l'absence d'écriture en base, sont couverts par
@@ -68,7 +69,7 @@ def test_apply_fractionnement_november_wiring():
         apply_fractionnement_to_payslip_balances,
     )
 
-    balances = {"conges_payes": {"acquis": 25.0, "solde": 10.0}}
+    balances = {"conges_payes": {"acquis": 27.0, "solde": 12.0}}
     grant = {
         "days_granted": 2,
         "status": "validated",

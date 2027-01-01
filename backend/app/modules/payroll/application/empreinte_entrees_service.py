@@ -534,6 +534,24 @@ def _mutuelle_du_mois(
     return [{"id": i, **_extrait(par_id.get(i), _CHAMPS_MUTUELLE)} for i in ids]
 
 
+def _fractionnement_du_mois(
+    droits: Iterable[Mapping[str, Any]], year: int, month: int
+) -> list[dict[str, Any]]:
+    """Les jours de fractionnement au solde du mois : ceux du 1er novembre passé.
+
+    Rangés avec les ajustements de congés : sans jour validé, la partie ne change
+    pas et aucun bulletin déjà calculé ne passe « À recalculer ».
+    """
+    return sorted(
+        (
+            dict(droit)
+            for droit in droits
+            if (int(droit.get("grant_year") or 0), 11) <= (year, month)
+        ),
+        key=_cle_tri,
+    )
+
+
 def _ajustements_du_mois(ajustements: Iterable[Mapping[str, Any]], year: int) -> list[dict[str, Any]]:
     """Les lignes jusqu'à l'année du bulletin, comme `get_applicable_adjustment`."""
     retenues = []
@@ -796,7 +814,10 @@ def complements_du_mois(
         **arrets,
         **activite_partielle,
         "mutuelle": _mutuelle_du_mois(complements.mutuelles, employee, year, month),
-        "conges_ajustements": _ajustements_du_mois(complements.ajustements_conges, year),
+        "conges_ajustements": [
+            *_ajustements_du_mois(complements.ajustements_conges, year),
+            *_fractionnement_du_mois(complements.fractionnement, year, month),
+        ],
         "conges_reglages": {
             "conges": _conges_pour_empreinte(complements.reglages_conges),
             "anciennete": _sans(complements.conges_anciennete),
