@@ -110,7 +110,7 @@ def normalize_collaborator_name_part(name: str) -> str:
 
 
 def build_collaborator_username_base(first_name: str, last_name: str) -> str:
-    """Identifiant canonique : prenom.nom (ex. jean.dupont, samir.boufrida)."""
+    """Identifiant canonique : prenom.nom (ex. jean.dupont, paul.durand)."""
     first = normalize_collaborator_name_part(first_name)
     last = normalize_collaborator_name_part(last_name)
     if first == "x" and last == "x":

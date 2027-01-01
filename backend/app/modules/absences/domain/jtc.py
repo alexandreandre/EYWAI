@@ -1,7 +1,7 @@
 """
 JTC (Jour de Temps de Change) — droit annuel issu d'un accord d'entreprise.
 
-Note de paramétrage Elsa André du 28/07/2026 : 3 jours par an au maximum pour
+Note de paramétrage Elsa du 28/07/2026 : 3 jours par an au maximum pour
 une année complète de travail effectif, proratisés sur l'année civile N-1,
 arrondis à l'entier inférieur. Le dispositif n'est prévu par aucune convention
 de branche : il n'existe que pour les sociétés qui l'ont activé.

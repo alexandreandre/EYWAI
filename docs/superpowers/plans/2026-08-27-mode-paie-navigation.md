@@ -696,8 +696,8 @@ git commit -m "feat(paie): bloquer l'accès direct aux routes hors mode paie"
 
 Sur l'environnement de test, après déploiement :
 
-- [ ] Compte `gaelle.bouali` : 19 entrées, parcours complet jusqu'à la validation d'un bulletin Colorplast **et** la sortie de l'OD comptable depuis Exports.
-- [ ] Compte `vanessa.amate` : 19 entrées, aucune alerte pointant vers un écran retiré.
+- [ ] Compte de Gaëlle : 19 entrées, parcours complet jusqu'à la validation d'un bulletin Colorplast **et** la sortie de l'OD comptable depuis Exports.
+- [ ] Compte de Vanessa : 19 entrées, aucune alerte pointant vers un écran retiré.
 - [ ] Compte `alexandreandre2004@gmail.com` : 48 entrées, navigation inchangée.
 - [ ] `useCanLaunchPayroll` : le lancement reste bloqué tant que Calendrier, Congés ou Notes de frais ont des éléments en attente, et se débloque une fois les trois à zéro.
 - [ ] Espace salarié et espace manager : inchangés.

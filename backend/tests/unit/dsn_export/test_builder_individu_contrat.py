@@ -221,7 +221,7 @@ def test_naissance_dans_les_dom_reprend_le_97_du_cabinet():
     """Mayotte comprise, le cabinet déclare 30.014='97' + 30.015='FR'."""
     salarie = {
         **SALARIE,
-        "nir": "193079850500404",
+        "nir": "190079850512343",
         "lieu_naissance": "CHICONI",
         "dsn_reprise": {"departement_naissance": "97", "pays_naissance": "FR"},
     }
@@ -253,7 +253,7 @@ def test_le_complement_d_adresse_perd_les_separateurs_interdits():
 
 
 def test_le_lieu_de_naissance_resserre_le_tiret_entre_espaces():
-    salarie = {**SALARIE, "lieu_naissance": "SAINT ANDRE - REUNION", "nir": "169069740909304"}
+    salarie = {**SALARIE, "lieu_naissance": "SAINT ANDRE - REUNION", "nir": "170019740912351"}
     individu, _ = construire_individu(salarie)
     assert individu.rubriques["S21.G00.30.007"] == "SAINT ANDRE REUNION"
 

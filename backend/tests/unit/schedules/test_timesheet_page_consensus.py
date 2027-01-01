@@ -109,7 +109,7 @@ def test_consensus_single_channel_vision():
         vision_data={
             "employees": [
                 {
-                    "raw_name": "LIKA Rina",
+                    "raw_name": "LIRA Nina",
                     "matricule": "95",
                     "weekly_total_pdf": 35.0,
                     "days": [{"jour": 28, "heures": 7.5, "type": "travail"}],

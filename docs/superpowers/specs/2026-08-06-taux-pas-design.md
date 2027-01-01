@@ -15,17 +15,17 @@ production le 6 août 2026 :
 
 - dernier import DSN : période **2026-05**, effectué le 29 juin, pour les 7 sociétés ;
 - comparaison base ↔ DSN de mai : **39 écarts sur 241 salariés actifs**, dont
-  **7 taux réellement faux** (ANDRE Elsa 10,5 % contre 13,3 % ; PERRIER Raphaël
-  1,0 contre 8,1 ; salarié 012 Robin 9,9 contre 13,8 ; FERCHAUT Louise 3,5 contre 1,5 ;
-  salarié 211 Mir Said Jan 1,4 contre 0,8 ; FILLINGER Mathys et salarié 092 Pascal sans
+  **7 taux réellement faux** (E.A. 10,5 % contre 13,3 % ; R.P.
+  1,0 contre 8,1 ; salarié 012 9,9 contre 13,8 ; L.F. 3,5 contre 1,5 ;
+  salarié 211 1,4 contre 0,8 ; M.F. et salarié 092 sans
   aucun taux contre 5,3 % et 4,2 %) ;
 - le bloc JSON ne porte **aucune date de validité** : impossible de savoir de quel
   mois vient un taux, et certains salariés mélangent des champs de mois différents
-  (salarié 218 Eric : `type_taux` de janvier, `taux` de mai) ;
+  (salarié 218 : `type_taux` de janvier, `taux` de mai) ;
 - `dsn_transmissions` est vide et `NetEntreprisesApiConnector` est un stub déclaré :
   EYWAI n'a jamais déposé de DSN et ne récupère donc **aucun compte rendu métier**.
 
-Le mécanisme réel est confirmé par les DSN de LEWIS : salarié 218 Eric déclaré à 3,50 %
+Le mécanisme réel est confirmé par les DSN de LEWIS : salarié 218 déclaré à 3,50 %
 en type 13 en janvier, puis 26,80 % en type 01 dès février ; salarié 162 Yannick 2,90/13
 puis 5,70/01. Le **type 13 est le taux barème** appliqué faute de mieux, le **type 01
 le taux personnalisé** que la DGFiP renvoie dans le compte rendu métier après dépôt
@@ -122,7 +122,7 @@ Rejoint la famille des écrans `/suivi-…` que les RH connaissent.
 - bandeau de compteurs cliquables qui filtrent le tableau ;
 - tableau : salarié, société, taux, origine (DGFiP ou barème), période du taux, statut ;
 - bouton « Mettre à jour les taux » : dépôt d'un fichier, aperçu ligne à ligne
-  (`ANDRE Elsa 10,5 % → 13,3 %`), puis application ;
+  (`E.A. 10,5 % → 13,3 %`), puis application ;
 - export Excel sur le modèle du point #7.
 
 ## Flux de données
@@ -154,7 +154,7 @@ non rapprochés sont listés, jamais créés.
 
 - Domaine : calcul de statut sur chaque cas, y compris la frontière de deux mois.
 - Ingestion : sur les DSN réelles présentes dans `data/*/dsn/` — sept sociétés,
-  cinq mois — la transition de salarié 218 Eric 3,50/13 → 26,80/01 sert de cas témoin.
+  cinq mois — la transition de salarié 218 3,50/13 → 26,80/01 sert de cas témoin.
 - Idempotence : deux applications successives du même fichier ne produisent qu'une
   entrée d'historique.
 - API : accès refusé hors profil RH, cloisonnement par société.

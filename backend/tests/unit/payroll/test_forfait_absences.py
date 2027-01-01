@@ -68,7 +68,7 @@ def test_ferie_paye_avec_anciennete():
 
 
 def test_ferie_avant_l_entree_non_retenu_deux_fois():
-    # FILLINGER Zone 404, entré le 27/04 : Pâques 06/04 est déjà dans le prorata d'entrée.
+    # Un salarié de Zone 404, entré le 27/04 : Pâques 06/04 est déjà dans le prorata d'entrée.
     ctx = _ctx(salaire=3166.66, date_entree="2026-04-27", prior_service_months=0)
     ctx.entreprise.setdefault("parametres_paie", {})["forfait_jours_ouvres_mois"] = 22
     cal = [_ev("2026-04-06", "ferie", 0.0)]

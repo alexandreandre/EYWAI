@@ -1,6 +1,6 @@
 """Le taux PAS se rafraîchit même quand l'import DSN n'écrit pas la fiche.
 
-Cas réel à l'origine du besoin : ANDRE Elsa, fiche créée en janvier avec 10,50 %,
+Cas réel à l'origine du besoin : une fiche créée en janvier avec 10,50 %,
 puis DSN de février à mai portant 13,30 % — quatre imports, quatre « ignorer »,
 aucune écriture. Le taux est resté quatre mois sur la valeur de janvier.
 """

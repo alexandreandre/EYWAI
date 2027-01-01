@@ -662,7 +662,7 @@ def test_exiger_le_pdf_imprime(tmp_path):
         ("Bulletin_CANO_MatA©o_11-2026.pdf", "Bulletin_CANO_MatA_o_11-2026"),
         ("Bulletin_DUPONT_Léo_11-2026.pdf", "Bulletin_DUPONT_Leo_11-2026"),
         ("Bulletin_O'NEIL_Anaïs_11-2026_FORFAIT.pdf", "Bulletin_O_NEIL_Anais_11-2026_FORFAIT"),
-        ("Bulletin_CHANUT FERLIN_Thibaut_11-2026.pdf", "Bulletin_CHANUT FERLIN_Thibaut_11-2026"),
+        ("Bulletin_DUPONT MARTIN_Simon_11-2026.pdf", "Bulletin_DUPONT MARTIN_Simon_11-2026"),
     ],
 )
 def test_la_cle_du_pdf_reste_dans_ce_que_le_stockage_accepte(nom, attendu):

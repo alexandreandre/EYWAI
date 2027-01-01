@@ -69,7 +69,7 @@ Les demandes non couvertes doivent être refusées proprement, sans basculer ver
 ## Points métier encore à confirmer avant les écritures d'accès
 
 - Liste exacte des salariés MOI/MOD.
-- Portée de validation de Michael Francony sur les bulletins MBC.
+- Portée de validation de M.F. sur les bulletins MBC.
 - Consultation seule ou action de validation sur les contrats.
-- Périmètre de Dorothée Boulay.
+- Périmètre de D.B..
 - Périmètre administrateur de salarié 005 et salarié 304.

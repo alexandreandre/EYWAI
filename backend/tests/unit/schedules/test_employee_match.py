@@ -19,8 +19,8 @@ ROSTER = [
         last_name="Durand",
         time_tracking_id="270",
     ),
-    RosterEmployee(id="e3", first_name="Rina", last_name="FONISSE"),
-    RosterEmployee(id="e4", first_name="Gérald", last_name="LIKA"),
+    RosterEmployee(id="e3", first_name="Nina", last_name="FONISSE"),
+    RosterEmployee(id="e4", first_name="Gérald", last_name="LIRA"),
     RosterEmployee(id="e5", first_name="Marie", last_name="Martin"),
     RosterEmployee(id="e6", first_name="Mir Naqibullah", last_name="VERAGUE"),
     RosterEmployee(id="e7", first_name="Mir Said Jan", last_name="VERAGUE"),
@@ -59,17 +59,17 @@ class TestEmployeeMatch:
 
     def test_unique_first_name_resolved_with_warning(self):
         p = resolve_employee_for_timesheet(
-            raw_name="Rina", matricule=None, roster=ROSTER
+            raw_name="Nina", matricule=None, roster=ROSTER
         )
         assert p.employee_id == "e3"
         assert p.review_status == "warning"
 
     def test_homonym_first_name_not_resolved(self):
         roster = ROSTER + [
-            RosterEmployee(id="e11", first_name="Rina", last_name="Martin")
+            RosterEmployee(id="e11", first_name="Nina", last_name="Martin")
         ]
         p = resolve_employee_for_timesheet(
-            raw_name="Rina", matricule=None, roster=roster
+            raw_name="Nina", matricule=None, roster=roster
         )
         assert p.employee_id is None
         assert p.review_status == "error"
@@ -82,10 +82,10 @@ class TestEmployeeMatch:
 
     def test_lika_wrong_first_unique_last_name(self):
         p = resolve_employee_for_timesheet(
-            raw_name="LIKA Rina", matricule="95", roster=ROSTER
+            raw_name="LIRA Nina", matricule="95", roster=ROSTER
         )
         assert p.employee_id == "e4"
-        assert p.matched_name == "Gérald LIKA"
+        assert p.matched_name == "Gérald LIRA"
         assert any("Matricule 95" in w for w in p.warnings)
 
     def test_verague_disambiguated_by_first_name(self):

@@ -98,7 +98,7 @@ def _cumuls(brut: float, pss: float, t1: float, t2: float = 0.0) -> dict:
 
 
 def test_tranche_1_reprend_le_plafond_inutilise_des_mois_precedents():
-    # AGOUMBI Zone 404 05/2026 : 13 897,82 de brut cumulé pour 16 020 de plafond
+    # Un salarié de Zone 404 05/2026 : 13 897,82 de brut cumulé pour 16 020 de plafond
     # cumulé ; le mois à 4 608 tient entièrement en tranche 1, pas de tranche 2,
     # pas de CET.
     ctx = build_test_contexte(cumuls=_cumuls(13897.82, 16020.0, 13897.82))

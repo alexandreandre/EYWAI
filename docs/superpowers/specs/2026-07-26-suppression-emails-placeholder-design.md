@@ -60,7 +60,7 @@ et écrase un placeholder par une vraie adresse sans jamais faire l'inverse
 **Ce gisement est épuisé.** Sur 285 lignes salarié, 108 portent une adresse et **107 sont déjà
 en base**. Il reste exactement un cas exploitable (salarié 057, fiche MBC en placeholder
 alors que son adresse est connue sur sa fiche Comitech) et une adresse orpheline
-(Rafiullah AMARKHILL, MBC, aucune fiche en base).
+(R.A., MBC, aucune fiche en base).
 
 Pour les 183 autres, la case e-mail est vide chez Cegid aussi : Cartol a 108 lignes pour
 11 adresses, LEWIS a 43 lignes et zéro adresse. **L'information n'existe dans aucun système.**
@@ -201,7 +201,7 @@ Fusionner deux identités revient à décider quels droits survivent : opératio
 traitement de masse, à appliquer explicitement après validation.
 
 **salarié 005.** Son adresse réelle `prenom.nom@exemple.fr` est déjà sur sa fiche. Elle se
-connecte par son identifiant `vanessa.amate`. Un doublon jamais utilisé, sans fiche et à
+connecte par son identifiant de Vanessa. Un doublon jamais utilisé, sans fiche et à
 l'accès MAJI révoqué, occupe l'adresse `prenom.nom@exemple.fr` ; sa suppression n'est pas
 nécessaire au réalignement et n'est pas incluse.
 

@@ -1,4 +1,4 @@
-"""Calcul du droit JTC — note de paramétrage Elsa André du 28/07/2026 (MBC)."""
+"""Calcul du droit JTC — note de paramétrage Elsa du 28/07/2026 (MBC)."""
 
 from datetime import date
 

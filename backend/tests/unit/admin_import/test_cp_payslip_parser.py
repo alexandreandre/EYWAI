@@ -48,17 +48,17 @@ MBC_PAGE = """
    Matricule : PALISSE N              NoSécu.: 180017520545625
 """
 
-GROS_BELILLY_PAGE = """
+PAGE_NOM_COMPOSE = """
    COMITECH                                                                            BULLETIN DE SALAIRE
    Période : Mai 2026
    Siret : 49861035100013         Code NAF: 2229A
                   CP N-1         CP N
-                                                                                  MME GROS Nadine
+                                                                                  MME NOEL Odile
   Acquis :        31.00 /      26.96 /
   Total pris :    25.00 /       0.00 /
   Solde :          6.00 /      26.96 /
-   Matricule : GROS              NoSécu.: 280017520945649
-   Nom Patronymique : BELILLY
+   Matricule : NOEL              NoSécu.: 280017520945649
+   Nom Patronymique : CARLIER
 """
 
 MARTINE_PAGE = """
@@ -152,10 +152,10 @@ class TestMbcJunkNameExtraction:
         assert parsed.matricule == "ZZSORTI113"
         assert parsed.raw_name is None
     def test_gros_patronymic_belilly(self):
-        parsed = parse_payslip_page_text(GROS_BELILLY_PAGE)
-        assert parsed.matricule == "GROS"
-        assert parsed.patronymic_name == "BELILLY"
-        assert parsed.raw_name == "GROS Nadine"
+        parsed = parse_payslip_page_text(PAGE_NOM_COMPOSE)
+        assert parsed.matricule == "NOEL"
+        assert parsed.patronymic_name == "CARLIER"
+        assert parsed.raw_name == "NOEL Odile"
         assert parsed.cp_n1_solde == 6.0
         assert parsed.cp_n_solde == 26.96
 

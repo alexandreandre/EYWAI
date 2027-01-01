@@ -137,7 +137,10 @@ npm run build
   fichier Python porte une erreur grave (syntaxe, nom non défini), ou dont
   une ligne ajoutée nomme un salarié réel ; `.husky/commit-msg` fait de même
   pour le message. La liste des noms reste hors git
-  (`data/_outils/pseudonymes.json`) ; sans elle, ce contrôle ne fait rien. À
+  (`data/_outils/pseudonymes.json`) ; sans elle, ce contrôle ne fait rien. Une
+  seconde liste, facultative, ajoute les salariés en base et l'empreinte de leur
+  numéro de sécurité sociale : `backend/scripts/lister_salaries_pour_le_garde.py`
+  la refait (le contrôle le rappelle au bout de 60 jours). À
   activer une fois par clone : `git config core.hooksPath .husky`. Le hook
   `prepare-commit-msg` préfixe alors par `chore:` un message qui n'a pas de
   type.

@@ -179,7 +179,7 @@ def nom_du_modele(employee: Mapping[str, Any]) -> str:
 
 
 def nir_du_modele(valeur: Any) -> str:
-    """« 1 76 09 99 352 859 29 » : les groupes du modèle (et du bulletin) ; tel quel sinon."""
+    """« 1 85 05 75 123 456 73 » : les groupes du modèle (et du bulletin) ; tel quel sinon."""
     brut = "".join(c for c in _texte(valeur) if c.isalnum()).upper()
     if len(brut) != sum(GROUPES_NIR):
         return brut

@@ -72,9 +72,9 @@ class TestApplyTargetCompanyScope:
             {
                 "id": "e-wrong",
                 "first_name": "Miguel",
-                "last_name": "GONCALVES DE PINHO",
+                "last_name": "GONCDURAND DE PINHO",
                 "email": "",
-                "employee_folder_name": "GONCALVES_Miguel",
+                "employee_folder_name": "GONCDURAND_Miguel",
                 "time_tracking_id": "GALAREL",
             },
         ]
@@ -111,8 +111,8 @@ class TestParseCpImportTargetCompany:
             parse_format="cegid_clarifie",
             siret="95147478200020",
             company_name="CARTOL",
-            matricule="ALVES",
-            raw_name="ALVES Lucas",
+            matricule="DURAND",
+            raw_name="DURAND Lucas",
             year=2026,
             month=5,
             period_label="Mai 2026",
@@ -123,10 +123,10 @@ class TestParseCpImportTargetCompany:
             {
                 "id": "e-alves",
                 "first_name": "Lucas",
-                "last_name": "ALVES",
+                "last_name": "DURAND",
                 "email": "",
-                "employee_folder_name": "ALVES_Lucas",
-                "time_tracking_id": "ALVES",
+                "employee_folder_name": "DURAND_Lucas",
+                "time_tracking_id": "DURAND",
             },
         ]
 

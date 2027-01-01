@@ -46,7 +46,7 @@ def test_employee_new_hire_not_in_dsn_anomaly():
     gap = {
         "gap_id": "missing:emp-new",
         "employee_id": "emp-new",
-        "employee_name": "Mathys Fillinger",
+        "employee_name": "Simon Dulac",
         "nir_masked": "…1090",
         "gap_type": "new_hire_not_in_dsn",
         "hire_date": "2026-03-10",
@@ -54,5 +54,5 @@ def test_employee_new_hire_not_in_dsn_anomaly():
     }
     anomaly = employee_workforce_gap_anomaly(gap=gap)
     assert anomaly["code"] == "employee_new_hire_not_in_dsn"
-    assert "Mathys Fillinger" in anomaly["message"]
+    assert "Simon Dulac" in anomaly["message"]
     assert "embauche récente" in anomaly["message"].lower()

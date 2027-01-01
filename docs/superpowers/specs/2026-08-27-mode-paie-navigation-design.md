@@ -184,10 +184,10 @@ Le bloc `employeeCollaboratorRoutes` et les routes manager et admin ne sont pas 
 
 ### Recette avant vendredi
 
-- Compte `gaelle.bouali` : 19 entrées, sections Team et Gestion absentes, parcours complet
+- Compte de Gaëlle : 19 entrées, sections Team et Gestion absentes, parcours complet
   jusqu'à la validation d'un bulletin Colorplast **et** la sortie de l'OD comptable.
 - Compte `alexandreandre2004@gmail.com` : navigation inchangée, 48 entrées.
-- Compte `vanessa.amate` : 19 entrées, aucune alerte pointant vers un écran retiré.
+- Compte de Vanessa : 19 entrées, aucune alerte pointant vers un écran retiré.
 - Saisie directe de `/cse` dans la barre d'adresse : redirection vers `/`.
 - Saisie directe de `/employees/<id>` : la fiche s'ouvre.
 - Espace salarié et espace manager : inchangés.

@@ -83,8 +83,8 @@ class TestComputeWorkforceGaps:
         mock_repo.list_active_employees_with_nir.return_value = [
             {
                 "id": "emp-new",
-                "first_name": "Mathys",
-                "last_name": "Fillinger",
+                "first_name": "Simon",
+                "last_name": "Dulac",
                 "nir": "1111111111111",
                 "employment_status": "actif",
                 "hire_date": "2026-03-10",
@@ -290,7 +290,7 @@ class TestValidateWorkforceResolutions:
                 "gaps": [
                     {
                         "gap_id": "missing:emp-new",
-                        "employee_name": "Mathys Fillinger",
+                        "employee_name": "Simon Dulac",
                         "gap_type": "new_hire_not_in_dsn",
                     }
                 ],

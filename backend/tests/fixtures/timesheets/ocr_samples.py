@@ -86,7 +86,7 @@ Vendredi 29/05/26
 # 7:00
 Total pour la semaine 22/2026: 28:00
 
-95 LIKA Rina
+95 LIRA Nina
 Lundi 25/05/26
 # 0:00
 Mardi 26/05/26
@@ -179,7 +179,7 @@ Vendredi 29/05/26
 # 7:00
 Total pour la semaine 22/2026: 28:00
 
-95 LIKA Rina
+95 LIRA Nina
 Lundi 25/05/26
 # 0:00
 Mardi 26/05/26

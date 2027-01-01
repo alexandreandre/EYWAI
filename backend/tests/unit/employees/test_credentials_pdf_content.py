@@ -21,8 +21,8 @@ def test_get_credentials_pdf_content_returns_bytes(
 
     mock_ensure.return_value = "company-1/emp-1/creation_compte.pdf"
     mock_repo.get_by_id_only.return_value = {
-        "first_name": "Tristan",
-        "last_name": "AGOUMBI OGANDAGA",
+        "first_name": "Simon",
+        "last_name": "DUPONT MARTIN",
     }
     storage = MagicMock()
     storage.download.return_value = b"%PDF-1.4 test"
@@ -31,7 +31,7 @@ def test_get_credentials_pdf_content_returns_bytes(
     content, filename = get_credentials_pdf_content("emp-1")
 
     assert content.startswith(b"%PDF")
-    assert filename == "Compte_Tristan_AGOUMBI_OGANDAGA.pdf"
+    assert filename == "Compte_Simon_DUPONT_MARTIN.pdf"
     storage.download.assert_called_once_with("creation_compte", "company-1/emp-1/creation_compte.pdf")
 
 

@@ -58,12 +58,12 @@ def _mensuel() -> Bulletin:
             Ligne("SPPV", "PRIME PARTAGE DE LA VALEUR", base=100.0, gain=100.0),
         ],
         net={"net_a_payer": 1860.93, "pas_montant": 0.0, "net_imposable": 1700.33},
-        nir="166109935323859",
+        nir="170019935312328",
     )
 
 
 def test_le_nir_se_compare_sans_sa_cle():
-    assert _nir("1 66 10 99 353 238 59") == _nir("1661099353238") == "1661099353238"
+    assert _nir("1 70 01 99 353 123 28") == _nir("1700199353123") == "1700199353123"
 
 
 def test_les_lignes_du_brut_redonnent_le_brut_et_gardent_les_compteurs():

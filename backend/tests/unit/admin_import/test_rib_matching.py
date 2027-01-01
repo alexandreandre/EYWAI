@@ -67,21 +67,21 @@ class TestResolveRibRowMatch:
         employees = [
             {
                 "id": "e-mbc",
-                "first_name": "Sammany",
-                "last_name": "ADAM YOUSSEF",
+                "first_name": "Camille",
+                "last_name": "ADAM MOREAUX",
                 "email": "",
-                "employee_folder_name": "ADAMYOUSSEF_Sammany",
+                "employee_folder_name": "ADAMMOREAUX_Camille",
             },
         ]
-        roster = [RosterEmployee(id="e-mbc", first_name="Sammany", last_name="ADAM YOUSSEF")]
+        roster = [RosterEmployee(id="e-mbc", first_name="Camille", last_name="ADAM MOREAUX")]
         result = resolve_rib_row_match(
             roster=roster,
             employees=employees,
-            matricule="ADAMYOUSSE",
+            matricule="ADAMMOREAU",
             email="",
             first_name="ADAM",
-            last_name="YOUSSEF Sammany",
-            full_name="ADAM YOUSSEF Sammany",
+            last_name="MOREAUX Camille",
+            full_name="ADAM MOREAUX Camille",
         )
         assert result["employee_id"] == "e-mbc"
         assert result["review_status"] == "ok"
@@ -90,22 +90,22 @@ class TestResolveRibRowMatch:
         employees = [
             {
                 "id": "e-gros",
-                "first_name": "Nadine",
-                "last_name": "BELILLY",
+                "first_name": "Odile",
+                "last_name": "CARLIER",
                 "email": "",
-                "employee_folder_name": "BELILLY_Nadine",
+                "employee_folder_name": "CARLIER_Odile",
             },
         ]
-        roster = [RosterEmployee(id="e-gros", first_name="Nadine", last_name="BELILLY")]
+        roster = [RosterEmployee(id="e-gros", first_name="Odile", last_name="CARLIER")]
         result = resolve_rib_row_match(
             roster=roster,
             employees=employees,
-            matricule="GROS",
+            matricule="NOEL",
             email="",
-            first_name="Nadine",
-            last_name="GROS",
-            full_name="GROS Nadine",
-            patronymic_name="BELILLY",
+            first_name="Odile",
+            last_name="NOEL",
+            full_name="NOEL Odile",
+            patronymic_name="CARLIER",
         )
         assert result["employee_id"] == "e-gros"
         assert result["match_method"] == "patronymic"

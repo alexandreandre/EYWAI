@@ -122,7 +122,7 @@ class TestAnalyzerSansPointageRepli:
         )
 
         events = analyser_horaires_du_mois(
-            prevu, actual, 35.0, 2026, 6, "Lucas ALVES"
+            prevu, actual, 35.0, 2026, 6, "Lucas DURAND"
         )
 
         assert not any(e.get("type") in {"travail_hs25", "travail_hs50"} for e in events)

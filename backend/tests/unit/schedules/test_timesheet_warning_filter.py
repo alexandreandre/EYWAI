@@ -20,7 +20,7 @@ def test_filters_llm_english_commentary():
 
 def test_filters_weekly_total_llm_noise():
     assert is_timesheet_noise_warning(
-        "Le total hebdomadaire pour SAFI Karimullah est 23:42, ce qui est 23.7 heures. "
+        "Le total hebdomadaire pour DURAND Camille est 23:42, ce qui est 23.7 heures. "
         "Il y a une légère différence."
     )
 
