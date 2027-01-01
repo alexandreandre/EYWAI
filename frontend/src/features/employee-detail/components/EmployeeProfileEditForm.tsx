@@ -34,7 +34,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { normalizeNir } from '@/features/employee-detail/components/employeeProfileFormUtils';
+import {
+  normalizeNir,
+  tempsDeTravailDifferent,
+} from '@/features/employee-detail/components/employeeProfileFormUtils';
 import type { EmployeeProfileEditFormValues } from '@/features/employee-detail/components/employeeProfileEditSchema';
 import { queryKeys } from '@/lib/queryKeys';
 import { MutuelleSelectionField } from '@/components/mutuelle/MutuelleSelectionField';
@@ -180,12 +183,18 @@ export function EmployeeProfileEditForm({
   const salaireInitial = Number(valeursInitiales?.salaire_de_base?.valeur) || null;
   const dureeHebdo = useWatch({ control, name: 'duree_hebdomadaire' });
   const tempsPartiel = useWatch({ control, name: 'is_temps_partiel' });
-  // Horaire daté : la durée ou le temps partiel change, la date d'effet s'affiche.
-  const dureeInitiale = Number(valeursInitiales?.duree_hebdomadaire) || null;
+  // Horaire daté : le temps de travail change, la date d'effet s'affiche.
   const tempsDeTravailModifie =
-    dureeInitiale !== null &&
-    (Math.abs(Number(dureeHebdo) - dureeInitiale) > 1e-9 ||
-      Boolean(tempsPartiel) !== Boolean(valeursInitiales?.is_temps_partiel));
+    Boolean(Number(valeursInitiales?.duree_hebdomadaire)) &&
+    tempsDeTravailDifferent(
+      {
+        duree_hebdomadaire: dureeHebdo,
+        is_temps_partiel: tempsPartiel,
+        is_forfait_jour: isForfaitJour,
+        specificites_paie: { forfait_annual_days: joursForfaitSaisis },
+      },
+      valeursInitiales ?? {},
+    );
   const salaireBaseA35h = useWatch({ control, name: 'specificites_paie.salaire_hors_hs_structurelles' });
   const selectedCcId = useWatch({ control, name: 'collective_agreement_id' });
   const isResidencePermit = useWatch({ control, name: 'is_subject_to_residence_permit' });
@@ -581,31 +590,44 @@ export function EmployeeProfileEditForm({
             <FormField
               control={control}
               name="temps_travail_a_partir_du"
-              render={({ field }) => (
-                <FormItem className="sm:col-span-2">
-                  <FormLabel>Nouvelle durée à partir du</FormLabel>
-                  <FormControl>
-                    <Input
-                      type="date"
-                      value={field.value ?? ''}
-                      onChange={(e) => field.onChange(e.target.value)}
-                      className="sm:max-w-xs"
-                    />
-                  </FormControl>
-                  <p className="text-xs text-muted-foreground">
-                    Date de l'avenant. Avant cette date, les bulletins gardent l'ancienne
-                    durée ; une semaine coupée compte chaque jour avec sa durée. La DSN
-                    déclare le changement à cette date. Vide : le 1er du mois en cours.
-                  </p>
-                  {field.value && !field.value.endsWith('-01') ? (
-                    <p className="text-xs text-amber-700">
-                      Pas un 1er du mois : le bulletin de ce mois-là se calcule en entier sur la
-                      nouvelle durée (salaire, taux horaire) ; seules les semaines suivent la date.
+              render={({ field }) => {
+                const correction = Boolean(field.value) && field.value === valeursInitiales?.hire_date;
+                return (
+                  <FormItem className="sm:col-span-2">
+                    <FormLabel>Nouveau temps de travail à partir du</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="date"
+                        value={field.value ?? ''}
+                        disabled={correction}
+                        onChange={(e) => field.onChange(e.target.value)}
+                        className="sm:max-w-xs"
+                      />
+                    </FormControl>
+                    <label className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={correction}
+                        onCheckedChange={(c) =>
+                          field.onChange(c === true ? valeursInitiales?.hire_date : '')
+                        }
+                      />
+                      C&apos;est une correction : valable depuis l&apos;embauche
+                    </label>
+                    <p className="text-xs text-muted-foreground">
+                      {correction
+                        ? "L'ancienne valeur était une erreur : la DSN ne déclare aucun avenant."
+                        : "Date de l'avenant. Avant cette date, les bulletins gardent l'ancienne durée ; une semaine coupée compte chaque jour avec sa durée. La DSN déclare le changement à cette date. Vide : le 1er du mois en cours."}
                     </p>
-                  ) : null}
-                  <FormMessage />
-                </FormItem>
-              )}
+                    {!correction && field.value && !field.value.endsWith('-01') ? (
+                      <p className="text-xs text-amber-700">
+                        Pas un 1er du mois : le bulletin de ce mois-là se calcule en entier sur la
+                        nouvelle durée (salaire, taux horaire) ; seules les semaines suivent la date.
+                      </p>
+                    ) : null}
+                    <FormMessage />
+                  </FormItem>
+                );
+              }}
             />
           ) : null}
         </div>

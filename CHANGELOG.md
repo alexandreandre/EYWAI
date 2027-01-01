@@ -7,6 +7,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ### Ajouté
 - Absences, « Clôture RTT » : en janvier et février, l'encadré propose aussi de reporter sur la nouvelle année les RTT non posés au 31 décembre. Avant, il disparaissait le 1er janvier et les jours avec lui.
+- Fiche d'un salarié, durée ou forfait jours modifié : une case « C'est une correction : valable depuis l'embauche ». La DSN ne déclare alors aucun avenant.
 - Aperçu de la DSN : il montre les avertissements que donne la fabrication du fichier, avec le nom du salarié. Avant, il fallait fabriquer le fichier pour les lire.
 
 ### Modifié
@@ -24,7 +25,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 ### Corrigé
 - Impôt à la source : un taux transmis depuis trop longtemps par la DGFiP se dit au bulletin, et la DSN déclare la grille appliquée. Avant, le bulletin passait à la grille sans le dire et la DSN annonçait le taux personnel.
 - DSN, transfert d'un salarié dans une autre société du groupe : la fin de contrat se déclare au motif 100, comme le faisait Quadra. Avant, le motif manquait.
-- RTT, listes et clôture de la RH : le forfait réduit de la fiche compte. Un forfait de 43 jours donne 1,46 RTT en 2026, pas 11.
+- RTT, listes et clôture de la RH : le forfait réduit de la fiche compte. Un forfait de 43 jours embauché en mai a 1,46 RTT en 2026, pas 7,33.
 - Avantage en nature logement : au-delà de la dernière tranche de salaire, l'avantage compte. Avant, il tombait à zéro. Aucun salarié n'était concerné.
 - Congés payés au 1er juin : ce qui reste du N-1 s'ajoute au N-1 suivant, comme chez Quadra, et le droit de l'année close s'arrondit au jour supérieur. Avant, le N-1 non pris aurait disparu le 1er juin 2027, et les jours pris auraient compté deux fois un an plus tard. Aucun solde ne change avant cette date.
 - Congés pris d'avance : ils se retirent des droits de l'année suivante au lieu d'être oubliés au 1er juin.

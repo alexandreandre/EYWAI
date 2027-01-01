@@ -86,7 +86,9 @@ def appliquer_changement_temps_travail(
     `date_effet` (horaire daté, lot H1) : la date de l'avenant, déclarée telle quelle
     (rubriques .001 et .028) ; la note garde aussi le mois de l'enregistrement
     (`enregistre_le`) : la DSN de ce mois-là porte le bloc, même si un mois entre les
-    deux est déjà parti. Sans date, le premier du mois de l'enregistrement, comme avant."""
+    deux est déjà parti. Sans date, le premier du mois de l'enregistrement, comme avant.
+    Une date au début du contrat ou avant corrige la fiche depuis l'origine : rien à
+    déclarer, et une note qui attendait s'efface (même règle que `duree_datee`)."""
     classification_apres = _classification(fiche_apres) or _classification(fiche_avant)
     resultat = {k: v for k, v in classification_apres.items() if k != CLE}
     existante = _note(_classification(fiche_avant))
@@ -102,6 +104,8 @@ def appliquer_changement_temps_travail(
     apres = valeurs_dsn(fiche_apres, quotite_forfait_jours)
     if avant is None or apres is None or avant == apres:
         return garder()
+    if date_effet and debut_contrat and date_effet.isoformat() <= str(debut_contrat)[:10]:
+        return resultat
     attente = _en_attente(existante, periodes_declarees)
     originaux = {**avant, **(existante["anciens"] if attente else {})}
     differences = {r: originaux[r] for r in _ORDRE if originaux[r] != apres[r]}

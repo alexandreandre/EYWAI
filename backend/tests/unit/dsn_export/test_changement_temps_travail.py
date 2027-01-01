@@ -62,6 +62,21 @@ def test_un_contrat_commence_ce_mois_ci_n_a_rien_a_declarer():
     assert CLE not in _ap(FORFAIT, {**FORFAIT, "is_forfait_jour": False}, debut="2026-11-03")
 
 
+def test_une_correction_depuis_l_embauche_ne_se_declare_pas():
+    # Fiche créée à 26 h au lieu de 6 h : la DSN annonçait un avenant qui n'existe pas.
+    def corriger(avant, le):
+        return ap(
+            avant, {**avant, "duree_hebdomadaire": 6.0}, aujourd_hui=date(2026, 11, 5), depuis_import=False,
+            periodes_declarees=RIEN, debut_contrat="2026-09-09", date_effet=le,
+        )
+
+    heures = {**FORFAIT, "is_forfait_jour": False, "is_temps_partiel": True, "duree_hebdomadaire": 26.0}
+    deja_notee = {**heures, "classification_conventionnelle": {"pcs": "389a", CLE: NOTE}}
+    for avant in (heures, deja_notee):
+        assert corriger(avant, date(2026, 9, 9)) == {"pcs": "389a"}
+        assert corriger(avant, date(2026, 11, 1))[CLE]["date"] == "2026-11-01"
+
+
 def test_valeurs_dsn_forfait_et_heures():
     assert valeurs_dsn(FORFAIT, "21.47") == {
         "S21.G00.41.006": "20", "S21.G00.41.007": "21.47",

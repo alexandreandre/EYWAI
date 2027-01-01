@@ -47,4 +47,23 @@ describe('date d\'effet d\'un changement de durée', () => {
     valeurs.duree_hebdomadaire = 28;
     expect(buildUpdatePayload(valeurs, employe).temps_travail_a_partir_du).toBeUndefined();
   });
+
+  it('une correction part à la date d\'embauche, aussi pour un forfait jours', () => {
+    const employe = fiche();
+    const valeurs = buildDefaultValues(employe);
+    valeurs.is_forfait_jour = true;
+    valeurs.temps_travail_a_partir_du = valeurs.hire_date;
+    expect(tempsDeTravailChange(valeurs, employe)).toBe(true);
+    expect(buildUpdatePayload(valeurs, employe).temps_travail_a_partir_du).toBe('2020-01-01');
+  });
+
+  it('le nombre de jours du forfait compte, pas son écriture', () => {
+    const employe = { ...fiche(), is_forfait_jour: true, specificites_paie: { forfait_annual_days: 43 } } as unknown as Employee;
+    const valeurs = buildDefaultValues(employe);
+    expect(tempsDeTravailChange(valeurs, employe)).toBe(false);
+    valeurs.specificites_paie.forfait_annual_days = '43,0';
+    expect(tempsDeTravailChange(valeurs, employe)).toBe(false);
+    valeurs.specificites_paie.forfait_annual_days = '86';
+    expect(tempsDeTravailChange(valeurs, employe)).toBe(true);
+  });
 });

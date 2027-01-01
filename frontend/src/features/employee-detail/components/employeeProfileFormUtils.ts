@@ -42,15 +42,27 @@ export function readSalaryValue(employee: Employee): number | undefined {
 }
 
 /** La durée ou le temps partiel change par rapport à la fiche enregistrée. */
-export function tempsDeTravailChange(
-  values: Pick<EmployeeProfileEditFormValues, 'duree_hebdomadaire' | 'is_temps_partiel'>,
-  employee: Employee,
-): boolean {
-  const partielAvant = Boolean((employee as Employee & { is_temps_partiel?: boolean }).is_temps_partiel);
+type TempsDeTravail = {
+  duree_hebdomadaire?: unknown;
+  is_temps_partiel?: unknown;
+  is_forfait_jour?: unknown;
+  specificites_paie?: { forfait_annual_days?: unknown };
+};
+
+/** La durée, le temps partiel, le forfait jours ou son nombre de jours : ce que la DSN déclare. */
+export function tempsDeTravailDifferent(apres: TempsDeTravail, avant: TempsDeTravail): boolean {
+  const jours = (t: TempsDeTravail) =>
+    t.is_forfait_jour ? joursDuForfaitSaisis(String(t.specificites_paie?.forfait_annual_days ?? '')) : null;
   return (
-    Math.abs(Number(values.duree_hebdomadaire) - readWeeklyHours(employee)) > 1e-9 ||
-    Boolean(values.is_temps_partiel) !== partielAvant
+    Math.abs(Number(apres.duree_hebdomadaire) - Number(avant.duree_hebdomadaire)) > 1e-9 ||
+    Boolean(apres.is_temps_partiel) !== Boolean(avant.is_temps_partiel) ||
+    Boolean(apres.is_forfait_jour) !== Boolean(avant.is_forfait_jour) ||
+    !Object.is(jours(apres), jours(avant))
   );
+}
+
+export function tempsDeTravailChange(values: EmployeeProfileEditFormValues, employee: Employee): boolean {
+  return tempsDeTravailDifferent(values, buildDefaultValues(employee));
 }
 
 export function readWeeklyHours(employee: Employee): number {
