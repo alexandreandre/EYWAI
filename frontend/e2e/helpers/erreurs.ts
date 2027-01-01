@@ -69,5 +69,7 @@ export function erreursSerieuses(s: Surveillance): string[] {
 export async function verifierPageSaine(page: Page, s: Surveillance, contexte = ''): Promise<void> {
   await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
   await expect(page.getByText(TEXTE_CRASH)).toHaveCount(0);
-  expect(erreursSerieuses(s), contexte).toEqual([]);
+  const erreurs = erreursSerieuses(s);
+  // Les erreurs dans le message : c'est la seule ligne gardée au journal public.
+  expect(erreurs, [contexte || 'page saine', ...erreurs].join(' | ')).toEqual([]);
 }
