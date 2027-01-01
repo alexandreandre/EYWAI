@@ -125,5 +125,15 @@ def test_autre_motif_sans_choix_n_invente_rien():
     assert code == "" and raison
 
 
-def test_un_transfert_n_a_pas_de_motif_a_choisir():
-    assert motifs_possibles(_sortie("transfert"), CDI) == []
+@pytest.mark.parametrize("salarie", [CDI, CDD])
+def test_un_transfert_dans_le_groupe_part_en_100(salarie):
+    """Sans motif, la DSN ne disait pas que le salarié quittait la société."""
+    sortie = _sortie("transfert")
+    bloc, avertissements = _bloc(salarie, sortie)
+    assert bloc == {
+        "S21.G00.62.001": "15092026",
+        "S21.G00.62.002": "100",
+        "S21.G00.62.006": "15092026",
+    }
+    assert avertissements == []
+    assert motifs_possibles(sortie, salarie) == ["100"]

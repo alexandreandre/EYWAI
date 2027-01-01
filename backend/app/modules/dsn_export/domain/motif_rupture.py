@@ -24,6 +24,9 @@ MOTIF_RUPTURE = {
     "mise_retraite": "038",
     "fin_periode_essai": "034",
     "deces": "066",
+    # Le contrat continue dans une autre société du groupe : 62.001, 62.002 et
+    # 62.006 seulement, comme les DSN de Quadra.
+    "transfert": "100",
 }
 #: Origine de l'inaptitude saisie au dossier → motif de rupture.
 MOTIF_INAPTITUDE = {"non_professionnelle": "091", "professionnelle": "092"}
@@ -58,6 +61,7 @@ LIBELLES = {
     "095": "Rupture anticipée du CDD pour faute grave",
     "096": "Rupture anticipée du CDD pour faute lourde",
     "097": "Rupture anticipée du CDD suite à fermeture de l'établissement",
+    "100": "Mutation au sein du même groupe, sans rupture du contrat",
 }
 
 _CDI_LARGE: FrozenSet[str] = frozenset({"01", "07", "08", "09", "50", "53", "54", "82", "91"})
@@ -124,6 +128,7 @@ _MENU_PAR_TYPE: Dict[str, Tuple[str, ...]] = {
     "demission": ("059", "058", "037"),
     "rupture_conventionnelle": ("043", "084"),
     "deces": ("066",),
+    "transfert": ("100",),
     "autre_motif": ("058", "082", "083", "089"),
 }
 
