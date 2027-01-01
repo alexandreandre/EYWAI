@@ -39,6 +39,7 @@ from app.modules.payroll.engine.iccp_arbitrage import (
     arbitrer_iccp_complet,
     lire_parametres_conges,
 )
+from app.modules.payroll.engine import legal_constants as lc
 from app.modules.payroll.engine.iccp_fin_contrat import (
     PeriodeConges,
     indemnite_fin_de_contrat,
@@ -66,6 +67,7 @@ from app.modules.payroll.engine.preavis import (
 )
 from app.modules.payroll.engine.replis import MESSAGE_DIXIEME_CONTRAT_NON_DEDUIT
 from app.modules.payroll.engine.regime_indemnites_rupture import (
+    DEBUT_LIMITE_UNIQUE,
     LICENCIEMENT,
     MISE_A_LA_RETRAITE,
     RUPTURE_CONVENTIONNELLE,
@@ -1165,14 +1167,20 @@ def _remuneration_annuelle_n_1(employee_id: str, annee: int, supabase_client) ->
 
 
 def _donnees_du_regime_social(
-    employee_data: Dict[str, Any], exit_date: date, supabase_client
+    employee_data: Dict[str, Any], exit_date: date, supabase_client, fin_du_contrat: date
 ) -> tuple[float, Optional[float], list[str]]:
-    """(PASS annuel, rémunération de l'année précédente, alertes)."""
+    """(PASS annuel, rémunération de l'année précédente, alertes).
+
+    Rupture depuis le 01/01/2027 : la limite est le seul plafond annuel, la
+    rémunération de l'année précédente n'entre plus dans le calcul."""
     alertes: list[str] = []
     baremes = employee_data.get("baremes") or {}
     if not (baremes.get("pss") or {}).get("annuel") and supabase_client is not None:
         baremes = _charger_baremes_paie(supabase_client, exit_date.year)
     pass_annuel = float((baremes.get("pss") or {}).get("annuel") or 0.0)
+    if fin_du_contrat >= DEBUT_LIMITE_UNIQUE:
+        # Préavis non exécuté à cheval sur l'an : le plafond de l'année de la rupture.
+        return lc.plafond_ss_annuel(fin_du_contrat.year) or pass_annuel, None, alertes
     remuneration = None
     employee_id = employee_data.get("id")
     if employee_id and supabase_client is not None:
@@ -1188,6 +1196,14 @@ def _donnees_du_regime_social(
     return pass_annuel, remuneration, alertes
 
 
+MESSAGE_PSE_ANCIEN_REGIME = (
+    "Limite d'exonération d'un plafond annuel, comme pour toute rupture de 2027. Si ce "
+    "licenciement fait partie d'un plan de sauvegarde de l'emploi validé avant le "
+    "31/12/2026, les limites de 2026 s'appliquent encore aux cotisations et à la CSG : à "
+    "corriger à la main."
+)
+
+
 def _regime_social(
     nature: str,
     montant: float,
@@ -1198,6 +1214,7 @@ def _regime_social(
     *,
     conventionnelle: bool = False,
     pension_de_retraite: bool = False,
+    fin_du_contrat: date,
 ) -> Optional[Dict[str, Any]]:
     """`minimum` : le montant légal, ou le montant conventionnel de branche
     quand il est versé (seuil de la CSG/CRDS et troisième critère des limites
@@ -1212,8 +1229,14 @@ def _regime_social(
         remuneration_annuelle_n_1=remuneration_n_1,
         pass_annuel=pass_annuel,
         pension_de_retraite=pension_de_retraite,
+        fin_du_contrat=fin_du_contrat,
     ).en_dict()
     regime["conventionnelle"] = bool(conventionnelle)
+    if nature == LICENCIEMENT and regime["limite_unique"] and regime["soumise_cotisations"] > 0:
+        # Loi n° 2026-1331, art. 8, III : ces ruptures-là gardent l'ancien régime
+        # en 2027, et Martine ne sait pas qu'un départ entre dans un tel plan.
+        if fin_du_contrat.year == 2027:
+            alertes = [*alertes, MESSAGE_PSE_ANCIEN_REGIME]
     if alertes:
         regime["alertes"] = list(alertes)
     return regime
@@ -2054,7 +2077,7 @@ def calculer_indemnites_sortie(
     # contribution patronale de 40 % (engine/regime_indemnites_rupture).
     if indemnite_licenciement or indemnite_rupture or indemnite_mise_retraite:
         pass_annuel, remuneration_n_1, alertes_regime = _donnees_du_regime_social(
-            employee_data, exit_date, supabase_client
+            employee_data, exit_date, supabase_client, fin_du_contrat
         )
         # Le montant versé (légal ou conventionnel de branche) est le minimum
         # du régime : seuil de la CSG/CRDS et troisième critère des limites.
@@ -2067,6 +2090,7 @@ def calculer_indemnites_sortie(
                 pass_annuel,
                 alertes_regime,
                 conventionnelle=indemnite_mise_retraite.get("base_calcul") == "Conventionnelle",
+                fin_du_contrat=fin_du_contrat,
             )
         if indemnite_licenciement and indemnite_licenciement.get("montant", 0) > 0:
             indemnite_licenciement["regime_social"] = _regime_social(
@@ -2077,6 +2101,7 @@ def calculer_indemnites_sortie(
                 pass_annuel,
                 alertes_regime,
                 conventionnelle=indemnite_licenciement.get("base_calcul") == "Conventionnelle",
+                fin_du_contrat=fin_du_contrat,
             )
         if indemnite_rupture and indemnite_rupture.get("montant_negocie", 0) > 0:
             indemnite_rupture["regime_social"] = _regime_social(
@@ -2087,6 +2112,7 @@ def calculer_indemnites_sortie(
                 pass_annuel,
                 alertes_regime,
                 pension_de_retraite=_pension_liquidable(exit_data),
+                fin_du_contrat=fin_du_contrat,
             )
 
     # 7. Calculer les totaux

@@ -52,7 +52,14 @@ def _bulletin(reduction: float) -> dict:
 
 def test_la_part_retraite_est_celle_de_la_dsn():
     # Septembre de Colorplast : réduction de 1 704,85 €, dont 257,38 € à la retraite.
-    assert part_retraite_complementaire_de_la_reduction(-1704.85, [FNAL_MOINS_50]) == -257.38
+    assert part_retraite_complementaire_de_la_reduction(-1704.85, [FNAL_MOINS_50], annee=2026) == -257.38
+
+
+def test_la_part_retraite_suit_le_coefficient_maximal_de_l_annee():
+    # T 2027 = 2 % + 37,78 % (décret n° 2026-1364) ; une année inconnue garde la dernière.
+    part = round(-1704.85 * 0.0601 / 0.3978, 2)
+    for annee in (2027, 2029):
+        assert part_retraite_complementaire_de_la_reduction(-1704.85, [FNAL_MOINS_50], annee=annee) == part
 
 
 def test_la_ligne_comptable_de_la_reduction_est_ventilee():

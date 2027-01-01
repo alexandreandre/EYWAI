@@ -19,22 +19,19 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from .csg_revenus_remplacement import taux_csg_des_ij
+
 logger = logging.getLogger(__name__)
 
-#: CSG (3,8 % déductible + 2,4 % non déductible) et CRDS (0,5 %) des IJ : les
-#: défauts de `compute_ijss_csg_lines`, qui pose ces lignes au bulletin.
-TAUX_DEDUCTIBLE_IJSS = 0.038
-TAUX_NON_DEDUCTIBLE_IJSS = 0.029
 #: Au-delà, la mesure est jugée fausse : la lecture brute est gardée.
 TAUX_SALARIAL_MAXIMUM = 0.6
 
 
-def taux_csg_crds_ijss(baremes_maladie: Mapping[str, Any] | None) -> float:
-    """Le taux de CSG et CRDS des IJ, lu comme les lignes du bulletin."""
-    cfg = (baremes_maladie or {}).get("csg_ijss") or {}
-    return float(cfg.get("taux_deductible", TAUX_DEDUCTIBLE_IJSS)) + float(
-        cfg.get("taux_non_deductible", TAUX_NON_DEDUCTIBLE_IJSS)
-    )
+def taux_csg_crds_ijss(baremes_maladie: Mapping[str, Any] | None, annee: int | None) -> float:
+    """Le taux de CSG et CRDS des IJ de maladie et d'accident du travail, le même
+    que celui des lignes du bulletin (les congés de maternité, de paternité et
+    d'adoption sont maintenus à 100 %, sans passer par ici)."""
+    return sum(taux_csg_des_ij(baremes_maladie, annee))
 
 
 def ijss_ramenees_au_brut(ijss_brutes: float, taux_ijss: float, taux_salarial: float) -> float:

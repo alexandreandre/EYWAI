@@ -261,19 +261,23 @@ class ContextePaie:
 
     def _poser_avantages_en_nature(self, bareme: dict[str, Any]) -> None:
         """Les valeurs forfaitaires du barème, dans les réglages de paie de la société."""
+        logement = [
+            {
+                "remuneration_max": row.get("remuneration_max_eur"),
+                "valeur_1_piece": row.get("valeur_1_piece_eur"),
+                "valeur_par_piece": row.get("valeur_par_piece_suppl_eur"),
+            }
+            for row in bareme.get("logement", [])
+        ]
+        if logement:
+            # « 6 112,50 € et plus » : la dernière tranche n'a pas de plafond.
+            del logement[-1]["remuneration_max"]
         paie_params = self.entreprise.setdefault("parametres_paie", {})
         paie_params.setdefault("avantages_en_nature", {}).update(
             {
                 "repas_valeur_forfaitaire": bareme.get("repas"),
                 "titre_restaurant_exoneration_max_patronale": bareme.get("titre"),
-                "logement_bareme_forfaitaire": [
-                    {
-                        "remuneration_max": row.get("remuneration_max_eur"),
-                        "valeur_1_piece": row.get("valeur_1_piece_eur"),
-                        "valeur_par_piece": row.get("valeur_par_piece_suppl_eur"),
-                    }
-                    for row in bareme.get("logement", [])
-                ],
+                "logement_bareme_forfaitaire": logement,
             }
         )
 

@@ -872,6 +872,10 @@ def creer_bulletin_final(
             _, csg_total, net_ijss = compute_ijss_csg_lines(
                 float(synthese_net["ijss_brut"]),
                 (getattr(contexte, "baremes", None) or {}).get("maladie"),
+                annee=annee,
+                maternite=bool(
+                    (resultats_maintien.get("qualification") or {}).get("est_maternite")
+                ),
             )
             synthese_net["ijss_csg_total"] = csg_total
             synthese_net["ijss_net"] = net_ijss

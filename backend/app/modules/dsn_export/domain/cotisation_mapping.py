@@ -10,7 +10,7 @@ Trois écarts structurels en découlent, tous vérifiés sur les DSN réellement
 déposées par le cabinet (`data/_dsn_conformance/*/*/reference.dsn`) :
 
 1. **Une rubrique de bulletin peut donner deux codes DSN.** La maladie à 13 %
-   se déclare en `075` à 7 % plus `907` à 6 % ; les allocations familiales à
+   (12,93 % en 2027) se déclare en `075` à 7 % (6,93 %) plus `907` à 6 % ; les allocations familiales à
    5,25 % en `074` à 3,45 % plus `102` à 1,80 % ; la réduction générale se
    ventile entre `018` (sécurité sociale et chômage) et `106` (retraite
    complémentaire).
@@ -85,9 +85,12 @@ ORDRE_BASES = [
 # Taux de référence servant à découper une rubrique en deux codes
 # --------------------------------------------------------------------------
 
-# Maladie : 7 % jusqu'à 2,5 SMIC, 13 % au-delà. La DSN déclare toujours 7 % en
-# `075` et loge le surplus en `907`.
+# Maladie : un taux plein (13 % ; 12,93 % en 2027) ou ce taux réduit de 6 points
+# (CSS L241-2-1). La DSN déclare le taux réduit en `075` et loge les 6 points en
+# `907`. Le socle se déduit du taux de la ligne : il suit l'année du bulletin,
+# et une régularisation garde celui de son mois d'origine.
 TAUX_MALADIE_BASE = 0.07
+POINTS_COMPLEMENT_MALADIE = 0.06
 # Allocations familiales : 3,45 % jusqu'à 3,5 SMIC, 5,25 % au-delà.
 TAUX_AF_BASE = 0.0345
 # Part de la réduction générale imputée sur la retraite complémentaire, en
@@ -98,8 +101,13 @@ POINTS_RETRAITE_COMPLEMENTAIRE = 0.0601
 # 38,21 % selon le FNAL — les valeurs de `payroll_config.reduction_generale`.
 # 39,80 / 40,20 décalaient la ventilation 018 / 106 de deux centimes sur
 # chaque salarié (rejeu de juin 2026 contre la DSN de l'ancien logiciel).
-TMAX_FNAL_MOINS_50 = 0.3981
-TMAX_FNAL_50_ET_PLUS = 0.4021
+# 2027 : Tdelta 37,78 % ou 38,18 % (décret n° 2026-1364 du 30/12/2026).
+# Année → (FNAL à 0,10 %, moins de 50 salariés ; FNAL à 0,50 %). Une année
+# absente prend la dernière connue : à compléter chaque janvier.
+TMAX_PAR_ANNEE: Dict[int, Tuple[float, float]] = {
+    2026: (0.3981, 0.4021),
+    2027: (0.3978, 0.4018),
+}
 # Le FNAL à 0,10 % est plafonné (base 02) et signale un effectif < 50.
 TAUX_FNAL_MOINS_50 = 0.001
 
@@ -360,12 +368,15 @@ def _scinder_au_taux(
 
 
 def _maladie(assiette: float, montant: float, taux: float) -> List[LigneDsn]:
-    """7 % en `075`, le surplus éventuel en `907`."""
+    """Le taux réduit en `075`, les 6 points du taux plein en `907`."""
+    reduit = round(taux - POINTS_COMPLEMENT_MALADIE, 6)
     return _scinder_au_taux(
         assiette,
         montant,
         taux,
-        taux_socle=TAUX_MALADIE_BASE,
+        # Un taux plein (plus de 12 %) moins ses 6 points ; tout autre taux, un
+        # taux corrigé à la main par exemple, garde l'ancien découpage.
+        taux_socle=reduit if reduit > POINTS_COMPLEMENT_MALADIE else TAUX_MALADIE_BASE,
         code_socle=CODE_MALADIE,
         code_complement=CODE_MALADIE_COMPLEMENT,
     )
@@ -433,12 +444,15 @@ def _part_retraite(montant: float, tmax: float) -> float:
 
 
 def part_retraite_complementaire_de_la_reduction(
-    montant: float, lignes: List[Dict[str, Any]]
+    montant: float, lignes: List[Dict[str, Any]], *, annee: Optional[int]
 ) -> float:
     """La part de la réduction générale d'un bulletin que la DSN déclare en
-    `106` (retraite complémentaire), T lu sur le FNAL de ses lignes. Une seule
-    source du partage : la comptabilité ventile la réduction avec elle."""
-    return _part_retraite(montant, _tmax_applicable([l for l in lignes if isinstance(l, dict)]))
+    `106` (retraite complémentaire), T lu sur le FNAL de ses lignes et l'année
+    du bulletin. Une seule source du partage : la comptabilité ventile la
+    réduction avec elle."""
+    return _part_retraite(
+        montant, _tmax_applicable([l for l in lignes if isinstance(l, dict)], annee)
+    )
 
 
 def _reduction_generale(assiette: float, montant: float, tmax: float) -> List[LigneDsn]:
@@ -470,15 +484,17 @@ def _reduction_generale(assiette: float, montant: float, tmax: float) -> List[Li
     ]
 
 
-def _tmax_applicable(lignes: List[Dict[str, Any]]) -> float:
-    """Coefficient maximal T, déduit du taux de FNAL du même bulletin."""
+def _tmax_applicable(lignes: List[Dict[str, Any]], annee: Optional[int]) -> float:
+    """Coefficient maximal T de l'année, déduit du taux de FNAL du même bulletin."""
+    connues = [a for a in TMAX_PAR_ANNEE if annee is not None and a <= annee]
+    moins_50, cinquante_et_plus = TMAX_PAR_ANNEE[max(connues) if connues else min(TMAX_PAR_ANNEE)]
     for ligne in lignes:
         if str(ligne.get("coti_id") or "") == "fnal":
             _, _, _, _, taux_pat = _parts(ligne)
             if taux_pat <= TAUX_FNAL_MOINS_50 + 1e-9:
-                return TMAX_FNAL_MOINS_50
-            return TMAX_FNAL_50_ET_PLUS
-    return TMAX_FNAL_MOINS_50
+                return moins_50
+            return cinquante_et_plus
+    return moins_50
 
 
 def _nature_csg(libelle_bas: str) -> str:
@@ -491,8 +507,11 @@ def _nature_csg(libelle_bas: str) -> str:
     return " ".join(reste.split())
 
 
-#: CSG de l'indemnité d'activité partielle (Urssaf : 6,20 % seulement).
+#: CSG non déductible de l'indemnité d'activité partielle : 2,40 points, à ajouter
+#: au taux déductible que porte la ligne du bulletin (3,80 % jusqu'en 2026, soit
+#: 6,20 % ; 6,80 % depuis 2027, soit le taux plein de 9,20 %).
 TAUX_CSG_ACTIVITE_PARTIELLE = 0.062
+TAUX_CSG_NON_DEDUCTIBLE = 0.024
 
 
 def _csg_et_crds(lignes: List[Dict[str, Any]]) -> List[LigneDsn]:
@@ -529,12 +548,16 @@ def _csg_et_crds(lignes: List[Dict[str, Any]]) -> List[LigneDsn]:
 
     # Indemnité d'activité partielle (revenu de remplacement) : comme le
     # cabinet (DSN LEWIS de juin 2026), son assiette rejoint la base 04, avec
-    # sa propre ligne 072 à 6,20 % et sa CRDS dans la 079 du salaire.
+    # sa propre ligne 072 à 6,20 % et sa CRDS dans la 079 du salaire. Au taux
+    # plein (depuis 2027), elle se fond dans la ligne 072 du salaire : même code,
+    # même base, même taux.
     assiette_ap = 0.0
     montant_ap = 0.0
+    taux_ap = TAUX_CSG_ACTIVITE_PARTIELLE
     for ligne in lignes:
         if ligne.get("is_csg_activite_partielle"):
-            assiette, sal, pat, _, _ = _parts(ligne)
+            assiette, sal, pat, taux_sal, _ = _parts(ligne)
+            taux_ap = max(taux_ap, round(abs(taux_sal) + TAUX_CSG_NON_DEDUCTIBLE, 4))
             assiette_ap = max(assiette_ap, round(assiette, 2))
             montant_ap = round(montant_ap + sal + pat, 2)
     lignes = [l for l in lignes if not l.get("is_csg_activite_partielle")]
@@ -597,15 +620,20 @@ def _csg_et_crds(lignes: List[Dict[str, Any]]) -> List[LigneDsn]:
     if montant_ap > 0:
         # Un écrêtement au Smic retire d'abord la CRDS (précompte : CSG
         # déductible, CSG non déductible, puis CRDS).
-        csg_ap = min(montant_ap, _arrondi(assiette_ap * TAUX_CSG_ACTIVITE_PARTIELLE))
+        csg_ap = min(montant_ap, _arrondi(assiette_ap * taux_ap))
         crds += round(montant_ap - csg_ap, 2)
+    if montant_ap > 0 and taux_ap >= TAUX_CSG_TOTAL - 1e-9:
+        assiette_salaires += assiette_ap
+        csg += csg_ap
+        assiette_ap = montant_ap = 0.0
+    if montant_ap > 0:
         resultat.append(
             LigneDsn(
                 CODE_CSG,
                 BASE_CSG,
                 assiette_ap,
                 round(csg_ap, 2),
-                TAUX_CSG_ACTIVITE_PARTIELLE,
+                taux_ap,
                 distincte=True,
             )
         )
@@ -1255,6 +1283,15 @@ def _bases_rattachees(
             cotisations.extend(_bloc_81(l, default_ops, code_interne) for l in lignes_base)
 
 
+def _annee_declaree(periode: Optional[str], period_start: str) -> Optional[int]:
+    """L'année du mois déclaré (« AAAA-MM »), sinon celle du début de la période,
+    écrite « JJMMAAAA » en DSN."""
+    for texte in (str(periode or "")[:4], str(period_start or "")[-4:], str(period_start or "")[:4]):
+        if texte.isdigit() and 2000 <= int(texte) <= 2100:
+            return int(texte)
+    return None
+
+
 def build_bases_and_cotisations(
     cotisation_lines: List[Dict[str, Any]],
     *,
@@ -1289,7 +1326,7 @@ def build_bases_and_cotisations(
     """
     avertissements: List[str] = []
     lignes_valides = [l for l in cotisation_lines if isinstance(l, dict)]
-    tmax = _tmax_applicable(lignes_valides)
+    tmax = _tmax_applicable(lignes_valides, _annee_declaree(periode, period_start))
     assiette_hs = _assiette_heures_supplementaires(lignes_valides)
     lignes_exoneration = [l for l in lignes_valides if l.get("coti_id") == COTI_ID_EXONERATION_APPRENTI]
     exoneree = max((abs(_parts(l)[0]) for l in lignes_exoneration), default=0.0)

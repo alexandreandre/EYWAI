@@ -614,6 +614,7 @@ def run_payslip_generation_forfait(
                 libelle=str(libelle),
                 montant=montant,
                 baremes_maladie=contexte.baremes.get("maladie"),
+                annee=year,
             )
             if rappel_ijss_net:
                 primes_non_soumises.append(rappel_ijss_net)
@@ -685,6 +686,7 @@ def run_payslip_generation_forfait(
                     smic_horaire=contexte.smic_horaire,
                     heures_mensuelles=heures_mensuelles_ppv,
                     annee=year,
+                    mois=month,
                 )
                 primes_non_soumises.extend(rangee.non_soumises)
                 primes_soumises_impot.extend(rangee.soumises_impot)
@@ -966,6 +968,7 @@ def run_payslip_generation_forfait(
         salaire_brut=salaire_brut_calcule,
         total_salarial=total_salarial_du_salaire,
         smic_horaire=contexte.smic_horaire,
+        annee=year,
     )
     if lignes_csg_ap:
         lignes_cotisations.extend(lignes_csg_ap)

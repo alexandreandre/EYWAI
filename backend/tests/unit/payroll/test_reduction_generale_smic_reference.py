@@ -11,7 +11,7 @@ coefficient plus haut, réduction sur-évaluée. Le SMIC du 1er janvier se lit
 désormais dans l'historique du barème SMIC, à l'année du bulletin.
 
 Sans palier au 1er janvier de l'année, le bulletin n'est plus refusé (12/10/2026,
-cap « alerte avec sortie manuelle ») : janvier 2027 ne doit pas bloquer toute la
+cap « alerte avec sortie manuelle ») : un mois de janvier ne doit pas bloquer toute la
 paie pour une donnée oubliée. La réduction se calcule sur le SMIC connu le plus
 proche — la clé dédiée du barème, sinon le palier en vigueur au 1er janvier, sinon
 le SMIC courant — et une alerte le dit, au bulletin comme dans la liste du mois.
@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import pytest
 
+from app.modules.payroll.domain.explications_lignes import _phrase_smic
 from app.modules.payroll.engine.calcul_reduction_generale import (
     _calculer_smic_de_reference_cumule,
     calculer_reduction_generale,
+    smic_de_reference_pour_explication,
 )
 from tests.unit.payroll.helpers import build_test_contexte
 
@@ -73,9 +75,32 @@ def _alertes_smic_absent(ctx) -> list[dict]:
     return [a for a in ctx.alertes_baremes if a.get("code") == "smic_reference_reduction_absent"]
 
 
-def test_janvier_2027_sans_palier_se_calcule_sur_la_cle_dediee_avec_une_alerte():
-    # Janvier 2027 : l'historique s'arrête à juin 2026 ; la clé du barème dit 12,02 €.
-    ctx = _contexte(year=2027, month=1, cle=12.02)
+def test_2027_garde_le_smic_du_1er_janvier_2026_sans_alerte():
+    """Décret n° 2026-1364 du 30/12/2026 (Urssaf, taux au 01/01/2027, ouverts le
+    01/01/2027) : 12,02 €, même si le SMIC d'un 1er janvier 2027 entre en base."""
+    historique = [*HISTORIQUE_2026, {"date_debut": "2027-01-01", "cas_general": 12.51}]
+    ctx = _contexte(year=2027, month=1, cle=12.02, historique=historique)
+    assert _calculer_smic_de_reference_cumule(ctx, 151.67) == round(12.02 * 151.67, 2)
+    assert _codes(ctx) == []
+    assert smic_de_reference_pour_explication(ctx, 2027) == 12.02
+    phrase = _phrase_smic({"parametres": {"smic_horaire": 12.51}}, 2027, 12.02)
+    assert phrase.startswith("Calculée sur le SMIC du 1er janvier 2026 : 12,02 €")
+
+
+def test_une_annee_dont_le_decret_n_est_pas_connu_le_signale():
+    historique = [*HISTORIQUE_2026, {"date_debut": "2028-01-01", "cas_general": 12.80}]
+    ctx = _contexte(year=2028, month=1, historique=historique)
+    for _ in range(2):
+        assert _calculer_smic_de_reference_cumule(ctx, 151.67) == round(12.80 * 151.67, 2)
+    alertes = [a for a in ctx.alertes_baremes if a["code"] == "smic_reference_reduction_annee_inconnue"]
+    assert len(alertes) == 1
+    assert "Réduction générale de 2028" in alertes[0]["message"]
+    assert "12,80 €" in alertes[0]["message"]
+
+
+def test_janvier_2028_sans_palier_se_calcule_sur_la_cle_dediee_avec_une_alerte():
+    # Janvier 2028 : l'historique s'arrête à juin 2026 ; la clé du barème dit 12,02 €.
+    ctx = _contexte(year=2028, month=1, cle=12.02)
     red = calculer_reduction_generale(ctx, 2100.0, 151.67)
     attendu = calculer_reduction_generale(_contexte(cle=12.02), 2100.0, 151.67)
 
@@ -83,7 +108,7 @@ def test_janvier_2027_sans_palier_se_calcule_sur_la_cle_dediee_avec_une_alerte()
     alertes = _alertes_smic_absent(ctx)
     assert len(alertes) == 1, "une seule alerte par bulletin"
     assert alertes[0]["message"] == (
-        "SMIC du 1er janvier 2027 absent de l'historique : réduction générale "
+        "SMIC du 1er janvier 2028 absent de l'historique : réduction générale "
         "calculée sur 12,02 € de l'heure, à vérifier."
     )
     assert alertes[0]["severity"] == "warning" and not alertes[0]["critique"]
@@ -91,7 +116,7 @@ def test_janvier_2027_sans_palier_se_calcule_sur_la_cle_dediee_avec_une_alerte()
 
 
 def test_sans_cle_dediee_le_palier_en_vigueur_au_1er_janvier_sert_de_repli():
-    ctx = _contexte(year=2027, month=1)
+    ctx = _contexte(year=2028, month=1)
     assert _calculer_smic_de_reference_cumule(ctx, 151.67) == round(12.31 * 151.67, 2)
     assert "12,31 € de l'heure" in _alertes_smic_absent(ctx)[0]["message"]
 
@@ -108,7 +133,7 @@ def test_sans_historique_ni_cle_le_smic_courant_sert_de_repli():
 def test_l_alerte_du_smic_absent_se_voit_dans_la_liste_du_mois():
     from app.modules.payslips.infrastructure.payslip_list_meta import payslip_list_meta
 
-    ctx = _contexte(year=2027, month=1, cle=12.02)
+    ctx = _contexte(year=2028, month=1, cle=12.02)
     calculer_reduction_generale(ctx, 2100.0, 151.67)
     ligne = payslip_list_meta({"alertes_baremes": ctx.alertes_baremes})
     assert _alertes_smic_absent(ctx)[0]["message"] in ligne["warnings"]

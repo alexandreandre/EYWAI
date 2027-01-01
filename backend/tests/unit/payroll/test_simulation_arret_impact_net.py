@@ -70,7 +70,7 @@ def test_l_impact_compare_deux_nets_et_ajoute_les_ijss_nettes():
     maintien = attendu["maintien"]["maintien_verse"]
     ijss = attendu["ijss"]["ijss_theorique"]
     perdu = salaire_perdu_sur_la_periode(ctx, debut, fin)
-    ijss_nettes = compute_ijss_csg_lines(ijss, ctx.baremes.get("maladie"))[2]
+    ijss_nettes = compute_ijss_csg_lines(ijss, ctx.baremes.get("maladie"), annee=2026)[2]
     assert len(mois) == 1
     assert mois[0].impact == round(net(2200 - perdu + maintien, 2026, 10) - net(2200, 2026, 10) + ijss_nettes, 2)
     # Le salarié perd moins que le salaire des jours d'arrêt, et bien moins que son mois.

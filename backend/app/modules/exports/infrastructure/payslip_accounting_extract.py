@@ -1,7 +1,7 @@
 """Extraction comptable depuis payslip_data (formats bulletin récents et legacy)."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 def extract_pas_amount(synthese_net: Any) -> float:
@@ -392,9 +392,12 @@ def extract_elements_hors_brut(payslip_data: Dict[str, Any]) -> List[Dict[str, A
 COTI_ID_REDUCTION_RETRAITE = "reduction_generale_retraite"
 
 
-def ventiler_reduction_generale(lignes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def ventiler_reduction_generale(
+    lignes: List[Dict[str, Any]], *, annee: Optional[int]
+) -> List[Dict[str, Any]]:
     """Ventile la réduction générale comme la DSN : Urssaf (018) et retraite
     complémentaire (106), avec la fonction de la DSN (décision du 12/10/2026).
+    `annee` : celle du bulletin, dont dépend le coefficient maximal.
 
     Pour l'OD, les charges par caisse et le paiement des organismes ; la DSN
     garde ses propres lignes. Le total des charges ne change pas.
@@ -409,7 +412,7 @@ def ventiler_reduction_generale(lignes: List[Dict[str, Any]]) -> List[Dict[str, 
             sortie.append(ligne)
             continue
         patronal = float(ligne.get("montant_patronal", 0) or 0)
-        part = part_retraite_complementaire_de_la_reduction(patronal, lignes)
+        part = part_retraite_complementaire_de_la_reduction(patronal, lignes, annee=annee)
         if not part:
             sortie.append(ligne)
             continue

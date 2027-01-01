@@ -212,18 +212,29 @@ def test_csg_de_l_indemnite_au_dessus_du_smic_comme_quadra():
     """Bulletin Quadra de LEWIS, juin 2026, forfait jours : 683,61 € d'indemnité,
     base 671,65 €, 25,52 € déductibles et 19,48 € non déductibles."""
     lignes = lignes_csg_de_l_indemnite(
-        [{"montant": 683.61}], salaire_brut=2912.08, total_salarial=634.11, smic_horaire=SMIC_2026
+        [{"montant": 683.61}], salaire_brut=2912.08, total_salarial=634.11, smic_horaire=SMIC_2026, annee=2026
     )
     assert [(l["base"], l["montant_salarial"]) for l in lignes] == [(671.65, 25.52), (671.65, 19.48)]
     assert "non déductible" not in lignes[0]["libelle"]
     assert "CSG/CRDS" in lignes[1]["libelle"] and "non déductible" in lignes[1]["libelle"]
 
 
+def test_csg_de_l_indemnite_au_taux_plein_depuis_2027():
+    """Loi n° 2026-1331, art. 20 : 9,20 % dont 6,80 % déductibles, même assiette."""
+    lignes = lignes_csg_de_l_indemnite(
+        [{"montant": 683.61}], salaire_brut=2912.08, total_salarial=634.11, smic_horaire=SMIC_2026, annee=2027
+    )
+    assert [(l["base"], l["taux_salarial"], l["montant_salarial"]) for l in lignes] == [
+        (671.65, 0.068, 45.67),
+        (671.65, 0.029, 19.48),
+    ]
+
+
 def test_sous_le_smic_rien_n_est_preleve():
     """Juin 2026, salarié en heures : brut 1 520,75 €, 533,12 € d'indemnité ;
     Quadra annule la CSG à 100 %."""
     assert lignes_csg_de_l_indemnite(
-        [{"montant": 533.12}], salaire_brut=1520.75, total_salarial=330.0, smic_horaire=SMIC_2026
+        [{"montant": 533.12}], salaire_brut=1520.75, total_salarial=330.0, smic_horaire=SMIC_2026, annee=2026
     ) == []
 
 
@@ -235,6 +246,7 @@ def test_entre_les_deux_le_prelevement_est_reduit_a_l_excedent():
         salaire_brut=round(smic_mensuel - 500.0 + 10.0 + 300.0, 2),
         total_salarial=300.0,
         smic_horaire=SMIC_2026,
+        annee=2026,
     )
     assert round(sum(l["montant_salarial"] for l in lignes), 2) == pytest.approx(10.0, abs=0.01)
     # 18,67 € de CSG déductible dus, réduits à l'excédent ; rien d'autre.

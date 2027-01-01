@@ -122,13 +122,19 @@ class TestMinimumIJMaternite:
         assert round(ijss["ijss_journaliere"], 2) == 11.12
         assert not getattr(ctx, "alertes_baremes", [])
 
-    def test_2027_sans_minimum_le_dit_une_seule_fois(self):
+    def test_2027_a_son_minimum(self):
         ctx = _ctx()
-        _maternite("2027-02-01", "2027-02-28", ctx)
-        _maternite("2027-02-01", "2027-02-28", ctx)
+        ijss = _maternite("2027-02-01", "2027-02-28", ctx)
+        assert round(ijss["ijss_journaliere"], 2) == 11.32
+        assert not getattr(ctx, "alertes_baremes", [])
+
+    def test_2028_sans_minimum_le_dit_une_seule_fois(self):
+        ctx = _ctx()
+        _maternite("2028-02-01", "2028-02-28", ctx)
+        _maternite("2028-02-01", "2028-02-28", ctx)
         codes = [a["code"] for a in ctx.alertes_baremes]
         assert codes == ["ij_maternite_minimum_absent"]
-        assert "2027" in ctx.alertes_baremes[0]["message"]
+        assert "2028" in ctx.alertes_baremes[0]["message"]
 
 
 class TestSmhMetallurgie:

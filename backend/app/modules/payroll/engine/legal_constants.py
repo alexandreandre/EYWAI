@@ -28,6 +28,26 @@ TAUX_FORFAIT_SOCIAL_DROIT_COMMUN = 0.20
 # Bascule réduction générale : Fillon (RGCP) jusqu'en 2025, RGDU à partir de 2026
 # (réforme des allègements généraux, LFSS 2025 art. 18 / décret n°2025-887).
 ANNEE_BASCULE_RGDU = 2026
+# Le SMIC de la réduction générale n'est pas toujours celui de l'année : « compris
+# entre le Smic applicable au 1er janvier 2024 et le Smic en vigueur » (CSS
+# L241-13, II bis), un décret le fixe. Année du bulletin → année dont le SMIC du
+# 1er janvier est retenu. 2027 garde celui du 01/01/2026, 12,02 € (décret
+# n° 2026-1364 du 30/12/2026 ; Urssaf, taux au 01/01/2027 ; ouverts le
+# 01/01/2027). Une année absente prend son propre 1er janvier et le signale :
+# ajouter ici l'année dès que son décret paraît (docs/exploitation/mise-a-jour-janvier.md).
+ANNEE_DU_SMIC_DE_LA_REDUCTION: dict[int, int] = {2026: 2026, 2027: 2026}
+
+
+def annee_du_smic_de_la_reduction(annee: int) -> int:
+    """L'année dont le SMIC du 1er janvier sert à la réduction générale de `annee`."""
+    return ANNEE_DU_SMIC_DE_LA_REDUCTION.get(annee, annee)
+
+
+# Dès 2027, la prime de partage de la valeur compte encore dans la rémunération
+# qui fait le coefficient, mais plus dans celle que le coefficient multiplie
+# (loi n° 2026-1331, art. 9, I, C : au II de l'article L241-13, les mots
+# « majorés […] du montant de la prime de partage de la valeur » sont supprimés).
+ANNEE_PPV_HORS_ASSIETTE_DE_LA_REDUCTION = 2027
 
 # Plafonds SS / assiettes
 COEFF_PLAFOND_IJ_PSS = 1.8
@@ -71,10 +91,11 @@ def plafond_ss_annuel(annee: int) -> float | None:
 
 
 # Minimum de l'IJ de repos, fixé par arrêté (R331-5, 3e alinéa) : « le montant
-# ne peut pas être inférieur à 11,12 € » en 2026 (service-public F2265). Une
+# ne peut pas être inférieur à 11,12 € » en 2026, 11,32 € en 2027 (service-public
+# F2265, ouvert le 01/01/2027). Une
 # année absente n'en applique aucun (une année après la dernière connue le signale
 # au bulletin, code `ij_maternite_minimum_absent`).
-IJ_MATERNITE_MINIMUM_PAR_ANNEE: dict[int, float] = {2026: 11.12}
+IJ_MATERNITE_MINIMUM_PAR_ANNEE: dict[int, float] = {2026: 11.12, 2027: 11.32}
 COEFF_PLAFOND_SJB_SMIC = 1.4
 # Abattement « contrats courts » du prélèvement à la source (CGI 204 H, III-1-d) :
 # la moitié du Smic mensuel net imposable, montant en vigueur au versement

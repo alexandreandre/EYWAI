@@ -278,8 +278,12 @@ def test_les_plafonds_d_exoneration_prennent_le_pass_de_l_annee(monkeypatch):
         "app.modules.payroll.engine.baremes_loader.charger_conventions_collectives", lambda _c: {}
     )
     for jour, attendu in ((date(2026, 12, 31), 48060.0), (date(2027, 1, 31), 48900.0)):
-        pass_annuel, _n_1, _alertes = sortie._donnees_du_regime_social({}, jour, object())
+        pass_annuel, _n_1, _alertes = sortie._donnees_du_regime_social({}, jour, object(), jour)
         assert pass_annuel == attendu
+    # Préavis non exécuté à cheval sur l'an : la rupture prend effet en 2027.
+    assert sortie._donnees_du_regime_social(
+        {}, date(2026, 12, 15), object(), date(2027, 2, 15)
+    ) == (48900.0, None, [])
 
 
 def test_la_dsn_lit_la_meme_table():

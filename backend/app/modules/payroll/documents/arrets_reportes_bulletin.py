@@ -541,7 +541,9 @@ def appliquer_les_arrets_reportes(
         effet.lignes_csg_ijss = [
             l for l in lignes_csg_ijss if "IJSS" not in str(l.get("libelle") or "")
         ] + compute_ijss_csg_lines(
-            round(ij_du_mois + ij_reportees, 2), (contexte.baremes.get("maladie") or {})
+            round(ij_du_mois + ij_reportees, 2),
+            (contexte.baremes.get("maladie") or {}),
+            annee=year,
         )[0]
     effet.maintien_verse = round(effet.maintien_verse, 2)
     return effet

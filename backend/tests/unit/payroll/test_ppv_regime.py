@@ -34,7 +34,17 @@ SMIC = 12.31
 HEURES = 151.67  # 3 Smic mensuels : 5 601,17 €
 
 
-def _ranger(montant=100.0, *, effectif=5, remuneration=2500.0, deja=None, accord=False, libelle="Prime de partage de la valeur"):
+def _ranger(
+    montant=100.0,
+    *,
+    effectif=5,
+    remuneration=2500.0,
+    deja=None,
+    accord=False,
+    libelle="Prime de partage de la valeur",
+    annee=2026,
+    mois=10,
+):
     prime = {"prime_id": "prime_partage_valeur", "libelle": libelle, "montant": montant}
     donnees = {
         "deja_versees": list(deja or []),
@@ -47,7 +57,8 @@ def _ranger(montant=100.0, *, effectif=5, remuneration=2500.0, deja=None, accord
         donnees=donnees,
         smic_horaire=SMIC,
         heures_mensuelles=HEURES,
-        annee=2026,
+        annee=annee,
+        mois=mois,
     )
 
 
@@ -128,6 +139,7 @@ class TestPlafondsEtNombre:
                 smic_horaire=SMIC,
                 heures_mensuelles=HEURES,
                 annee=2026,
+                mois=10,
             )
         assert [p["montant"] for p in r.soumises] == [100.0]
 
@@ -173,6 +185,7 @@ def test_la_deuxieme_ppv_rappelle_le_montant_deja_verse():
         smic_horaire=12.02,
         heures_mensuelles=151.67,
         annee=2026,
+        mois=12,
     )
     rappel = [a for a in rangee.alertes if a["code"] == "ppv_versement_precedent"]
     assert len(rappel) == 1
@@ -180,3 +193,46 @@ def test_la_deuxieme_ppv_rappelle_le_montant_deja_verse():
     assert "2500.00" in rappel[0]["message"]
     assert "solde" in rappel[0]["message"]
 
+
+
+class TestPrimesDe2027:
+    """Loi n° 2026-1331 du 30/12/2026, art. 9 (ouverte le 01/01/2027)."""
+
+    def test_moins_de_50_salaries_exoneree_de_tout_jusqu_en_decembre_2027(self):
+        r = _ranger(annee=2027, mois=12)
+        assert [p["montant"] for p in r.non_soumises] == [100.0]
+        assert r.lignes_cotisations == [] and r.soumises_impot == []
+        assert _ranger(annee=2028, mois=1).non_soumises == []
+
+    def test_50_salaries_et_plus_exoneree_de_tout_jusqu_en_juin_2027_seulement(self):
+        juin = _ranger(effectif=90, annee=2027, mois=6)
+        assert [p["montant"] for p in juin.non_soumises] == [100.0]
+        assert juin.lignes_cotisations == []
+        juillet = _ranger(effectif=90, annee=2027, mois=7)
+        assert juillet.non_soumises == []
+        assert [p["montant"] for p in juillet.soumises_impot] == [100.0]
+
+    def test_au_moins_3_smic_la_csg_reste_due(self):
+        assert _ranger(effectif=90, remuneration=6000.0, annee=2027, mois=3).non_soumises == []
+
+    def test_des_250_salaries_le_forfait_social_reste_du(self):
+        r = _ranger(effectif=300, annee=2027, mois=3)
+        assert [p["montant"] for p in r.non_soumises] == [100.0]
+        assert [ligne["montant_patronal"] for ligne in r.lignes_cotisations] == [20.0]
+        assert r.lignes_cotisations[0]["libelle"].startswith("Forfait social")
+
+    def test_le_plafond_de_2026_est_garde_et_le_bulletin_le_dit(self):
+        r = _ranger(3200.0, annee=2027, mois=3)
+        assert [p["montant"] for p in r.non_soumises] == [3000.0]
+        alerte = next(a for a in r.alertes if a["code"] == "ppv_plafond_non_publie")
+        assert "3 000 €, à vérifier" in alerte["message"]
+        assert "gardé, 3 000 €" in alerte["message"]
+        assert all(a["code"] != "ppv_plafond_non_publie" for a in _ranger(3200.0).alertes)
+
+    def test_le_plafond_du_decret_remplace_celui_de_2026(self, monkeypatch):
+        monkeypatch.setitem(ppv.PLAFOND_PAR_ANNEE, 2027, 3260.0)
+        r = _ranger(4000.0, annee=2027, mois=3)
+        assert [p["montant"] for p in r.non_soumises] == [3260.0]
+        assert all(a["code"] != "ppv_plafond_non_publie" for a in r.alertes)
+        avec_accord = _ranger(7000.0, annee=2027, mois=3, accord=True)
+        assert [p["montant"] for p in avec_accord.non_soumises] == [6520.0]

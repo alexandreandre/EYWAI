@@ -5,7 +5,16 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 
 ## Pas encore déployé
 
+### Modifié
+- Paie de 2027 : Martine applique les lois et décrets du 30 décembre 2026. Un mois de 2026 refait garde ses règles de 2026.
+- CSG des arrêts maladie, des accidents du travail et de l'activité partielle versés dès janvier 2027 : 9,7 % CRDS comprise, dont 6,8 % déductibles. La maternité, la paternité et l'adoption gardent l'ancien taux.
+- Réduction générale de 2027 : elle se calcule toujours sur le SMIC du 1er janvier 2026 (12,02 €), comme le décret le demande. Le bulletin l'écrit sous la ligne, sans alerte.
+- Prime de partage de la valeur : l'exonération totale continue jusqu'à fin 2027 sous 50 salariés ; à partir de 50, elle joue du 1er janvier au 30 juin 2027. Le plafond de 2027 n'est pas publié : Martine garde 3 000 et 6 000 €, et le dit.
+- Indemnités de rupture, départs dès le 1er janvier 2027 : une seule limite d'exonération, 48 900 €, pour l'impôt, les cotisations et la CSG.
+- DSN de 2027 : cotisation maladie et réduction générale déclarées aux taux de 2027.
+
 ### Corrigé
+- Avantage en nature logement : au-delà de la dernière tranche de salaire, l'avantage compte. Avant, il tombait à zéro. Aucun salarié n'était concerné.
 - Suivi CET : la page s'ouvre en moins d'une seconde. Avant, elle relisait tout salarié par salarié : 11 à 29 secondes selon la société.
 - Suivi CET : les salariés au forfait jours ont leur ligne. Avant, leur solde repris n'apparaissait pas sur cette page.
 

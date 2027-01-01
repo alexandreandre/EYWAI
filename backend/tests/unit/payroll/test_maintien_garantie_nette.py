@@ -58,9 +58,10 @@ def test_les_ijss_nettes_ramenees_au_brut():
 
 
 def test_le_taux_des_ijss_est_celui_des_lignes_du_bulletin():
-    assert taux_csg_crds_ijss({"csg_ijss": {"taux_deductible": 0.038, "taux_non_deductible": 0.029}}) == pytest.approx(0.067)
-    assert taux_csg_crds_ijss({"csg_ijss": {"taux_deductible": 0.04, "taux_non_deductible": 0.03}}) == pytest.approx(0.07)
-    assert taux_csg_crds_ijss(None) == pytest.approx(0.067)
+    assert taux_csg_crds_ijss({"csg_ijss": {"taux_deductible": 0.038, "taux_non_deductible": 0.029}}, 2026) == pytest.approx(0.067)
+    assert taux_csg_crds_ijss({"csg_ijss": {"taux_deductible": 0.04, "taux_non_deductible": 0.03}}, 2026) == pytest.approx(0.07)
+    assert taux_csg_crds_ijss(None, 2026) == pytest.approx(0.067)
+    assert taux_csg_crds_ijss(None, 2027) == pytest.approx(0.097)
 
 
 def test_le_taux_salarial_est_mesure_par_le_moteur_de_cotisations_sans_toucher_le_contexte():

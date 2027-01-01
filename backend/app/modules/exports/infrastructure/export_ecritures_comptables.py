@@ -140,6 +140,7 @@ def ligne_od_du_bulletin(
     compte_de_saisie: Callable[[str], str],
     establishment_label: str = "Principal",
     compte_de_pret: Callable[[str], str] = lambda _loan_id: "",
+    annee: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Ce que l'OD lit d'un bulletin : montants, cotisations et éléments hors brut.
 
@@ -147,6 +148,7 @@ def ligne_od_du_bulletin(
     (paramétrage du module Saisies) ; il n'est appelé que s'il y a une saisie.
     `compte_de_pret(id)` donne le compte propre d'un prêt (celui où il a été
     versé, un par prêt) ; vide, le prêt suit le compte de la société.
+    `annee` : celle du bulletin, pour le partage de la réduction générale.
     """
     from app.modules.exports.domain.accounting_plan import FAMILLE_PRET, FAMILLE_SAISIE
 
@@ -156,7 +158,7 @@ def ligne_od_du_bulletin(
     cotisations_salariales, cotisations_patronales, cotisations_list, _ = (
         extract_cotisations_from_payslip(payslip_data)
     )
-    cotisations_list = ventiler_reduction_generale(cotisations_list)
+    cotisations_list = ventiler_reduction_generale(cotisations_list, annee=annee)
     elements = merge_monthly_inputs_hors_brut(
         extract_elements_hors_brut(payslip_data), saisies_du_salarie
     )
@@ -306,6 +308,7 @@ def get_payslip_data_for_od(
             compte_de_saisie=compte_de_saisie,
             establishment_label=establishment_label,
             compte_de_pret=compte_de_pret,
+            annee=year,
         )
         payslip_list.append(ligne)
         totals["total_brut"] += ligne["brut"]

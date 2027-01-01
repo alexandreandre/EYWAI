@@ -2433,7 +2433,9 @@ def _garantir_le_net(
     if taux is None:
         return option, True
     taux = round(taux, 4)
-    taux_ijss = round(taux_csg_crds_ijss((contexte.baremes or {}).get("maladie")), 4)
+    taux_ijss = round(
+        taux_csg_crds_ijss((contexte.baremes or {}).get("maladie"), getattr(contexte, "year", None)), 4
+    )
     verse = max(0.0, round(option["cible"] - ijss_ramenees_au_brut(ijss, taux_ijss, taux), 2))
     # Écart avec la lecture brute : positif d'ordinaire (les IJ supportent moins
     # de prélèvements que le salaire), négatif pour un salarié presque sans
@@ -2475,7 +2477,9 @@ def _plafonner_au_net(
     if taux is None:
         return option, True
     taux = round(taux, 4)
-    taux_ijss = round(taux_csg_crds_ijss((contexte.baremes or {}).get("maladie")), 4)
+    taux_ijss = round(
+        taux_csg_crds_ijss((contexte.baremes or {}).get("maladie"), getattr(contexte, "year", None)), 4
+    )
     plafond = max(0.0, round(valeur - ijss_ramenees_au_brut(ijss, taux_ijss, taux), 2))
     reduction = round(option["verse"] - plafond, 2)
     if reduction <= 0:

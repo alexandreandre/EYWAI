@@ -47,11 +47,28 @@ le premier euro (BOSS § 940) ; cotisations, CSG/CRDS et contribution de 40 %
 inchangées, la limite sociale restant celle des a) et b) du 6° de l'article
 80 duodecies du CGI (§ 60 : « y compris lorsqu'elles sont soumises à l'impôt
 sur le revenu » ; § 890 : distinction du régime social supprimée en 2023).
+
+Ruptures qui prennent effet depuis le 01/01/2027 : une seule limite, le plafond
+annuel de la Sécurité sociale (48 900 € en 2027). Textes ouverts le 01/01/2027 :
+- loi n° 2026-1331 du 30/12/2026, art. 8 (CSS L136-1-1, III, 5°) : l'indemnité est
+  exclue des cotisations et de la CSG « dans la limite de la valeur annuelle du
+  plafond » ; entièrement soumise au-delà de dix fois ce plafond ; la
+  contribution de 40 % (L137-12) porte sur la même part exclue ; II : « ruptures
+  prenant effet à compter du 1er janvier 2027 » ; III : l'ancien régime reste
+  celui des ruptures de 2027 d'un plan de sauvegarde de l'emploi validé ou
+  homologué avant le 31/12/2026 (non suivi par Martine : le dossier le dit) ;
+- loi n° 2026-1330 du 30/12/2026, art. 2, I, B (CGI 80 duodecies) : seule « la
+  fraction […] qui excède le plafond […] en vigueur à la date de leur versement »
+  est imposable ; le 6° garde sa condition : le salarié en droit de bénéficier
+  d'une pension de retraite reste imposé dès le premier euro.
+Le minimum légal ou conventionnel, le double du salaire annuel et la moitié de
+l'indemnité ne servent plus que pour les ruptures d'avant.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import date
 from typing import Any, Dict, List, Optional
 
 LICENCIEMENT = "licenciement"
@@ -59,6 +76,8 @@ RUPTURE_CONVENTIONNELLE = "rupture_conventionnelle"
 MISE_A_LA_RETRAITE = "mise_retraite"
 
 TAUX_CONTRIBUTION_PATRONALE = 0.40
+#: Ruptures prenant effet depuis ce jour : une seule limite, un plafond annuel.
+DEBUT_LIMITE_UNIQUE = date(2027, 1, 1)
 COTI_ID_CONTRIBUTION = "contribution_indemnite_rupture"
 
 #: Clé du dossier de départ → nature de l'indemnité, et le montant versé.
@@ -102,6 +121,8 @@ class RegimeIndemniteRupture:
     imposable: float
     #: Rupture conventionnelle d'un salarié qui peut liquider sa retraite.
     pension_de_retraite: bool = False
+    #: Rupture depuis le 01/01/2027 : un plafond annuel pour tout.
+    limite_unique: bool = False
 
     def mention(self) -> str:
         morceaux = []
@@ -125,7 +146,13 @@ class RegimeIndemniteRupture:
                 "imposable dès le premier euro, le salarié pouvant bénéficier d'une pension "
                 "de retraite"
             )
-        return " ; ".join(morceaux) + " (BOSS, Indemnités de rupture)."
+        source = (
+            "ruptures depuis le 01/01/2027 : un plafond annuel de la Sécurité sociale, "
+            f"{_euros(self.pass_annuel)}"
+            if self.limite_unique
+            else "BOSS, Indemnités de rupture"
+        )
+        return " ; ".join(morceaux) + f" ({source})."
 
     def en_dict(self) -> Dict[str, Any]:
         donnees = asdict(self)
@@ -141,8 +168,13 @@ def ventiler_indemnite_de_rupture(
     remuneration_annuelle_n_1: Optional[float],
     pass_annuel: float,
     pension_de_retraite: bool = False,
+    fin_du_contrat: Optional[date] = None,
 ) -> RegimeIndemniteRupture:
     """Parts exonérées et soumises d'une indemnité de rupture (fonction pure).
+
+    `fin_du_contrat` : le jour où la rupture prend effet. Depuis le 01/01/2027,
+    la limite est un plafond annuel, pour l'impôt, les cotisations et la CSG.
+    Sans date, les limites d'avant.
 
     `pension_de_retraite` (rupture conventionnelle seulement) : imposable dès
     le premier euro ; la limite sociale reste calculée sur les a) et b) du 6°
@@ -151,17 +183,25 @@ def ventiler_indemnite_de_rupture(
     minimum = round(max(float(minimum or 0.0), 0.0), 2)
     pass_annuel = float(pass_annuel or 0.0)
 
-    candidats = [montant / 2]
-    if remuneration_annuelle_n_1 is not None:
-        candidats.append(2 * float(remuneration_annuelle_n_1))
-    plafond_fiscal = (5 if nature == MISE_A_LA_RETRAITE else 6) * pass_annuel
-    exoneree_impot = round(min(montant, max(minimum, min(max(candidats), plafond_fiscal))), 2)
+    limite_unique = fin_du_contrat is not None and fin_du_contrat >= DEBUT_LIMITE_UNIQUE
+    if limite_unique:
+        exoneree_impot = round(min(montant, pass_annuel), 2)
+        limite_sociale = pass_annuel
+    else:
+        candidats = [montant / 2]
+        if remuneration_annuelle_n_1 is not None:
+            candidats.append(2 * float(remuneration_annuelle_n_1))
+        plafond_fiscal = (5 if nature == MISE_A_LA_RETRAITE else 6) * pass_annuel
+        exoneree_impot = round(min(montant, max(minimum, min(max(candidats), plafond_fiscal))), 2)
+        limite_sociale = 2 * pass_annuel
 
     if montant > 10 * pass_annuel:
         exoneree_cotisations = 0.0
     else:
-        exoneree_cotisations = round(min(exoneree_impot, 2 * pass_annuel), 2)
-    exoneree_csg = round(min(minimum, exoneree_cotisations), 2)
+        exoneree_cotisations = round(min(exoneree_impot, limite_sociale), 2)
+    exoneree_csg = (
+        exoneree_cotisations if limite_unique else round(min(minimum, exoneree_cotisations), 2)
+    )
     pension = bool(pension_de_retraite) and nature == RUPTURE_CONVENTIONNELLE
     if pension:
         exoneree_impot = 0.0
@@ -187,6 +227,7 @@ def ventiler_indemnite_de_rupture(
         taux_contribution_patronale=taux,
         imposable=round(montant - exoneree_impot, 2),
         pension_de_retraite=pension,
+        limite_unique=limite_unique,
     )
 
 
@@ -217,7 +258,7 @@ def ecart_imposable_et_soumis(dossier: Any) -> float:
     indemnités de rupture : le brut porte la part soumise aux cotisations, le
     net imposable la part imposable (CGI 80 duodecies). Positif pour une
     rupture conventionnelle d'un salarié qui peut liquider sa retraite,
-    négatif au-delà de 2 PASS (part soumise mais exonérée d'impôt)."""
+    négatif au-delà de la limite des cotisations (2 PASS ; 10 PASS depuis 2027) (part soumise mais exonérée d'impôt)."""
     return round(
         sum(
             float(r.get("imposable") or 0) - float(r.get("soumise_cotisations") or 0)

@@ -143,11 +143,18 @@ def impact_net_de_l_arret(
     baremes_maladie = (contexte.baremes or {}).get("maladie")
     sortie: List[ImpactDuMois] = []
     for annee, mois, d, f in _mois_de_l_arret(debut, fin):
+        # La CSG des indemnités journalières suit l'année du mois simulé.
+        contexte.year = annee
         resultats = calculer_maintien(arret, contexte, settings, d, f)
         maintien = float((resultats.get("maintien") or {}).get("maintien_verse") or 0.0)
         ijss = float((resultats.get("ijss") or {}).get("ijss_theorique") or 0.0)
         perdu = salaire_perdu_sur_la_periode(contexte, d, f)
-        _, _, ijss_nettes = compute_ijss_csg_lines(ijss, baremes_maladie)
+        _, _, ijss_nettes = compute_ijss_csg_lines(
+            ijss,
+            baremes_maladie,
+            annee=annee,
+            maternite=bool((resultats.get("qualification") or {}).get("est_maternite")),
+        )
         impact = (
             net_avant_impot(salaire - perdu + maintien, annee, mois)
             - net_avant_impot(salaire, annee, mois)
@@ -231,6 +238,7 @@ def run_simulation_arret_maladie(
 
     company_map = company_to_payroll_payload(company_row)
     contexte = ChargerContexte(employee_map, company_map, baremes)
+    contexte.year = body.date_debut.year
 
     resultats_maintien = calculer_maintien(
         arret_data,

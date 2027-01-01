@@ -11,6 +11,8 @@ import re
 from datetime import date
 from typing import Any, Mapping, Sequence
 
+from app.modules.payroll.engine.legal_constants import annee_du_smic_de_la_reduction
+
 CLE_EXPLICATION = "explication"
 
 _RE_DATE = re.compile(r"(\d{1,2})/(\d{2})")
@@ -173,14 +175,14 @@ def _phrase_smic(
 ) -> str | None:
     """Les deux SMIC du bulletin, nommés (relevé I.3 du 12/10/2026).
 
-    La réduction générale (RGDU) retient le SMIC du 1er janvier pour toute
-    l'année ; le pied du bulletin imprime celui en vigueur ce mois. Sans
+    La réduction générale (RGDU) retient pour toute l'année le SMIC d'un 1er
+    janvier, que le décret choisit (celui de 2026 pour 2026 et 2027) ; le pied du bulletin imprime celui en vigueur ce mois. Sans
     phrase, 12,02 € et 12,31 € se lisaient comme une erreur.
     """
     if not smic_reference or not annee:
         return None
     phrase = (
-        f"Calculée sur le SMIC du 1er janvier {annee} : "
+        f"Calculée sur le SMIC du 1er janvier {annee_du_smic_de_la_reduction(int(annee))} : "
         f"{_euros_fr(smic_reference)} € de l'heure."
     )
     parametres = bulletin.get("parametres") if isinstance(bulletin.get("parametres"), dict) else {}

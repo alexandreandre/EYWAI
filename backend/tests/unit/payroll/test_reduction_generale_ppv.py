@@ -128,3 +128,22 @@ def test_la_trace_de_la_reprise_n_est_pas_comptee_une_seconde_fois():
     cumuls = {**_six_mois(), "brut_hors_reduction_generale": -200.0, "ppv_reduction_generale": 200.0}
     brut, _, _ = _lire_cumuls_precedents(_contexte(cumuls, 2026, 7))
     assert brut == pytest.approx(6 * BRUT + 200.0)
+
+
+def _due_en_2027(brut_et_ppv: float, ppv: float, mois: int) -> float:
+    """Depuis 2027 : la prime fait le coefficient, qui ne multiplie que le reste."""
+    coefficient, _ = calculer_coefficient_rgdu(
+        brut_et_ppv, 12.02 * mois * HEURES, tmin=0.02, tdelta=0.3781, p=1.75
+    )
+    return round((brut_et_ppv - ppv) * coefficient, 2)
+
+
+def test_des_2027_la_ppv_fait_le_coefficient_sans_etre_multipliee():
+    """Loi n° 2026-1331 du 30/12/2026, art. 9, I, C (ouverte le 01/01/2027)."""
+    janvier, cumuls = _bulletin({}, 2027, 1, ppv=PPV)
+    assert janvier["valeur_cumulative_a_enregistrer"] == _due_en_2027(BRUT + PPV, PPV, 1)
+    assert cumuls[CLE_PPV_ANNEE] == PPV
+
+    # Février la relit au cumul : ni multipliée, ni oubliée dans le coefficient.
+    fevrier, _ = _bulletin(cumuls, 2027, 2)
+    assert fevrier["valeur_cumulative_a_enregistrer"] == _due_en_2027(2 * BRUT + PPV, PPV, 2)

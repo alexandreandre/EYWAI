@@ -46,6 +46,29 @@ def test_un_bulletin_de_l_annee_en_cours_garde_les_taux_actifs():
     assert baremes_de_l_annee(baremes, 2027)["smic"]["horaire"] == 12.5
 
 
+def test_la_grille_d_impot_figee_garde_ses_dates():
+    """La grille de mars 2027, une fois posée, n'alerte pas sur un bulletin de 2026 refait."""
+    g26, g27 = [{"taux": 2}], [{"taux": 1}]
+    palier26 = {"date_debut": "2026-05-01", "baremes": g26}
+    actifs = {"pas": {"baremes": g27, "historique": [palier26, {"date_debut": "2027-03-01", "baremes": g27}]}}
+    baremes = assembler_baremes(
+        {**actifs, "baremes_figes_2026": {"pas": {"baremes": g26, "historique": [palier26]}}}
+    )
+    assert baremes_de_l_annee(baremes, 2026)["pas_historique"] == [palier26]
+    assert len(baremes_de_l_annee(baremes, 2027)["pas_historique"]) == 2
+
+
+def test_la_derniere_tranche_de_logement_n_a_pas_de_plafond():
+    ctx = build_test_contexte()
+    ligne = {"valeur_1_piece_eur": 1, "valeur_par_piece_suppl_eur": 1}
+    ctx._poser_avantages_en_nature({"logement": [
+        {"remuneration_max_eur": 6112.49, **ligne}, {"remuneration_max_eur": 6112.50, **ligne},
+    ]})
+    tranches = ctx.entreprise["parametres_paie"]["avantages_en_nature"]["logement_bareme_forfaitaire"]
+    assert tranches[0]["remuneration_max"] == 6112.49
+    assert "remuneration_max" not in tranches[1]
+
+
 def test_le_gel_reprend_aussi_les_avantages_en_nature():
     """Posés au chargement, avant que l'année soit connue, ils échappaient au gel."""
     ctx = build_test_contexte()

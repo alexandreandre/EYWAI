@@ -141,6 +141,7 @@ def get_journal_paie_data(
                 payslip_data=payslip_data,
                 saisies_du_salarie=[],
                 compte_de_saisie=lambda _type: "",
+                annee=year,
             )
         )
         if residu:

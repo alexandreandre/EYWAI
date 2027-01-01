@@ -13,6 +13,19 @@ Règles (loi n° 2022-1158 art. 1, modifiée par la loi n° 2023-1107 ; BOSS,
 - Sinon : CSG/CRDS sur la totalité (9,7 %, sans abattement), imposable, et
   forfait social de 20 % dans les entreprises d'au moins 250 salariés.
 
+Depuis le 01/01/2027 (loi n° 2026-1331 du 30/12/2026, art. 9, ouverte le
+01/01/2027) :
+
+- l'exonération totale des entreprises de moins de 50 salariés court jusqu'au
+  31/12/2027 (VI bis) ;
+- celles d'au moins 50 salariés ont la même, aux mêmes 3 Smic, pour les primes
+  versées du 01/01 au 30/06/2027 ; dès 250 salariés, le forfait social reste dû
+  (VI ter A) ;
+- la limite annuelle n'est plus dans la loi : un décret la fixe, au plus à un
+  quinzième du plafond annuel, doublée avec un accord d'intéressement (CSS
+  L242-1, II, 3° bis). Tant qu'il n'est pas entré dans `PLAFOND_PAR_ANNEE`,
+  Martine garde 3 000 € et 6 000 €, et le bulletin le dit.
+
 L'effectif est celui des seuils (`app.shared.domain.effectif_seuils`), jamais
 le nombre de comptes de la société.
 """
@@ -27,12 +40,19 @@ from app.modules.participation.domain.bulletin_rules import compute_participatio
 
 PLAFOND_ANNUEL = 3000.0
 PLAFOND_ANNUEL_AVEC_INTERESSEMENT = 6000.0
+#: Dernière année dont la loi fixe elle-même les deux plafonds ci-dessus.
+DERNIERE_ANNEE_DES_PLAFONDS_DE_LA_LOI = 2026
+#: Ensuite, le plafond du décret, sans accord d'intéressement (avec : le double).
+#: À compléter dès qu'il paraît (docs/exploitation/mise-a-jour-janvier.md).
+PLAFOND_PAR_ANNEE: Dict[int, float] = {}
 NOMBRE_DE_PRIMES_EXONEREES = 2
 SEUIL_EFFECTIF_EXONERATION_TOTALE = 50
 SEUIL_SMIC_EXONERATION_TOTALE = 3.0
-#: Dernière année de l'exonération d'impôt, de CSG/CRDS et de forfait social
-#: (loi n° 2023-1107, art. 9).
-DERNIERE_ANNEE_EXONERATION_TOTALE = 2026
+#: Dernière année de l'exonération d'impôt, de CSG/CRDS et de forfait social sous
+#: 50 salariés (loi n° 2022-1158, art. 1, VI bis, prolongé par la loi n° 2026-1331).
+DERNIERE_ANNEE_EXONERATION_TOTALE = 2027
+#: La même, dès 50 salariés : (année, dernier mois) (même article, VI ter A).
+EXONERATION_TOTALE_DES_50_ET_PLUS = (2027, 6)
 SEUIL_EFFECTIF_FORFAIT_SOCIAL = 250
 TAUX_FORFAIT_SOCIAL = 0.20
 
@@ -89,6 +109,36 @@ def _lignes_csg(libelle: str, montant: float, ded: float, non_ded: float) -> Lis
     ]
 
 
+def _plafond_annuel(annee: int, accord_interessement: bool) -> tuple[float, bool]:
+    """(plafond d'exonération de l'année, vrai s'il est publié)."""
+    if annee > DERNIERE_ANNEE_DES_PLAFONDS_DE_LA_LOI and annee in PLAFOND_PAR_ANNEE:
+        return PLAFOND_PAR_ANNEE[annee] * (2 if accord_interessement else 1), True
+    return (
+        PLAFOND_ANNUEL_AVEC_INTERESSEMENT if accord_interessement else PLAFOND_ANNUEL,
+        annee <= DERNIERE_ANNEE_DES_PLAFONDS_DE_LA_LOI,
+    )
+
+
+def _periode_d_exoneration_totale(annee: int, mois: int, effectif: int) -> bool:
+    if effectif < SEUIL_EFFECTIF_EXONERATION_TOTALE:
+        return annee <= DERNIERE_ANNEE_EXONERATION_TOTALE
+    derniere_annee, dernier_mois = EXONERATION_TOTALE_DES_50_ET_PLUS
+    return annee == derniere_annee and mois <= dernier_mois
+
+
+def _ligne_forfait_social(libelle: str, montant: float) -> Dict[str, Any]:
+    return {
+        "libelle": f"Forfait social — {libelle}",
+        "base": montant,
+        "taux_salarial": 0.0,
+        "taux_patronal": TAUX_FORFAIT_SOCIAL,
+        "montant_salarial": 0.0,
+        "montant_patronal": round(montant * TAUX_FORFAIT_SOCIAL, 2),
+        "rubrique": "autres_contributions_employeur",
+        "is_ppv": True,
+    }
+
+
 def classer_ppv(
     prime: Dict[str, Any],
     *,
@@ -97,6 +147,7 @@ def classer_ppv(
     smic_horaire: float,
     heures_mensuelles: float,
     annee: int,
+    mois: int,
 ) -> PpvRangee:
     """Range une PPV non soumise à cotisations selon les règles ci-dessus.
 
@@ -115,11 +166,20 @@ def classer_ppv(
         rangee.non_soumises.append(dict(prime))
         return rangee
 
-    plafond = (
-        PLAFOND_ANNUEL_AVEC_INTERESSEMENT
-        if donnees.get("accord_interessement")
-        else PLAFOND_ANNUEL
-    )
+    plafond, plafond_publie = _plafond_annuel(annee, bool(donnees.get("accord_interessement")))
+    if not plafond_publie:
+        rangee.alertes.append(
+            {
+                "code": "ppv_plafond_non_publie",
+                "severity": "warning",
+                "message": (
+                    f"{libelle} : le plafond d'exonération de {annee} n'est pas encore entré "
+                    "dans Martine (un décret doit le fixer). Celui de 2026 est gardé, "
+                    + f"{plafond:,.0f} €".replace(",", " ")
+                    + ", à vérifier."
+                ),
+            }
+        )
     rang = len(deja) + 1
     if rang > NOMBRE_DE_PRIMES_EXONEREES:
         exoneree = 0.0
@@ -172,9 +232,7 @@ def classer_ppv(
         )
         sous_trois_smic = moyenne is None or trois_smic <= 0 or float(moyenne) < trois_smic
         exoneration_totale = (
-            annee <= DERNIERE_ANNEE_EXONERATION_TOTALE
-            and int(effectif or 0) < SEUIL_EFFECTIF_EXONERATION_TOTALE
-            and sous_trois_smic
+            _periode_d_exoneration_totale(annee, mois, int(effectif or 0)) and sous_trois_smic
         )
         if exoneration_totale:
             rangee.non_soumises.append(part)
@@ -186,19 +244,8 @@ def classer_ppv(
             rangee.lignes_cotisations.extend(
                 _lignes_csg(libelle, exoneree, float(ded), float(non_ded))
             )
-            if int(effectif or 0) >= SEUIL_EFFECTIF_FORFAIT_SOCIAL:
-                rangee.lignes_cotisations.append(
-                    {
-                        "libelle": f"Forfait social — {libelle}",
-                        "base": exoneree,
-                        "taux_salarial": 0.0,
-                        "taux_patronal": TAUX_FORFAIT_SOCIAL,
-                        "montant_salarial": 0.0,
-                        "montant_patronal": round(exoneree * TAUX_FORFAIT_SOCIAL, 2),
-                        "rubrique": "autres_contributions_employeur",
-                        "is_ppv": True,
-                    }
-                )
+        if int(effectif or 0) >= SEUIL_EFFECTIF_FORFAIT_SOCIAL:
+            rangee.lignes_cotisations.append(_ligne_forfait_social(libelle, exoneree))
     if soumise > 0:
         rangee.soumises.append(
             {**prime, "montant": soumise, "libelle": f"{libelle} (part non exonérée)"}

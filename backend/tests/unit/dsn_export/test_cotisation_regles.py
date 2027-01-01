@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
+import pytest
+
 from app.modules.dsn_export.domain.cotisation_mapping import (
     build_bases_and_cotisations,
     resolve_dsn_cotisation_code,
@@ -19,12 +21,15 @@ from app.modules.dsn_export.domain.nomenclature_cotisation import libelle_cotisa
 PERIODE = ("01052026", "31052026")
 
 
-def _construire(lignes: List[Dict[str, Any]], brut: float = 3000.0):
+def _construire(
+    lignes: List[Dict[str, Any]], brut: float = 3000.0, periode: str | None = None
+):
     bases, cotisations, avertissements = build_bases_and_cotisations(
         lignes,
         brut=brut,
         period_start=PERIODE[0],
         period_end=PERIODE[1],
+        periode=periode,
     )
     return bases, cotisations, avertissements
 
@@ -64,6 +69,20 @@ def test_maladie_a_13_pourcent_se_declare_en_075_plus_907():
     assert codes["075"] == ("03", 210.0, 7.0)
     assert codes["907"] == ("03", 180.0, 6.0)
     assert libelle_cotisation("907") == "Complément de cotisation Assurance Maladie"
+
+
+@pytest.mark.parametrize(
+    ("taux", "attendu"),
+    [(0.1293, {"075": ("03", 207.9, 6.93), "907": ("03", 180.0, 6.0)}), (0.0693, {"075": ("03", 207.9, 6.93)})],
+)
+def test_maladie_de_2027(taux, attendu):
+    """Urssaf, taux au 01/01/2027 : 12,93 %, ou 6,93 % au taux réduit."""
+    _, cotisations, _ = _construire(
+        [{"coti_id": "securite_sociale_maladie", "base": 3000.0, "taux_patronal": taux,
+          "montant_patronal": round(3000.0 * taux, 2)}],
+        periode="2027-01",
+    )
+    assert _par_code(cotisations) == attendu
 
 
 def test_maladie_a_7_pourcent_ne_produit_pas_de_complement():
@@ -586,3 +605,32 @@ def test_csg_de_l_activite_partielle_comme_le_cabinet():
     assert _ligne(cotisations, "079")["S21.G00.81.004"] == "18.06"
     base_04 = [b for b in bases if b.rubriques.get("S21.G00.78.001") == "04"][0]
     assert base_04.rubriques["S21.G00.78.004"] == "3612.06"
+
+
+def test_csg_de_l_activite_partielle_de_2027_se_fond_dans_celle_du_salaire():
+    """Loi n° 2026-1331, art. 20 : 9,20 %, le taux du salaire. Une seule 072."""
+    bases, cotisations, _ = _construire(
+        [
+            {"coti_id": "csg_deductible", "libelle": "CSG déductible", "base": 2940.41, "taux_salarial": 0.068, "montant_salarial": 199.95},
+            {"coti_id": "csg_non_deductible", "libelle": "CSG/CRDS non déductible", "base": 2940.41, "taux_salarial": 0.029, "montant_salarial": 85.27},
+            {"libelle": "CSG déductible activité partielle", "base": 671.65, "taux_salarial": 0.068, "montant_salarial": 45.67, "is_csg_activite_partielle": True},
+            {"libelle": "CSG/CRDS non déductible activité partielle", "base": 671.65, "taux_salarial": 0.029, "montant_salarial": 19.48, "is_csg_activite_partielle": True},
+        ],
+        brut=2912.08,
+        periode="2027-01",
+    )
+    csg = [c.rubriques for c in cotisations if c.code == "072"]
+    assert [(l["S21.G00.81.003"], l["S21.G00.81.004"]) for l in csg] == [("3612.06", "332.31")]
+    assert _ligne(cotisations, "079")["S21.G00.81.004"] == "18.06"
+    # Rien ne se perd : la DSN déclare ce que le bulletin a retenu.
+    assert round(332.31 + 18.06, 2) == round(199.95 + 85.27 + 45.67 + 19.48, 2)
+
+
+def test_la_part_retraite_de_la_reduction_suit_l_annee_declaree():
+    lignes = [
+        {"coti_id": "fnal", "libelle": "FNAL", "base": 2000.0, "taux_patronal": 0.001, "montant_patronal": 2.0},
+        {"coti_id": "reduction_generale", "libelle": "Réduction générale", "base": 2000.0, "montant_patronal": -400.0},
+    ]
+    for periode, tmax in (("2026-12", 0.3981), ("2027-01", 0.3978)):
+        _, cotisations, _ = _construire(lignes, brut=2000.0, periode=periode)
+        assert float(_ligne(cotisations, "106")["S21.G00.81.004"]) == round(-400.0 * 0.0601 / tmax, 2)

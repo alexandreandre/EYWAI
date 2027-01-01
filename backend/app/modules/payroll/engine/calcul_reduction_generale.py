@@ -91,6 +91,7 @@ def _calculer_parametre_T(contexte: ContextePaie) -> float:
 
 
 CODE_SMIC_REFERENCE_DIFFERE = "smic_reference_reduction_differe"
+CODE_SMIC_REFERENCE_ANNEE_INCONNUE = "smic_reference_reduction_annee_inconnue"
 CODE_SMIC_REFERENCE_ABSENT = "smic_reference_reduction_absent"
 
 
@@ -151,7 +152,8 @@ def _ajouter_alerte_unique(contexte: ContextePaie, alerte: dict[str, Any]) -> No
 
 
 def _signaler_smic_de_repli(contexte: ContextePaie, smic_horaire: float, annee: int) -> None:
-    """Alerte : la réduction générale part d'un SMIC de repli, à vérifier."""
+    """Alerte : la réduction générale part d'un SMIC de repli, à vérifier.
+    `annee` : celle du SMIC cherché."""
     _ajouter_alerte_unique(
         contexte,
         {
@@ -167,8 +169,27 @@ def _signaler_smic_de_repli(contexte: ContextePaie, smic_horaire: float, annee: 
     )
 
 
+def _signaler_annee_du_smic_inconnue(
+    contexte: ContextePaie, smic_horaire: float, annee: int
+) -> None:
+    """Alerte : Martine ne sait pas encore quel SMIC le décret retient pour `annee`."""
+    _ajouter_alerte_unique(
+        contexte,
+        {
+            "code": CODE_SMIC_REFERENCE_ANNEE_INCONNUE,
+            "critique": False,
+            "severity": "warning",
+            "message": (
+                f"Réduction générale de {annee} : le décret qui fixe son SMIC de référence "
+                f"n'est pas encore entré dans Martine. Elle est calculée sur le SMIC du "
+                f"1er janvier {annee} ({_montant_fr(smic_horaire)} €), à vérifier."
+            ),
+        },
+    )
+
+
 def smic_de_reference_pour_explication(contexte: Any, annee: int | None) -> float | None:
-    """Le SMIC du 1er janvier que la RGDU retient, pour l'expliquer au bulletin.
+    """Le SMIC que la RGDU de `annee` retient, pour l'expliquer au bulletin.
 
     None avant la RGDU (Fillon : SMIC courant) ou sans palier au 1er janvier :
     l'explication n'affirme rien qu'elle ne sait.
@@ -176,7 +197,9 @@ def smic_de_reference_pour_explication(contexte: Any, annee: int | None) -> floa
     if not annee or int(annee) < lc.ANNEE_BASCULE_RGDU:
         return None
     try:
-        return smic_horaire_au_1er_janvier(getattr(contexte, "baremes", None) or {}, int(annee))
+        return smic_horaire_au_1er_janvier(
+            getattr(contexte, "baremes", None) or {}, lc.annee_du_smic_de_la_reduction(int(annee))
+        )
     except Exception:  # noqa: BLE001 — une explication, jamais un échec du bulletin
         return None
 
@@ -211,9 +234,11 @@ def _signaler_cle_dediee_differente(
 def _smic_horaire_de_reference(contexte: ContextePaie) -> float:
     """SMIC horaire de référence de la réduction générale du bulletin.
 
-    RGDU (>= 2026) : celui du 1er janvier de l'année du bulletin (service-public
-    F24542 : « 3 × SMIC calculé pour un an, valeur au 1er janvier 2026 »), lu
-    dans l'historique du SMIC [I12]. La clé `smic_reference_horaire` du barème
+    RGDU (>= 2026) : celui du 1er janvier de l'année que le décret retient
+    (`lc.ANNEE_DU_SMIC_DE_LA_REDUCTION` : 2026 pour 2026 et pour 2027 ;
+    service-public F24542 : « 3 × SMIC calculé pour un an, valeur au 1er janvier
+    2026 »), lu dans l'historique du SMIC [I12]. Une année que la table ne
+    connaît pas encore prend son propre 1er janvier, avec une alerte. La clé `smic_reference_horaire` du barème
     de la réduction n'est alors qu'un contrôle.
 
     Sans palier au 1er janvier, pas de refus : janvier 2027 ne doit pas bloquer
@@ -227,15 +252,18 @@ def _smic_horaire_de_reference(contexte: ContextePaie) -> float:
     config_red = contexte.baremes.get("reduction_generale", {}) or {}
     annee = getattr(contexte, "year", None) or lc.ANNEE_BASCULE_RGDU
     if annee >= lc.ANNEE_BASCULE_RGDU:
-        smic_horaire = smic_horaire_au_1er_janvier(contexte.baremes, annee)
+        annee_du_smic = lc.annee_du_smic_de_la_reduction(annee)
+        smic_horaire = smic_horaire_au_1er_janvier(contexte.baremes, annee_du_smic)
         if smic_horaire is None:
-            smic_horaire = _smic_de_repli(contexte.baremes, annee)
+            smic_horaire = _smic_de_repli(contexte.baremes, annee_du_smic)
             if smic_horaire > 0:
-                _signaler_smic_de_repli(contexte, smic_horaire, annee)
+                _signaler_smic_de_repli(contexte, smic_horaire, annee_du_smic)
             return smic_horaire
+        if annee not in lc.ANNEE_DU_SMIC_DE_LA_REDUCTION:
+            _signaler_annee_du_smic_inconnue(contexte, smic_horaire, annee)
         cle = config_red.get("smic_reference_horaire")
         if cle is not None:
-            _signaler_cle_dediee_differente(contexte, cle, smic_horaire, annee)
+            _signaler_cle_dediee_differente(contexte, cle, smic_horaire, annee_du_smic)
         return smic_horaire
     fin_periode = getattr(contexte, "date_fin_periode", None) or date(int(annee), 12, 31)
     return float(
@@ -711,6 +739,24 @@ def calculer_reduction_generale(
     return corriger_la_reduction_generale(ligne, journal, _lire_cumuls_precedents(contexte)[2])
 
 
+def _assiette_de_la_reduction(
+    contexte: ContextePaie, brut_cumule: float, ppv_mois: float = 0.0
+) -> float:
+    """La rémunération que le coefficient multiplie, depuis celle qui le fait.
+
+    Les deux sont les mêmes jusqu'en 2026 ; dès 2027, la prime de partage de la
+    valeur (celle du mois et celle déjà cumulée dans l'année) n'est plus que
+    dans la seconde.
+    """
+    annee = getattr(contexte, "year", None) or lc.ANNEE_BASCULE_RGDU
+    if annee < lc.ANNEE_PPV_HORS_ASSIETTE_DE_LA_REDUCTION:
+        return brut_cumule
+    ppv = float(ppv_mois or 0.0)
+    if getattr(contexte, "month", None) != 1 and isinstance(contexte.cumuls, dict):
+        ppv += float((contexte.cumuls.get("cumuls") or {}).get(CLE_PPV_ANNEE) or 0.0)
+    return max(0.0, brut_cumule - ppv)
+
+
 def _parametres_rgdu(contexte: ContextePaie, config: dict[str, Any]) -> dict[str, float]:
     tdelta_cfg = config.get("tdelta", {}) or {}
     if contexte.effectif >= lc.SEUIL_EFFECTIF_FNAL:
@@ -748,7 +794,7 @@ def ecart_d_ouverture_reduction(contexte: ContextePaie) -> dict[str, float] | No
         _calculer_smic_de_reference_cumule(contexte, heures_prec),
         **_parametres_rgdu(contexte, config),
     )
-    due = round(brut_prec * coefficient, 2)
+    due = round(_assiette_de_la_reduction(contexte, brut_prec) * coefficient, 2)
     return {
         "brut": round(brut_prec, 2),
         "due": due,
@@ -818,6 +864,7 @@ def _calculer_reduction_rgdu(
 
     ppv_mois = round(float(ppv_mois or 0.0), 2)
     brut_total_cumule = brut_prec + salaire_brut_mois + ppv_mois
+    assiette_cumulee = _assiette_de_la_reduction(contexte, brut_total_cumule, ppv_mois)
     heures_total_cumulees = heures_prec + heures_remunerees_mois
     smic_reference_total_cumule = _calculer_smic_de_reference_cumule(
         contexte, heures_total_cumulees
@@ -829,7 +876,7 @@ def _calculer_reduction_rgdu(
         **_parametres_rgdu(contexte, config),
     )
 
-    reduction_totale_due = round(brut_total_cumule * coefficient_C, 2)
+    reduction_totale_due = round(assiette_cumulee * coefficient_C, 2)
     montant_reduction_mois = reduction_totale_due - reduction_deja
     montant_final = -round(montant_reduction_mois, 2)
 

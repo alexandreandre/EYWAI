@@ -35,6 +35,7 @@ Sources ouvertes le 11/10/2026 :
 from __future__ import annotations
 
 import copy
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -254,3 +255,78 @@ def test_la_dsn_declare_la_contribution_en_093_sur_la_base_03_a_40():
     assert c093.rubriques["S21.G00.81.003"] == "15000.00"
     assert c093.rubriques["S21.G00.81.004"] == "6000.00"
     assert c093.rubriques["S21.G00.81.007"] == "40.000"
+
+
+# ---------------------------------------------------------------------------
+# Ruptures prenant effet depuis le 01/01/2027 : une seule limite, un PASS
+# (loi n° 2026-1331, art. 8 ; loi n° 2026-1330, art. 2 ; ouvertes le 01/01/2027)
+# ---------------------------------------------------------------------------
+
+PASS_2027 = 48900.0
+
+
+def _regime_2027(nature, montant, *, minimum, pension=False, jour=date(2027, 1, 1)):
+    return ventiler_indemnite_de_rupture(
+        nature, montant, minimum=minimum, remuneration_annuelle_n_1=250000.0,
+        pass_annuel=PASS_2027, pension_de_retraite=pension, fin_du_contrat=jour,
+    )
+
+
+def test_2027_sous_le_plafond_annuel_plus_de_csg_au_dela_du_minimum_legal():
+    regime = _regime_2027("rupture_conventionnelle", 19000.0, minimum=8000.0)
+    assert (regime.exoneree_impot, regime.exoneree_cotisations, regime.exoneree_csg) == (19000.0,) * 3
+    assert regime.assiette_csg_seule == 0.0
+    assert regime.contribution_patronale == 7600.0
+    assert "plafond annuel" in regime.mention() and "48 900,00 €" in regime.mention()
+
+
+def test_2027_au_dela_du_plafond_annuel_la_meme_limite_partout():
+    regime = _regime_2027("licenciement", 138000.0, minimum=120000.0)
+    assert (regime.exoneree_impot, regime.exoneree_cotisations, regime.exoneree_csg) == (PASS_2027,) * 3
+    assert regime.soumise_cotisations == regime.imposable == 138000.0 - PASS_2027
+    assert regime.contribution_patronale == 0.0
+
+
+def test_2027_au_dela_de_dix_plafonds_tout_est_soumis_mais_l_impot_garde_sa_limite():
+    regime = _regime_2027("licenciement", 489000.01, minimum=489000.01)
+    assert regime.exoneree_cotisations == regime.exoneree_csg == 0.0
+    assert regime.exoneree_impot == PASS_2027
+
+
+def test_2027_la_pension_de_retraite_reste_imposable_des_le_premier_euro():
+    regime = _regime_2027("rupture_conventionnelle", 19000.0, minimum=8000.0, pension=True)
+    assert regime.imposable == 19000.0
+    assert regime.exoneree_cotisations == regime.exoneree_csg == 19000.0
+
+
+def test_une_rupture_du_31_decembre_2026_garde_les_anciennes_limites():
+    avant = _regime_2027("rupture_conventionnelle", 19000.0, minimum=8000.0, jour=date(2026, 12, 31))
+    assert avant.exoneree_csg == 8000.0 and avant.assiette_csg_seule == 11000.0
+    assert not avant.limite_unique
+
+
+@patch(_ICCP, return_value={"montant": 0.0, "description": "ICCP", "details": {}})
+def test_le_dossier_d_une_rupture_de_2027_prend_la_limite_unique(_iccp):
+    depart = _rupture(exit_request_date="2026-12-15", last_working_day="2027-01-31")
+    dossier = calculer_indemnites_sortie(_salarie(), depart, _base_n_1())
+    regime = dossier["indemnite_rupture_conventionnelle"]["regime_social"]
+    assert regime["limite_unique"] is True
+    assert regime["pass_annuel"] == PASS_2027
+    assert regime["exoneree_csg"] == regime["exoneree_cotisations"] == 15000.0
+    assert regime["assiette_csg_seule"] == 0.0
+    # La rémunération de 2026 ne compte plus : ni lue, ni réclamée.
+    assert regime["remuneration_annuelle_n_1"] is None
+    assert not regime.get("alertes")
+
+
+@patch(_ICCP, return_value={"montant": 0.0, "description": "ICCP", "details": {}})
+def test_un_licenciement_de_2027_au_dela_du_plafond_rappelle_l_exception_des_plans_sociaux(_iccp):
+    salarie = {**_salarie(), "hire_date": "1990-01-01", "salaire_de_base": {"valeur": 9000.0}}
+    depart = {
+        "id": "exit-2", "exit_type": "licenciement", "exit_request_date": "2026-12-15",
+        "last_working_day": "2027-01-31", "notice_period_days": 0,
+        "notice_indemnity_type": "not_applicable",
+    }
+    regime = calculer_indemnites_sortie(salarie, depart, _base_n_1())["indemnite_licenciement"]["regime_social"]
+    assert regime["soumise_cotisations"] == round(regime["montant"] - PASS_2027, 2) > 0
+    assert any("plan de sauvegarde de l'emploi" in a for a in regime["alertes"])

@@ -408,6 +408,10 @@ def baremes_de_l_annee(baremes: Dict[str, Any], annee: int) -> Dict[str, Any]:
     if fige:
         relus = assembler_baremes(fige, baremes.get("conventions_collectives"))
         baremes = {**baremes, **{cle: relus[cle] for cle in fige if cle in relus}}
+        if "pas" in fige:
+            # La grille figée va avec ses dates : avec celles de l'année suivante, chaque
+            # bulletin au taux non personnalisé portait l'alerte « grille sans date ».
+            baremes["pas_historique"] = relus["pas_historique"]
     pss = plafonds_ss_de_l_annee(baremes.get("pss"), annee)
     if pss is not baremes.get("pss"):
         baremes = {**baremes, "pss": pss}

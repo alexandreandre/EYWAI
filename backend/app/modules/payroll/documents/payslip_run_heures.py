@@ -171,7 +171,7 @@ def _appliquer_maintien_arret_maladie(
     - Maintien employeur (complément soumis cotisations) : ajouté au brut
       cotisable (ligne de gain) -> cotisations et RGDU recalculées sur ce brut.
     - IJSS subrogées : ajoutées au net imposable (revenu de remplacement) avec
-      leur CSG/CRDS (taux dans payroll_config.maladie.csg_ijss).
+      leur CSG/CRDS (taux de l'année, `engine.csg_revenus_remplacement`).
 
     Retourne (lignes_csg_ijss, ijss_imposables, brut_modifie).
     """
@@ -220,7 +220,9 @@ def _appliquer_maintien_arret_maladie(
     )
     if subrogation and ijss_theorique > 0 and not ijss_hors_bulletin and not est_maternite:
         cfg_maladie = (contexte.baremes.get("maladie", {}) or {})
-        lignes_csg_ijss, _, _ = compute_ijss_csg_lines(ijss_theorique, cfg_maladie)
+        lignes_csg_ijss, _, _ = compute_ijss_csg_lines(
+            ijss_theorique, cfg_maladie, annee=getattr(contexte, "year", None)
+        )
         base = round(ijss_theorique, 2)
         # IJSS = revenu de remplacement : imposable et ajouté au net à payer
         # (avance employeur), non soumis aux cotisations sociales.
@@ -1059,6 +1061,7 @@ def run_payslip_generation_heures(
                 libelle=str(libelle),
                 montant=montant,
                 baremes_maladie=contexte.baremes.get("maladie"),
+                annee=year,
             )
             if rappel_ijss_net:
                 # La saisie négative continue son parcours normal afin de
@@ -1136,6 +1139,7 @@ def run_payslip_generation_heures(
                     smic_horaire=contexte.smic_horaire,
                     heures_mensuelles=heures_mensuelles_ppv,
                     annee=year,
+                    mois=month,
                 )
                 primes_non_soumises.extend(rangee.non_soumises)
                 primes_soumises_impot.extend(rangee.soumises_impot)
@@ -1611,6 +1615,7 @@ def run_payslip_generation_heures(
         salaire_brut=salaire_brut_calcule,
         total_salarial=total_salarial_du_salaire,
         smic_horaire=contexte.smic_horaire,
+        annee=year,
     )
     if lignes_csg_ap:
         lignes_cotisations.extend(lignes_csg_ap)

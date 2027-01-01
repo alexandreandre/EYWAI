@@ -4,22 +4,29 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
 
+from .csg_revenus_remplacement import taux_csg_des_ij
+
 
 def compute_ijss_csg_lines(
-    ijss_brut: float, baremes_maladie: Dict[str, Any] | None
+    ijss_brut: float,
+    baremes_maladie: Dict[str, Any] | None,
+    *,
+    annee: int | None,
+    maternite: bool = False,
 ) -> Tuple[List[Dict[str, Any]], float, float]:
     """
     Retourne (lignes_csg_ijss, total_csg, net_ijss_apres_csg).
 
-    Le net IJSS = brut - CSG/CRDS salariales sur IJSS.
+    Le net IJSS = brut - CSG/CRDS salariales sur IJSS. `annee` : celle du
+    bulletin, dont dépend le taux (`csg_revenus_remplacement`).
     """
     base = round(float(ijss_brut or 0), 2)
     if base <= 0:
         return [], 0.0, 0.0
 
-    cfg_csg = (baremes_maladie or {}).get("csg_ijss", {}) or {}
-    taux_deductible = float(cfg_csg.get("taux_deductible", 0.038))
-    taux_non_deductible = float(cfg_csg.get("taux_non_deductible", 0.029))
+    taux_deductible, taux_non_deductible = taux_csg_des_ij(
+        baremes_maladie, annee, maternite=maternite
+    )
     csg_deductible = round(base * taux_deductible, 2)
     csg_non_deductible = round(base * taux_non_deductible, 2)
     total_csg = round(csg_deductible + csg_non_deductible, 2)
@@ -57,6 +64,7 @@ def build_rappel_ijss_net_prime(
     libelle: str,
     montant: float,
     baremes_maladie: Dict[str, Any] | None,
+    annee: int | None,
 ) -> Dict[str, Any] | None:
     """Construit la contrepartie nette d'un rappel d'IJSS déduit du brut.
 
@@ -71,7 +79,12 @@ def build_rappel_ijss_net_prime(
     if amount >= 0 or "rappel" not in label or "ijss" not in label:
         return None
 
-    _, _, net_ijss = compute_ijss_csg_lines(abs(amount), baremes_maladie)
+    _, _, net_ijss = compute_ijss_csg_lines(
+        abs(amount),
+        baremes_maladie,
+        annee=annee,
+        maternite=any(mot in label for mot in ("matern", "patern", "adoption")),
+    )
     if net_ijss <= 0:
         return None
     return {

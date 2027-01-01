@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from .csg_revenus_remplacement import taux_csg_de_l_activite_partielle
+
 
 def heures_et_taux(montant: float, heures: float) -> Dict[str, float]:
     """Colonnes « base » et « taux » d'une ligne d'activité partielle.
@@ -83,14 +85,13 @@ def ligne_d_indemnite(libelle: object, montant: float) -> dict[str, object] | No
 
 # CSG/CRDS de l'indemnité légale (Urssaf, « Activité partielle », publié le
 # 25/03/2026) : revenu de remplacement exclu des cotisations, soumis à la CSG
-# au seul taux de 6,20 % (dont 3,80 % déductible, service-public F2971) et à la
-# CRDS de 0,50 %, après un abattement de 1,75 %. Le prélèvement est écrêté
+# au seul taux de 6,20 % (dont 3,80 % déductible, service-public F2971 ; 9,20 %
+# dont 6,80 % depuis 2027, voir `csg_revenus_remplacement`) et à la CRDS de
+# 0,50 %, après un abattement de 1,75 %. Le prélèvement est écrêté
 # pour ne pas faire descendre l'indemnité nette, cumulée avec le salaire net,
 # sous le Smic brut d'un temps plein ; il se précompte dans l'ordre CSG
 # déductible, CSG non déductible, CRDS. Les bulletins Quadra de LEWIS (juin
 # 2026) font de même : 3,80 % et 2,90 % sur 98,25 %, annulés à 100 % sous le Smic.
-TAUX_CSG_DEDUCTIBLE = 0.038
-TAUX_CSG_CRDS_NON_DEDUCTIBLE = 0.029
 ASSIETTE_APRES_ABATTEMENT = 0.9825
 HEURES_SMIC_TEMPS_PLEIN = 35 * 52 / 12
 
@@ -101,6 +102,7 @@ def lignes_csg_de_l_indemnite(
     salaire_brut: float,
     total_salarial: float,
     smic_horaire: float,
+    annee: int | None,
 ) -> list[dict[str, object]]:
     """Les lignes de CSG/CRDS des indemnités d'activité partielle du mois.
 
@@ -112,8 +114,9 @@ def lignes_csg_de_l_indemnite(
     if indemnite <= 0:
         return []
     base = round(indemnite * ASSIETTE_APRES_ABATTEMENT, 2)
-    deductible = round(base * TAUX_CSG_DEDUCTIBLE, 2)
-    non_deductible = round(base * TAUX_CSG_CRDS_NON_DEDUCTIBLE, 2)
+    taux_deductible, taux_non_deductible = taux_csg_de_l_activite_partielle(annee)
+    deductible = round(base * taux_deductible, 2)
+    non_deductible = round(base * taux_non_deductible, 2)
     smic_mensuel = float(smic_horaire or 0.0) * HEURES_SMIC_TEMPS_PLEIN
     marge = round(float(salaire_brut) - float(total_salarial) + indemnite - smic_mensuel, 2)
     if smic_mensuel > 0:
@@ -122,10 +125,10 @@ def lignes_csg_de_l_indemnite(
         non_deductible = min(non_deductible, round(disponible - deductible, 2))
     lignes: list[dict[str, object]] = []
     for libelle, taux, montant in (
-        ("CSG déductible activité partielle", TAUX_CSG_DEDUCTIBLE, deductible),
+        ("CSG déductible activité partielle", taux_deductible, deductible),
         (
             "CSG/CRDS non déductible activité partielle",
-            TAUX_CSG_CRDS_NON_DEDUCTIBLE,
+            taux_non_deductible,
             non_deductible,
         ),
     ):
