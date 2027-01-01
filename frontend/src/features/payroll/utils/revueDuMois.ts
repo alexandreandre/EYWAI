@@ -23,6 +23,8 @@ export type BulletinPourRevue = {
   salaire_brut?: number | null;
   net_a_payer?: number | null;
   heures_sup?: number | null;
+  /** Frais professionnels remboursés, compris dans le net. */
+  frais_professionnels?: number | null;
   status?: string | null;
   origine?: string | null;
   a_recalculer?: boolean | null;
@@ -117,6 +119,12 @@ function ecartPct(apres: number | null, avant: number | null): number | null {
   return ((apres - avant) / Math.abs(avant)) * 100;
 }
 
+/** Le net sans les remboursements de frais : ils le font bouger sans que rien ne soit faux. */
+function netHorsFrais(bulletin: BulletinPourRevue | undefined): number | null {
+  const net = nombre(bulletin?.net_a_payer);
+  return net === null ? null : net - (nombre(bulletin?.frais_professionnels) ?? 0);
+}
+
 /** Le mois de l'entrée, quand elle a lieu après le 1er : quelques jours de paie seulement. */
 export function entreEnCoursDeMois(
   hireDate: string | null | undefined,
@@ -137,6 +145,9 @@ export function ecartAvecMoisPrecedent(
   const netPct = options.precedentIncomplet
     ? null
     : ecartPct(nombre(courant.net_a_payer), nombre(precedent?.net_a_payer));
+  // L'écart affiché est celui du net versé ; il se juge hors frais, comme R03.
+  const netJuge = netPct === null ? null : ecartPct(netHorsFrais(courant), netHorsFrais(precedent));
+  const avecFrais = Boolean(nombre(courant.frais_professionnels) || nombre(precedent?.frais_professionnels));
   const heuresSup = nombre(courant.heures_sup) ?? 0;
   // Un écart que la RH a acquitté ou ignoré (R03 : net, R09 : heures sup) est
   // une décision prise : il ne met plus le bulletin « à revoir ».
@@ -146,15 +157,15 @@ export function ecartAvecMoisPrecedent(
   // cinq bulletins d'octobre étaient bons, seuls deux pouvaient être validés).
   const precedentRepris = precedent ? estBulletinImporte(precedent) : false;
   const netFort =
-    netPct !== null &&
-    Math.abs(netPct) - SEUIL_ECART_NET_PCT > TOLERANCE &&
+    netJuge !== null &&
+    Math.abs(netJuge) - SEUIL_ECART_NET_PCT > TOLERANCE &&
     !acquittees.includes('R03') &&
     !precedentRepris;
   const heuresFortes = heuresSup - SEUIL_HEURES_SUP > TOLERANCE && !acquittees.includes('R09');
   const raisons: string[] = [];
   const raisonNet =
-    netFort && netPct !== null
-      ? `Net ${pourcentage(netPct)} sur ${libelleMoisPrecedent(courant.year, courant.month)}`
+    netFort && netJuge !== null
+      ? `Net ${avecFrais ? 'hors frais ' : ''}${pourcentage(netJuge)} sur ${libelleMoisPrecedent(courant.year, courant.month)}`
       : null;
   if (raisonNet) raisons.push(raisonNet);
   if (heuresFortes) raisons.push(`${heures(heuresSup)} h sup.`);

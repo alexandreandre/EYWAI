@@ -180,6 +180,8 @@ export interface PayslipInfo {
   a_verifier?: boolean | null;
   salaire_brut?: number | null;
   heures_sup?: number | null;
+  /** Frais professionnels remboursés, compris dans le net. */
+  frais_professionnels?: number | null;
   /** « valide » une fois validé par la RH ; « brouillon » ou absent sinon. */
   status?: 'brouillon' | 'valide' | string | null;
   /** Corrections faites à la main qui ne trouvent plus leur ligne : le bulletin ne peut pas être validé. */

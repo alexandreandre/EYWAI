@@ -71,6 +71,26 @@ describe('ecartAvecMoisPrecedent — l’écart se lit dans la liste, sans ouvri
     expect(ecart.raison).toBe('Net -20 % sur août');
   });
 
+  it('des frais remboursés font bouger le net versé, pas le jugement', () => {
+    const avecFrais = bulletin({ net_a_payer: 2100, frais_professionnels: 600 });
+    const ecart = ecartAvecMoisPrecedent(avecFrais, AOUT);
+    expect(ecart.netPct).toBeCloseTo(40, 5);
+    expect(ecart.fort).toBe(false);
+    expect(ecart.raison).toBeNull();
+    // Le mois d'après, sans frais : la baisse du net versé n'est pas une alerte non plus.
+    expect(ecartAvecMoisPrecedent(AOUT, avecFrais).fort).toBe(false);
+  });
+
+  it('un vrai écart caché derrière des frais reste signalé', () => {
+    const ecart = ecartAvecMoisPrecedent(
+      bulletin({ net_a_payer: 1500, frais_professionnels: 300 }),
+      AOUT,
+    );
+    expect(ecart.netPct).toBeCloseTo(0, 5);
+    expect(ecart.fort).toBe(true);
+    expect(ecart.raison).toBe('Net hors frais -20 % sur août');
+  });
+
   it('plus de 20 h sup : fort, même sans écart de net', () => {
     const ecart = ecartAvecMoisPrecedent(bulletin({ heures_sup: SEUIL_HEURES_SUP + 2 }), AOUT);
     expect(ecart.fort).toBe(true);

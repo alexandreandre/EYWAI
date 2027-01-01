@@ -24,6 +24,7 @@ from app.modules.payroll.engine.corrections_manuelles import (
     regularisations_du_bulletin,
     regularisations_heures_du_bulletin,
 )
+from app.modules.payroll.engine.frais_professionnels import frais_du_bulletin
 from app.modules.payslips.domain.anomalies_bulletin import alertes_critiques_du_moteur
 
 
@@ -88,6 +89,7 @@ def payslip_list_meta(payslip_data: Any) -> dict[str, Any]:
         "net_a_payer": None,
         "salaire_brut": None,
         "heures_sup": None,
+        "frais_professionnels": 0.0,
         "empreinte_entrees": None,
         "empreinte_cumuls_precedents": None,
         "empreinte_complementaire": None,
@@ -130,6 +132,8 @@ def payslip_list_meta(payslip_data: Any) -> dict[str, Any]:
         "net_a_payer": montants["net_a_payer"],
         "salaire_brut": montants["salaire_brut"],
         "heures_sup": montants["heures_sup"],
+        # Compris dans le net : l'écart avec le mois d'avant se juge sans eux (R03).
+        "frais_professionnels": frais_du_bulletin(payslip_data),
         "empreinte_entrees": empreinte_stockee(payslip_data),
         "empreinte_cumuls_precedents": empreinte_cumuls_stockee(payslip_data),
         "empreinte_complementaire": empreinte_complementaire_stockee(payslip_data),

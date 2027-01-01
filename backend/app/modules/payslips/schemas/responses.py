@@ -50,6 +50,8 @@ class PayslipInfo(BaseModel):
     a_verifier: bool | None = None
     salaire_brut: float | None = None
     heures_sup: float | None = None
+    #: Frais professionnels remboursés, compris dans le net.
+    frais_professionnels: float = 0.0
     #: « valide » ou « brouillon » ; la paie du mois montre « Validé » sur la ligne.
     status: str | None = None
     manually_edited: bool = False

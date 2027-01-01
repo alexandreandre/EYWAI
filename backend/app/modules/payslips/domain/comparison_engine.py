@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List, Literal, Optional
 
+from app.modules.payroll.engine.frais_professionnels import frais_du_bulletin
 from app.shared.domain.pluriel import accord, pluriel
 
 _NOMS_DES_MOIS = (
@@ -220,6 +221,7 @@ def _extract_values(bulletin: Dict[str, Any]) -> Dict[str, float]:
         "heures_travaillees": _heures_travaillees(bulletin.get("calcul_du_brut")),
         "heures_supp": _heures_sup(bulletin),
         "acompte_verse": _to_float(sn.get("acompte_verse")),
+        "frais": frais_du_bulletin(bulletin),
     }
 
 
@@ -353,7 +355,14 @@ def compute_comparison(
 
     if v1 is not None:
         d_brut = abs(_pct_change(v1["salaire_brut"], vn["salaire_brut"]))
-        d_net = abs(_pct_change(v1["net_a_payer"], vn["net_a_payer"]))
+        # Un remboursement de frais n'est pas du salaire : il fait bouger le net
+        # sans que rien ne soit faux (MAJI, novembre : quatre bulletins bloqués
+        # par leurs seules notes de frais).
+        frais = bool(vn["frais"] or v1["frais"])
+        net_n = round(vn["net_a_payer"] - vn["frais"], 2)
+        net_n1 = round(v1["net_a_payer"] - v1["frais"], 2)
+        le_net = "Le net à payer hors frais professionnels" if frais else "Le net à payer"
+        d_net = abs(_pct_change(net_n1, net_n))
         d_cot = abs(_pct_change(v1["total_cotisations_salariales"], vn["total_cotisations_salariales"]))
         if ctx.get("mois_precedent_incomplet"):
             # Entré en cours de mois : quelques jours contre un mois plein. L'écart
@@ -406,7 +415,7 @@ def compute_comparison(
                     rule_id="R03",
                     level="AVERTISSEMENT" if repris else "CRITIQUE",
                     message=(
-                        f"Le net à payer a varié de {_pct_fr(d_net)} "
+                        f"{le_net} a varié de {_pct_fr(d_net)} "
                         + (
                             # Le mois repris est exclu : on compare au dernier
                             # mois calculé par Martine, plus ancien (Zone 404, 20/11).
@@ -419,8 +428,8 @@ def compute_comparison(
                         )
                     ),
                     field="net_a_payer",
-                    value_n=vn["net_a_payer"],
-                    value_n1=v1["net_a_payer"],
+                    value_n=net_n,
+                    value_n1=net_n1,
                     delta_pct=d_net,
                 )
             )
@@ -430,12 +439,12 @@ def compute_comparison(
                     rule_id="R04",
                     level="AVERTISSEMENT",
                     message=(
-                        f"Le net à payer a varié de {_pct_fr(d_net)} "
+                        f"{le_net} a varié de {_pct_fr(d_net)} "
                         "(seuil d'avertissement 5–10 %)."
                     ),
                     field="net_a_payer",
-                    value_n=vn["net_a_payer"],
-                    value_n1=v1["net_a_payer"],
+                    value_n=net_n,
+                    value_n1=net_n1,
                     delta_pct=d_net,
                 )
             )

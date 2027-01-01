@@ -30,6 +30,21 @@ def est_un_frais_professionnel(ligne: Mapping[str, Any]) -> bool:
     return bool(ligne.get(CLE_FRAIS_PROFESSIONNELS))
 
 
+def frais_du_bulletin(payslip_data: Any) -> float:
+    """Les frais professionnels remboursés par ce bulletin, compris dans son net."""
+    lignes = payslip_data.get("primes_non_soumises") if isinstance(payslip_data, Mapping) else None
+    if not isinstance(lignes, list):
+        return 0.0
+    return round(
+        sum(
+            float(ligne.get("montant") or 0.0)
+            for ligne in lignes
+            if isinstance(ligne, Mapping) and est_un_frais_professionnel(ligne)
+        ),
+        2,
+    )
+
+
 def libelle_de_note_de_frais(type_de_frais: Any, jour: Any) -> str:
     """« Note de frais : restaurant du 07/10/2026 », « Note de frais : indemnités
     kilométriques du 08/10/2026 » : une seule famille de libellés. Les indemnités
