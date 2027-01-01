@@ -18,6 +18,7 @@ from app.modules.dsn_export.application.builder import (
     build_parsed_dsn_from_payroll,
     taux_pas_sans_identifiant,
 )
+from app.modules.dsn_export.domain.avis_lisibles import avis_lisibles
 from app.modules.dsn_export.domain.changement_pcs import avis_changements_pcs
 from app.modules.pcs_ese.infrastructure.transmissions import periodes_deposees
 from app.modules.dsn_export.domain.affiliations import Collegue, deduire_affiliations
@@ -860,6 +861,60 @@ def check_dsn_data(
     return anomalies, warnings
 
 
+def _controle_du_fichier(
+    company_id: str,
+    company_data: Dict[str, Any],
+    bulletins: List[Dict[str, Any]],
+    employees_data: List[Dict[str, Any]],
+    period: str,
+    dsn_type: str,
+    *,
+    essai: bool,
+    deposees: set,
+) -> Tuple[List[str], Optional[str]]:
+    """(avertissements, refus) de la fabrication du fichier, sans le rendre ni
+    l'écrire : ce que la génération savait et ne disait à personne (salarié écarté,
+    motif de sortie à choisir, mutuelle sans contrat).
+
+    Les versements du trimestre demandent de relire deux mois de paie : ici, on
+    regarde seulement s'ils pourront se calculer, leurs montants ne changent rien
+    aux avertissements.
+    """
+    noms: Dict[str, str] = {}
+    for declare in bulletins:
+        salarie = declare["employee"]
+        nir = str(salarie.get("nir") or "")[:13]
+        if nir:
+            noms[nir] = f"{salarie.get('first_name', '')} {salarie.get('last_name', '')}".strip()
+    try:
+        fichier, avis = build_parsed_dsn_from_payroll(
+            company_data,
+            employees_data,
+            period,
+            dsn_type=dsn_type,
+            essai=essai_impose(company_data, essai),
+            file_name="apercu.dsn",
+            settings=settings_repository.charger(company_id),
+            cotisations_complementaires_avant=(
+                {} if _trimestre_connu(company_id, period) else None
+            ),
+            periodes_declarees=deposees,
+            norme=norme_de_la_periode(period),
+        )
+        relu = parse_dsn_content(encode_dsn_bytes(fichier), file_name="apercu.dsn")
+        refus = [
+            a["message"]
+            for a in validate_parsed_dsn(ParsedDsnSet(files=[relu], warnings=[]))
+            if a.get("severity") == "blocking"
+        ]
+    except ValueError as exc:
+        return [], " ; ".join(avis_lisibles([str(exc)], noms)) or str(exc)
+    except Exception:
+        logger.exception("Aperçu DSN : contrôle du fichier impossible")
+        return ["Le contrôle complet du fichier n'a pas pu se faire : relancez l'aperçu."], None
+    return avis_lisibles(avis, noms), " ; ".join(refus) or None
+
+
 def preview_dsn(
     company_id: str,
     period: str,
@@ -923,6 +978,29 @@ def preview_dsn(
             *warnings,
             *avis_des_regularisations(nom_salarie, emp_data.get("payslip_data"), period),
         ]
+    if employees_data:
+        avis_fichier, refus_fichier = _controle_du_fichier(
+            company_id,
+            company_data,
+            bulletins_declares,
+            employees_data,
+            period,
+            dsn_type,
+            essai=essai,
+            deposees=deposees,
+        )
+        warnings = [*warnings, *avis_fichier]
+        if refus_fichier and not any(a.get("severity") == "blocking" for a in anomalies):
+            # La génération s'arrêterait là, sans que l'aperçu l'ait annoncé.
+            anomalies.append(
+                {
+                    "type": "error",
+                    "message": f"La DSN ne peut pas être générée : {refus_fichier}",
+                    "severity": "blocking",
+                    "employee_id": None,
+                    "employee_name": None,
+                }
+            )
     for emp_data in bulletins_declares:
         employee = emp_data["employee"]
         cotisations_detail = emp_data.get("cotisations_detail", [])
@@ -1023,6 +1101,17 @@ def preview_dsn(
         "can_generate": len([a for a in anomalies if a.get("severity") == "blocking"])
         == 0,
     }
+
+
+def _trimestre_connu(company_id: str, period: str) -> bool:
+    """Les mois d'avant du trimestre ont-ils été payés par Martine ? Faux hors fin
+    de trimestre, comme ``cotisations_complementaires_avant``."""
+    if not est_fin_de_trimestre(period):
+        return False
+    bascule = lire_bascule(company_id)
+    return bascule is None or not any(
+        bascule.couvre(*map(int, mois.split("-"))) for mois in mois_precedents_du_trimestre(period)
+    )
 
 
 def cotisations_complementaires_avant(

@@ -1158,8 +1158,8 @@ def build_individu_from_payroll(
         )
     if affiliations_psc and employee.get("affiliations_psc_deduites"):
         warnings.append(
-            f"Affiliations prévoyance / santé (bloc 70) du NIR {nir_dsn} déduites de "
-            "ses collègues de même statut et même situation face à la mutuelle : "
+            f"Affiliations prévoyance / santé (bloc 70) du NIR {nir_dsn} déduites des "
+            "collègues de même statut et même situation face à la mutuelle : "
             "à confirmer auprès de l'organisme"
         )
     if not affiliations_psc and any(
@@ -1252,7 +1252,7 @@ def build_individu_from_payroll(
         if debut_mois
         else (None, [])
     )
-    warnings.extend(avertissements_fin)
+    warnings.extend(f"NIR {nir_dsn} : {a}" for a in avertissements_fin)
     indemnites = indemnites_de_rupture(payslip_data, sortie=bool(bloc_62))
     indemnites_dans_le_brut = round(sum(m for _, m, dans in indemnites if dans), 2)
     duree_hebdo = employee.get("duree_hebdomadaire")
@@ -1320,6 +1320,10 @@ def build_individu_from_payroll(
     )
     if not pas_type:
         pas_type = "01" if pas_identifiant else "13"
+    if pas_type == "01" and _pas_a_la_grille(payslip_data):
+        # Dernier taux reçu de plus de deux mois : le bulletin a pris la grille. Le
+        # déclarer « transmis par la DGFiP » avec l'ancien identifiant serait faux.
+        pas_type, pas_identifiant = "13", ""
     if pas_type == "01" and not pas_identifiant:
         # CCH-11 de 50.008 (CT 2026.1, p. 244) : le type 01 exige l'identifiant du
         # CRM. Une saisie manuelle n'en a pas : barème, comme le cabinet pour ces cas.
@@ -2054,7 +2058,7 @@ def build_parsed_dsn_from_payroll(
             etab.individus.append(ind)
         except DsnBuildError as exc:
             # Erreurs bloquantes individuelles (NIR, embauche…) : skip + warning
-            warnings.append(str(exc))
+            warnings.append(f"Salarié absent de la DSN : {exc}")
             refus.append(str(exc))
             continue
 
