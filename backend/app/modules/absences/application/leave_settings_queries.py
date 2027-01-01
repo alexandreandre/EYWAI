@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import date
 from typing import Any
 
 from app.core.database import supabase
 from app.modules.absences.application.balance_display import balances_to_api_list
 from app.modules.absences.domain.leave_policy import LeavePolicySettings
-from app.modules.absences.domain.report_rtt import report_a_refaire, report_ecrit
+from app.modules.absences.domain.recap_conges import STATUTS_PRESENTS
+from app.modules.absences.domain.report_rtt import a_cloturer, report_ecrit
 from app.modules.absences.domain.rules import (
     compute_absence_balances,
     count_absence_days_taken,
@@ -157,6 +159,8 @@ def get_leave_balances_overview(
 ) -> LeaveBalancesOverviewResponse:
     ref_year = year or date.today().year
     today = date.today()
+    # Une année finie se lit à son 31 décembre, avec son droit et ses jours pris.
+    jour = min(today, date(ref_year, 12, 31))
     policy = get_leave_policy(company_id)
     cp_seniority = get_cp_seniority_settings(company_id)
 
@@ -188,12 +192,12 @@ def get_leave_balances_overview(
         soldes = compute_absence_balances(
             hire_date,
             emp_validated,
-            today,
+            jour,
             repos_acquis=repos.get(eid, 0.0),
             rtt_annual_base=rtt_annuels_du_salarie(
                 eid,
                 company_id,
-                today.year,
+                jour.year,
                 policy,
                 observed_holiday_ids=observed,
                 employee_ctx=ctx,
@@ -240,7 +244,8 @@ def get_rtt_year_end_overview(
     policy = get_leave_policy(company_id)
     reminder = should_show_rtt_year_end_reminder(today, policy)
 
-    employees = _list_active_employees(company_id)
+    # Un salarié dont le départ est saisi est encore là : ses RTT aussi.
+    employees = _list_active_employees(company_id, STATUTS_PRESENTS)
     employee_ids = [str(e["id"]) for e in employees]
     hire_dates = get_employees_hire_dates_batch(employee_ids)
     validated = absence_repository.list_validated_for_employees(employee_ids)
@@ -279,19 +284,19 @@ def get_rtt_year_end_overview(
             ),
         )
         suivante = suivantes.get(eid)
-        reporte = report_ecrit(suivante.note, ref_year) if suivante else None
-        a_refaire = report_a_refaire(reporte, float(status["remaining"]))
-        if float(status["remaining"]) <= 0 and not status["already_closed"] and not a_refaire:
+        report = report_ecrit(suivante.note, ref_year) if suivante else None
+        restants, a_faire = a_cloturer(status, report)
+        if restants <= 0 and not status["already_closed"] and not a_faire:
             continue
         items.append(
             RttYearEndOverviewItem(
                 employee_id=eid,
                 first_name=emp.get("first_name") or "",
                 last_name=emp.get("last_name") or "",
-                rtt_remaining=float(status["remaining"]),
+                rtt_remaining=restants,
                 already_closed=bool(status["already_closed"]),
-                closure_required=bool(status["closure_required"]) or a_refaire,
-                rtt_reporte=reporte,
+                closure_required=a_faire,
+                rtt_reporte=report.jours if report else None,
             )
         )
 
@@ -327,7 +332,9 @@ def compute_balances_for_employee(
     return balances_to_api_list(soldes, policy=policy, cp_seniority=cp_seniority)
 
 
-def _list_active_employees(company_id: str) -> list[dict[str, Any]]:
+def _list_active_employees(
+    company_id: str, statuts: Collection[str] = ("actif", "active", "en_onboarding")
+) -> list[dict[str, Any]]:
     select_fields = (
         f"{employee_cp_seniority_select(include_id=True, include_status=True)}, email"
     )
@@ -335,7 +342,7 @@ def _list_active_employees(company_id: str) -> list[dict[str, Any]]:
         supabase.table("employees")
         .select(select_fields)
         .eq("company_id", company_id)
-        .in_("employment_status", ["actif", "active", "en_onboarding"])
+        .in_("employment_status", sorted(statuts))
         .execute()
     )
     return resp.data or []

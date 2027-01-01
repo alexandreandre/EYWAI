@@ -89,7 +89,7 @@ class LeaveAdjustmentImportRow(BaseModel):
     last_name: Optional[str] = None
     cp_n1_solde: float = 0.0
     cp_n_solde: float = 0.0
-    rtt_solde: float = 0.0
+    rtt_solde: Optional[float] = None  # absent : les RTT ne bougent pas
     jtc_solde: float = 0.0
     year: int
 

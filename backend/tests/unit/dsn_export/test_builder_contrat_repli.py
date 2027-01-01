@@ -216,6 +216,12 @@ def test_un_bulletin_d_avant_la_marque_se_juge_sur_la_periode_du_taux():
     assert _type_de_taux(impot, "2026-10") == ("01", "434000000")
 
 
+def test_le_bulletin_qui_dit_avoir_pris_le_taux_personnel_est_cru():
+    """Octobre refait en janvier avec le taux de décembre : pas la grille."""
+    impot = {"base": 2000.0, "taux": 2.9, "montant": 58.0, "grille": False}
+    assert _type_de_taux(impot, "2026-07") == ("01", "434000000")
+
+
 def test_le_dispositif_d_apprentissage_suit_l_effectif_saisi_pour_l_annee():
     """25 comptes dans Martine, mais 5 salariés en moyenne l'an passé : 64."""
     apprenti = {

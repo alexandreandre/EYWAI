@@ -24,8 +24,9 @@ from app.modules.absences.domain.rules import (
 )
 from app.modules.absences.domain.jtc import calculate_acquired_jtc
 from app.modules.absences.domain.report_rtt import (
+    ReportRtt,
+    a_cloturer,
     note_avec_report,
-    report_a_refaire,
     report_ecrit,
 )
 from app.modules.absences.domain.leave_policy import (
@@ -315,19 +316,24 @@ def _rtt_sans_ouverture(
     validated: list[dict],
     ref: date,
     policy: LeavePolicySettings,
+    *,
+    perdus: float,
     employee_ctx: EmployeeCpSeniorityContext | None = None,
 ) -> float:
     """Le solde RTT que donnerait le calcul seul, avec le forfait de la fiche.
 
     Le même droit que l'affichage : avec celui de la société, un forfait réduit
     (43 jours) se relisait à 5,87 jours du solde tapé. Non plafonné à zéro : des
-    RTT pris au-delà du droit compteraient deux fois."""
+    RTT pris au-delà du droit compteraient deux fois. `perdus` : les jours dont
+    la perte a été validée pour l'année, que l'affichage retire aussi."""
     rtt = compute_rtt_balance(
         hire_date,
         validated,
         ref,
         policy=policy,
-        adjustment=EmployeeLeaveAdjustment.empty(),
+        adjustment=dataclasses.replace(
+            EmployeeLeaveAdjustment.empty(), rtt_forfeited_days=perdus
+        ),
         employee_ctx=employee_ctx or _contexte_du_salarie(employee_id, company_id),
         rtt_annual_base=_resolve_employee_rtt_base(employee_id, company_id, ref.year, policy),
     )
@@ -361,17 +367,28 @@ def apply_rtt_solde_manual(
 
     validated = absence_repository.list_validated_for_employees([employee_id])
     ref = date(year, 12, 31) if year != date.today().year else date.today()
+    actuel = get_employee_adjustment(employee_id, year)
     rtt_opening = rtt_solde - _rtt_sans_ouverture(
-        company_id, employee_id, hire_date, validated, ref, policy, employee_ctx
+        company_id,
+        employee_id,
+        hire_date,
+        validated,
+        ref,
+        policy,
+        perdus=actuel.rtt_forfeited_days,
+        employee_ctx=employee_ctx,
     )
 
     payload: dict = {"rtt_opening_balance": round(rtt_opening, 2)}
+    # Le solde tapé remplace aussi le report de l'année d'avant : sa trace
+    # partie, rien ne viendra plus le corriger par-dessus.
+    ancienne_note = note_avec_report(actuel.note, year - 1, None)
     if note:
         # Conserve l'éventuel marqueur « Import CP bulletin » en tête (il
         # pilote le mode de calcul CP/RTT du salarié).
-        payload["note"] = _note_conservant_marqueur(
-            "rtt", rtt_solde, note, get_employee_adjustment(employee_id, year).note
-        )
+        payload["note"] = _note_conservant_marqueur("rtt", rtt_solde, note, ancienne_note)
+    elif report_ecrit(actuel.note, year - 1):
+        payload["note"] = ancienne_note
     row = upsert_employee_adjustment(company_id, employee_id, year, payload)
     return EmployeeLeaveAdjustmentResponse(
         employee_id=employee_id,
@@ -559,13 +576,15 @@ def apply_cp_solde_import(
     *,
     cp_n1_solde: float,
     cp_n_solde: float,
-    rtt_solde: float | None = 0.0,
+    rtt_solde: float | None = None,
     month: int | None = None,
     note: str | None = None,
 ) -> None:
     """Convertit des soldes CP/RTT affichés en soldes d'ouverture et upsert.
 
-    `rtt_solde=None` : le compteur RTT n'est pas touché (recalage des seuls CP).
+    `rtt_solde=None` : le compteur RTT n'est pas touché. C'est le cas de l'import
+    d'un bulletin, qui n'apporte que les congés : un zéro d'office y effacerait
+    les RTT des forfaits jours.
     """
     from app.modules.absences.domain.rules import compute_cp_period_balances
     from app.modules.absences.infrastructure.queries import get_employee_hire_date
@@ -606,10 +625,20 @@ def apply_cp_solde_import(
         "cp_opening_reference_date": ref.isoformat(),
     }
     if rtt_solde is not None:
-        calcule = _rtt_sans_ouverture(company_id, employee_id, hire_date, validated, ref, policy)
+        calcule = _rtt_sans_ouverture(
+            company_id,
+            employee_id,
+            hire_date,
+            validated,
+            ref,
+            policy,
+            perdus=get_employee_adjustment(employee_id, year).rtt_forfeited_days,
+        )
         payload["rtt_opening_balance"] = round(rtt_solde - calcule, 2)
     if note:
-        payload["note"] = note
+        # La note importée remplace l'ancienne, sauf la trace d'un report de RTT.
+        report = report_ecrit(get_employee_adjustment(employee_id, year).note, year - 1)
+        payload["note"] = note_avec_report(note, year - 1, report) if report else note
     upsert_employee_adjustment(company_id, employee_id, year, payload)
     # La date de reprise vient de changer : les congés du planning qu'elle
     # absorbe ne doivent plus compter dans le solde affiché relu ci-dessous.
@@ -831,8 +860,8 @@ def close_rtt_year_end(
     n'attend pas de réglage : il s'ajoute à l'ouverture de l'année suivante, où
     il reste corrigeable à la main, et ne change pas le bulletin de décembre.
 
-    Un report qui ne vaut plus ce qui reste (RTT de décembre saisi ou annulé
-    après lui) se refait : le nouveau remplace l'ancien, sans s'y ajouter."""
+    Après un RTT de décembre saisi ou annulé, le report se refait : le nouveau
+    remplace l'ancien, sans s'y ajouter."""
     if body.reporter and aujourd_hui_local() <= date(body.year, 12, 31):
         raise ValueError(
             f"Le report se fait une fois l'année finie : au 1er janvier {body.year + 1}."
@@ -854,7 +883,7 @@ def close_rtt_year_end(
         validated = absence_repository.list_validated_for_employees([employee_id])
         adj = get_employee_adjustment(employee_id, body.year)
         suivante = get_employee_adjustment(employee_id, body.year + 1)
-        reporte = report_ecrit(suivante.note, body.year)
+        report = report_ecrit(suivante.note, body.year)
         employee_ctx = _contexte_du_salarie(employee_id, company_id)
         status = get_rtt_year_end_status(
             hire_date,
@@ -867,11 +896,8 @@ def close_rtt_year_end(
                 employee_id, company_id, body.year, policy
             ),
         )
-        remaining = float(status["remaining"])
-        if status["already_closed"]:
-            if not report_a_refaire(reporte, remaining):
-                continue
-        elif remaining <= 0 and not reporte:
+        remaining, a_faire = a_cloturer(status, report)
+        if not a_faire:
             continue
         cloture = {
             "rtt_forfeited_at": now,
@@ -881,10 +907,17 @@ def close_rtt_year_end(
         # Le report avant la clôture, la perte avant le retrait du report : coupé
         # entre les deux écritures, l'écran montre encore le salarié à clôturer.
         if body.reporter:
-            _ecrire_le_report(company_id, employee_id, body.year, suivante, reporte, remaining)
+            _ecrire_le_report(
+                company_id,
+                employee_id,
+                body.year,
+                suivante,
+                report,
+                ReportRtt(remaining, float(status["pris"])),
+            )
         upsert_employee_adjustment(company_id, employee_id, body.year, cloture)
-        if reporte and not body.reporter:
-            _ecrire_le_report(company_id, employee_id, body.year, suivante, reporte, 0.0)
+        if report and not body.reporter:
+            _ecrire_le_report(company_id, employee_id, body.year, suivante, report, None)
         closed += 1
         total += remaining
 
@@ -901,11 +934,11 @@ def _ecrire_le_report(
     employee_id: str,
     year: int,
     suivante: EmployeeLeaveAdjustment,
-    deja_reporte: float | None,
-    jours: float,
+    ancien: ReportRtt | None,
+    nouveau: ReportRtt | None,
 ) -> None:
-    """Pose `jours` à l'ouverture de l'année suivante, à la place du report déjà
-    écrit. Le solde et sa trace partent dans la même écriture : la refaire après
+    """Pose le report à l'ouverture de l'année suivante, à la place de celui déjà
+    écrit (None : le retire). Le solde et sa trace partent dans la même écriture : la refaire après
     une réponse perdue redonne le même solde."""
     upsert_employee_adjustment(
         company_id,
@@ -913,9 +946,12 @@ def _ecrire_le_report(
         year + 1,
         {
             "rtt_opening_balance": round(
-                suivante.rtt_opening_balance - (deja_reporte or 0.0) + jours, 2
+                suivante.rtt_opening_balance
+                - (ancien.jours if ancien else 0.0)
+                + (nouveau.jours if nouveau else 0.0),
+                2,
             ),
-            "note": note_avec_report(suivante.note, year, jours),
+            "note": note_avec_report(suivante.note, year, nouveau),
         },
     )
 

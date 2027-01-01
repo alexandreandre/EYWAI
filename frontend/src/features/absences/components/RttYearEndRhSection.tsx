@@ -144,9 +144,9 @@ export function RttYearEndRhSection() {
                       {nomAffiche(emp)}
                       {emp.rtt_reporte ? (
                         <p className="text-xs text-amber-700">
-                          {emp.rtt_reporte.toLocaleString('fr-FR')} j déjà reportés sur {year + 1} : le solde de{' '}
-                          {year} a changé depuis. Cliquez sur « Reporter sur {year + 1} » pour le
-                          mettre à jour, sans compter deux fois.
+                          {emp.rtt_reporte.toLocaleString('fr-FR')} j déjà reportés sur {year + 1}, mais un RTT
+                          de {year} a été saisi ou annulé depuis. « Reporter sur {year + 1} » corrige le
+                          report, sans compter deux fois.
                         </p>
                       ) : null}
                     </TableCell>

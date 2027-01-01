@@ -1618,6 +1618,7 @@ def get_rtt_year_end_status(
     already_closed = adjustment.rtt_forfeited_at is not None
     return {
         "remaining": remaining,
+        "pris": round(float(rtt["pris"]) - float(adjustment.rtt_forfeited_days or 0), 2),
         "forfeited": float(adjustment.rtt_forfeited_days or 0),
         "closure_required": remaining > 0 and not already_closed,
         "already_closed": already_closed,

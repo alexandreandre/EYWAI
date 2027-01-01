@@ -567,6 +567,12 @@ def _ajustements_du_mois(ajustements: Iterable[Mapping[str, Any]], year: int) ->
                 # si). Vidée plutôt qu'ôtée : ôtée, elle périmerait l'empreinte
                 # de tous les bulletins déjà calculés.
                 ligne["rtt_forfeited_at"] = None
+                if row.get("rtt_forfeited_at") and not any(
+                    valeur for cle, valeur in ligne.items() if cle != "year"
+                ):
+                    # Ligne vide, créée par la clôture d'un salarié qui n'en
+                    # avait pas : comme si elle n'existait pas.
+                    continue
             retenues.append(ligne)
     return sorted(retenues, key=_cle_tri)
 

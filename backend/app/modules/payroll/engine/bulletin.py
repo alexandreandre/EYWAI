@@ -818,8 +818,14 @@ def creer_bulletin_final(
             # et le bulletin doit afficher le taux dont vient le montant.
             "taux": resultats_nets.get("taux_pas_applique", 0.0),
             "montant": resultats_nets.get("montant_impot_pas"),
-            # La grille par défaut a servi : la DSN la déclare comme telle (S21.G00.50.007).
-            **({"grille": True} if resultats_nets.get("pas_a_la_grille") else {}),
+            # La grille par défaut a-t-elle servi ? La DSN la déclare comme telle
+            # (S21.G00.50.007). « Non » s'écrit aussi : sans la marque, la DSN
+            # prend le bulletin pour un ancien et juge sur la date du taux.
+            **(
+                {"grille": bool(resultats_nets["pas_a_la_grille"])}
+                if resultats_nets.get("pas_a_la_grille") is not None
+                else {}
+            ),
             # Corrigé à la main : la correction et le taux que Martine avait appliqué.
             **(resultats_nets.get("correction_impot") or {}),
         },

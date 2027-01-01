@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from app.modules.absences.application.leave_settings_queries import (
+    get_leave_balances_overview,
     get_rtt_year_end_overview,
 )
 from app.modules.absences.domain.cp_seniority import CpSenioritySettings
@@ -52,13 +53,13 @@ def test_un_report_qui_ne_vaut_plus_ce_qui_reste_revient_a_cloturer():
     }
     lignes = {
         2026: {"e": EmployeeLeaveAdjustment(rtt_forfeited_at="2027-01-08")},
-        2027: {"e": EmployeeLeaveAdjustment(rtt_opening_balance=13, note="Report des RTT 2026 : 13 j")},
+        2027: {"e": EmployeeLeaveAdjustment(rtt_opening_balance=13, note="Report des RTT 2026 : 13 j (0 pris)")},
     }
 
     def lire(poses):
         with patch(f"{LECTURES}.get_leave_policy", return_value=LeavePolicySettings(rtt_annual_days=13)), patch(
             f"{LECTURES}._list_active_employees", return_value=[salarie]
-        ), patch(f"{LECTURES}.get_employees_hire_dates_batch", return_value={"e": "2020-01-01"}), patch(
+        ) as lister, patch(f"{LECTURES}.get_employees_hire_dates_batch", return_value={"e": "2020-01-01"}), patch(
             f"{LECTURES}.absence_repository"
         ) as absences, patch(
             f"{LECTURES}.get_adjustments_by_employees_year", side_effect=lambda _ids, an: lignes[an]
@@ -67,6 +68,8 @@ def test_un_report_qui_ne_vaut_plus_ce_qui_reste_revient_a_cloturer():
                 {"employee_id": "e", "type": "rtt", "status": "validated", "selected_days": poses}
             ]
             ligne = get_rtt_year_end_overview("c", 2026).employees[0]
+            # Un départ déjà saisi ne fait pas disparaître le salarié de la clôture.
+            assert "en_sortie" in lister.call_args.args[1]
             return ligne.rtt_remaining, ligne.rtt_reporte, ligne.closure_required
 
     assert lire([]) == (13.0, 13.0, False)
@@ -197,3 +200,25 @@ class TestGetRttYearEndOverview:
         assert len(result.employees) == 1
         assert result.employees[0].already_closed is True
         assert result.employees[0].closure_required is False
+
+
+def test_l_ecran_des_soldes_lit_une_annee_finie_a_son_31_decembre():
+    """Le solde tapé pour 2025 se relit tel quel : droit et jours pris de 2025."""
+    salarie = {"id": "e", "first_name": "A", "last_name": "B", "statut": "Cadre", "hire_date": "2020-01-01",
+               "prior_service_months": 0, "specificites_paie": {}}
+    with patch(f"{LECTURES}.get_leave_policy", return_value=LeavePolicySettings(rtt_annual_days=13)), patch(
+        f"{LECTURES}._list_active_employees", return_value=[salarie]
+    ), patch(f"{LECTURES}.get_employees_hire_dates_batch", return_value={"e": "2020-01-01"}), patch(
+        f"{LECTURES}.absence_repository"
+    ) as absences, patch(
+        f"{LECTURES}.get_applicable_adjustments_by_employees",
+        return_value={"e": EmployeeLeaveAdjustment(rtt_opening_balance=-6)},
+    ), patch(f"{LECTURES}.get_repos_credits_by_employee_year", return_value={}), patch(
+        f"{LECTURES}._hours_per_rest_day_overview", return_value=7.0
+    ), patch(f"{LECTURES}.get_cp_seniority_grant", return_value=None), patch(
+        f"{LECTURES}.droit_de_fractionnement_effectif", return_value=None
+    ):
+        absences.list_validated_for_employees.return_value = [
+            {"employee_id": "e", "type": "rtt", "status": "validated", "selected_days": ["2025-03-03", "2025-03-04"]}
+        ]
+        assert get_leave_balances_overview("c", 2025).employees[0].rtt_remaining == 5.0

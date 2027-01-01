@@ -175,7 +175,8 @@ def test_un_salarie_en_mode_fidele_au_bulletin_est_refuse(recalage, monkeypatch)
 # --- La reprise datée, sans RTT ni cache périmé ----------------------------------
 
 
-def _importer(monkeypatch, ecrits, *, affiche=None, avant_lecture=None):
+def _importer(monkeypatch, ecrits, *, affiche=None, avant_lecture=None, note=None):
+    monkeypatch.setattr(cmd, "get_employee_adjustment", lambda e, y: EmployeeLeaveAdjustment(note=note))
     monkeypatch.setattr("app.modules.absences.infrastructure.queries.get_employee_hire_date", lambda e: "2020-01-01")
     monkeypatch.setattr(cmd, "get_leave_policy", lambda c: None)
     monkeypatch.setattr(cmd, "absence_repository", type("R", (), {"list_validated_for_employees": staticmethod(lambda ids: [])}))
@@ -202,6 +203,17 @@ def test_sans_solde_rtt_la_reprise_n_ecrit_pas_le_compteur_rtt(monkeypatch):
     assert ecrits and all("rtt_opening_balance" not in e for e in ecrits)
     assert ecrits[0]["cp_opening_reference_date"] == "2026-09-30"
     assert ecrits[0]["cp_n1_opening_balance"] == 2.0
+
+
+def test_l_import_d_un_bulletin_ne_touche_ni_les_rtt_ni_leur_report(monkeypatch):
+    """Un bulletin n'apporte que les congés : sans solde RTT, rien n'est retiré aux
+    forfaits jours, et la trace du report d'une année close reste."""
+    ecrits: list[dict] = []
+    _importer(monkeypatch, ecrits, note="Ancienne | Report des RTT 2025 : 3 j (10 pris)")
+    cmd.apply_cp_solde_import(SOCIETE, SALARIE, 2026, cp_n1_solde=27.0, cp_n_solde=6.24,
+                              month=9, note="Import CP bulletin 09/2026")
+    assert all("rtt_opening_balance" not in e for e in ecrits)
+    assert ecrits[0]["note"] == "Import CP bulletin 09/2026 | Report des RTT 2025 : 3 j (10 pris)"
 
 
 def test_le_solde_affiche_est_relu_avec_la_nouvelle_date_de_reprise(monkeypatch):

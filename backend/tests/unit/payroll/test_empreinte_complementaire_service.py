@@ -169,6 +169,11 @@ def test_cloturer_les_rtt_de_l_annee_ne_perime_pas_ses_bulletins():
         return empreinte_partie(_du_mois(complements)["conges_ajustements"])
 
     assert conges(avant) == conges(reporte) != conges(perdu)
+    # Ligne vide créée par la clôture : comme si elle n'existait pas.
+    vide = {"id": "a3", "year": 2026, "cp_n1_opening_balance": 0, "rtt_forfeited_days": 0, "note": None,
+            "rtt_forfeited_at": "2027-01-08"}
+    assert conges(replace(COMPLEMENTS, ajustements_conges=[])) == conges(
+        replace(COMPLEMENTS, ajustements_conges=[vide]))
 
 
 def test_un_ajustement_d_une_annee_suivante_ne_compte_pas():

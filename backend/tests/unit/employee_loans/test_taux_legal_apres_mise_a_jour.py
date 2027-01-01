@@ -65,6 +65,13 @@ def test_un_mois_de_2026_refait_garde_le_taux_de_2026():
     assert _taux([V1, V2, FIGE], 2026) == Decimal("0.0275")
 
 
+def test_le_taux_fige_sert_meme_si_le_semestre_actif_n_a_pas_ete_mis_a_jour():
+    """La mise à jour automatique ne change que le taux, pas le semestre."""
+    v2 = {**V2, "config_data": {**V2["config_data"], "semestre": "2026-S2"}}
+    assert _taux([V1, v2, FIGE], 2026) == Decimal("0.0275")
+    assert _taux([V1, v2, FIGE], 2027) == Decimal("0.0333")
+
+
 def test_sans_bareme_fige_le_taux_actif():
     assert _taux([V1, V2], 2026) == Decimal("0.0333")
 

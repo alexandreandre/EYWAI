@@ -543,6 +543,10 @@ def _empreinte(donnees: dict) -> str:
     # « Détail » : aucun montant n'en dépend.
     conges = [{k: v for k, v in l.items() if k != "heures"} for l in donnees.get("details_conges") or []]
     donnees = {**donnees, "details_conges": conges}
+    # La marque « grille » de l'impôt, pour la DSN (01/01/2027) : aucun montant non plus.
+    synthese = donnees["synthese_net"]
+    impot = {k: v for k, v in synthese["impot_prelevement_a_la_source"].items() if k != "grille"}
+    donnees["synthese_net"] = {**synthese, "impot_prelevement_a_la_source": impot}
     return hashlib.sha256(
         json.dumps(donnees, sort_keys=True, ensure_ascii=False, default=str).encode()
     ).hexdigest()

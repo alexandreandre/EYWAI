@@ -50,10 +50,8 @@ def get_legal_interest_rate(annee: Optional[int] = None) -> Decimal:
     `annee` : celle du bulletin. Un mois d'une année passée prend le taux figé
     avec les barèmes de cette année (`scripts/figer_baremes.py`), s'il y est.
     """
-    bareme = _bareme_actif("taux_interet_legal")
-    semestre = str(bareme.get("semestre") or "")[:4]  # « 2027-S1 »
-    if annee is not None and semestre.isdigit() and int(semestre) > annee:
-        bareme = _bareme_actif(f"{PREFIXE_BAREMES_FIGES}{annee}").get("taux_interet_legal") or bareme
+    fige = _bareme_actif(f"{PREFIXE_BAREMES_FIGES}{annee}") if annee is not None else {}
+    bareme = fige.get("taux_interet_legal") or _bareme_actif("taux_interet_legal")
     rate = bareme.get("taux_annuel")
     return DEFAULT_LEGAL_INTEREST_RATE if rate is None else Decimal(str(rate))
 

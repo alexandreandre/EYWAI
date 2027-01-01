@@ -693,8 +693,8 @@ def _pas_a_la_grille(
     """
     synthese = payslip_data.get("synthese_net")
     impot = synthese.get("impot_prelevement_a_la_source") if isinstance(synthese, dict) else None
-    if isinstance(impot, dict) and impot.get("grille") is True:
-        return True
+    if isinstance(impot, dict) and impot.get("grille") is not None:
+        return impot["grille"] is True
     return taux_personnalise_perime(
         {"type_taux": employee.get("pas_type_taux"), "periode": employee.get("pas_periode_taux")},
         period,
