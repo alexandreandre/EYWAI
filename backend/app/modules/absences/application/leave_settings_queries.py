@@ -8,6 +8,7 @@ from typing import Any
 from app.core.database import supabase
 from app.modules.absences.application.balance_display import balances_to_api_list
 from app.modules.absences.domain.leave_policy import LeavePolicySettings
+from app.modules.absences.domain.report_rtt import report_a_refaire, report_ecrit
 from app.modules.absences.domain.rules import (
     compute_absence_balances,
     count_absence_days_taken,
@@ -244,6 +245,7 @@ def get_rtt_year_end_overview(
     hire_dates = get_employees_hire_dates_batch(employee_ids)
     validated = absence_repository.list_validated_for_employees(employee_ids)
     adjustments = get_adjustments_by_employees_year(employee_ids, ref_year)
+    suivantes = get_adjustments_by_employees_year(employee_ids, ref_year + 1)
     cp_seniority = get_cp_seniority_settings(company_id)
     observed = _load_observed_holiday_ids(company_id)
 
@@ -276,7 +278,10 @@ def get_rtt_year_end_overview(
                 cp_seniority=cp_seniority,
             ),
         )
-        if float(status["remaining"]) <= 0 and not status["already_closed"]:
+        suivante = suivantes.get(eid)
+        reporte = report_ecrit(suivante.note, ref_year) if suivante else None
+        a_refaire = report_a_refaire(reporte, float(status["remaining"]))
+        if float(status["remaining"]) <= 0 and not status["already_closed"] and not a_refaire:
             continue
         items.append(
             RttYearEndOverviewItem(
@@ -285,7 +290,8 @@ def get_rtt_year_end_overview(
                 last_name=emp.get("last_name") or "",
                 rtt_remaining=float(status["remaining"]),
                 already_closed=bool(status["already_closed"]),
-                closure_required=bool(status["closure_required"]),
+                closure_required=bool(status["closure_required"]) or a_refaire,
+                rtt_reporte=reporte,
             )
         )
 

@@ -45,6 +45,34 @@ def test_la_cloture_compte_le_forfait_reduit_de_la_fiche():
     assert restants({"forfait_annual_days": 43}) == pytest.approx(round(plein * 43 / 216, 2))
 
 
+def test_un_report_qui_ne_vaut_plus_ce_qui_reste_revient_a_cloturer():
+    salarie = {
+        "id": "e", "first_name": "A", "last_name": "B", "statut": "Cadre", "is_forfait_jour": True,
+        "hire_date": "2020-01-01", "prior_service_months": 0, "specificites_paie": {},
+    }
+    lignes = {
+        2026: {"e": EmployeeLeaveAdjustment(rtt_forfeited_at="2027-01-08")},
+        2027: {"e": EmployeeLeaveAdjustment(rtt_opening_balance=13, note="Report des RTT 2026 : 13 j")},
+    }
+
+    def lire(poses):
+        with patch(f"{LECTURES}.get_leave_policy", return_value=LeavePolicySettings(rtt_annual_days=13)), patch(
+            f"{LECTURES}._list_active_employees", return_value=[salarie]
+        ), patch(f"{LECTURES}.get_employees_hire_dates_batch", return_value={"e": "2020-01-01"}), patch(
+            f"{LECTURES}.absence_repository"
+        ) as absences, patch(
+            f"{LECTURES}.get_adjustments_by_employees_year", side_effect=lambda _ids, an: lignes[an]
+        ):
+            absences.list_validated_for_employees.return_value = [
+                {"employee_id": "e", "type": "rtt", "status": "validated", "selected_days": poses}
+            ]
+            ligne = get_rtt_year_end_overview("c", 2026).employees[0]
+            return ligne.rtt_remaining, ligne.rtt_reporte, ligne.closure_required
+
+    assert lire([]) == (13.0, 13.0, False)
+    assert lire(["2026-12-28"]) == (12.0, 13.0, True)
+
+
 class TestGetRttYearEndOverview:
     @patch(
         "app.modules.absences.application.leave_settings_queries.should_show_rtt_year_end_reminder",

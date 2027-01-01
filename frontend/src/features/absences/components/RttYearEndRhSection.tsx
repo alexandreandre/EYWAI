@@ -44,13 +44,13 @@ export function RttYearEndRhSection() {
 
   const mutation = useMutation({
     mutationFn: (reporter: boolean) => closeRttYearEnd(year, Array.from(selected), reporter),
-    onSuccess: (result) => {
+    onSuccess: (result, reporter) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.rttYearEndOverview(companyId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.leaveBalancesOverview(companyId) });
       setSelected(new Set());
       toast({
         title: 'Clôture RTT enregistrée',
-        description: result.total_days_carried
+        description: reporter
           ? `${pluriel(result.closed_count, 'salarié')} — ${result.total_days_carried} j reportés sur ${year + 1}`
           : `${pluriel(result.closed_count, 'salarié')} — ${result.total_days_forfeited} j perdus`,
       });
@@ -142,6 +142,13 @@ export function RttYearEndRhSection() {
                     </TableCell>
                     <TableCell>
                       {nomAffiche(emp)}
+                      {emp.rtt_reporte ? (
+                        <p className="text-xs text-amber-700">
+                          {emp.rtt_reporte.toLocaleString('fr-FR')} j déjà reportés sur {year + 1} : le solde de{' '}
+                          {year} a changé depuis. Cliquez sur « Reporter sur {year + 1} » pour le
+                          mettre à jour, sans compter deux fois.
+                        </p>
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-right">{emp.rtt_remaining.toFixed(1)} j</TableCell>
                   </TableRow>

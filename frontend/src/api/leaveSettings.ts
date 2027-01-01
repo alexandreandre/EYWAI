@@ -103,6 +103,8 @@ export interface RttYearEndOverviewItem {
   rtt_remaining: number;
   already_closed: boolean;
   closure_required: boolean;
+  /** Jours déjà reportés sur l'année suivante ; null sans report. */
+  rtt_reporte?: number | null;
 }
 
 export interface RttYearEndOverview {

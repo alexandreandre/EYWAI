@@ -6,6 +6,44 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.modules.absences.application.leave_settings_commands import apply_rtt_solde_manual
+from app.modules.absences.domain.leave_policy import LeavePolicySettings
+
+
+ICI = "app.modules.absences.application.leave_settings_commands"
+
+
+@pytest.fixture(autouse=True)
+def _droit_de_la_fiche():
+    with patch(f"{ICI}._resolve_employee_rtt_base", return_value=13.0) as droit:
+        yield droit
+
+
+def _ouverture_ecrite(policy, *, droit, solde, poses=()):
+    with patch(f"{ICI}._ensure_employee_in_company"), patch(
+        f"{ICI}.get_employee_hire_date", return_value="2020-01-01"
+    ), patch(f"{ICI}._contexte_du_salarie", return_value=MagicMock(is_forfait=True)), patch(
+        f"{ICI}.get_leave_policy", return_value=policy
+    ), patch(f"{ICI}.absence_repository") as absences, patch(
+        f"{ICI}._resolve_employee_rtt_base", return_value=droit
+    ), patch(f"{ICI}.upsert_employee_adjustment", return_value={}) as ecrire:
+        absences.list_validated_for_employees.return_value = [
+            {"type": "rtt", "status": "validated", "selected_days": list(poses)}
+        ]
+        apply_rtt_solde_manual("co-1", "emp-1", 2025, rtt_solde=solde)
+    return ecrire.call_args.args[3]["rtt_opening_balance"]
+
+
+def test_le_solde_tape_se_mesure_au_forfait_de_la_fiche():
+    """43 jours donnent 1,46 RTT, pas 7,33 : le solde relu est celui tapé."""
+    policy = LeavePolicySettings(rtt_annual_days=7.33)
+    assert _ouverture_ecrite(policy, droit=1.46, solde=1.0) == -0.46
+
+
+def test_des_rtt_pris_au_dela_du_droit_ne_comptent_pas_deux_fois():
+    policy = LeavePolicySettings(rtt_annual_days=7.33)
+    poses = ("2025-03-03", "2025-03-04", "2025-03-05")
+    # Droit 1,46, 3 jours pris : - 1,54 ; pour afficher 2, l'ouverture est 3,54.
+    assert _ouverture_ecrite(policy, droit=1.46, solde=2.0, poses=poses) == 3.54
 
 
 class TestApplyRttSoldeManual:

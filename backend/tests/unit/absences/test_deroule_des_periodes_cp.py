@@ -130,6 +130,25 @@ def test_le_droit_de_la_periode_close_s_arrondit_comme_chez_quadra(solde_repris,
     assert _soldes(date(2027, 6, 1), [], reprise)["n1_remaining"] == attendu
 
 
+@pytest.mark.parametrize("fin_de_l_arret", [date(2026, 11, 6), date(2026, 12, 31)])
+def test_un_arret_n_arrondit_pas_les_jours_pris_avant_la_reprise(fin_de_l_arret):
+    """Le droit s'arrondit, puis les 2,5 jours déjà pris chez Quadra se retirent :
+    une demi-journée reste une demi-journée, arrêt court ou long."""
+    arret = {
+        "type": "arret_maladie",
+        "status": "validated",
+        "selected_days": [
+            (date(2026, 11, 2) + timedelta(days=i)).isoformat()
+            for i in range((fin_de_l_arret - date(2026, 11, 2)).days + 1)
+        ],
+    }
+    reprise = _reprise(0.0, 5.83)
+    mai = _soldes(date(2027, 5, 31), [arret], reprise)
+    juin = _soldes(date(2027, 6, 1), [arret], reprise)
+    assert juin["n1_remaining"] == mai["n_remaining"]
+    assert juin["n1_remaining"] % 1 == 0.5
+
+
 def test_les_soldes_quadra_de_mai_2026_redonnent_ceux_de_juin():
     """Trois bulletins Quadra de mai et juin 2026 (N-1 et N restants en mai,
     N-1 restant fin juin), reprise au 31/05/2026."""

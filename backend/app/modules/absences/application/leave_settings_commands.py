@@ -15,6 +15,7 @@ from app.modules.absences.application.cp_seniority_queries import (
     build_employee_cp_seniority_context,
     employee_cp_seniority_select,
 )
+from app.modules.absences.domain.cp_seniority import EmployeeCpSeniorityContext
 from app.modules.absences.application.queries import _resolve_employee_rtt_base
 from app.modules.absences.domain.rules import (
     _rtt_eligible_for_employee,
@@ -22,6 +23,11 @@ from app.modules.absences.domain.rules import (
     get_rtt_year_end_status,
 )
 from app.modules.absences.domain.jtc import calculate_acquired_jtc
+from app.modules.absences.domain.report_rtt import (
+    note_avec_report,
+    report_a_refaire,
+    report_ecrit,
+)
 from app.modules.absences.domain.leave_policy import (
     CP_ACQUISITION_DAYS_PER_MONTH_DEFAULT,
     CP_ACQUISITION_DAYS_PER_MONTH_OUVRE,
@@ -290,6 +296,44 @@ def update_employee_leave_adjustment(
     )
 
 
+def _contexte_du_salarie(employee_id: str, company_id: str) -> EmployeeCpSeniorityContext | None:
+    lignes = (
+        supabase.table("employees")
+        .select(employee_cp_seniority_select(include_id=True, include_status=True))
+        .eq("id", employee_id)
+        .eq("company_id", company_id)
+        .limit(1)
+        .execute()
+    ).data or []
+    return build_employee_cp_seniority_context(lignes[0]) if lignes else None
+
+
+def _rtt_sans_ouverture(
+    company_id: str,
+    employee_id: str,
+    hire_date: date,
+    validated: list[dict],
+    ref: date,
+    policy: LeavePolicySettings,
+    employee_ctx: EmployeeCpSeniorityContext | None = None,
+) -> float:
+    """Le solde RTT que donnerait le calcul seul, avec le forfait de la fiche.
+
+    Le même droit que l'affichage : avec celui de la société, un forfait réduit
+    (43 jours) se relisait à 5,87 jours du solde tapé. Non plafonné à zéro : des
+    RTT pris au-delà du droit compteraient deux fois."""
+    rtt = compute_rtt_balance(
+        hire_date,
+        validated,
+        ref,
+        policy=policy,
+        adjustment=EmployeeLeaveAdjustment.empty(),
+        employee_ctx=employee_ctx or _contexte_du_salarie(employee_id, company_id),
+        rtt_annual_base=_resolve_employee_rtt_base(employee_id, company_id, ref.year, policy),
+    )
+    return float(rtt["solde"]) - float(rtt.get("depassement") or 0.0)
+
+
 def apply_rtt_solde_manual(
     company_id: str,
     employee_id: str,
@@ -307,22 +351,9 @@ def apply_rtt_solde_manual(
         raise ValueError("Date d'embauche manquante.")
     hire_date = date.fromisoformat(hire_raw) if isinstance(hire_raw, str) else hire_raw
 
-    emp_resp = (
-        supabase.table("employees")
-        .select(
-            "id, first_name, last_name, email, hire_date, employment_status, "
-            "statut, prior_service_months, specificites_paie, date_naissance, "
-            "is_forfait_jour"
-        )
-        .eq("id", employee_id)
-        .eq("company_id", company_id)
-        .limit(1)
-        .execute()
-    )
-    emp_rows = emp_resp.data or []
-    if not emp_rows:
+    employee_ctx = _contexte_du_salarie(employee_id, company_id)
+    if employee_ctx is None:
         raise LookupError("Employé introuvable dans cette entreprise.")
-    employee_ctx = build_employee_cp_seniority_context(emp_rows[0])
 
     policy = get_leave_policy(company_id)
     if not _rtt_eligible_for_employee(policy, employee_ctx):
@@ -330,15 +361,9 @@ def apply_rtt_solde_manual(
 
     validated = absence_repository.list_validated_for_employees([employee_id])
     ref = date(year, 12, 31) if year != date.today().year else date.today()
-    rtt = compute_rtt_balance(
-        hire_date,
-        validated,
-        ref,
-        policy=policy,
-        adjustment=EmployeeLeaveAdjustment.empty(),
-        employee_ctx=employee_ctx,
+    rtt_opening = rtt_solde - _rtt_sans_ouverture(
+        company_id, employee_id, hire_date, validated, ref, policy, employee_ctx
     )
-    rtt_opening = rtt_solde - max(0.0, float(rtt["solde"]))
 
     payload: dict = {"rtt_opening_balance": round(rtt_opening, 2)}
     if note:
@@ -542,10 +567,7 @@ def apply_cp_solde_import(
 
     `rtt_solde=None` : le compteur RTT n'est pas touché (recalage des seuls CP).
     """
-    from app.modules.absences.domain.rules import (
-        compute_cp_period_balances,
-        compute_rtt_balance,
-    )
+    from app.modules.absences.domain.rules import compute_cp_period_balances
     from app.modules.absences.infrastructure.queries import get_employee_hire_date
     from app.modules.absences.infrastructure.repository import oublier_dates_de_reprise
 
@@ -584,14 +606,8 @@ def apply_cp_solde_import(
         "cp_opening_reference_date": ref.isoformat(),
     }
     if rtt_solde is not None:
-        rtt = compute_rtt_balance(
-            hire_date,
-            validated,
-            ref,
-            policy=policy,
-            adjustment=EmployeeLeaveAdjustment.empty(),
-        )
-        payload["rtt_opening_balance"] = round(rtt_solde - max(0.0, float(rtt["solde"])), 2)
+        calcule = _rtt_sans_ouverture(company_id, employee_id, hire_date, validated, ref, policy)
+        payload["rtt_opening_balance"] = round(rtt_solde - calcule, 2)
     if note:
         payload["note"] = note
     upsert_employee_adjustment(company_id, employee_id, year, payload)
@@ -813,7 +829,10 @@ def close_rtt_year_end(
 
     Le choix vient de l'accord de la société, la RH le fait à l'écran. Un report
     n'attend pas de réglage : il s'ajoute à l'ouverture de l'année suivante, où
-    il reste corrigeable à la main, et ne change pas le bulletin de décembre."""
+    il reste corrigeable à la main, et ne change pas le bulletin de décembre.
+
+    Un report qui ne vaut plus ce qui reste (RTT de décembre saisi ou annulé
+    après lui) se refait : le nouveau remplace l'ancien, sans s'y ajouter."""
     if body.reporter and aujourd_hui_local() <= date(body.year, 12, 31):
         raise ValueError(
             f"Le report se fait une fois l'année finie : au 1er janvier {body.year + 1}."
@@ -834,20 +853,9 @@ def close_rtt_year_end(
         )
         validated = absence_repository.list_validated_for_employees([employee_id])
         adj = get_employee_adjustment(employee_id, body.year)
-        emp_resp = (
-            supabase.table("employees")
-            .select(
-                employee_cp_seniority_select(include_id=True, include_status=True)
-            )
-            .eq("id", employee_id)
-            .eq("company_id", company_id)
-            .limit(1)
-            .execute()
-        )
-        emp_rows = emp_resp.data or []
-        employee_ctx = (
-            build_employee_cp_seniority_context(emp_rows[0]) if emp_rows else None
-        )
+        suivante = get_employee_adjustment(employee_id, body.year + 1)
+        reporte = report_ecrit(suivante.note, body.year)
+        employee_ctx = _contexte_du_salarie(employee_id, company_id)
         status = get_rtt_year_end_status(
             hire_date,
             validated,
@@ -860,20 +868,23 @@ def close_rtt_year_end(
             ),
         )
         remaining = float(status["remaining"])
-        if remaining <= 0 or status["already_closed"]:
+        if status["already_closed"]:
+            if not report_a_refaire(reporte, remaining):
+                continue
+        elif remaining <= 0 and not reporte:
             continue
-        upsert_employee_adjustment(
-            company_id,
-            employee_id,
-            body.year,
-            {
-                "rtt_forfeited_at": now,
-                "rtt_forfeited_days": 0 if body.reporter else remaining,
-                "rtt_forfeited_by_user_id": user_id,
-            },
-        )
+        cloture = {
+            "rtt_forfeited_at": now,
+            "rtt_forfeited_days": 0 if body.reporter else remaining,
+            "rtt_forfeited_by_user_id": user_id,
+        }
+        # Le report avant la clôture, la perte avant le retrait du report : coupé
+        # entre les deux écritures, l'écran montre encore le salarié à clôturer.
         if body.reporter:
-            _reporter_les_rtt(company_id, employee_id, body.year, remaining)
+            _ecrire_le_report(company_id, employee_id, body.year, suivante, reporte, remaining)
+        upsert_employee_adjustment(company_id, employee_id, body.year, cloture)
+        if reporte and not body.reporter:
+            _ecrire_le_report(company_id, employee_id, body.year, suivante, reporte, 0.0)
         closed += 1
         total += remaining
 
@@ -885,29 +896,28 @@ def close_rtt_year_end(
     )
 
 
-def _reporter_les_rtt(company_id: str, employee_id: str, year: int, jours: float) -> None:
-    """Ajoute les jours à l'ouverture de l'année suivante ; si l'écriture échoue,
-    l'année finie est rouverte : ni jours perdus, ni report compté deux fois."""
-    try:
-        deja = get_employee_adjustment(employee_id, year + 1).rtt_opening_balance
-        upsert_employee_adjustment(
-            company_id,
-            employee_id,
-            year + 1,
-            {"rtt_opening_balance": round(deja + jours, 2)},
-        )
-    except Exception:
-        upsert_employee_adjustment(
-            company_id,
-            employee_id,
-            year,
-            {
-                "rtt_forfeited_at": None,
-                "rtt_forfeited_days": 0,
-                "rtt_forfeited_by_user_id": None,
-            },
-        )
-        raise
+def _ecrire_le_report(
+    company_id: str,
+    employee_id: str,
+    year: int,
+    suivante: EmployeeLeaveAdjustment,
+    deja_reporte: float | None,
+    jours: float,
+) -> None:
+    """Pose `jours` à l'ouverture de l'année suivante, à la place du report déjà
+    écrit. Le solde et sa trace partent dans la même écriture : la refaire après
+    une réponse perdue redonne le même solde."""
+    upsert_employee_adjustment(
+        company_id,
+        employee_id,
+        year + 1,
+        {
+            "rtt_opening_balance": round(
+                suivante.rtt_opening_balance - (deja_reporte or 0.0) + jours, 2
+            ),
+            "note": note_avec_report(suivante.note, year, jours),
+        },
+    )
 
 
 def _employees_index(company_id: str) -> list[dict]:

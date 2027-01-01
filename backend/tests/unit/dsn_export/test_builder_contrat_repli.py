@@ -147,12 +147,16 @@ def test_le_taux_pas_est_le_dernier_recu_avant_ou_pendant_le_mois():
     assert taux_pas_du_mois(lignes, "2026-06") == {
         "pas_type_taux": "01",
         "pas_identifiant_taux": "222",
+        "pas_periode_taux": "2026-06",
     }
 
 
 def test_un_bareme_n_a_pas_d_identifiant():
     lignes = [{"periode": "2026-05", "taux": 0.0, "type_taux": "13", "identifiant_taux": None}]
-    assert taux_pas_du_mois(lignes, "2026-06") == {"pas_type_taux": "13"}
+    assert taux_pas_du_mois(lignes, "2026-06") == {
+        "pas_type_taux": "13",
+        "pas_periode_taux": "2026-05",
+    }
 
 
 def test_sans_taux_recu_rien_n_est_impose():
@@ -186,6 +190,30 @@ def test_un_taux_perime_se_declare_a_la_grille_comme_au_bulletin():
     assert versement["S21.G00.50.006"] == "2.90"
     assert versement["S21.G00.50.007"] == "13"
     assert "S21.G00.50.008" not in versement
+
+
+def _type_de_taux(impot, periode_du_taux, mois="2026-10"):
+    salarie = {
+        **COMPLET,
+        "pas_type_taux": "01",
+        "pas_identifiant_taux": "434000000",
+        "pas_periode_taux": periode_du_taux,
+    }
+    bulletin = {**BULLETIN, "synthese_net": {**BULLETIN["synthese_net"],
+                                            "impot_prelevement_a_la_source": impot}}
+    fichier, _ = build_parsed_dsn_from_payroll(
+        SOCIETE, [{"employee": salarie, "payslip_data": bulletin}], mois
+    )
+    versement = fichier.etablissement.individus[0].contrats[0].versements[0].rubriques
+    return versement["S21.G00.50.007"], versement.get("S21.G00.50.008")
+
+
+def test_un_bulletin_d_avant_la_marque_se_juge_sur_la_periode_du_taux():
+    """Brouillons d'octobre 2026 : la grille a servi, mais le bulletin ne le dit pas."""
+    impot = {"base": 2000.0, "taux": 2.9, "montant": 58.0}
+    assert _type_de_taux(impot, "2026-07") == ("13", None)
+    assert _type_de_taux(impot, "2026-08") == ("01", "434000000")
+    assert _type_de_taux(impot, "2026-10") == ("01", "434000000")
 
 
 def test_le_dispositif_d_apprentissage_suit_l_effectif_saisi_pour_l_annee():

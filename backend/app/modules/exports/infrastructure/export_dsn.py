@@ -130,7 +130,8 @@ def _evenements_dsn(
       jusqu'à la fin du mois — un arrêt prolongé se déclare depuis son début ;
     - ``sortie_dsn`` : la sortie dont le dernier jour tombe dans le mois
       (``sorties_dsn`` : toutes, pour un mois à deux contrats) ;
-    - ``pas_type_taux`` / ``pas_identifiant_taux`` : le dernier taux reçu.
+    - ``pas_type_taux`` / ``pas_identifiant_taux`` / ``pas_periode_taux`` : le
+      dernier taux reçu.
     """
     from datetime import timedelta
 

@@ -157,6 +157,20 @@ def test_un_ajustement_de_conges_jusqu_a_l_annee_du_bulletin_compte():
     assert _change("conges_ajustements", ajustements_conges=[ligne, precedente])
 
 
+def test_cloturer_les_rtt_de_l_annee_ne_perime_pas_ses_bulletins():
+    """Un report ne change aucun bulletin de l'année ; des jours perdus, si."""
+    ligne = {**COMPLEMENTS.ajustements_conges[0], "rtt_forfeited_at": None, "rtt_forfeited_days": 0}
+    avant = replace(COMPLEMENTS, ajustements_conges=[ligne])
+    reporte = replace(COMPLEMENTS, ajustements_conges=[{**ligne, "rtt_forfeited_at": "2027-01-08"}])
+    perdu = replace(COMPLEMENTS, ajustements_conges=[
+        {**ligne, "rtt_forfeited_at": "2027-01-08", "rtt_forfeited_days": 3}])
+
+    def conges(complements):
+        return empreinte_partie(_du_mois(complements)["conges_ajustements"])
+
+    assert conges(avant) == conges(reporte) != conges(perdu)
+
+
 def test_un_ajustement_d_une_annee_suivante_ne_compte_pas():
     suivante = {**COMPLEMENTS.ajustements_conges[0], "id": "a2", "year": 2027}
     assert not _change("conges_ajustements", ajustements_conges=[*COMPLEMENTS.ajustements_conges, suivante])

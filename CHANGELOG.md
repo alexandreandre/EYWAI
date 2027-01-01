@@ -6,13 +6,13 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 ## Pas encore déployé
 
 ### Ajouté
-- Absences, « Clôture RTT » : en janvier et février, l'encadré propose aussi de reporter sur la nouvelle année les RTT non posés au 31 décembre. Avant, il disparaissait le 1er janvier et les jours avec lui.
+- Absences, « Clôture RTT » : en janvier et février, l'encadré propose aussi de reporter sur la nouvelle année les RTT non posés au 31 décembre. Avant, il disparaissait le 1er janvier et les jours avec lui. Un RTT de décembre saisi ou annulé après le report fait revenir le salarié dans la liste : le refaire corrige le solde, sans compter deux fois.
 - Fiche d'un salarié, durée ou forfait jours modifié : une case « C'est une correction : valable depuis l'embauche ». La DSN ne déclare alors aucun avenant.
 - Aperçu de la DSN : il montre les avertissements que donne la fabrication du fichier, avec le nom du salarié. Avant, il fallait fabriquer le fichier pour les lire.
 
 ### Modifié
 - RTT des forfaits jours : une embauche en cours d'année reçoit tout de suite son droit jusqu'au 31 décembre, comme chez Quadra. Avant, il montait mois par mois.
-- RTT dès 2027 : les congés d'ancienneté n'en changent plus le nombre, le jour de congé en plus et le jour de forfait en moins se compensent. À Cartol, 15 RTT pour tous en 2027 ; à LEWIS, 11.
+- RTT dès 2027 : les congés d'ancienneté n'en changent plus le nombre, le jour de congé en plus et le jour de forfait en moins se compensent. En 2027, un forfait plein donne 15 RTT à Cartol et 11 à LEWIS ; un forfait réduit, sa part.
 - Liste de paie et alerte sur l'écart de net : l'écart se juge sans les frais professionnels remboursés.
 - Alerte « recalculé avec des valeurs d'aujourd'hui » : elle nomme le mois du bulletin concerné.
 - Paie de 2027 : Martine applique les lois et décrets du 30 décembre 2026. Un mois de 2026 refait garde ses règles de 2026.
@@ -23,12 +23,12 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - DSN de 2027 : cotisation maladie et réduction générale déclarées aux taux de 2027.
 
 ### Corrigé
-- Impôt à la source : un taux transmis depuis trop longtemps par la DGFiP se dit au bulletin, et la DSN déclare la grille appliquée. Avant, le bulletin passait à la grille sans le dire et la DSN annonçait le taux personnel.
-- DSN, transfert d'un salarié dans une autre société du groupe : la fin de contrat se déclare au motif 100, comme le faisait Quadra. Avant, le motif manquait.
-- RTT, listes et clôture de la RH : le forfait réduit de la fiche compte. Un forfait de 43 jours embauché en mai a 1,46 RTT en 2026, pas 7,33.
+- Impôt à la source : un taux transmis depuis trop longtemps par la DGFiP se dit au bulletin, et la DSN déclare la grille appliquée, aussi pour les bulletins déjà calculés. Avant, le bulletin passait à la grille sans le dire et la DSN annonçait le taux personnel.
+- DSN, transfert d'un salarié dans une autre société du groupe : la fin de contrat se déclare au motif 100, comme le faisait Quadra. Avant, le motif manquait. Il ne se signale plus à part : le contrat continue, la DSN du mois suffit.
+- RTT, listes et clôture de la RH : le forfait réduit de la fiche compte. Un forfait de 43 jours embauché en mai a 1,46 RTT en 2026, pas 7,33. Un solde de RTT corrigé à la main se relit tel qu'il a été tapé, forfait réduit compris.
 - Avantage en nature logement : au-delà de la dernière tranche de salaire, l'avantage compte ; à plusieurs pièces, il vaut leur nombre fois la valeur par pièce. Aucun salarié n'était concerné.
 - Prêts aux salariés : une mise à jour du taux d'intérêt légal ne bloque plus les bulletins, et un mois de 2026 refait garde le taux de 2026.
-- Congés payés au 1er juin : ce qui reste du N-1 s'ajoute au N-1 suivant, comme chez Quadra, et le droit de l'année close s'arrondit au jour supérieur. Avant, le N-1 non pris aurait disparu le 1er juin 2027, et les jours pris auraient compté deux fois un an plus tard. Aucun solde ne change avant cette date.
+- Congés payés au 1er juin : ce qui reste du N-1 s'ajoute au N-1 suivant, comme chez Quadra, et le droit de l'année close s'arrondit au jour supérieur. Avant, le N-1 non pris aurait disparu le 1er juin 2027, et les jours pris auraient compté deux fois un an plus tard. Aucun solde ne change avant cette date. Une société sans aucun solde repris garde l'ancien calcul pour ses salariés.
 - Congés pris d'avance : ils se retirent des droits de l'année suivante au lieu d'être oubliés au 1er juin.
 - Jours de fractionnement validés : ils restent au compteur jusqu'à leur prise. Avant, ils s'affichaient en novembre puis disparaissaient en décembre.
 - CSE, heures de délégation : un élu ne modifie que ses propres bons, et une journée ne dépasse plus 24 heures.

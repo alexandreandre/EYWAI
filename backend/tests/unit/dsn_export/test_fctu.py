@@ -114,6 +114,26 @@ def test_la_sortie_d_un_contrat_range_ne_cache_pas_le_terme_du_nouveau_cdd():
     assert f.fin == date(2026, 12, 18)
 
 
+def test_un_transfert_dans_le_groupe_ne_se_signale_pas():
+    """Le contrat continue dans l'autre société : ni la sortie ni le terme du CDD ici."""
+    transfert = {"employee_id": "e2", "last_working_day": "2026-11-10", "status": "validee",
+                 "exit_type": "transfert"}
+    commun = dict(envoyes=[], bulletins=set(), depuis=date(2026, 10, 1), aujourd_hui=date(2026, 11, 20))
+    assert fins_a_signaler(sorties=[transfert], contrats=[_cdd("e2", "2026-12-18")], **commun) == []
+    # Revenu ensuite en CDD : ce contrat-là se signale à son terme.
+    (f,) = fins_a_signaler(
+        sorties=[transfert], contrats=[{**_cdd("e2", "2026-12-18"), "hire_date": "2026-11-17"}], **commun
+    )
+    assert f.fin == date(2026, 12, 18)
+
+
+@pytest.mark.parametrize("motif", ["100", "116", "998", "999"])
+def test_un_motif_de_transfert_ne_part_pas_en_signalement(motif):
+    lignes = [l.replace("62.002,'031'", f"62.002,'{motif}'") for l in LIGNES]
+    with pytest.raises(ValueError, match="transfert"):
+        fctu_depuis_mensuelle(_mensuelle(lignes), mois_solde=date(2026, 12, 18), preavis=SANS_PREAVIS)
+
+
 def test_un_mois_a_deux_contrats_signale_la_fin_de_l_ancien_et_le_terme_du_nouveau():
     """Le CDD sort le 10/11, un nouveau CDD commence le 17/11 (D3)."""
     fins = fins_a_signaler(

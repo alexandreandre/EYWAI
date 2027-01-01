@@ -117,7 +117,7 @@ from app.modules.dsn_import.domain.model import (
 )
 from app.shared.domain.employment_rules import mois_du_contrat_en_cours
 from app.shared.dsn_validation import build_siret_from_siren_nic
-from app.shared.pas_taux import terme_de_deux_mois_au_plus
+from app.shared.pas_taux import taux_personnalise_perime, terme_de_deux_mois_au_plus
 from app.modules.dsn_export.domain.temps_plein_reconstitue import salarie_cotisant_a_temps_plein
 from app.modules.dsn_export.domain.situations_non_gerees import (
     AVERTISSEMENT_EMPLOYEURS_MULTIPLES,
@@ -595,7 +595,8 @@ def taux_pas_du_mois(lignes: List[Dict[str, Any]], periode: str) -> Dict[str, st
     `employee_pas_rates` garde chaque taux reçu (CRM de la DGFiP, ou repris
     des DSN de l'ancien logiciel) daté de sa période : on retient le dernier
     reçu au plus tard le mois déclaré. Un taux « 01 - transmis par la DGFiP »
-    exige son identifiant (50.008, CCH-11) ; un barème n'en a pas.
+    exige son identifiant (50.008, CCH-11) ; un barème n'en a pas. Sa période
+    suit : elle dit s'il était périmé pour un bulletin qui ne le dit pas.
     """
     retenus = [
         l
@@ -606,6 +607,8 @@ def taux_pas_du_mois(lignes: List[Dict[str, Any]], periode: str) -> Dict[str, st
         return {}
     dernier = max(retenus, key=lambda l: str(l.get("periode") or ""))
     resultat = {"pas_type_taux": str(dernier["type_taux"])}
+    if dernier.get("periode"):
+        resultat["pas_periode_taux"] = str(dernier["periode"])
     if dernier.get("identifiant_taux"):
         resultat["pas_identifiant_taux"] = str(dernier["identifiant_taux"])
     return resultat
@@ -679,11 +682,23 @@ def _pas_details(payslip_data: Dict[str, Any]) -> Tuple[float, float, Optional[f
     return montant, 0.0, _net_imposable(payslip_data)
 
 
-def _pas_a_la_grille(payslip_data: Dict[str, Any]) -> bool:
-    """Le bulletin dit avoir pris la grille par défaut, pas un taux de la DGFiP."""
+def _pas_a_la_grille(
+    payslip_data: Dict[str, Any], employee: Dict[str, Any], period: str
+) -> bool:
+    """Le bulletin a-t-il pris la grille par défaut, pas un taux de la DGFiP ?
+
+    Il le dit depuis le 01/01/2027. Un bulletin calculé avant ne dit rien, alors
+    que le moteur écartait déjà un taux de plus de deux mois : la période du
+    dernier taux reçu répond à sa place, avec la même règle que le moteur.
+    """
     synthese = payslip_data.get("synthese_net")
     impot = synthese.get("impot_prelevement_a_la_source") if isinstance(synthese, dict) else None
-    return isinstance(impot, dict) and impot.get("grille") is True
+    if isinstance(impot, dict) and impot.get("grille") is True:
+        return True
+    return taux_personnalise_perime(
+        {"type_taux": employee.get("pas_type_taux"), "periode": employee.get("pas_periode_taux")},
+        period,
+    )
 
 
 def _heures_remunerees(payslip_data: Dict[str, Any]) -> float:
@@ -1320,7 +1335,7 @@ def build_individu_from_payroll(
     )
     if not pas_type:
         pas_type = "01" if pas_identifiant else "13"
-    if pas_type == "01" and _pas_a_la_grille(payslip_data):
+    if pas_type == "01" and _pas_a_la_grille(payslip_data, employee, period):
         # Dernier taux reçu de plus de deux mois : le bulletin a pris la grille. Le
         # déclarer « transmis par la DGFiP » avec l'ancien identifiant serait faux.
         pas_type, pas_identifiant = "13", ""

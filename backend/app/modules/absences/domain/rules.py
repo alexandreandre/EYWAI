@@ -1061,7 +1061,15 @@ def compute_cp_period_balances(
         prev_pris = float(cloture["periode_courante"]["pris"])
         acquis_clos = float(cloture["periode_courante"]["acquis"])
         droits_clos = float(cloture["n_remaining_brut"]) + prev_pris
-        if abs(droits_clos - acquis_clos) >= 0.005:
+        ecart = droits_clos - acquis_clos
+        jours_pris_avant = round(ecart * 2) / 2
+        if jours_pris_avant <= 0 and abs(ecart - jours_pris_avant) < 0.055:
+            # Des jours pris chez l'ancien logiciel, à la demi-journée : ils se
+            # retirent du droit arrondi. Arrondir après eux donnait ou retirait
+            # une demi-journée à qui avait eu un arrêt (24,58 - 2,5 = 22,08
+            # devenait 23 ; 25 - 2,5 = 22,5).
+            droits_clos = acquis_clos + jours_pris_avant
+        else:
             # Un écart de reprise se mesure sur l'acquis non arrondi du mois
             # repris ; l'arrondi légal vient ensuite, sur le droit entier.
             if adjustment.cp_opening_reference_date != prev_end:

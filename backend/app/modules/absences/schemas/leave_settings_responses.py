@@ -102,6 +102,9 @@ class RttYearEndOverviewItem(BaseModel):
     rtt_remaining: float
     already_closed: bool
     closure_required: bool
+    #: Jours déjà reportés sur l'année suivante : un report qui ne vaut plus ce
+    #: qui reste est à refaire (`closure_required`).
+    rtt_reporte: Optional[float] = None
 
 
 class RttYearEndOverviewResponse(BaseModel):

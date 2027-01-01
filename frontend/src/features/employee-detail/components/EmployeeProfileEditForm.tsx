@@ -616,9 +616,11 @@ export function EmployeeProfileEditForm({
                     <p className="text-xs text-muted-foreground">
                       {correction
                         ? "L'ancienne valeur était une erreur : la DSN ne déclare aucun avenant."
-                        : "Date de l'avenant. Avant cette date, les bulletins gardent l'ancienne durée ; une semaine coupée compte chaque jour avec sa durée. La DSN déclare le changement à cette date. Vide : le 1er du mois en cours."}
+                        : isForfaitJour
+                          ? "Date de l'avenant : la DSN déclare le changement à cette date. Le forfait de la fiche vaut pour tous les mois : un bulletin d'avant cette date, recalculé, prendrait le nouveau. Vide : le 1er du mois en cours."
+                          : "Date de l'avenant. Avant cette date, les bulletins gardent l'ancienne durée ; une semaine coupée compte chaque jour avec sa durée. La DSN déclare le changement à cette date. Vide : le 1er du mois en cours."}
                     </p>
-                    {!correction && field.value && !field.value.endsWith('-01') ? (
+                    {!isForfaitJour && !correction && field.value && !field.value.endsWith('-01') ? (
                       <p className="text-xs text-amber-700">
                         Pas un 1er du mois : le bulletin de ce mois-là se calcule en entier sur la
                         nouvelle durée (salaire, taux horaire) ; seules les semaines suivent la date.

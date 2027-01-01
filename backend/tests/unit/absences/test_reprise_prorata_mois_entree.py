@@ -28,7 +28,7 @@ def test_l_ouverture_d_une_reprise_datee_apres_l_entree_compte_le_mois_d_entree_
         patch("app.modules.absences.infrastructure.queries.get_employee_hire_date", return_value="2026-06-29"),
         patch.object(cmd, "get_leave_policy", return_value=DEFAULT_LEAVE_POLICY),
         patch.object(cmd.absence_repository, "list_validated_for_employees", return_value=[]),
-        patch("app.modules.absences.domain.rules.compute_rtt_balance", return_value={"solde": 0.0}),
+        patch.object(cmd, "_rtt_sans_ouverture", return_value=0.0),
         patch.object(cmd, "upsert_employee_adjustment", side_effect=lambda c, e, y, p: ecrits.append(dict(p))),
         patch.object(cmd, "oublier_dates_de_reprise", create=True),
         patch("app.modules.absences.infrastructure.repository.oublier_dates_de_reprise"),

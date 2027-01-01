@@ -195,7 +195,7 @@ def _importer(monkeypatch, ecrits, *, affiche=None, avant_lecture=None):
 def test_sans_solde_rtt_la_reprise_n_ecrit_pas_le_compteur_rtt(monkeypatch):
     ecrits: list[dict] = []
     _importer(monkeypatch, ecrits)
-    with patch("app.modules.absences.domain.rules.compute_rtt_balance") as rtt:
+    with patch("app.modules.absences.application.leave_settings_commands._rtt_sans_ouverture") as rtt:
         cmd.apply_cp_solde_import(SOCIETE, SALARIE, 2026, cp_n1_solde=27.0, cp_n_solde=6.24,
                                   rtt_solde=None, month=9, note="n")
     rtt.assert_not_called()

@@ -561,7 +561,13 @@ def _ajustements_du_mois(ajustements: Iterable[Mapping[str, Any]], year: int) ->
         except (TypeError, ValueError):
             continue
         if annee <= year:
-            retenues.append(_sans(row))
+            ligne = _sans(row) or {}
+            if "rtt_forfeited_at" in ligne:
+                # La date de clôture ne change aucun calcul (les jours perdus,
+                # si). Vidée plutôt qu'ôtée : ôtée, elle périmerait l'empreinte
+                # de tous les bulletins déjà calculés.
+                ligne["rtt_forfeited_at"] = None
+            retenues.append(ligne)
     return sorted(retenues, key=_cle_tri)
 
 

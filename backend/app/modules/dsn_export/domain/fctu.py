@@ -39,6 +39,10 @@ _PREAVIS_PAR_TYPE = {"executed": "01", "paid": "02", "waived": "03", "not_applic
 #: Sorties sans préavis (cahier technique 2026.1, CCH-11/12 de 63.001).
 _SORTIES_SANS_PREAVIS = {"fin_cdd", "rupture_conventionnelle", "deces"}
 _PREAVIS_DATES = {"01", "02", "03", "60"}
+#: Motifs refusés dans un FCTU (cahier technique 2026.1, CCH-12 de 62.002) : le
+#: contrat continue ailleurs, sa fin ici se déclare dans la seule DSN du mois.
+_MOTIFS_SANS_FCTU = {"100", "116", "998", "999"}
+_SORTIE_SANS_FCTU = "transfert"
 
 
 def ajouter_jours_ouvres(jour: date, n: int) -> date:
@@ -166,6 +170,11 @@ def fctu_depuis_mensuelle(
             "recalculez son bulletin de sortie."
         )
     blocs = _seul_le_contrat_qui_finit(blocs)
+    if any(bloc.get("S21.G00.62.002") in _MOTIFS_SANS_FCTU for bloc in blocs):
+        raise ValueError(
+            "Un transfert vers une autre société ne se signale pas : le contrat continue. "
+            "La DSN du mois le déclare."
+        )
     sortie: List[Dict[str, str]] = []
     base_ecartee = False
     for bloc in blocs:
@@ -241,9 +250,13 @@ def fins_a_signaler(
     Une sortie d'avant le début du contrat de la fiche est celle d'un contrat
     rangé par « Nouveau contrat » : elle compte à part, sans cacher le terme du
     contrat en cours (D3.2).
+
+    Un transfert dans le groupe n'en est pas une : le contrat continue dans
+    l'autre société, qui signalera le terme de son CDD.
     """
     fins: Dict[str, date] = {}
     ranges: Set[Tuple[str, date]] = set()
+    transferes: Set[str] = set()
     debuts: Dict[str, Optional[date]] = {}
     for contrat in contrats:
         employee_id = str(contrat.get("id"))
@@ -258,8 +271,12 @@ def fins_a_signaler(
         fin = _jour(sortie.get("last_working_day"))
         employee_id = str(sortie.get("employee_id"))
         debut = debuts.get(employee_id)
+        transfert = str(sortie.get("exit_type") or "") == _SORTIE_SANS_FCTU
         if fin and debut and fin < debut:
-            ranges.add((employee_id, fin))
+            if not transfert:
+                ranges.add((employee_id, fin))
+        elif fin and transfert:
+            transferes.add(employee_id)
         elif fin:
             fins[employee_id] = fin
     deja = {
@@ -273,7 +290,7 @@ def fins_a_signaler(
             ajouter_jours_ouvres(fin, 5),
             (employee_id, fin.year, fin.month) in bulletins,
         )
-        for employee_id, fin in set(fins.items()) | ranges
+        for employee_id, fin in {f for f in fins.items() if f[0] not in transferes} | ranges
         if (not depuis or fin >= depuis) and fin <= horizon and (employee_id, fin) not in deja
     ]
     return sorted(resultat, key=lambda f: (f.a_deposer_avant, f.employee_id))
