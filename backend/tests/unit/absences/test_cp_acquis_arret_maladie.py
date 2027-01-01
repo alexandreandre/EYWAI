@@ -314,7 +314,7 @@ def test_une_reprise_fidele_au_bulletin_ne_bouge_pas():
 
 def test_le_roulement_de_periode_ne_compte_pas_l_arret_deux_fois():
     # Reprise au 31/07/2026, arrêt d'octobre à décembre 2026 : le N fermé au 31/05/2027
-    # devient le N-1 du 30/06/2027, au centième.
+    # s'ajoute au N-1 du 30/06/2027, arrondi à l'entier supérieur.
     reprise = EmployeeLeaveAdjustment(
         cp_n_opening_balance=1.5, cp_opening_reference_date=date(2026, 7, 31)
     )
@@ -327,7 +327,8 @@ def test_le_roulement_de_periode_ne_compte_pas_l_arret_deux_fois():
         ANCIEN, [arret], date(2027, 6, 30), policy=politique, adjustment=reprise
     )
     assert cloture["n_remaining"] == 25.5  # 11,4 × 25/12 = 23,75 → 24, + 1,5
-    assert suivant["n1_remaining"] == cloture["n_remaining"]
+    # 23,75 + 1,5 = 25,25 jours de droit : 26, l'arrêt compté une seule fois.
+    assert suivant["n1_remaining"] == cloture["n1_remaining"] + 26.0
 
 
 def test_l_ecart_d_une_reprise_en_cours_ignore_les_arrets_d_avant():

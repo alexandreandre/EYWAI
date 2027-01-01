@@ -59,7 +59,7 @@ def test_lexclusion_des_cadres_au_forfait_est_desactivable():
     }
     with patch.object(fq, "get_fractionnement_settings", return_value=settings), patch.object(
         fq.supabase, "table", return_value=_FakeForfaitEmployee()
-    ), patch.object(fq, "_solde_cp_n1_ouvres_at_date", return_value=0.0), patch.object(
+    ), patch.object(fq, "_n1_et_report_ouvres_at_date", return_value=(0.0, 0.0)), patch.object(
         fq, "resolve_fractionnement_inputs", return_value=_INPUTS
     ), patch.object(
         fq.frac_repo, "get_fractionnement_input", return_value={"manual_solde_ouvrables": 6.0}
@@ -111,10 +111,11 @@ def test_le_bulletin_de_novembre_naccorde_rien_de_lui_meme():
     assert "fractionnement" not in result
 
 
-def test_le_bulletin_de_novembre_credite_un_droit_valide():
+def test_le_bulletin_de_novembre_nomme_un_droit_valide():
+    """Le compteur porte déjà les 2 jours ; le bulletin les nomme sans les rajouter."""
     from app.modules.absences.application import fractionnement_queries as fq
 
-    balances = {"conges_payes": {"acquis": 25.0, "solde": 10.0}}
+    balances = {"conges_payes": {"acquis": 27.0, "solde": 12.0}}
     grant = {
         "days_granted": 2,
         "status": "validated",

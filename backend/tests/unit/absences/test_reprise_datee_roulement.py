@@ -1,9 +1,9 @@
 """Le roulement d'une reprise de congés regarde la date de la reprise.
 
 Une reprise calibre les deux périodes en cours à sa date de référence. Tant que
-le bulletin est dans la même période, ses écarts s'appliquent tels quels ; à la
-période suivante, le solde N repris devient le stock N-1 (roulement) ; deux
-périodes plus tard, la reprise ne dit plus rien.
+le bulletin est dans la même période, ses écarts s'appliquent tels quels ; aux
+périodes suivantes, ce qui reste à la clôture (N-1 et N) devient le stock N-1,
+une période après l'autre (cf. `test_deroule_des_periodes_cp`).
 
 Le roulement se déclenchait sur « écart N non nul et bulletin après le 1er
 juin », sans regarder la date de la reprise : une reprise datée d'août, donc
@@ -54,21 +54,21 @@ def test_dans_la_periode_de_la_reprise_les_ecarts_s_appliquent_tels_quels():
     assert soldes["n1_remaining"] == 33.0
 
 
-def test_a_la_periode_suivante_le_solde_n_repris_devient_le_stock_n_1():
+def test_a_la_periode_suivante_le_solde_de_cloture_devient_le_stock_n_1():
     soldes = _soldes(date(2027, 6, 30), REPRISE)
 
-    # Le N de 2026-27 se fermait à 30 (les 12 jours d'août sont sortis du N-1) :
-    # c'est le nouveau N-1, sans les 15 jours du stock 2025-26, épuisé ou perdu.
-    assert soldes["n1_remaining"] == 30.0
+    # 2026-27 se ferme à 33 de N-1 (les 12 jours d'août en sont sortis) et 30 de
+    # N : les deux se reportent.
+    assert soldes["n1_remaining"] == 63.0
     # Juin acquis : 2,5 j arrondis à l'entier supérieur en jours ouvrables.
     assert soldes["n_remaining"] == 3.0
 
 
-def test_deux_periodes_plus_tard_la_reprise_ne_dit_plus_rien():
+def test_deux_periodes_plus_tard_le_solde_continue_de_se_derouler():
     soldes = _soldes(date(2028, 6, 30), REPRISE)
 
-    # 30 acquis en 2027-28 − 5 pris en août 2027, sans trace de la reprise
-    assert soldes["n1_remaining"] == 25.0
+    # 63 au 1er juin 2027, 5 pris en août 2027, 30 acquis en 2027-28
+    assert soldes["n1_remaining"] == 88.0
 
 
 def test_une_reprise_sans_date_garde_l_ancien_comportement():

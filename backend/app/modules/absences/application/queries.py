@@ -35,6 +35,7 @@ from app.modules.absences.domain.rules import (
     compute_absence_balances,
     compute_cp_balances_for_bulletin,
     count_absence_days_taken,
+    debut_du_deroule_cp,
     poser_les_ajustements_des_compteurs,
     resolve_rtt_annual_base,
     validate_conge_paye_request_days,
@@ -565,7 +566,10 @@ def get_absence_balances_at_date(
         adjustment=adjustment,
         hours_per_rest_day=_hours_per_rest_day_for_employee(employee_id),
         jours_non_assimiles=jours_non_assimiles_au_planning(
-            employee_id, ref_date, getattr(policy, "cp_reference_period_start_month", 6)
+            employee_id,
+            ref_date,
+            getattr(policy, "cp_reference_period_start_month", 6),
+            debut_du_deroule_cp(hire_date, adjustment, policy),
         ),
         **extras,
     )
@@ -657,11 +661,14 @@ def _date_de_sortie(employee_id: str) -> date | None:
 
 
 def jours_non_assimiles_au_planning(
-    employee_id: str, ref_date: date, start_month: int = 6
+    employee_id: str, ref_date: date, start_month: int = 6, depuis: date | None = None
 ) -> frozenset[date]:
     """Jours « Absence non rémunérée » du planning, de l'ouverture de la période
     de congés précédente à `ref_date` : ils n'acquièrent aucun congé (C. trav.
     L3141-3 à L3141-5, cf. `cp_absences_non_assimilees`).
+
+    `depuis` : la reprise des soldes (ou l'entrée) d'où les périodes se
+    déroulent ; une absence d'il y a trois ans pèse encore sur le report.
 
     Une lecture ratée ne bloque pas le bulletin : elle se note en repli et les
     compteurs se calculent comme avant."""
@@ -672,6 +679,8 @@ def jours_non_assimiles_au_planning(
     from app.modules.absences.domain.rules import get_cp_previous_reference_period
 
     debut, _ = get_cp_previous_reference_period(ref_date, start_month=start_month)
+    if depuis is not None and depuis < debut:
+        debut = depuis
     try:
         lignes = (
             supabase.table("employee_schedules")
@@ -790,7 +799,10 @@ def get_absence_balances_for_payslip(
     extras = _cp_balance_extras(employee_id, ref_date, None, policy, cp_seniority)
     # Absences injustifiées et sans solde du planning : aucun congé acquis.
     absences_non_assimilees = jours_non_assimiles_au_planning(
-        employee_id, ref_date, getattr(policy, "cp_reference_period_start_month", 6)
+        employee_id,
+        ref_date,
+        getattr(policy, "cp_reference_period_start_month", 6),
+        debut_du_deroule_cp(hire_date, adjustment, policy),
     )
     cp_lines = compute_cp_balances_for_bulletin(
         hire_date,

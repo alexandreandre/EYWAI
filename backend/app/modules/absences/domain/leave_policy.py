@@ -67,6 +67,9 @@ class LeavePolicySettings:
     #: de la société (métallurgie, art. 84) ; None : la loi seule, 2 jours
     #: ouvrables par mois d'arrêt (C. trav. L3141-5-1).
     cp_maladie_assimilation: AssimilationMaladie | None = None
+    #: Plus ancienne reprise de soldes de la société : un salarié entré après a
+    #: tous ses congés dans Martine. None : aucune reprise connue.
+    cp_suivi_depuis: date | None = None
 
     @property
     def cp_acquisition_rate_internal(self) -> float:
@@ -120,6 +123,8 @@ class EmployeeLeaveAdjustment:
     #: Date de référence d'une reprise de soldes (fin du bulletin repris).
     #: Absente pour un ajustement saisi à la main : il vaut pour son année.
     cp_opening_reference_date: date | None = None
+    #: Jours de fractionnement validés par les RH : (jour où ils s'ajoutent, nombre).
+    cp_fractionnement: tuple[tuple[date, float], ...] = ()
 
     @staticmethod
     def empty() -> "EmployeeLeaveAdjustment":

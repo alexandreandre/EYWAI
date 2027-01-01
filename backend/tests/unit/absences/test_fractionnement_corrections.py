@@ -215,7 +215,7 @@ def test_previsualisation_expose_le_solde_saisi_a_la_main():
     ), patch.object(
         fq, "is_forfait_jour", return_value=False
     ), patch.object(
-        fq, "_solde_cp_n1_ouvres_at_date", return_value=0.0
+        fq, "_n1_et_report_ouvres_at_date", return_value=(0.0, 0.0)
     ), patch.object(
         fq,
         "resolve_fractionnement_inputs",

@@ -6,6 +6,13 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 ## Pas encore déployé
 
 ### Corrigé
+- Congés payés au 1er juin : ce qui reste du N-1 s'ajoute au N-1 suivant, comme chez Quadra, et le droit de l'année close s'arrondit au jour supérieur. Avant, le N-1 non pris aurait disparu le 1er juin 2027, et les jours pris auraient compté deux fois un an plus tard. Aucun solde ne change avant cette date.
+- Congés pris d'avance : ils se retirent des droits de l'année suivante au lieu d'être oubliés au 1er juin.
+- Jours de fractionnement validés : ils restent au compteur jusqu'à leur prise. Avant, ils s'affichaient en novembre puis disparaissaient en décembre.
+
+## paie-2027-01-01.1
+
+### Corrigé
 - Suivi CET : la page s'ouvre en moins d'une seconde. Avant, elle relisait tout salarié par salarié : 11 à 29 secondes selon la société.
 - Suivi CET : les salariés au forfait jours ont leur ligne. Avant, leur solde repris n'apparaissait pas sur cette page.
 
