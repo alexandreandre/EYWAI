@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { API_URL } from './env';
+import { API_URL, MARQUE_QA, estSocieteQa } from './env';
 import {
   expect,
   exigerEcritureDeclaree,
@@ -33,8 +33,6 @@ import {
  * Les restes d'un test interrompu (sociétés « QA e2e » de plus d'une heure)
  * sont retirés au début du suivant ; celles d'un run en cours ailleurs, non.
  */
-export const MARQUE_QA = 'QA e2e';
-
 /** Page légère de l'origine de l'application : la session s'y lit sans écran. */
 const PAGE_LEGERE = '/robots.txt';
 /** Âge à partir duquel une société « QA e2e » est un reste à retirer. */
@@ -43,7 +41,7 @@ const AGE_D_UN_RESTE_MS = 60 * 60 * 1000;
 export type SocieteDeTest = { id: string; nom: string };
 type SocieteDuCompte = { company_id: string; company_name: string | null; societe_de_test?: boolean | null };
 
-const estDuTest = (s: SocieteDuCompte) => s.societe_de_test === true && (s.company_name ?? '').includes(MARQUE_QA);
+const estDuTest = (s: SocieteDuCompte) => s.societe_de_test === true && estSocieteQa(s.company_name);
 
 /** L'heure de création, lue dans le nom (« QA e2e AAAA-MM-JJ HH:MM », UTC). */
 function creeeLe(nom: string): number | null {

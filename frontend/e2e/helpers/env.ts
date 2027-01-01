@@ -54,7 +54,27 @@ for (const [nom, url] of [
   }
 }
 
-export const ETAT_AUTH = path.join(repertoireFrontend, 'e2e', '.auth', 'qa.json');
+// Le mode paie est coupé sur le site de test (VITE_PAYROLL_FOCUS=off depuis le
+// 26/12) : même valeur par défaut que deploy-test-env.yml. Après un déploiement,
+// GitHub joue le workflow écrit sur main, qui ne passait pas ce réglage : les
+// parcours du mode paie échouaient trois fois chacun (27 et 30/12).
+process.env.E2E_MODE_PAIE ||= 'off';
+
+/**
+ * Marque des sociétés de test créées par les tests (helpers/societeDeTest.ts).
+ * Deux fichiers jouent en même temps : un test qui parcourt les sociétés du
+ * compte saute celles-ci, qu'un autre crée et supprime pendant ce temps.
+ */
+export const MARQUE_QA = 'QA e2e';
+export const estSocieteQa = (nom?: string | null) => (nom ?? '').includes(MARQUE_QA);
+
+/**
+ * La session enregistrée de chaque ouvrier. Une par ouvrier : le jeton de
+ * renouvellement change à chaque usage, deux ouvriers sur la même session se la
+ * feraient refuser l'un à l'autre.
+ */
+export const etatAuth = (ouvrier: number) =>
+  path.join(repertoireFrontend, 'e2e', '.auth', `qa-${ouvrier}.json`);
 
 export const identifiantsPresents = Boolean(
   process.env.E2E_QA_EMAIL && process.env.E2E_QA_PASSWORD,

@@ -57,7 +57,22 @@ async function choisir(page: Page, fenetre: ReturnType<Page['getByRole']>, champ
   await page.getByRole('option', { name: option }).click();
 }
 
-test('attestations : fiche du salarié en mode paie, puis Exports', async ({ page }) => {
+test('attestations : fiche du salarié, puis Exports', async ({ page }) => {
+  // Mode paie coupé sur le site de test depuis le 26/12 : sans lui, la fenêtre
+  // s'ouvre par « Ajouter un document », pas par le bloc « Attestations ».
+  const modePaie = process.env.E2E_MODE_PAIE !== 'off';
+  const blocAttestations = page.getByRole('region', { name: 'Attestations' });
+  const ouvrirLaFenetre = async () => {
+    if (modePaie) {
+      await blocAttestations.getByRole('button', { name: /générer une attestation/i }).click();
+    } else {
+      await page.getByRole('button', { name: /ajouter un document/i }).click();
+      await page.getByRole('menuitem', { name: /générer une attestation/i }).click();
+    }
+    const fenetre = page.getByRole('dialog', { name: /générer une attestation/i });
+    await expect(fenetre).toBeVisible();
+    return fenetre;
+  };
   test.setTimeout(180_000);
   await commeUneGestionnaireDePaie(page);
   await page.addInitScript(() => localStorage.removeItem('martine-rq-cache-v2'));
@@ -140,19 +155,20 @@ test('attestations : fiche du salarié en mode paie, puis Exports', async ({ pag
     const salarie = salaries.find((e) => (e.employment_status ?? 'actif') === 'actif');
     expect(salarie, 'un salarié actif sur le test').toBeTruthy();
 
-    await test.step('fiche > Documents : le bloc Attestations est là, en mode paie', async () => {
+    await test.step('fiche > Documents : une attestation peut s’y générer', async () => {
       await page.goto(`/employees/${salarie!.id}?tab=documents`);
-      const bloc = page.getByRole('region', { name: 'Attestations' });
-      await expect(bloc).toBeVisible({ timeout: 30_000 });
+      if (!modePaie) {
+        await expect(page.getByRole('button', { name: /ajouter un document/i })).toBeVisible({ timeout: 30_000 });
+        return;
+      }
+      await expect(blocAttestations).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText(/hors du périmètre paie/i)).toBeVisible();
       // Le contrat signé se dépose en mode paie : une fiche s'y complète sans nous.
       await expect(page.getByRole('region', { name: 'Contrat de travail' })).toBeVisible();
     });
 
     await test.step("attestation d'emploi : la lettre se génère et s’ouvre", async () => {
-      await page.getByRole('region', { name: 'Attestations' }).getByRole('button', { name: /générer une attestation/i }).click();
-      const fenetre = page.getByRole('dialog', { name: /générer une attestation/i });
-      await expect(fenetre).toBeVisible();
+      const fenetre = await ouvrirLaFenetre();
       await expect(fenetre.getByText(/signataire réglé dans Entreprise > Fiche/i)).toBeVisible();
       await choisir(page, fenetre, /type d'attestation/i, /^attestation d'emploi$/i);
       await expect(fenetre.getByLabel(/nombre de mois/i)).toHaveCount(0);
@@ -166,14 +182,13 @@ test('attestations : fiche du salarié en mode paie, puis Exports', async ({ pag
       });
       await expect(page.getByRole('dialog', { name: /attestation d'emploi/i })).toBeVisible({ timeout: 30_000 });
       await page.keyboard.press('Escape');
-      await expect(
-        page.getByRole('region', { name: 'Attestations' }).getByText("Attestation d'emploi").first(),
-      ).toBeVisible({ timeout: 15_000 });
+      if (modePaie) {
+        await expect(blocAttestations.getByText("Attestation d'emploi").first()).toBeVisible({ timeout: 15_000 });
+      }
     });
 
     await test.step('attestation de salaire : 3 mois par défaut, refus sans bulletin remis', async () => {
-      await page.getByRole('region', { name: 'Attestations' }).getByRole('button', { name: /générer une attestation/i }).click();
-      const fenetre = page.getByRole('dialog', { name: /générer une attestation/i });
+      const fenetre = await ouvrirLaFenetre();
       await choisir(page, fenetre, /type d'attestation/i, /^attestation de salaire$/i);
       await expect(fenetre.getByLabel(/nombre de mois/i)).toHaveValue('3');
       await fenetre.getByRole('button', { name: /^générer$/i }).click();

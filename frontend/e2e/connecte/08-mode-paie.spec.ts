@@ -98,10 +98,9 @@ async function seConnecter(page: Page) {
 }
 
 test('le parcours d’une gestionnaire de paie', async ({ page }) => {
-  test.skip(
-    process.env.E2E_MODE_PAIE === 'off',
-    'Mode paie coupé sur ce site (VITE_PAYROLL_FOCUS=off, demande d’Elsa du 26/12)',
-  );
+  // Coupé sur le site de test depuis le 26/12 (VITE_PAYROLL_FOCUS=off) : seule la
+  // navigation réduite ne se joue plus, le reste du parcours vaut pour toute RH.
+  const modePaie = process.env.E2E_MODE_PAIE !== 'off';
   test.setTimeout(240_000);
   await commeUneGestionnaireDePaie(page);
   // Chaque chargement repart sans le cache de requêtes que l'application garde
@@ -119,6 +118,7 @@ test('le parcours d’une gestionnaire de paie', async ({ page }) => {
     await page.goto('/payroll');
     await expect(page.getByText(/gestion de la paie/i).first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/platforme admin/i)).toHaveCount(0);
+    if (!modePaie) return;
     // Une page hors du périmètre paie renvoie au tableau de bord, et le dit.
     await page.goto('/recruitment');
     await expect(page).toHaveURL((url) => url.pathname === '/', { timeout: 30_000 });

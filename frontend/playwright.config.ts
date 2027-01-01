@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { BASE_URL, ETAT_AUTH, identifiantsPresents } from './e2e/helpers/env';
+import { BASE_URL, etatAuth, identifiantsPresents } from './e2e/helpers/env';
 
 /**
  * Config E2E MARTINE — cible par défaut : l'ENVIRONNEMENT DE TEST (Cloud Run).
@@ -19,12 +19,22 @@ if (!identifiantsPresents) {
 export default defineConfig({
   testDir: './e2e',
   outputDir: './test-results',
-  fullyParallel: false, // env de test partagé (Elsa peut y être) : une seule session à la fois
-  workers: 1,
-  retries: process.env.CI ? 2 : 1, // Cloud Run à froid : premières requêtes lentes
+  // Deux fichiers à la fois, jamais plus : la base de test est petite et de vraies
+  // personnes y travaillent. Un seul ouvrier prenait 23 minutes (116 tests, 01/01).
+  fullyParallel: false,
+  workers: 2,
+  // Une reprise, pas deux : un test cassé pour de bon coûtait trois fois son
+  // délai, et cinq d'entre eux faisaient dépasser les 30 minutes du job.
+  retries: 1,
+  // La suite s'arrête d'elle-même avant que GitHub ne coupe le job à 30 minutes :
+  // elle finit rouge, avec la liste des échecs et des tests non joués, au lieu
+  // d'« annulée » sans résultat. Pareil quand tout casse à la fois.
+  globalTimeout: process.env.CI ? 25 * 60_000 : 0,
+  maxFailures: process.env.CI ? 15 : 0,
   timeout: 90_000,
   expect: { timeout: 15_000 },
-  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : [['list'], ['html', { open: 'never' }]],
+  // « list » : chaque test, son résultat et sa durée, lisibles dans le journal.
+  reporter: process.env.CI ? [['list'], ['github']] : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: BASE_URL,
     locale: 'fr-FR',
@@ -54,7 +64,7 @@ export default defineConfig({
             name: 'connecte',
             testMatch: /connecte\/.*\.spec\.ts/,
             dependencies: ['setup'],
-            use: { ...devices['Desktop Chrome'], storageState: ETAT_AUTH },
+            use: { ...devices['Desktop Chrome'], storageState: etatAuth(0) },
           },
         ]
       : []),

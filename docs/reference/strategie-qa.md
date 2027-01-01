@@ -7,7 +7,7 @@ Date : 2026-08-11 · Monté et passé en revue adversariale le même jour.
 | Étage | Quoi | Quand | Où |
 |---|---|---|---|
 | 1. QA exploratoire IA | Claude + Playwright MCP explore l'app en utilisateur, relève bugs/console/réseau/UX | à la demande : `/qa-session` | env de **test** |
-| 2. E2E Playwright | Suite de non-régression sur les parcours critiques | local (`npm run e2e`), après chaque déploiement du test, et chaque matin de semaine | env de **test** |
+| 2. E2E Playwright | Suite de non-régression sur les parcours critiques | local (`npm run e2e`), après chaque déploiement du test, et à la demande | env de **test** |
 | 3. Smoke prod | GET anonymes : front servi, bundle JS chargeable, `/health` backend | toutes les heures, automatique | prod (lecture seule) |
 
 Ce qui a été **écarté, et pourquoi** : Momentic / QA Wolf / BrowserStack
@@ -33,7 +33,12 @@ stade — à reconsidérer si besoin de scénarios connectés multi-régions).
 - Aucun identifiant dans le dépôt : `.env.e2e` est gitignoré, la CI passe
   par les secrets GitHub. Les constats QA (nominatifs) vont dans
   `data/qa/constats/`, gitignoré — jamais dans `docs/`.
-- Suite en `workers: 1` : l'env de test est partagé (Elsa peut y être).
+- Suite en `workers: 2`, jamais plus : l'env de test est partagé (Elsa peut y
+  être) et sa base est petite. Jamais deux suites complètes en même temps
+  (locale et GitHub) : leur charge cumulée donne de faux rouges.
+- **Journaux publics** : avec `PLAYWRIGHT_NO_MEDIA=1`, une erreur est réduite à
+  sa première ligne, jamais le texte lu à l'écran, et aucun test n'écrit une
+  valeur de paie dans le journal. Le détail s'obtient en rejouant en local.
 - Les specs v1 sont en **lecture seule** (navigation, onglets, fiches). Les
   scénarios d'écriture (créer une absence, générer un bulletin) viendront en
   v2, avec nettoyage après test.
@@ -92,9 +97,9 @@ Elsa. Ce qui n'a pas été joué se dit en tête du compte rendu.
 - `frontend/playwright.config.ts` — projets public/setup/connecte, médias coupés en CI
 - `frontend/e2e/public/` — dispo + login (sans compte)
 - `frontend/e2e/connecte/` — bandeau test, navigation 15 pages, collaborateurs, paie, exports
-- `frontend/e2e/auth.setup.ts` — login unique, session réutilisée
+- `frontend/e2e/auth.setup.ts` — une connexion par ouvrier, session réutilisée (le jeton de renouvellement ne sert qu'une fois : deux ouvriers ne peuvent pas partager la même)
 - `scripts/qa/seed_qa_user.sql` — création du compte QA (mot de passe via `set_config('qa.pw', …)`)
-- `.github/workflows/qa-e2e-test-env.yml` — E2E : après Deploy test env + cron + manuel
+- `.github/workflows/qa-e2e-test-env.yml` — E2E : après Deploy test env + manuel
 - `.github/workflows/qa-smoke-prod.yml` — smoke prod horaire
 - `.claude/skills/qa-session/SKILL.md` — protocole d'exploration (`/qa-session`)
 - `data/qa/constats/` — rapports des sessions exploratoires (gitignoré)
@@ -130,6 +135,29 @@ npm run e2e:ui         # mode interactif
 npm run e2e:report     # dernier rapport HTML (local uniquement)
 npm run e2e:typecheck  # vérification TypeScript des specs
 ```
+
+## Durée de la suite (01/01/2027)
+
+Le job GitHub est coupé à 30 minutes. Une suite coupée finit « annulée » : ni
+verte ni rouge, et les derniers fichiers (les écritures réelles) ne sont jamais
+joués. C'était le cas de presque tous les passages depuis le 07/12. Ce qui
+l'évite, dans `frontend/playwright.config.ts` :
+
+- deux ouvriers et une seule reprise (un test cassé coûtait trois fois son délai) ;
+- arrêt par Playwright lui-même à 25 minutes, ou au 15ᵉ échec : le résultat est
+  alors **rouge**, avec la liste des échecs et le nombre de tests non joués ;
+- connexion impossible : les tests connectés ne partent pas, rouge en une
+  minute environ.
+
+Un test qui dépend d'une donnée du moment (un brouillon marqué tel jour, une
+prime à saisir, la semaine affichée par défaut) casse tout seul quelques
+semaines plus tard : simuler cette donnée dans la réponse lue, ou choisir la
+semaine explicitement.
+
+`workflow_run` joue le fichier de workflow de **`main`**, avec les specs et la
+config du commit déployé. Un réglage utile dès le prochain déploiement va donc
+dans `playwright.config.ts` ou `e2e/helpers/env.ts` (ex. `E2E_MODE_PAIE`, `off`
+par défaut comme le site), pas dans le `.yml`.
 
 ## Maintenance et évolutions prévues
 

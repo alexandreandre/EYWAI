@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Page, type Request } from '@playwright/test';
-import { ETAT_AUTH } from './env';
+import { etatAuth } from './env';
 
 /**
  * Garde des écritures des specs « connecté ».
@@ -188,7 +188,36 @@ export async function ecrituresReelles(page: Page): Promise<string[]> {
   return [...new Set([...etat.reellesParApi, ...depuisLEcran])].sort();
 }
 
-export const test = base.extend<{ gardeEcritures: string[] }>({
+/**
+ * Dépôt public, journaux GitHub lisibles par tous : un échec n'y garde que sa
+ * première ligne, sans le localisateur, et l'endroit du test, jamais le texte de
+ * l'écran. Le détail s'obtient en rejouant le fichier en local.
+ */
+function sansDonnees(texte: string): string {
+  return `${texte.split('\n')[0].split(/ ?(?:getBy\w+|locator)\(/)[0]} (détail masqué : rejouer en local)`;
+}
+
+export const test = base.extend<{ gardeEcritures: string[]; journalSansDonnees: void }>({
+  // La session de l'ouvrier ; un fichier qui pose la sienne (test.use) la garde.
+  // `fournir` plutôt que `use` : la règle des hooks React le prendrait pour un hook.
+  storageState: async ({ storageState }, fournir, testInfo) => {
+    await fournir(typeof storageState === 'string' ? etatAuth(testInfo.parallelIndex) : storageState);
+  },
+  journalSansDonnees: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright exige la forme ({}, use, testInfo)
+    async ({}, use, testInfo) => {
+      await use();
+      if (!process.env.PLAYWRIGHT_NO_MEDIA) return;
+      for (const erreur of testInfo.errors) {
+        const message = erreur.message ?? erreur.value ?? '';
+        const pile = (erreur.stack ?? '').split('\n').filter((l) => /^\s+at /.test(l));
+        erreur.message = sansDonnees(message);
+        erreur.stack = [erreur.message, ...pile].join('\n');
+        delete erreur.cause;
+      }
+    },
+    { auto: true },
+  ],
   gardeEcritures: [
     async ({ page }, use, testInfo) => {
       const fichier = path.basename(testInfo.file);
@@ -219,8 +248,8 @@ export const test = base.extend<{ gardeEcritures: string[] }>({
         await route.abort('blockedbyclient');
       });
       await use(bloquees);
-      await reporterLaSession(page);
-      expect(bloquees, 'écritures non simulées, bloquées par la garde').toEqual([]);
+      await reporterLaSession(page, etatAuth(testInfo.parallelIndex));
+      expect(bloquees, `écritures non simulées, bloquées par la garde : ${bloquees.join(', ')}`).toEqual([]);
 
       // Écritures simulées : vues, ni bloquées, ni parties dans la société de test.
       const dette = new Set(registre.simulees_sans_jumelle_connues[fichier] ?? []);
@@ -242,8 +271,8 @@ export const test = base.extend<{ gardeEcritures: string[] }>({
       } else {
         expect(
           sansJumelle,
-          'écritures simulées sans jumelle jouée pour de vrai : les jouer dans une société de test ' +
-            '(helpers/societeDeTest.ts) et les inscrire dans e2e/ecritures.json',
+          `écritures simulées sans jumelle jouée pour de vrai (${sansJumelle.join(', ')}) : les jouer dans une ` +
+            'société de test (helpers/societeDeTest.ts) et les inscrire dans e2e/ecritures.json',
         ).toEqual([]);
       }
 
@@ -261,36 +290,39 @@ export const test = base.extend<{ gardeEcritures: string[] }>({
   ],
 });
 
-/** Le cache des lectures que l'écran garde 24 h (src/lib/queryClient.ts, QUERY_CACHE_KEY). */
-const CACHE_DES_LECTURES = /^martine-rq-cache/;
+/** La session de l'application (src/lib/authSession.ts). */
+const CLES_DE_SESSION = ['authToken', 'refreshToken', 'authExpiresAt'];
 
 /**
  * Le jeton de renouvellement change à chaque usage (rotation) : si un test a
  * renouvelé la session, les suivants, repartis du fichier d'origine, en
  * présenteraient un périmé (401 sur /api/auth/refresh, puis session effacée).
- * On reporte donc la session à jour dans le fichier, test après test
- * (workers: 1). Une session effacée n'est jamais reportée.
+ * On reporte donc la session à jour dans le fichier de l'ouvrier, test après
+ * test. Une session effacée n'est jamais reportée.
  *
- * Seule la session passe d'un test à l'autre, jamais le cache des lectures : une
- * fiche lue (ou simulée) par un test et encore fraîche y était reprise par le
- * suivant sans appel au serveur, et la simulation de ce test ne servait jamais.
- * 12-code-pcs était rouge depuis le 27/11, premier passage avec ce report : la
- * fiche que 11-dispense-mutuelle venait de simuler (premier non-cadre, code PCS
- * vidé), encore fraîche (60 s), s'affichait à la place de la sienne
- * (« Choisir un code PCS-ESE » au lieu de 461d).
+ * Seule la session passe d'un test à l'autre : ni le cache des lectures (une
+ * fiche simulée par un test s'affichait dans le suivant, 12-code-pcs rouge
+ * depuis le 27/11), ni la société ni le mois choisis, qui faisaient dépendre un
+ * test de celui d'avant.
  */
-async function reporterLaSession(page: import('@playwright/test').Page) {
+async function reporterLaSession(page: Page, fichier: string) {
   try {
     if (!page.url().startsWith('http')) return;
-    const encoreConnecte = await page.evaluate(
-      () => !!window.localStorage.getItem('authToken') && !!window.localStorage.getItem('refreshToken'),
+    const session = await page.evaluate(
+      (cles) => cles.map((name) => ({ name, value: window.localStorage.getItem(name) ?? '' })),
+      CLES_DE_SESSION,
     );
-    if (!encoreConnecte) return;
-    const etat = await page.context().storageState();
+    if (!session[0].value || !session[1].value) return;
+    const etat = JSON.parse(fs.readFileSync(fichier, 'utf8')) as {
+      origins: { localStorage: { name: string; value: string }[] }[];
+    };
     for (const origine of etat.origins) {
-      origine.localStorage = origine.localStorage.filter((entree) => !CACHE_DES_LECTURES.test(entree.name));
+      origine.localStorage = [
+        ...origine.localStorage.filter((entree) => !CLES_DE_SESSION.includes(entree.name)),
+        ...session.filter((entree) => entree.value),
+      ];
     }
-    fs.writeFileSync(ETAT_AUTH, JSON.stringify(etat, null, 2));
+    fs.writeFileSync(fichier, JSON.stringify(etat, null, 2));
   } catch {
     // page fermée ou navigation en cours : on garde le fichier tel quel.
   }

@@ -40,7 +40,10 @@ test('« Repos » n’est plus proposé à la saisie d’un jour travaillé', as
 
   await choisirSociete(page, /^lewis/i);
   // Décembre 2026 : planning à 7 h du lundi au vendredi ; le mardi 1er est travaillé.
+  // Première semaine du mois : la vue s'ouvre sur la semaine en cours quand le mois
+  // affiché est le mois courant (rouge du 27 au 31/12).
   await page.goto('/schedules?month=2026-12');
+  await page.getByRole('tab').first().click({ timeout: 60_000 });
   const jour = page.getByRole('button', { name: /^Éditer le 1 pour / }).first();
   await expect(jour).toBeVisible({ timeout: 60_000 });
   await jour.click();
