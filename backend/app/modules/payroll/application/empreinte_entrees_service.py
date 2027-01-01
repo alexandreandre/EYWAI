@@ -1524,9 +1524,9 @@ def alerte_mois_passe_fiche_du_jour(
         "severity": "warning",
         "critique": False,
         "message": (
-            f"Bulletin de {month:02d}/{year} recalculé avec {liste} d'aujourd'hui, qui "
-            "ont changé depuis son dernier calcul. Hors salaire et spécificités du mois, "
-            "ces valeurs ne sont pas datées : vérifiez qu'elles valaient déjà ce mois-là."
+            f"Bulletin de {month:02d}/{year} recalculé avec des valeurs d'aujourd'hui, "
+            f"changées depuis son dernier calcul : {liste}. Martine ne sait pas de quand "
+            "date le changement : vérifiez que ces valeurs s'appliquaient déjà ce mois-là."
         ),
     }
 
