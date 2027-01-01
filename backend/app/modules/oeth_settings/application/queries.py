@@ -130,20 +130,35 @@ def _deductions_map(rows: List[Dict[str, Any]]) -> Dict[str, float]:
     return result
 
 
-def compute_annual_review(company_id: str, year: int) -> OethAnnualReview:
+def _ema_du_bilan(bilan: Dict[str, Any]) -> Dict[str, float]:
+    return {
+        cle: float(bilan.get(cle) or 0)
+        for cle in ("ema_assujettissement", "ema_boeth_interne", "ema_ecap")
+    }
+
+
+def _bilan(company_id: str, year: int, *, enregistrer: bool) -> OethAnnualReview:
+    """Le bilan de l'année, calculé sur les fiches d'aujourd'hui.
+
+    Un bilan déclaré se relit tel qu'il a été déclaré : les fiches ont changé
+    depuis, ses montants non. Seule une action de la RH le recalcule.
+    """
     config = load_oeth_config()
     settings = get_oeth_settings(company_id, year)
-    employees = load_employees_for_oeth(company_id)
-    codes = ecap_job_codes(company_id, year)
-    ema_calc = calculator.compute_ema_from_employees(employees, year, codes)
+    existing = oeth_annual_repository.get_review(company_id, year) or {}
+    declare = not enregistrer and existing.get("status") == "declared"
+    if declare:
+        ema_calc = _ema_du_bilan(existing)
+    else:
+        employees = load_employees_for_oeth(company_id)
+        codes = ecap_job_codes(company_id, year)
+        ema_calc = calculator.compute_ema_from_employees(employees, year, codes)
 
     externes_rows = oeth_annual_repository.list_externes(company_id, year)
     ema_externe = sum(float(r.get("annual_average_count") or 0) for r in externes_rows)
     deductions_rows = oeth_annual_repository.list_deductions(company_id, year)
     ecap_rows = oeth_annual_repository.list_ecap(company_id, year)
     history = oeth_annual_repository.list_reviews(company_id)
-
-    existing = oeth_annual_repository.get_review(company_id, year) or {}
 
     ema_assuj = float(
         existing.get("urssaf_ema_assujettissement")
@@ -200,9 +215,19 @@ def compute_annual_review(company_id: str, year: int) -> OethAnnualReview:
         "urssaf_notified_at": existing.get("urssaf_notified_at"),
         "declared_in_dsn_period": existing.get("declared_in_dsn_period"),
     }
-    saved = oeth_annual_repository.upsert_review(company_id, year, review_data)
+    if enregistrer:
+        ligne = oeth_annual_repository.upsert_review(company_id, year, review_data)
+    elif declare:
+        ligne = existing
+    else:
+        ligne = {
+            **existing,
+            **review_data,
+            "company_id": company_id,
+            "employment_year": year,
+        }
 
-    review = OethAnnualReview.model_validate(saved)
+    review = OethAnnualReview.model_validate(ligne)
     review.taux_emploi_pct = calc["taux_emploi_pct"]
     review.quota_boeth = calc["quota_boeth"]
     review.externes = [
@@ -223,12 +248,28 @@ def compute_annual_review(company_id: str, year: int) -> OethAnnualReview:
     return review
 
 
+def compute_annual_review(company_id: str, year: int) -> OethAnnualReview:
+    """Recalcule et enregistre le bilan, à la demande de la RH."""
+    return _bilan(company_id, year, enregistrer=True)
+
+
 def get_annual_review(company_id: str, year: int) -> OethAnnualReview:
-    return compute_annual_review(company_id, year)
+    """Le bilan à l'écran : rien n'est enregistré."""
+    return _bilan(company_id, year, enregistrer=False)
+
+
+def enregistrer_bilan_non_declare(company_id: str, year: int) -> None:
+    """Garde le bilan de l'année à la DSN d'avril, sans toucher un bilan déclaré.
+
+    La surcontribution se juge sur les trois bilans enregistrés avant l'année.
+    """
+    existing = oeth_annual_repository.get_review(company_id, year) or {}
+    if existing.get("status") != "declared":
+        compute_annual_review(company_id, year)
 
 
 def build_dsn_payload(company_id: str, year: int) -> OethDsnPayload:
-    review = compute_annual_review(company_id, year)
+    review = get_annual_review(company_id, year)
     settings = get_oeth_settings(company_id, year)
     config = load_oeth_config()
 

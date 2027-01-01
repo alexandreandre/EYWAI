@@ -150,16 +150,24 @@ def insert_delegation_request(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def update_delegation_request(
-    company_id: str, request_id: str, updates: Dict[str, Any]
+    company_id: str,
+    request_id: str,
+    updates: Dict[str, Any],
+    employee_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Met à jour un bon de la société ; None s'il n'y en a pas."""
-    response = (
+    """Met à jour un bon de la société ; None s'il n'y en a pas.
+
+    ``employee_id`` limite l'élu à ses propres bons.
+    """
+    query = (
         supabase.table("cse_delegation_requests")
         .update(updates)
         .eq("id", request_id)
         .eq("company_id", company_id)
-        .execute()
     )
+    if employee_id:
+        query = query.eq("employee_id", employee_id)
+    response = query.execute()
     return response.data[0] if response.data else None
 
 

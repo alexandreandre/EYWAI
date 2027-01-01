@@ -56,6 +56,9 @@ from app.modules.cse.schemas import (
 )
 
 
+HEURES_PAR_JOUR = 24
+
+
 def _month_bounds(year: int, month: int) -> Tuple[date, date]:
     last_day = monthrange(year, month)[1]
     return date(year, month, 1), date(year, month, last_day)
@@ -566,6 +569,27 @@ def _phrase_hors_mandat(day: date, mandate: Optional[Dict[str, Any]]) -> str:
     )
 
 
+def _nombre(heures: float) -> str:
+    return f"{heures:g}".replace(".", ",")
+
+
+def _verifier_heures_du_jour(
+    company_id: str, employee_id: str, day: date, duration_hours: float
+) -> None:
+    """Une journée n'a que 24 heures : au-delà, c'est une faute de frappe."""
+    deja = sum(
+        float(row.get("duration_hours") or 0)
+        for row in fetch_delegation_hours_raw(company_id, employee_id, day, day)
+    )
+    if deja + duration_hours <= HEURES_PAR_JOUR:
+        return
+    suite = f" ({_nombre(deja)} h déjà saisies ce jour-là)" if deja else ""
+    raise DelegationValidationError(
+        f"{_nombre(duration_hours)} h le {day:%d/%m/%Y}{suite} : une journée n'a que "
+        "24 heures. Vérifiez la durée, ou saisissez une ligne par jour."
+    )
+
+
 def enrich_delegation_hour_create(
     company_id: str, employee_id: str, data: DelegationHourCreate
 ) -> Dict[str, Any]:
@@ -576,6 +600,7 @@ def enrich_delegation_hour_create(
         raise DelegationValidationError(
             _phrase_hors_mandat(data.date, mandates[-1] if mandates else None)
         )
+    _verifier_heures_du_jour(company_id, employee_id, data.date, data.duration_hours)
     credit = get_delegation_credit(
         company_id, employee_id, data.date.year, data.date.month
     )
@@ -631,7 +656,9 @@ def update_delegation_request_status(
     company_id: str,
     request_id: str,
     data: DelegationRequestUpdate,
+    employee_id: Optional[str] = None,
 ) -> DelegationRequestRead:
+    """Met à jour un bon. ``employee_id`` limite l'élu à ses propres bons."""
     from app.modules.cse.schemas import DelegationRequestRead
 
     updates: Dict[str, Any] = {}
@@ -641,7 +668,7 @@ def update_delegation_request_status(
         updates["realized_hours"] = str(data.realized_hours)
     if data.delegation_hour_id is not None:
         updates["delegation_hour_id"] = data.delegation_hour_id
-    row = update_delegation_request(company_id, request_id, updates)
+    row = update_delegation_request(company_id, request_id, updates, employee_id)
     if not row:
         raise DelegationNotFoundError("Bon de délégation introuvable")
     planned = row.get("planned_date")

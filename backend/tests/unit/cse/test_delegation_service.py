@@ -10,10 +10,14 @@ from types import SimpleNamespace
 import pytest
 
 from app.modules.cse.application import delegation_service as service
-from app.modules.cse.domain.exceptions import DelegationValidationError
+from app.modules.cse.domain.exceptions import (
+    DelegationNotFoundError,
+    DelegationValidationError,
+)
 from app.modules.cse.schemas import (
     DelegationConfigUpdate,
     DelegationHourCreate,
+    DelegationRequestUpdate,
     DelegationTransferCreate,
 )
 
@@ -250,6 +254,19 @@ class TestSaisie:
         meta = self._saisir(date(2026, 3, 20), 12, "exceptionnelle")
         assert (meta["source"], meta["is_overrun"]) == ("exceptionnelle", False)
 
+    def test_une_journee_n_a_que_24_heures(self, base):
+        with pytest.raises(DelegationValidationError, match="24 heures"):
+            self._saisir(date(2026, 3, 20), 25)
+        assert self._saisir(date(2026, 3, 20), 24)["is_overrun"] is True
+
+    def test_les_heures_deja_saisies_ce_jour_comptent(self, base):
+        base.heures["tit"] = [_h("2026-03-20", 20), _h("2026-03-21", 20)]
+        with pytest.raises(
+            DelegationValidationError, match=r"4,5 h le 20/03/2026 \(20 h déjà saisies"
+        ):
+            self._saisir(date(2026, 3, 20), 4.5)
+        self._saisir(date(2026, 3, 20), 4)
+
     def test_hors_mandat(self, base):
         with pytest.raises(DelegationValidationError, match="du 10/03/2026 au"):
             self._saisir(date(2026, 3, 1), 2)
@@ -301,3 +318,60 @@ class TestCession:
             self._ceder(monkeypatch, to_employee_id="tit")
         with pytest.raises(DelegationValidationError, match="entre élus"):
             self._ceder(monkeypatch, to_employee_id="personne")
+
+
+class TestBons:
+    """Un élu n'agit que sur ses propres bons de délégation."""
+
+    BON = {
+        "id": "bon",
+        "employee_id": "tit",
+        "planned_date": "2026-03-20",
+        "planned_hours": 2,
+        "reason": "Visite",
+        "status": "planifie",
+        "created_at": "2026-03-18T08:00:00+00:00",
+    }
+
+    @pytest.fixture
+    def bons(self, monkeypatch):
+        from app.modules.cse.infrastructure import delegation_queries
+
+        filtres = []
+
+        class _Requete:
+            def __init__(self):
+                self.criteres = {}
+
+            def update(self, valeurs):
+                self.valeurs = valeurs
+                return self
+
+            def eq(self, colonne, valeur):
+                self.criteres[colonne] = valeur
+                return self
+
+            def execute(self):
+                filtres.append(self.criteres)
+                bon = {**TestBons.BON, "company_id": "co"}
+                trouve = all(bon[c] == v for c, v in self.criteres.items())
+                return SimpleNamespace(data=[{**bon, **self.valeurs}] if trouve else [])
+
+        monkeypatch.setattr(
+            delegation_queries, "supabase", SimpleNamespace(table=lambda _t: _Requete())
+        )
+        return filtres
+
+    def _annuler(self, employee=None):
+        return service.update_delegation_request_status(
+            "co", "bon", DelegationRequestUpdate(status="annule"), employee
+        )
+
+    def test_le_sien_ou_la_rh(self, bons):
+        assert self._annuler("tit").status == "annule"
+        assert self._annuler().status == "annule"
+
+    def test_celui_d_un_autre_introuvable(self, bons):
+        with pytest.raises(DelegationNotFoundError):
+            self._annuler("sup")
+        assert bons[-1]["employee_id"] == "sup"
