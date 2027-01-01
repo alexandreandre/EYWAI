@@ -15,16 +15,18 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
+import { getUserErrorMessage } from '@/lib/errorMessages';
 import { queryKeys } from '@/lib/queryKeys';
 import { AlertTriangle } from 'lucide-react';
 import { pluriel } from '@/lib/pluriel';
-import { clotureRttOuverte } from '../lib/clotureRtt';
+import { anneeDeClotureRtt, anneeDesRttALire } from '../lib/clotureRtt';
 import { nomAffiche, compareSalaries } from '@/lib/employeeName';
 
 export function RttYearEndRhSection() {
   const { activeCompany } = useCompany();
   const companyId = activeCompany?.company_id ?? '';
-  const year = new Date().getFullYear();
+  const year = anneeDesRttALire(new Date());
+  const anneeFinie = new Date().getFullYear() > year;
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -41,18 +43,24 @@ export function RttYearEndRhSection() {
   );
 
   const mutation = useMutation({
-    mutationFn: () => closeRttYearEnd(year, Array.from(selected)),
+    mutationFn: (reporter: boolean) => closeRttYearEnd(year, Array.from(selected), reporter),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.rttYearEndOverview(companyId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.leaveBalancesOverview(companyId) });
       setSelected(new Set());
       toast({
         title: 'Clôture RTT enregistrée',
-        description: `${pluriel(result.closed_count, 'salarié')} — ${result.total_days_forfeited} j perdus`,
+        description: result.total_days_carried
+          ? `${pluriel(result.closed_count, 'salarié')} — ${result.total_days_carried} j reportés sur ${year + 1}`
+          : `${pluriel(result.closed_count, 'salarié')} — ${result.total_days_forfeited} j perdus`,
       });
     },
-    onError: () => {
-      toast({ title: 'Erreur lors de la clôture', variant: 'destructive' });
+    onError: (erreur) => {
+      toast({
+        title: 'Erreur lors de la clôture',
+        description: getUserErrorMessage(erreur),
+        variant: 'destructive',
+      });
     },
   });
 
@@ -73,7 +81,7 @@ export function RttYearEndRhSection() {
     });
   };
 
-  if (!clotureRttOuverte(data?.reminder_active, new Date())) {
+  if (anneeDeClotureRtt(data?.reminder_active, new Date()) === null) {
     return null;
   }
 
@@ -86,7 +94,9 @@ export function RttYearEndRhSection() {
       <CardHeader>
         <CardTitle className="text-base">Clôture RTT — fin d&apos;année {year}</CardTitle>
         <CardDescription>
-          Validez la perte des RTT non posés au 31/12 (sans report).
+          {anneeFinie
+            ? `RTT non posés au 31/12/${year} : reportez-les sur ${year + 1}, ou validez leur perte, selon votre accord. Sans choix, ils ne comptent plus en ${year + 1}.`
+            : `RTT non posés au 31/12/${year}. Dès le 1er janvier, vous pourrez aussi les reporter sur ${year + 1}.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -138,13 +148,23 @@ export function RttYearEndRhSection() {
                 ))}
               </TableBody>
             </Table>
-            <Button
-              variant="destructive"
-              disabled={selected.size === 0 || mutation.isPending}
-              onClick={() => mutation.mutate()}
-            >
-              Valider la perte des RTT sélectionnés
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {anneeFinie ? (
+                <Button
+                  disabled={selected.size === 0 || mutation.isPending}
+                  onClick={() => mutation.mutate(true)}
+                >
+                  Reporter sur {year + 1}
+                </Button>
+              ) : null}
+              <Button
+                variant="destructive"
+                disabled={selected.size === 0 || mutation.isPending}
+                onClick={() => mutation.mutate(false)}
+              >
+                Valider la perte des RTT sélectionnés
+              </Button>
+            </div>
           </>
         )}
       </CardContent>

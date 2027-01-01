@@ -101,6 +101,7 @@ class LeaveAdjustmentImportRequest(BaseModel):
 class RttYearEndCloseRequest(BaseModel):
     year: int = Field(..., ge=2000, le=2100)
     employee_ids: List[str] = Field(..., min_length=1)
+    reporter: bool = False  # vrai : jours reportés sur l'année suivante, sinon perdus
 
 
 class LeaveNotificationSettingsUpdate(BaseModel):

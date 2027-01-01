@@ -263,6 +263,14 @@ def list_cp_seniority_preview(company_id: str, grant_year: int) -> list[dict[str
     return rows
 
 
+def forfait_individuel_du_salarie(
+    employee_id: str, ctx: EmployeeCpSeniorityContext | None = None
+) -> float | None:
+    """Le forfait annuel écrit sur la fiche, ou None : celui de la société."""
+    ctx = ctx or load_employee_cp_seniority_context(employee_id)
+    return ctx.forfait_annual_days_override if ctx.is_forfait else None
+
+
 def get_forfait_annual_days_adjusted(
     employee_id: str,
     company_id: str,

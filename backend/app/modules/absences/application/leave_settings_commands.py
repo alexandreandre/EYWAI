@@ -15,6 +15,7 @@ from app.modules.absences.application.cp_seniority_queries import (
     build_employee_cp_seniority_context,
     employee_cp_seniority_select,
 )
+from app.modules.absences.application.queries import _resolve_employee_rtt_base
 from app.modules.absences.domain.rules import (
     _rtt_eligible_for_employee,
     compute_rtt_balance,
@@ -57,6 +58,7 @@ from app.modules.absences.schemas.leave_settings_responses import (
 )
 from app.modules.repos_compensateur.domain.entities import ReposCredit
 from app.modules.repos_compensateur.infrastructure.repository import upsert_credit
+from app.shared.domain.temps_local import aujourd_hui_local
 from app.shared.reprise_paie import lire_bascule, rang_du_mois
 
 
@@ -807,9 +809,18 @@ def close_rtt_year_end(
     body: RttYearEndCloseRequest,
     user_id: str,
 ) -> RttYearEndCloseResult:
+    """Solde les RTT restants d'une année : perdus, ou reportés sur la suivante.
+
+    Le choix vient de l'accord de la société, la RH le fait à l'écran. Un report
+    n'attend pas de réglage : il s'ajoute à l'ouverture de l'année suivante, où
+    il reste corrigeable à la main, et ne change pas le bulletin de décembre."""
+    if body.reporter and aujourd_hui_local() <= date(body.year, 12, 31):
+        raise ValueError(
+            f"Le report se fait une fois l'année finie : au 1er janvier {body.year + 1}."
+        )
     policy = get_leave_policy(company_id)
     closed = 0
-    total_forfeited = 0.0
+    total = 0.0
     now = datetime.now(timezone.utc).isoformat()
 
     for employee_id in body.employee_ids:
@@ -817,7 +828,6 @@ def close_rtt_year_end(
         hire_raw = get_employee_hire_date(employee_id)
         if not hire_raw:
             continue
-        from datetime import date
 
         hire_date = (
             date.fromisoformat(hire_raw) if isinstance(hire_raw, str) else hire_raw
@@ -845,6 +855,9 @@ def close_rtt_year_end(
             policy=policy,
             adjustment=adj,
             employee_ctx=employee_ctx,
+            rtt_annual_base=_resolve_employee_rtt_base(
+                employee_id, company_id, body.year, policy
+            ),
         )
         remaining = float(status["remaining"])
         if remaining <= 0 or status["already_closed"]:
@@ -855,16 +868,46 @@ def close_rtt_year_end(
             body.year,
             {
                 "rtt_forfeited_at": now,
-                "rtt_forfeited_days": remaining,
+                "rtt_forfeited_days": 0 if body.reporter else remaining,
                 "rtt_forfeited_by_user_id": user_id,
             },
         )
+        if body.reporter:
+            _reporter_les_rtt(company_id, employee_id, body.year, remaining)
         closed += 1
-        total_forfeited += remaining
+        total += remaining
 
+    total = round(total, 2)
     return RttYearEndCloseResult(
-        closed_count=closed, total_days_forfeited=round(total_forfeited, 2)
+        closed_count=closed,
+        total_days_forfeited=0.0 if body.reporter else total,
+        total_days_carried=total if body.reporter else 0.0,
     )
+
+
+def _reporter_les_rtt(company_id: str, employee_id: str, year: int, jours: float) -> None:
+    """Ajoute les jours à l'ouverture de l'année suivante ; si l'écriture échoue,
+    l'année finie est rouverte : ni jours perdus, ni report compté deux fois."""
+    try:
+        deja = get_employee_adjustment(employee_id, year + 1).rtt_opening_balance
+        upsert_employee_adjustment(
+            company_id,
+            employee_id,
+            year + 1,
+            {"rtt_opening_balance": round(deja + jours, 2)},
+        )
+    except Exception:
+        upsert_employee_adjustment(
+            company_id,
+            employee_id,
+            year,
+            {
+                "rtt_forfeited_at": None,
+                "rtt_forfeited_days": 0,
+                "rtt_forfeited_by_user_id": None,
+            },
+        )
+        raise
 
 
 def _employees_index(company_id: str) -> list[dict]:

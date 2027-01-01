@@ -240,11 +240,13 @@ export async function getRttYearEndOverview(
 export async function closeRttYearEnd(
   year: number,
   employeeIds: string[],
-): Promise<{ closed_count: number; total_days_forfeited: number }> {
+  reporter: boolean,
+): Promise<{ closed_count: number; total_days_forfeited: number; total_days_carried: number }> {
   const { data } = await apiClient.post<{
     closed_count: number;
     total_days_forfeited: number;
-  }>('/api/absences/rtt-year-end/close', { year, employee_ids: employeeIds });
+    total_days_carried: number;
+  }>('/api/absences/rtt-year-end/close', { year, employee_ids: employeeIds, reporter });
   return data;
 }
 

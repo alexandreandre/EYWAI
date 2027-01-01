@@ -1,0 +1,82 @@
+"""Clôture des RTT : perdus, ou reportés sur l'année suivante."""
+from datetime import date
+from unittest.mock import patch
+
+import pytest
+
+from app.modules.absences.application import leave_settings_commands as commandes
+from app.modules.absences.domain.leave_policy import EmployeeLeaveAdjustment, LeavePolicySettings
+from app.modules.absences.schemas.leave_settings import RttYearEndCloseRequest
+
+ICI = "app.modules.absences.application.leave_settings_commands"
+
+
+class _Base:
+    """Les lignes d'ajustement par année, comme en base."""
+
+    def __init__(self, lignes, panne_sur=None):
+        self.lignes, self.panne_sur = lignes, panne_sur
+
+    def lire(self, _salarie, annee):
+        return EmployeeLeaveAdjustment(**self.lignes.get(annee, {}))
+
+    def ecrire(self, _societe, _salarie, annee, donnees):
+        if annee == self.panne_sur:
+            raise RuntimeError("base injoignable")
+        donnees = {k: v for k, v in donnees.items() if k != "rtt_forfeited_by_user_id"}
+        self.lignes[annee] = {**self.lignes.get(annee, {}), **donnees}
+
+
+def _cloturer(base, *, reporter, le=date(2027, 1, 8)):
+    with patch(f"{ICI}.get_leave_policy", return_value=LeavePolicySettings(rtt_annual_days=13)), patch(
+        f"{ICI}.aujourd_hui_local", return_value=le
+    ), patch(f"{ICI}._ensure_employee_in_company"), patch(
+        f"{ICI}.get_employee_hire_date", return_value="2020-01-01"
+    ), patch(f"{ICI}.absence_repository") as absences, patch(f"{ICI}.supabase"), patch(
+        f"{ICI}.build_employee_cp_seniority_context", return_value=None
+    ), patch(f"{ICI}._resolve_employee_rtt_base", return_value=13.0), patch(
+        f"{ICI}.get_employee_adjustment", side_effect=base.lire
+    ), patch(f"{ICI}.upsert_employee_adjustment", side_effect=base.ecrire):
+        absences.list_validated_for_employees.return_value = []
+        return commandes.close_rtt_year_end(
+            "c", RttYearEndCloseRequest(year=2026, employee_ids=["e"], reporter=reporter), "u"
+        )
+
+
+def test_le_report_s_ajoute_a_l_annee_suivante_sans_toucher_decembre():
+    base = _Base({2026: {"rtt_opening_balance": -3.5}, 2027: {"rtt_opening_balance": 1.0}})
+    resultat = _cloturer(base, reporter=True)
+    assert (resultat.total_days_carried, resultat.total_days_forfeited) == (9.5, 0.0)
+    assert base.lignes[2027]["rtt_opening_balance"] == 10.5
+    # Décembre garde son solde : rien n'est compté comme pris ou perdu.
+    assert base.lignes[2026]["rtt_forfeited_days"] == 0
+    assert base.lignes[2026]["rtt_opening_balance"] == -3.5
+
+
+def test_un_report_ne_se_fait_pas_deux_fois():
+    base = _Base({})
+    _cloturer(base, reporter=True)
+    assert _cloturer(base, reporter=True).closed_count == 0
+    assert base.lignes[2027]["rtt_opening_balance"] == 13
+
+
+def test_la_perte_reste_ce_qu_elle_etait():
+    base = _Base({})
+    resultat = _cloturer(base, reporter=False)
+    assert (resultat.total_days_forfeited, resultat.total_days_carried) == (13.0, 0.0)
+    assert base.lignes[2026]["rtt_forfeited_days"] == 13
+    assert 2027 not in base.lignes
+
+
+def test_pas_de_report_avant_la_fin_de_l_annee():
+    base = _Base({})
+    with pytest.raises(ValueError, match="1er janvier 2027"):
+        _cloturer(base, reporter=True, le=date(2026, 12, 31))
+    assert base.lignes == {}
+
+
+def test_une_panne_rouvre_l_annee_finie():
+    base = _Base({}, panne_sur=2027)
+    with pytest.raises(RuntimeError):
+        _cloturer(base, reporter=True)
+    assert base.lignes[2026]["rtt_forfeited_at"] is None

@@ -42,10 +42,14 @@ from app.modules.absences.domain.rules import (
 )
 from app.modules.absences.application.cp_seniority_queries import (
     compute_and_persist_grant,
+    forfait_individuel_du_salarie,
     get_forfait_annual_days_adjusted,
     load_employee_cp_seniority_context,
 )
-from app.modules.absences.domain.cp_seniority import CpSenioritySettings
+from app.modules.absences.domain.cp_seniority import (
+    CpSenioritySettings,
+    EmployeeCpSeniorityContext,
+)
 from app.modules.absences.infrastructure.cp_seniority_repository import (
     get_cp_seniority_settings,
 )
@@ -315,6 +319,13 @@ def _get_employee_company_id(employee_id: str) -> str | None:
     return get_employee_company_id(employee_id)
 
 
+#: Dès 2027, les congés d'ancienneté ne changent plus le nombre de RTT : le jour
+#: de congé en plus et le jour de forfait en moins se compensent. Quadra donnait
+#: le même droit à tous en janvier 2026 (13 à Cartol, 9 à LEWIS). 2026 garde
+#: l'ancien calcul : les soldes repris du cabinet ont été calés dessus.
+PREMIERE_ANNEE_RTT_SANS_ANCIENNETE = 2027
+
+
 def _resolve_employee_rtt_base(
     employee_id: str,
     company_id: str | None,
@@ -326,17 +337,40 @@ def _resolve_employee_rtt_base(
     )
 
     cid = company_id or _get_employee_company_id(employee_id)
-    observed = _load_observed_holiday_ids(cid) if cid else None
-    forfait_override = None
-    if policy.rtt_use_forfait_jours_formula and cid:
-        forfait_override = get_forfait_annual_days_adjusted(
-            employee_id, cid, year
-        )
-    return resolve_rtt_annual_base(
+    return rtt_annuels_du_salarie(
+        employee_id,
+        cid,
         year,
         policy,
-        observed_holiday_ids=observed,
-        forfait_days_override=forfait_override,
+        observed_holiday_ids=_load_observed_holiday_ids(cid) if cid else None,
+    )
+
+
+def rtt_annuels_du_salarie(
+    employee_id: str,
+    company_id: str | None,
+    year: int,
+    policy: LeavePolicySettings,
+    *,
+    observed_holiday_ids: list[str] | None,
+    employee_ctx: EmployeeCpSeniorityContext | None = None,
+    cp_seniority: CpSenioritySettings | None = None,
+) -> float:
+    """Droit RTT de l'année : forfait de la fiche (réduit : 43 jours donnent
+    1,46 RTT, pas 7,33), sinon celui des réglages de la société. Une liste passe
+    la fiche et les réglages déjà lus, pour ne pas relire salarié par salarié."""
+    jours = None
+    if policy.rtt_use_forfait_jours_formula and company_id:
+        ancien_calcul = year < PREMIERE_ANNEE_RTT_SANS_ANCIENNETE and (
+            cp_seniority is None
+            or (cp_seniority.is_active and cp_seniority.forfait_reduction_enabled)
+        )
+        if ancien_calcul:
+            jours = get_forfait_annual_days_adjusted(employee_id, company_id, year)
+        if jours is None:
+            jours = forfait_individuel_du_salarie(employee_id, employee_ctx)
+    return resolve_rtt_annual_base(
+        year, policy, observed_holiday_ids=observed_holiday_ids, forfait_days_override=jours
     )
 
 

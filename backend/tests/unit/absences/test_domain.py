@@ -177,7 +177,7 @@ class TestCalculateAcquiredCp:
 
 
 class TestCalculateAcquiredRtt:
-    """Règle : RTT acquis pour l'année (prorata si embauche en cours d'année)."""
+    """Règle : RTT de l'année donnés d'un coup (prorata si embauche en cours d'année)."""
 
     def test_hire_previous_year_full_quota(self):
         today = date(2025, 6, 1)
@@ -187,8 +187,12 @@ class TestCalculateAcquiredRtt:
     def test_hire_same_year_prorata(self):
         today = date(2025, 6, 1)
         hire_date = date(2025, 4, 1)
-        acquired = calculate_acquired_rtt(hire_date, today, 10.0)
-        assert acquired == 2.5
+        # Le droit d'avril à décembre dès l'embauche, le même jusqu'au 31/12.
+        for today in (date(2025, 4, 30), today, date(2025, 12, 31)):
+            assert calculate_acquired_rtt(hire_date, today, 10.0) == 7.5
+
+    def test_rien_avant_l_embauche(self):
+        assert calculate_acquired_rtt(date(2025, 4, 1), date(2025, 3, 31), 10.0) == 0.0
 
     def test_hire_july_same_year(self):
         today = date(2025, 12, 15)

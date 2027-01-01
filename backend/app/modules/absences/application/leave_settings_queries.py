@@ -21,7 +21,11 @@ from app.modules.absences.application.cp_seniority_queries import (
     compute_and_persist_grant,
     employee_cp_seniority_select,
 )
-from app.modules.absences.application.queries import _cp_balance_extras
+from app.modules.absences.application.queries import (
+    _cp_balance_extras,
+    _resolve_employee_rtt_base,
+    rtt_annuels_du_salarie,
+)
 from app.modules.absences.infrastructure.cp_seniority_repository import (
     get_cp_seniority_grant,
     get_cp_seniority_settings,
@@ -162,6 +166,7 @@ def get_leave_balances_overview(
     adjustments = get_applicable_adjustments_by_employees(employee_ids, ref_year)
     repos = get_repos_credits_by_employee_year(employee_ids, ref_year)
     hprd = _hours_per_rest_day_overview(company_id)
+    observed = _load_observed_holiday_ids(company_id)
 
     items: list[EmployeeLeaveBalanceOverviewItem] = []
     for emp in employees:
@@ -184,6 +189,15 @@ def get_leave_balances_overview(
             emp_validated,
             today,
             repos_acquis=repos.get(eid, 0.0),
+            rtt_annual_base=rtt_annuels_du_salarie(
+                eid,
+                company_id,
+                today.year,
+                policy,
+                observed_holiday_ids=observed,
+                employee_ctx=ctx,
+                cp_seniority=cp_seniority,
+            ),
             policy=policy,
             adjustment=adj,
             hours_per_rest_day=hprd,
@@ -230,6 +244,8 @@ def get_rtt_year_end_overview(
     hire_dates = get_employees_hire_dates_batch(employee_ids)
     validated = absence_repository.list_validated_for_employees(employee_ids)
     adjustments = get_adjustments_by_employees_year(employee_ids, ref_year)
+    cp_seniority = get_cp_seniority_settings(company_id)
+    observed = _load_observed_holiday_ids(company_id)
 
     items: list[RttYearEndOverviewItem] = []
     for emp in employees:
@@ -250,6 +266,15 @@ def get_rtt_year_end_overview(
             policy=policy,
             adjustment=adj,
             employee_ctx=employee_ctx,
+            rtt_annual_base=rtt_annuels_du_salarie(
+                eid,
+                company_id,
+                ref_year,
+                policy,
+                observed_holiday_ids=observed,
+                employee_ctx=employee_ctx,
+                cp_seniority=cp_seniority,
+            ),
         )
         if float(status["remaining"]) <= 0 and not status["already_closed"]:
             continue
@@ -280,10 +305,7 @@ def compute_balances_for_employee(
     policy = get_leave_policy(company_id)
     cp_seniority = get_cp_seniority_settings(company_id)
     adjustment = get_applicable_adjustment(employee_id, ref_date.year)
-    observed = _load_observed_holiday_ids(company_id)
-    rtt_base = resolve_rtt_annual_base(
-        ref_date.year, policy, observed_holiday_ids=observed
-    )
+    rtt_base = _resolve_employee_rtt_base(employee_id, company_id, ref_date.year, policy)
     extras = _cp_balance_extras(employee_id, ref_date, company_id, policy, cp_seniority)
     soldes = compute_absence_balances(
         hire_date,

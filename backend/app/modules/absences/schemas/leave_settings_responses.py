@@ -118,6 +118,7 @@ class LeaveAdjustmentImportResult(BaseModel):
 class RttYearEndCloseResult(BaseModel):
     closed_count: int
     total_days_forfeited: float
+    total_days_carried: float = 0.0
 
 
 class LeaveNotificationSettingsResponse(BaseModel):

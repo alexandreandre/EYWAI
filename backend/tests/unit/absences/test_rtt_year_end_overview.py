@@ -2,13 +2,47 @@
 
 from unittest.mock import patch
 
+import pytest
+
 from app.modules.absences.application.leave_settings_queries import (
     get_rtt_year_end_overview,
 )
+from app.modules.absences.domain.cp_seniority import CpSenioritySettings
 from app.modules.absences.domain.leave_policy import (
     EmployeeLeaveAdjustment,
     LeavePolicySettings,
 )
+
+
+LECTURES = "app.modules.absences.application.leave_settings_queries"
+
+
+@pytest.fixture(autouse=True)
+def _reglages_de_la_societe():
+    with patch(f"{LECTURES}._load_observed_holiday_ids", return_value=None), patch(
+        f"{LECTURES}.get_cp_seniority_settings", return_value=CpSenioritySettings.disabled()
+    ):
+        yield
+
+
+def test_la_cloture_compte_le_forfait_reduit_de_la_fiche():
+    def restants(specificites):
+        salarie = {
+            "id": "e", "first_name": "A", "last_name": "B", "statut": "Cadre", "is_forfait_jour": True,
+            "hire_date": "2020-01-01", "prior_service_months": 0, "specificites_paie": specificites,
+        }
+        with patch(f"{LECTURES}.get_leave_policy", return_value=LeavePolicySettings(
+            rtt_use_forfait_jours_formula=True, rtt_forfait_cadres_only=True, rtt_forfait_annual_days=216
+        )), patch(f"{LECTURES}._list_active_employees", return_value=[salarie]), patch(
+            f"{LECTURES}.get_employees_hire_dates_batch", return_value={"e": "2020-01-01"}
+        ), patch(f"{LECTURES}.absence_repository") as absences, patch(
+            f"{LECTURES}.get_adjustments_by_employees_year", return_value={}
+        ):
+            absences.list_validated_for_employees.return_value = []
+            return get_rtt_year_end_overview("c", 2026).employees[0].rtt_remaining
+
+    plein = restants({})
+    assert restants({"forfait_annual_days": 43}) == pytest.approx(round(plein * 43 / 216, 2))
 
 
 class TestGetRttYearEndOverview:

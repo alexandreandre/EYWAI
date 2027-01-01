@@ -1489,9 +1489,12 @@ def close_rtt_year_end_route(
     current_user: User = Depends(get_current_user),
 ):
     cid = _require_rh_company_context(current_user)
-    return leave_settings_commands.close_rtt_year_end(
-        str(cid), body, str(current_user.id)
-    )
+    try:
+        return leave_settings_commands.close_rtt_year_end(
+            str(cid), body, str(current_user.id)
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @router.get(

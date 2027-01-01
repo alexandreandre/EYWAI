@@ -445,7 +445,10 @@ def calculate_acquired_rtt(
     *,
     policy: LeavePolicySettings | None = None,
 ) -> float:
-    """RTT acquis pour l'année civile (prorata si embauche en cours d'année)."""
+    """RTT de l'année civile, donnés d'un coup : le 1er janvier, ou à l'embauche
+    au prorata des mois jusqu'au 31/12. Quadra faisait ainsi (11 jours dès
+    janvier, 3 pour une embauche en septembre) ; compter mois par mois laissait
+    monter le solde repris du cabinet de 2 à 3 jours d'ici la fin de l'année."""
     policy = policy or DEFAULT_LEAVE_POLICY
     base = (
         rtt_annual_base
@@ -453,15 +456,12 @@ def calculate_acquired_rtt(
         else resolve_rtt_annual_base(today.year, policy)
     )
     period_start, period_end = _rtt_period_bounds(today.year, policy)
-    if hire_date > period_end:
+    if hire_date > min(period_end, today):
         return 0.0
     if hire_date <= period_start:
         return base
-    months_worked = (
-        (today.year - hire_date.year) * 12 + (today.month - hire_date.month) + 1
-    )
-    acquired_rtt = (base / 12) * months_worked
-    return round(min(acquired_rtt, base), 2)
+    mois = period_end.month - hire_date.month + 1
+    return round(min(base / 12 * mois, base), 2)
 
 
 def _parse_absence_day(value: object) -> date | None:
@@ -1591,6 +1591,7 @@ def get_rtt_year_end_status(
     policy: LeavePolicySettings | None = None,
     adjustment: EmployeeLeaveAdjustment | None = None,
     employee_ctx: EmployeeCpSeniorityContext | None = None,
+    rtt_annual_base: float | None = None,
 ) -> dict[str, float | bool]:
     """État RTT en fin d'année pour clôture RH."""
     policy = policy or DEFAULT_LEAVE_POLICY
@@ -1603,6 +1604,7 @@ def get_rtt_year_end_status(
         policy=policy,
         adjustment=adjustment,
         employee_ctx=employee_ctx,
+        rtt_annual_base=rtt_annual_base,
     )
     remaining = max(0.0, float(rtt["solde"]))
     already_closed = adjustment.rtt_forfeited_at is not None
