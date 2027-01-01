@@ -202,7 +202,8 @@ test('avances : acompte d’un mois passé déjà versé, retenu sur son mois ; 
   await expect(annuler).toBeVisible();
   await annuler.locator('#avance-motif-annulation').fill('Saisie en double');
   await annuler.getByRole('button', { name: 'Annuler l’avance' }).click();
-  await expect(annuler).toBeHidden();
+  // « Modifier » vient de relancer le calcul d'octobre : l'annulation attend son verrou.
+  await expect(annuler).toBeHidden({ timeout: 60_000 });
   await expect(page.getByText('Avance annulée').first()).toBeVisible();
   await expect(ligne).toHaveCount(0);
   await page.getByRole('button', { name: /Afficher les annulées/ }).click();

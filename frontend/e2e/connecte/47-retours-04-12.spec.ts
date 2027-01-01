@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import type { Download, Locator, Page } from '@playwright/test';
 import { test, expect } from '../helpers/garde';
 import { surveiller, verifierPageSaine } from '../helpers/erreurs';
-import { API_URL } from '../helpers/env';
+import { API_URL, estSocieteQa } from '../helpers/env';
 
 /**
  * Retours de la séance du 04/12/2026, lots en ligne (paie-2026-12-05.1), en
@@ -71,7 +71,7 @@ async function societesDuCompte(page: Page): Promise<Societe[]> {
   if (new URL(page.url().startsWith('http') ? page.url() : 'about:blank').pathname !== PAGE_LEGERE) {
     await page.goto(PAGE_LEGERE);
   }
-  return lire<Societe[]>(page, '/api/users/my-companies');
+  return (await lire<Societe[]>(page, '/api/users/my-companies')).filter((c) => !estSocieteQa(c.company_name));
 }
 
 async function activer(page: Page, societe: string) {
@@ -206,7 +206,6 @@ test('bulletin : « Détail » ligne par ligne, congés N et N-1 dans « Corrige
   await expect(conges).toBeVisible({ timeout: 30_000 });
   await expect(conges.getByTestId('conges-solde:CP N')).toHaveText(soldeN);
   await expect(conges.getByTestId('conges-solde:CP N-1')).toHaveText(soldeN1);
-  console.log(`[bulletin] CP N ${soldeN}, CP N-1 ${soldeN1}`);
 
   // Fiche individuelle du salarié, détaillée : Excel, puis PDF.
   await page.goto(`/employees/${salarieId}`);

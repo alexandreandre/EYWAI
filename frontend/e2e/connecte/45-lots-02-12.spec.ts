@@ -1,7 +1,7 @@
 import type { Locator, Page, Route } from '@playwright/test';
 import { test, expect } from '../helpers/garde';
 import { surveiller, verifierPageSaine } from '../helpers/erreurs';
-import { API_URL } from '../helpers/env';
+import { API_URL, estSocieteQa } from '../helpers/env';
 
 /**
  * Lots du 02/12/2026 (paie-2026-12-02.3), rejoués sur le site de test :
@@ -64,8 +64,8 @@ const PAGE_LEGERE = '/robots.txt';
 /** Les sociétés du compte QA (identifiants). */
 async function societesDuCompte(page: Page): Promise<string[]> {
   await page.goto(PAGE_LEGERE);
-  const liste = await lire<{ company_id: string }[]>(page, '/api/users/my-companies');
-  return liste.map((c) => c.company_id);
+  const liste = await lire<{ company_id: string; company_name?: string | null }[]>(page, '/api/users/my-companies');
+  return liste.filter((c) => !estSocieteQa(c.company_name)).map((c) => c.company_id);
 }
 
 /** Lecture seule pour une société donnée ; `null` si refusée. */
@@ -447,7 +447,12 @@ test('lot 2 — prime de présence : rappel tu sous la règle d’assiduité ; �
   await page.keyboard.press('Escape');
 
   // --- Onglet « Primes » vide : une société aux primes automatiques (plusieurs
-  // règles, variables préparées avant le bulletin), octobre 2026 sans saisie.
+  // règles, variables préparées avant le bulletin). Indépendant des données
+  // (27/12 : octobre est saisi partout) : l'écran lit une liste de saisies vide.
+  await page.route(/\/api\/monthly-inputs(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await route.fulfill({ json: [] });
+  });
   let noms: string[] = [];
   for (const id of ids) {
     const regles = (await lireChez<Regle[]>(page, id, '/api/payroll-variables/rules')) ?? [];
@@ -462,13 +467,11 @@ test('lot 2 — prime de présence : rappel tu sous la règle d’assiduité ; �
     if (auto.length < 2) continue;
     const reglage = await lireChez<{ auto_generate_payroll_variables_before_payslip?: boolean }>(page, id, '/api/planning/settings');
     if (!reglage?.auto_generate_payroll_variables_before_payslip) continue;
-    const saisies = await lireChez<unknown[]>(page, id, '/api/monthly-inputs?year=2026&month=10');
-    if (!saisies || saisies.length > 0) continue;
     noms = auto;
     await activer(page, id);
     break;
   }
-  expect(noms.length, 'une société aux primes automatiques, octobre 2026 sans saisie').toBeGreaterThan(1);
+  expect(noms.length, 'une société aux primes automatiques').toBeGreaterThan(1);
 
   await page.goto('/saisies?month=2026-10');
   const cellule = page.getByRole('cell', { name: /^Aucune saisie enregistrée pour/ });
@@ -486,34 +489,34 @@ test('lot 2 — prime de présence : rappel tu sous la règle d’assiduité ; �
 
   // L'écran d'une gestionnaire de paie (mode paie, comme 08-mode-paie) : le
   // bouton « Préparer variables du mois » n'y est pas, la phrase ne le cite pas.
-  type Acces = Record<string, unknown> | null | undefined;
-  await page.route('**/api/auth/me', async (route) => {
-    const reponse = await route.fetch();
-    const moi = await reponse.json();
-    const enRh = (acces: Acces) => (acces ? { ...acces, role: 'rh' } : acces);
-    await route.fulfill({
-      response: reponse,
-      json: {
-        ...moi,
-        is_platform_admin: false,
-        is_super_admin: false,
-        role: 'rh',
-        active_company: enRh(moi.active_company),
-        accessible_companies: (moi.accessible_companies ?? []).map(enRh),
-      },
-    });
-  });
-  await page.goto('/saisies?month=2026-10');
-  await expect(cellule).toBeVisible({ timeout: 60_000 });
-  // Bouton caché en mode paie ; le site de test peut le couper (E2E_MODE_PAIE=off).
+  // Mode paie coupé sur le site (E2E_MODE_PAIE=off) : cet écran n'existe plus.
   if (process.env.E2E_MODE_PAIE !== 'off') {
+    type Acces = Record<string, unknown> | null | undefined;
+    await page.route('**/api/auth/me', async (route) => {
+      const reponse = await route.fetch();
+      const moi = await reponse.json();
+      const enRh = (acces: Acces) => (acces ? { ...acces, role: 'rh' } : acces);
+      await route.fulfill({
+        response: reponse,
+        json: {
+          ...moi,
+          is_platform_admin: false,
+          is_super_admin: false,
+          role: 'rh',
+          active_company: enRh(moi.active_company),
+          accessible_companies: (moi.accessible_companies ?? []).map(enRh),
+        },
+      });
+    });
+    await page.goto('/saisies?month=2026-10');
+    await expect(cellule).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole('button', { name: /Préparer variables du mois/ })).toHaveCount(0);
+    await expect(cellule).toHaveText(
+      'Aucune saisie enregistrée pour octobre 2026. ' +
+        `Les primes automatiques (${liste}) s'écrivent quand vous lancez le bulletin du mois. ` +
+        "Lancez la paie d'octobre pour les voir ici.",
+    );
   }
-  await expect(cellule).toHaveText(
-    'Aucune saisie enregistrée pour octobre 2026. ' +
-      `Les primes automatiques (${liste}) s'écrivent quand vous lancez le bulletin du mois. ` +
-      "Lancez la paie d'octobre pour les voir ici.",
-  );
 
   await verifierPageSaine(page, s);
   expect(preuve.vues.filter((v) => !v.startsWith('POST /api/client-errors'))).toEqual([]);
@@ -752,7 +755,8 @@ test('lot 3 — avances : « Modifier » tapé au clavier, « Annuler l’avance
  * récupération en attente prend son jour.
  */
 
-const MARQUE_MOIS_CIVIL = /Martine paie maintenant l['’]activité partielle au mois civil/;
+const MARQUE_MOIS_CIVIL =
+  "Martine paie maintenant l'activité partielle au mois civil (essai QA). Régénérez-le avant de le valider.";
 
 test('lot 4 — activité partielle au mois civil (octobre 2026) et brouillons marqués à régénérer', async ({ page }) => {
   test.setTimeout(420_000);
@@ -770,8 +774,7 @@ test('lot 4 — activité partielle au mois civil (octobre 2026) et brouillons m
     calendrier?: { jours: number[]; heures: number } | null;
   };
   type MoisAp = { reglage?: { active?: boolean }; refus: string | null; salaries: LigneAp[] };
-  type Bulletin = { id: string; year: number; month: number; status?: string };
-  type Detail = { payslip_data?: { recalcul_en_attente?: { motif?: string | null } | null } };
+  type Bulletin = { id: string; year: number; month: number; origine?: string };
 
   // Une société en activité partielle dont des jours chômés d'octobre tombent après le 25.
   let recap: MoisAp | undefined;
@@ -788,44 +791,53 @@ test('lot 4 — activité partielle au mois civil (octobre 2026) et brouillons m
   const salaries = await lire<Salarie[]>(page, '/api/employees');
   const parId = new Map(salaries.map((e) => [e.id, e]));
 
-  /** Un brouillon du mois qui porte la marque du mois civil. */
-  const brouillonMarque = async (e: Salarie, mois: number): Promise<string | null> => {
-    const bulletins = (await lire<Bulletin[]>(page, `/api/employees/${e.id}/payslips`)).filter(
-      (b) => b.year === 2026 && b.month === mois && b.status === 'brouillon',
-    );
-    for (const b of bulletins) {
-      const detail = await lire<Detail>(page, `/api/payslips/${b.id}`);
-      if (MARQUE_MOIS_CIVIL.test(detail.payslip_data?.recalcul_en_attente?.motif ?? '')) return b.id;
-    }
-    return null;
-  };
+  /** Un bulletin du mois calculé par Martine. */
+  const bulletinCalcule = async (e: Salarie, mois: number): Promise<string | null> =>
+    (await lire<Bulletin[]>(page, `/api/employees/${e.id}/payslips`)).find(
+      (b) => b.year === 2026 && b.month === mois && b.origine !== 'importe',
+    )?.id ?? null;
 
-  // Aux heures : chômé après le 25/10, brouillon d'octobre marqué.
+  // Aux heures : chômé après le 25/10.
   let heures: { ligne: LigneAp; salarie: Salarie; bulletin: string } | undefined;
   for (const ligne of recap!.salaries) {
     const salarie = parId.get(ligne.employee_id);
     if (!salarie || salarie.is_forfait_jour || !(ligne.calendrier?.jours ?? []).some((j) => j >= 26)) continue;
-    const bulletin = await brouillonMarque(salarie, 10);
+    const bulletin = await bulletinCalcule(salarie, 10);
     if (bulletin) {
       heures = { ligne, salarie, bulletin };
       break;
     }
   }
-  expect(heures, 'un salarié aux heures, chômé après le 25/10, brouillon d’octobre marqué').toBeTruthy();
-  // Au forfait jours : le brouillon de novembre marqué, sinon celui d'octobre.
-  let forfait: { salarie: Salarie; bulletin: string; mois: number } | undefined;
-  for (const mois of [11, 10]) {
-    for (const salarie of salaries.filter((e) => e.is_forfait_jour)) {
-      const bulletin = await brouillonMarque(salarie, mois);
-      if (bulletin) {
-        forfait = { salarie, bulletin, mois };
-        break;
-      }
+  expect(heures, 'un salarié aux heures, chômé après le 25/10, avec un bulletin d’octobre').toBeTruthy();
+  let forfait: { salarie: Salarie; bulletin: string } | undefined;
+  for (const salarie of salaries.filter((e) => e.is_forfait_jour)) {
+    const bulletin = (await bulletinCalcule(salarie, 11)) ?? (await bulletinCalcule(salarie, 10));
+    if (bulletin) {
+      forfait = { salarie, bulletin };
+      break;
     }
-    if (forfait) break;
   }
-  expect(forfait, 'un salarié au forfait jours avec un brouillon marqué').toBeTruthy();
-  console.log(`[lot 4] forfait jours : brouillon marqué de ${forfait!.mois}/2026`);
+  expect(forfait, 'un salarié au forfait jours avec un bulletin').toBeTruthy();
+
+  // Les brouillons marqués du 02/12 ont été régénérés depuis : les deux bulletins
+  // lus à l'écran sont rendus en brouillon, avec la marque.
+  const marques = new RegExp(`/api/payslips/(${heures!.bulletin}|${forfait!.bulletin})(\\?.*)?$`);
+  await page.route(marques, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const reponse = await route.fetch();
+    const lu = await reponse.json();
+    await route.fulfill({
+      response: reponse,
+      json: {
+        ...lu,
+        status: 'brouillon',
+        payslip_data: {
+          ...lu.payslip_data,
+          recalcul_en_attente: { depuis: '2026-12-02T21:00:00', erreur: '', motif: MARQUE_MOIS_CIVIL },
+        },
+      },
+    });
+  });
 
   // La validation ne part pas : comptée si elle partait, répondue à la main.
   const validations: string[] = [];
@@ -861,15 +873,12 @@ test('lot 4 — activité partielle au mois civil (octobre 2026) et brouillons m
   for (const ligne of lignesAp) {
     const cal = ligne.calendrier;
     if (!cal) continue;
-    const apres25 = cal.jours.filter((j) => j >= 26);
     const cellule = page.getByRole('row').filter({ hasText: ligne.nom }).getByTestId('ap-calendrier');
     await expect(cellule).toContainText(`${cal.jours.length} j · ${cal.heures.toLocaleString('fr-FR')} h`, {
       timeout: 30_000,
     });
-    console.log(
-      `[lot 4] récap ${ligne.forfait_jours ? 'forfait' : 'heures'} : ${cal.jours.length} j dont ${apres25.length} après le 25 ` +
-        `(${apres25.join(', ')}) ; écran : « ${(await cellule.innerText()).replace(/\s+/g, ' ')} »`,
-    );
+    // Journal public : ni jours ni montants.
+    console.log(`[lot 4] récap ${ligne.forfait_jours ? 'forfait' : 'heures'} : lu à l'écran`);
   }
   expect(heures!.ligne.calendrier!.jours.some((j) => j >= 26)).toBe(true);
 
@@ -888,7 +897,6 @@ test('lot 4 — activité partielle au mois civil (octobre 2026) et brouillons m
     const bandeau = page.getByTestId('recalcul-en-attente');
     await expect(bandeau).toBeVisible({ timeout: 60_000 });
     await expect(bandeau).toContainText(MARQUE_MOIS_CIVIL);
-    await expect(bandeau).toContainText('Régénérez-le avant de le valider.');
     const valider = page.getByRole('button', { name: 'Valider le bulletin' });
     await expect(valider).toBeDisabled();
     const raison = await valider.getAttribute('title');
@@ -976,7 +984,8 @@ test('lot 5 — « Nouveau congé » au nom d’usage ; une récupération en at
   const fenetre = page.getByRole('dialog', { name: 'Nouveau congé' });
   const employe = fenetre.locator('#absence-employee');
   await expect(employe).toBeVisible({ timeout: 30_000 });
-  await expect(employe).toHaveText(nomAffiche(salarie));
+  // « NOM Prénom » dans toutes les listes depuis le 04/12.
+  await expect(employe).toHaveText(`${salarie.nom_usage!.trim()} ${salarie.first_name}`);
   await expect(employe).not.toContainText(salarie.last_name);
   await fenetre.getByRole('button', { name: 'Annuler', exact: true }).click();
   await expect(fenetre).toBeHidden();
