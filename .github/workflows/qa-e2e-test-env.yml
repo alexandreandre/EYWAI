@@ -27,6 +27,8 @@ jobs:
     # Sur workflow_run : seulement si le déploiement du test a réussi.
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    # Filet seulement : la suite s'arrête d'elle-même, rouge, à 25 minutes
+    # (globalTimeout, frontend/playwright.config.ts).
     timeout-minutes: 30
     defaults:
       run:
@@ -101,6 +103,6 @@ jobs:
           E2E_QA_PASSWORD: ${{ secrets.QA_E2E_PASSWORD }}
           PLAYWRIGHT_NO_MEDIA: '1'
           # Même valeur que le build du site (deploy-test-env.yml) : « off »,
-          # le mode paie est coupé et ses parcours e2e sautent.
+          # le mode paie est coupé et sa navigation réduite n'est pas vérifiée.
           E2E_MODE_PAIE: ${{ vars.PAYROLL_FOCUS || 'off' }}
         run: npx playwright test
