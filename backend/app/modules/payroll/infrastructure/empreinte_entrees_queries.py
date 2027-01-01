@@ -58,6 +58,8 @@ class Complements:
     mutuelles: list[dict[str, Any]] = field(default_factory=list)
     sorties: list[dict[str, Any]] = field(default_factory=list)
     ajustements_conges: list[dict[str, Any]] = field(default_factory=list)
+    #: Jours de fractionnement validés : ils entrent dans le solde de congés.
+    fractionnement: list[dict[str, Any]] = field(default_factory=list)
     reglages_conges: dict[str, Any] | None = None
     conges_anciennete: dict[str, Any] | None = None
     historique_salaire: list[dict[str, Any]] = field(default_factory=list)
@@ -129,6 +131,7 @@ _SALARIE_JOINT = (
     "employee_exits!employee_exits_employee_id_fkey"
     "(exit_type, status, last_working_day, calculated_indemnities), "
     "employee_leave_adjustments(*), "
+    "employee_cp_fractionnement_grants(grant_year, days_granted, status), "
     "salary_history(effective_date, ancien_salaire, nouveau_salaire, company_id)"
 )
 #: Réglages de congés, de maintien de salaire et JEI, joints à la société.
@@ -165,6 +168,11 @@ def lire_complements(
         mutuelles=mutuelles,
         sorties=_lignes(salarie.get("employee_exits")),
         ajustements_conges=_lignes(salarie.get("employee_leave_adjustments")),
+        fractionnement=[
+            {"grant_year": g.get("grant_year"), "days_granted": g.get("days_granted")}
+            for g in _lignes(salarie.get("employee_cp_fractionnement_grants"))
+            if g.get("status") == "validated" and g.get("days_granted")
+        ],
         reglages_conges=_une_ligne(societe.get("company_leave_settings")),
         conges_anciennete=_une_ligne(societe.get("company_cp_seniority_settings")),
         # Le moteur lit le salaire daté du salarié DANS sa société.
