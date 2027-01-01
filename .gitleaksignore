@@ -1,0 +1,2 @@
+# Nom d'un réglage de paie (« baremes_figes_2026 ») dans un test, pas un secret.
+dc91279be8c493229e410a1e20e6c42d257c15cc:backend/tests/unit/employee_loans/test_taux_legal_apres_mise_a_jour.py:generic-api-key:23
