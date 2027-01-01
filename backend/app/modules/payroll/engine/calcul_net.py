@@ -697,6 +697,41 @@ def _smic_revalorise_depuis(
     return max(paliers) if paliers else None
 
 
+CODE_TAUX_PAS_PERIME = "pas_taux_perime_grille"
+
+
+def _signaler_taux_pas_perime(contexte: ContextePaie, taux_de_la_grille: float) -> None:
+    """Le dernier taux de la DGFiP a plus de deux mois : la grille a servi, on le dit.
+
+    Le net change sans geste de personne le mois où le taux se périme : sans cette
+    alerte, rien ne le disait sur le bulletin (01/01/2027).
+    """
+    bloc = contexte.contrat.get("specificites_paie", {}).get("prelevement_a_la_source", {})
+    alertes = getattr(contexte, "alertes_baremes", None)
+    if (
+        not isinstance(alertes, list)
+        or not taux_personnalise_perime(bloc, _periode_de_paie(contexte))
+        or any(a.get("code") == CODE_TAUX_PAS_PERIME for a in alertes)
+    ):
+        return
+    annee, mois = str(bloc["periode"]).split("-")
+    ancien, grille = (
+        f"{_get_safe_float(t):g}".replace(".", ",") for t in (bloc.get("taux"), taux_de_la_grille)
+    )
+    alertes.append(
+        {
+            "code": CODE_TAUX_PAS_PERIME,
+            "critique": False,
+            "severity": "warning",
+            "message": (
+                f"Impôt à la source : le dernier taux reçu de la DGFiP ({ancien} %) date de "
+                f"{mois}/{annee}, plus de deux mois. La grille par défaut s'applique ({grille} %). "
+                "Déposez le dernier compte rendu de la DGFiP, puis recalculez."
+            ),
+        }
+    )
+
+
 def _signaler_abattement_a_mettre_a_jour(contexte: ContextePaie, message: str) -> None:
     alertes = getattr(contexte, "alertes_baremes", None)
     if not isinstance(alertes, list) or any(
@@ -1101,9 +1136,13 @@ def calculer_net_et_impot(
     base_pas = _base_pas_du_mois(contexte, net_imposable)
     # Le taux du mois peut être corrigé à la main ; le montant suit, avec la
     # même formule que `_calculer_prelevement_a_la_source`.
+    taux_du_mois = taux_pas_du_mois(contexte, base_pas)
     taux_pas_applique, correction_impot = corriger_le_taux_d_impot(
-        taux_pas_du_mois(contexte, base_pas), base_pas, journal_du_contexte(contexte)
+        taux_du_mois, base_pas, journal_du_contexte(contexte)
     )
+    grille_appliquee = _la_grille_s_applique(contexte) and not correction_impot
+    if grille_appliquee and base_pas > 0:
+        _signaler_taux_pas_perime(contexte, taux_du_mois)
     montant_impot = round(base_pas * (taux_pas_applique / 100.0), 2)
     montant_net_social = calculer_montant_net_social(
         contexte,
@@ -1137,6 +1176,7 @@ def calculer_net_et_impot(
         # Le taux effectivement retenu, qui n'est pas toujours celui de la fiche :
         # sans taux personnalisé, c'est la grille du mois qui s'applique.
         "taux_pas_applique": taux_pas_applique,
+        "pas_a_la_grille": grille_appliquee,
         "net_a_payer": net_a_payer,
         "remboursement_transport": remboursement_transport,
         "indemnite_transport_fixe": indemnite_transport_fixe,

@@ -119,6 +119,10 @@ describe('lien d’une alerte vers l’écran qui la corrige', () => {
     expect(trouverReglage(lien.searchParams.get('reglage') ?? '')?.libelle).toBe(case_);
   });
 
+  it('taux d’impôt trop ancien : l’écran où se dépose le compte rendu de la DGFiP', () => {
+    expect(lienDeLAlerte('pas_taux_perime_grille', 'e1', OCTOBRE)?.href).toBe('/taux-pas');
+  });
+
   it('SMIC, plafond, grille de l’impôt : le suivi des taux, pas la société', () => {
     for (const code of ['smic_reference_reduction_absent', 'plafond_ss_base_differe', 'pas_grille_sans_date_d_effet']) {
       expect(lienDeLAlerte(code, 'e1')?.href, code).toBe('/rates');

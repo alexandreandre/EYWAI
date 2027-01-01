@@ -8,11 +8,14 @@ décider à la place de l'administration.
 from datetime import date
 
 from app.modules.payroll.engine.calcul_net import (
+    CODE_TAUX_PAS_PERIME,
     _calculer_prelevement_a_la_source,
     _zone_pas,
+    calculer_net_et_impot,
     taux_pas_neutre,
 )
 from tests.unit.payroll.fixtures.baremes_snapshot import baremes_snapshot
+from tests.unit.payroll.helpers import build_test_contexte
 
 
 class _Contexte:
@@ -75,6 +78,40 @@ def test_un_taux_saisi_a_la_main_ne_se_perime_pas():
     """Saisi à la main (case « personnalisé »), sans type ni période : pas de date
     d'envoi, donc jamais périmé."""
     assert _pas({"taux": 5.0, "is_personnalise": True}, date_fin=date(2026, 12, 31)) == 100.0
+
+
+class TestUnTauxPerimeSeDit:
+    """Le mois où le taux se périme, le net bouge sans geste de personne : on le dit."""
+
+    @staticmethod
+    def _nets(bloc, mois):
+        contexte = build_test_contexte()
+        contexte.contrat["specificites_paie"]["prelevement_a_la_source"] = bloc
+        contexte.entreprise = {"identification": {"adresse": {"code_postal": "79140"}}}
+        contexte.baremes = {**contexte.baremes, "pas": baremes_snapshot()["pas"], "pas_historique": []}
+        contexte.date_fin_periode = date(2026, mois, 28)
+        contexte.alertes_baremes = []
+        nets = calculer_net_et_impot(contexte, 2500.0, [], 500.0, [], 0.0)
+        return nets, [a for a in contexte.alertes_baremes if a["code"] == CODE_TAUX_PAS_PERIME]
+
+    def test_l_ancien_taux_et_la_grille_sont_ecrits(self):
+        bloc = {"taux": 5.5, "type_taux": "01", "periode": "2026-05"}
+        nets, alertes = self._nets(bloc, 8)
+        assert nets["pas_a_la_grille"] is True
+        assert nets["taux_pas_applique"] == 11.0
+        assert len(alertes) == 1
+        assert "(5,5 %) date de 05/2026" in alertes[0]["message"]
+        assert "(11 %)" in alertes[0]["message"]
+
+    def test_un_taux_encore_valable_ne_dit_rien(self):
+        nets, alertes = self._nets({"taux": 5.5, "type_taux": "01", "periode": "2026-05"}, 7)
+        assert nets["pas_a_la_grille"] is False
+        assert alertes == []
+
+    def test_sans_taux_recu_la_grille_sans_cette_alerte(self):
+        nets, alertes = self._nets({}, 8)
+        assert nets["pas_a_la_grille"] is True
+        assert alertes == []
 
 
 class TestTauxBareme:

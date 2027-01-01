@@ -169,6 +169,25 @@ def test_le_taux_recu_alimente_le_versement():
     assert versement.rubriques["S21.G00.50.008"] == "434000000"
 
 
+def test_un_taux_perime_se_declare_a_la_grille_comme_au_bulletin():
+    """Le bulletin a pris la grille : ni « 01 - transmis par la DGFiP », ni l'ancien identifiant."""
+    salarie = {**COMPLET, "pas_type_taux": "01", "pas_identifiant_taux": "434000000"}
+    bulletin = {
+        **BULLETIN,
+        "synthese_net": {
+            **(BULLETIN.get("synthese_net") or {}),
+            "impot_prelevement_a_la_source": {"base": 2000.0, "taux": 2.9, "montant": 58.0, "grille": True},
+        },
+    }
+    fichier, _ = build_parsed_dsn_from_payroll(
+        SOCIETE, [{"employee": salarie, "payslip_data": bulletin}], "2026-12"
+    )
+    versement = fichier.etablissement.individus[0].contrats[0].versements[0].rubriques
+    assert versement["S21.G00.50.006"] == "2.90"
+    assert versement["S21.G00.50.007"] == "13"
+    assert "S21.G00.50.008" not in versement
+
+
 def test_le_dispositif_d_apprentissage_suit_l_effectif_saisi_pour_l_annee():
     """25 comptes dans Martine, mais 5 salariés en moyenne l'an passé : 64."""
     apprenti = {

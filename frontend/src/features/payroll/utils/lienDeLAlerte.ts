@@ -31,6 +31,7 @@ type Ecran =
   | 'avances'
   | 'prets'
   | 'taux'
+  | 'taux_pas'
   | 'at'
   | 'mobilite'
   | 'solidarite'
@@ -45,6 +46,7 @@ const ECRANS: ReadonlyArray<readonly [RegExp, Ecran]> = [
   [/^effectif/, 'effectif'],
   [/^taux_at_mp/, 'at'],
   [/^vm_/, 'mobilite'],
+  [/^pas_taux_/, 'taux_pas'],
   // Barèmes nationaux : ils se lisent dans « Suivi des taux », pas chez la société.
   [/^(plafond_ss|smic_reference|pas_|bareme|integrite_(smic|pss))/, 'taux'],
   [/^jour_solidarite/, 'solidarite'],
@@ -118,6 +120,7 @@ export function lienDeLAlerte(
   const reglage = REGLAGES[ecran];
   if (reglage) return { href: lienVersReglage(...reglage.case), libelle: reglage.libelle };
   if (ecran === 'taux') return { href: '/rates', libelle: 'Voir le suivi des taux' };
+  if (ecran === 'taux_pas') return { href: '/taux-pas', libelle: 'Déposer les taux d’impôt' };
   if (!employeeId) return null;
   const id = encodeURIComponent(employeeId);
   switch (ecran) {

@@ -679,6 +679,13 @@ def _pas_details(payslip_data: Dict[str, Any]) -> Tuple[float, float, Optional[f
     return montant, 0.0, _net_imposable(payslip_data)
 
 
+def _pas_a_la_grille(payslip_data: Dict[str, Any]) -> bool:
+    """Le bulletin dit avoir pris la grille par défaut, pas un taux de la DGFiP."""
+    synthese = payslip_data.get("synthese_net")
+    impot = synthese.get("impot_prelevement_a_la_source") if isinstance(synthese, dict) else None
+    return isinstance(impot, dict) and impot.get("grille") is True
+
+
 def _heures_remunerees(payslip_data: Dict[str, Any]) -> float:
     for key in ("heures_remunerees", "heures_travaillees", "heures"):
         if payslip_data.get(key) is not None:
