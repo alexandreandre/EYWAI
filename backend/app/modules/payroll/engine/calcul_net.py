@@ -302,7 +302,7 @@ def calculer_montant_net_social(
       (`protection_sociale.DEBUT_PARTS_PATRONALES_DANS_LE_NET_SOCIAL`). En
       2026, le BOSS les exclut (« ne doivent pas être prises en compte ») ; sa
       mise à jour du 02/10/2026 les fait entrer pour les revenus dus à compter
-      du 01/01/2027, sous réserve du décret. Du 01/11 au 04/11/2026, Martine
+      du 01/01/2027 (décret n° 2026-1129 du 02/12/2026). Du 01/11 au 04/11/2026, Martine
       les ajoutait sans condition de date (commit 697daa44) : faux en 2026.
 
     Hors PAS et remboursements de frais professionnels : une ligne marquée

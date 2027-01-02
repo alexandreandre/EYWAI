@@ -19,6 +19,11 @@ Textes, tous ouverts le 01/01/2027 :
 - impôt à la source : loi n° 2026-1330 du 30/12/2026, art. 2, à partir du 01/03/2027 ;
 - avantages en nature, frais professionnels : pages de l'Urssaf au 01/01/2027.
 
+Le catalogue des primes n'a pas d'année, mais il passe ici aussi : la synchronisation du
+01/01/2027, lancée depuis une branche ancienne, a effacé une prime du catalogue
+(« Indemnités complémentaires de prévoyance », ajoutée le 26/12/2026). Le script remet
+les primes du code absentes de la base, sans toucher aux autres.
+
 Pas posés ici : la CSG des arrêts (datée dans le code), les plafonds d'indemnités
 journalières (déduits par le moteur), les petits déplacements et le barème kilométrique
 (pas encore publiés), le taux d'accident du travail de chaque société (notifié).
@@ -29,6 +34,8 @@ import copy
 import json
 import sys
 from typing import Any, Callable
+
+from scraping.primes.primes import CATALOGUE
 
 URSSAF = "https://www.urssaf.fr/accueil/outils-documentation/taux-baremes/"
 JO = "https://www.legifrance.gouv.fr/jorf/id/"
@@ -171,6 +178,13 @@ def pas(b: dict) -> dict:
     return b
 
 
+def primes(b: dict) -> dict:
+    """Remet les primes du code que la base n'a plus ; une prime présente ne change pas."""
+    presentes = {p.get("id") for p in b["primes"]}
+    b["primes"] += [copy.deepcopy(p) for p in CATALOGUE["primes"] if p["id"] not in presentes]
+    return b
+
+
 #: Barème, ce qui le change, la raison écrite en base, le lien officiel.
 POSES: dict[str, tuple[Callable[[dict], dict], str, str]] = {
     "smic": (smic, "SMIC inchangé au 01/01/2027 (12,51 €) : année 2027", URSSAF + "montant-smic.html"),
@@ -200,6 +214,11 @@ POSES: dict[str, tuple[Callable[[dict], dict], str, str]] = {
     ),
     "pas": (
         pas, "Grille d'impôt à la source au 01/03/2027 (loi 2026-1330, art. 2)", JO + "JORFTEXT000055398620",
+    ),
+    "primes": (
+        primes,
+        "Catalogue des primes : remise des primes du code effacées par la synchronisation du 01/01/2027",
+        "https://www.urssaf.fr/accueil/outils-documentation/taux-baremes.html",
     ),
 }
 
