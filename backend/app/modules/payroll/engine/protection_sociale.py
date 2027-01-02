@@ -30,15 +30,10 @@ COTI_PREVOYANCE_RETRAITE_SUP = {
 #:   ou de retraite supplémentaire « ne doivent pas être prises en compte dans
 #:   le montant net social » ; question 28 : la contribution patronale des
 #:   garanties collectives « ne doit pas être intégrée au montant net social ».
-#: - Revenus dus à compter du 01/01/2027 : elles y entrent (BOSS en vigueur au
-#:   01/11/2026, II.A.1 et question 13). Mise à jour du BOSS du 02/10/2026
-#:   (actualités BOSS, « mise-a-jour-montant-net-social-3 »), qui suit un projet
-#:   de décret en Conseil d'État encore à publier ; date lue dans Lefebvre
-#:   Dalloz (16/10/2026) et LégiSocial (audit du 04/11/2026).
-#:
-#: À REVÉRIFIER EN DÉCEMBRE 2026 : le décret a-t-il paru ? S'il n'a pas paru, ou
-#: s'il fixe une autre date, changer cette seule constante (et ses tests,
-#: `test_montant_net_social_parts_patronales.py`).
+#: - Revenus dus à compter du 01/01/2027 : elles y entrent (décret n° 2026-1129 du
+#:   02/12/2026, JO du 05/12/2026 ; net-entreprises, « Montant net social : évolution
+#:   de son mode de calcul au 1er janvier 2027 » ; BOSS, mise à jour du 02/10/2026).
+#:   Vérifié le 02/01/2027 : la date annoncée par le projet de décret est la bonne.
 #: Le versement santé (L. 911-7-1 CSS) suit la même date ; Martine n'en paie pas.
 DEBUT_PARTS_PATRONALES_DANS_LE_NET_SOCIAL = date(2027, 1, 1)
 

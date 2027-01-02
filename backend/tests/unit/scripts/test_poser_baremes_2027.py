@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import pytest
 
 from app.modules.payroll.engine.calcul_net import grille_pas_du_mois
+from app.modules.payroll.engine.calcul_reduction_generale import PRIME_IJ_PREVOYANCE
+from scraping.primes.primes import CATALOGUE
 from scripts.poser_baremes_2027 import POSES, baremes_2027, differences
 
 pytestmark = pytest.mark.unit
@@ -61,6 +63,9 @@ def _actifs() -> dict:
         }}]},
         "pas": {"baremes": _grille("mensuel_2026", 1635),
                 "historique": [{"date_debut": "2026-05-01", "baremes": _grille("mensuel_2026", 1635)}]},
+        # L'état de la base après la synchronisation du 01/01/2027 : une prime manque.
+        "primes": {"primes": [{**p, "libelle": f"{p['libelle']} (base)"} for p in CATALOGUE["primes"]
+                              if p["id"] != PRIME_IJ_PREVOYANCE]},
     }
 
 
@@ -86,6 +91,16 @@ def test_les_valeurs_de_2027_sans_toucher_au_reste():
     sections = n["frais_pro"]["FRAIS_PRO"][0]["sections"]
     assert sections["petit_deplacement"] == [{"km_min": 5, "montant": 3}]
     assert [ligne["repas"] for ligne in sections["grand_deplacement"]["metropole"]] == [15.30, 18.50, 21.80]
+
+
+def test_la_prime_effacee_par_la_synchronisation_revient_sans_toucher_aux_autres():
+    actifs = _actifs()
+    avant = actifs["primes"]["primes"]
+    apres = baremes_2027(actifs)["primes"]["primes"]
+    assert apres[: len(avant)] == avant
+    (remise,) = apres[len(avant):]
+    assert remise["id"] == PRIME_IJ_PREVOYANCE
+    assert remise["soumise_a_cotisations"] is remise["soumise_a_impot"] is True
 
 
 def test_rejoue_il_n_y_a_plus_rien_a_ecrire():

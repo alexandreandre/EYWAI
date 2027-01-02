@@ -35,6 +35,7 @@ Pour chaque changement : trois lignes, en mots d'utilisatrice.
 - CSE, heures de délégation : un élu ne modifie que ses propres bons, et une journée ne dépasse plus 24 heures.
 - Obligation d'emploi de travailleurs handicapés : ouvrir un bilan n'enregistre plus rien, un bilan déclaré se relit tel quel. Les médailles du travail non plus.
 - Handicap, contribution et médailles : réservés aux RH. Un salarié ne peut plus les lire.
+- Catalogue des primes : « Indemnités complémentaires de prévoyance (part soumise) » revient dans la liste. Une mise à jour automatique l'avait retirée le 1er janvier.
 
 ## paie-2027-01-01.1
 
